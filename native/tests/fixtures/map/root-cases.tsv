@@ -152,6 +152,7 @@ surfaceRoleNumber	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetre
 surfacePaintFraction	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","paintPriority":1.5}]}
 surfaceUnknownMember	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","nope":1}]}
 surfaceIndoor	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","indoorSpan":{"id":"s","parentSpace":{"id":"p","anchor":{"surfaceId":"a","slotX":"1","slotZ":"-2"}},"domainTags":["t",null]}}]}
+surfaceIndoorNullTag	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","indoorSpan":{"id":"s","parentSpace":{"id":"p","anchor":{"surfaceId":"a","slotX":"1","slotZ":"-2"}},"lowerOffsetUnits":1,"upperOffsetUnits":2,"domainTags":["t",null,"a"]}}]}
 surfaceSlotZero	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","indoorSpan":{"parentSpace":{"anchor":{"surfaceId":"a","slotX":"05","slotZ":"0"}}}}]}
 surfaceSlotNumber	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","indoorSpan":{"parentSpace":{"anchor":{"surfaceId":"a","slotX":5,"slotZ":"0"}}}}]}
 unitUnreduced	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":2,"denominator":4},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@"}]}
@@ -234,3 +235,29 @@ patchLargeEscaped	document	{@HEAD@,"surfacePatches":[{"key":{"surfaceId":"a","sl
 customFeature	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"custom","size":2,"label":"b","name":"n"}]}}
 customUnlisted	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"other"}]}}
 customLake	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"lake"}]}}
+wrongKindBeforeText	document	{@HEAD@,"water":1,"displayName":"\ud800"}
+textBeforeWrongKind	document	{@HEAD@,"displayName":"\ud800","water":1}
+wrongKindBeforeTextManifest	manifest	{@HEAD@,"supportRecipe":true,"displayName":"\ud800"}
+textBeforeWrongKindManifest	manifest	{@HEAD@,"displayName":"\ud800","supportRecipe":true}
+foliageTextManifest	manifest	{@HEAD@,"foliage":{"layers":"\ud800"}}
+removedTextManifest	manifest	{@HEAD@,"$schema":"\ud800","schemeVersion":"\ud800","sculptCellSize":"\ud800"}
+shapeTypeFraction	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":1.5}}]}
+shapeTypeWide	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":2147483648}}]}
+shapeTypeBoolean	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":true}}]}
+shapeTypeObject	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":{}}}]}
+shapeTypeLeastInt	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":-2147483648}}]}
+digestBlankId	document	{@HEAD@,"surfaces":[{"id":"  ","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@"}]}
+digestRoleUnknown	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":99,"presencePolicy":"Native","semanticSha256":"@H@"}]}
+digestPolicyUnknown	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":7,"semanticSha256":"@H@"}]}
+digestPriorityMisplaced	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","paintPriority":3}]}
+digestRowUnknown	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":5,"datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@"}]}
+digestDatumUnknown	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":9},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@"}]}
+digestFirstByIdOrder	document	{@HEAD@,"surfaces":[{"id":"b","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":99,"presencePolicy":"Native","semanticSha256":"@H@"},{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","paintPriority":3}]}
+foliageValueBeforeRestText	manifest	{@HEAD@,"displayName":"\ud800","foliage":{"payloadVersion":2,"layers":[],"packs":[]}}
+foliageValueWithRestText	document	{@HEAD@,"displayName":"\ud800","foliage":{"payloadVersion":2,"layers":[]}}
+foliageWrongAfterWrongValue	document	{@HEAD@,"tileSize":"x","foliage":{"payloadVersion":2,"layers":[]}}
+foliageWrongBeforeWrongValue	document	{@HEAD@,"foliage":{"payloadVersion":2,"layers":[]},"tileSize":"x"}
+foliageRightBeforeWrongValue	document	{@HEAD@,"foliage":{"payloadVersion":1,"layers":[]},"tileSize":"x"}
+foliageStoredWrongAfterWrongTile	manifest	{@HEAD@,"tiles":[{"x":"1","z":0,"hash":"a"}],"foliage":{"payloadVersion":2,"layers":[],"packs":[]}}
+foliageStoredWrongBeforeWrongTile	manifest	{@HEAD@,"foliage":{"payloadVersion":2,"layers":[],"packs":[]},"tiles":[{"x":"1","z":0,"hash":"a"}]}
+foliageStoredRightBeforeWrongTile	manifest	{@HEAD@,"foliage":{"payloadVersion":1,"layers":[],"packs":[]},"tiles":[{"x":"1","z":0,"hash":"a"}]}

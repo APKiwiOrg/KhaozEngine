@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "failing_allocations.hpp"
 #include "worlddata/map/map_root.hpp"
 #include "worlddata/map/normal_form.hpp"
 #include "worlddata/map/root_surfaces.hpp"
@@ -28,6 +29,8 @@
 #if __has_include(<sanitizer/asan_interface.h>)
 #include <sanitizer/asan_interface.h>
 #else
+// The sanitizer names this function.
+// NOLINTNEXTLINE(bugprone-reserved-identifier)
 extern "C" int __asan_address_is_poisoned(const volatile void* address);
 #endif
 #endif
@@ -66,7 +69,7 @@ void fail_each_allocation(std::string_view text, root_form form) {
     }
 }
 
-const std::string head = R"("formatVersion":9,"id":"a map with a name too long to stay inside the string",)";
+constexpr std::string_view head = R"({"formatVersion":9,"id":"a map with a name too long to stay inside the string",)";
 
 // The most that a read of valid UTF-8 holds beside the file, one term for each thing that grows with the file.
 // A vector that grows holds three times its elements at worst. Other encodings of the file cost up to six times it.
@@ -94,7 +97,7 @@ struct memory_terms {
         // The root and one surface can hash at the same time. A value and the next name can precede a flush.
         constexpr std::size_t hash_buffers = 2;
         constexpr std::size_t hash_piece = 65'536;
-        constexpr std::size_t escaped_pair = 2 * 6;
+        constexpr std::size_t escaped_pair = std::size_t{2} * 6;
         constexpr std::size_t delimiters = 64 + 8;
         // The result and the table's member lists are bounded by the schema and the depth limit.
         constexpr std::size_t fixed = 65'536;
@@ -203,12 +206,38 @@ TEST_CASE("counted bytes are those asked for") {
     CHECK(left == 0);
 }
 
+TEST_CASE("refusal storage reports allocation failure and releases partial copies") {
+    const refusal original = refusal(refusal_reason::schema_value_required).field_path("$.id").index(4);
+    bool clean = true;
+    test::fail_each_allocation([] {},
+                               [&] {
+                                   const auto live = test::live_allocations();
+                                   refusal copy = original;
+                                   copy.source_name("document");
+                                   const bool exhausted = copy.reason == refusal_reason::out_of_memory;
+                                   copy = refusal(refusal_reason::out_of_memory).field_path("$.unused");
+                                   clean &= test::live_allocations() == live;
+                                   return exhausted;
+                               });
+    CHECK(clean);
+    CHECK(original.field_path().view() == "$.id");
+    CHECK(original.index() == 4);
+
+    test::fail_allocation_after(0);
+    const refusal exhausted = refusal(refusal_reason::out_of_memory).field_path("$.unused");
+    const bool allocated = !test::allocation_failure_pending();
+    test::cancel_allocation_failure();
+    CHECK_FALSE(allocated);
+    CHECK_FALSE(exhausted.has(refusal_field::field_path));
+}
+
 TEST_CASE("a read holds no more beside the file than the stated bound") {
     // A large comment leaves only the text itself to grow, so a second copy of the file would exceed the bound.
-    check_bound("{" + head + R"("terrain":{}} /*)" + std::string(4U << 20U, 'x') + "*/", {root_form::document, {}}, {});
+    check_bound(std::string(head) + R"("terrain":{}} /*)" + std::string(4U << 20U, 'x') + "*/",
+                {root_form::document, {}}, {});
 
     constexpr int tiles = 20'000;
-    std::string manifest = "{" + head + R"("terrain":{},"tiles":[)";
+    std::string manifest = std::string(head) + R"("terrain":{},"tiles":[)";
     for (int i = 0; i < tiles; ++i)
         manifest += R"({"x":)" + std::to_string(i) + R"(,"z":0,"hash":")" + std::string(64, 'b') + R"("},)";
     constexpr int pages = 1'000;
@@ -227,7 +256,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
 
     constexpr int surfaces = 2'000;
     constexpr int patches = 64;
-    std::string map = "{" + head + R"("terrain":{},"surfaces":[)" + surface_named("a");
+    std::string map = std::string(head) + R"("terrain":{},"surfaces":[)" + surface_named("a");
     for (int i = 1; i < surfaces; ++i)
         map += "," + surface_named("s" + std::to_string(i));
     map += R"(],"surfacePatches":[)";
@@ -246,7 +275,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     check_bound(map + "]}", {root_form::document, {}}, surfaced);
 
     constexpr int names = 50'000;
-    std::string wide = "{" + head + R"("terrain":{})";
+    std::string wide = std::string(head) + R"("terrain":{})";
     for (int i = 0; i < names; ++i)
         wide += R"(,"n)" + std::to_string(i) + R"(":0)";
     memory_terms broad;
@@ -254,7 +283,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     check_bound(wide + "}", {root_form::document, {}}, broad, true);
 
     constexpr int assets = 5'000;
-    std::string listed = "{" + head + R"("terrain":{},"nativeAssets":[)";
+    std::string listed = std::string(head) + R"("terrain":{},"nativeAssets":[)";
     for (int i = 0; i < assets; ++i)
         listed += R"({"id":")" + std::to_string(i) + R"(","path":"p","sha256":"s","payloadVersion":1},)";
     memory_terms stored;
@@ -263,7 +292,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     stored.assets = assets;
     check_bound(listed + "]}", {root_form::document, {}}, stored);
 
-    std::string own = "{" + head + R"("terrain":{"features":[{"type":"custom")";
+    std::string own = std::string(head) + R"("terrain":{"features":[{"type":"custom")";
     for (int i = 0; i < names; ++i)
         own += R"(,"n)" + std::to_string(i) + R"(":0)";
     memory_terms copying;
@@ -277,7 +306,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
 TEST_CASE("the memory bound covers long member names in an open feature") {
     constexpr int count = 256;
     const std::string prefix = "\\u006e" + std::string(8'192, 'a');
-    std::string text = "{" + head + R"("terrain":{"features":[{"type":"custom")";
+    std::string text = std::string(head) + R"("terrain":{"features":[{"type":"custom")";
     memory_terms copying;
     copying.names_of_largest_object = count + 1;
     copying.copied_members = count + 1;
@@ -297,7 +326,7 @@ TEST_CASE("a whole map reports every failed allocation") {
     const std::string digest(64, 'a');
     const std::string unit = R"({"numerator":1,"denominator":1})";
     const std::string text =
-        "{" + head +
+        std::string(head) +
         R"("terrain":{"features":[{"type":"lake","radius":2}]},"regions":[{"name":"r","shape":{"type":"disc"}}],)"
         R"("supportRecipe":"LegacyXzCallbackV1","nativeAssets":[{"id":"z","path":"p","sha256":"s","payloadVersion":1}],)"
         R"("surfaces":[{"id":"a","frame":{"cellUnitMetres":)" +
@@ -311,14 +340,17 @@ TEST_CASE("a whole map reports every failed allocation") {
 
 TEST_CASE("a manifest reports every failed allocation") {
     const std::string digest(64, 'b');
-    const std::string text = "{" + head + R"("terrain":{},"tiles":[{"x":1,"z":0,"hash":")" + digest +
+    const std::string text = std::string(head) + R"("terrain":{},"tiles":[{"x":1,"z":0,"hash":")" + digest +
                              R"("},{"x":0,"z":0,"hash":")" + digest + R"("}]})";
     fail_each_allocation(text, root_form::manifest);
 }
 
 TEST_CASE("a refused map reports every failed allocation") {
-    const std::string text = "{" + head + R"("terrain":{},"a member name that the schema does not know":1})";
+    const std::string text = std::string(head) + R"("terrain":{},"a member name that the schema does not know":1})";
     fail_each_allocation(text, root_form::document);
+    fail_each_allocation(std::string(head) +
+                             R"("surfacePatches":[{"key":{"surfaceId":"a","slotX":false,"slotZ":"0"}}]})",
+                         root_form::document);
 }
 
 TEST_SUITE_END();

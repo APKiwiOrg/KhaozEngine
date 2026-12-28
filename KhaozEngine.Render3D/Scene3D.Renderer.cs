@@ -11,6 +11,8 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     readonly NativeSceneRenderer? _nativeRenderer;
+
+    internal RendererKind SelectedRenderer => _nativeRenderer is null ? RendererKind.Managed : RendererKind.Native;
     NativeFramePacketWriter? _managedFramePacket;
     khaoz_render_environment_settings _preparedNativeEnvironment;
     IIsoCamera3D? _preparedOriginCamera;
@@ -23,12 +25,13 @@ public sealed partial class Scene3D
     public RendererKind? LastFrameRenderer { get; private set; }
 
     internal ulong? LastNativePacketDigest => _nativeRenderer?.LastPacketDigest;
-    internal ulong? LastManagedPacketDigest { get; private set; }
+    ulong? _lastManagedPacketDigest;
+    internal ulong? LastManagedPacketDigest => ManagedOnly()._lastManagedPacketDigest;
 
-    internal void EnableManagedFrameDigestCapture() => _managedFramePacket ??= new();
+    internal void EnableManagedFrameDigestCapture() => ManagedOnly()._managedFramePacket ??= new();
 
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
-        _managedFramePacket is { } packet ? packet.Packet : default;
+        ManagedOnly()._managedFramePacket is { } packet ? packet.Packet : default;
 
     internal ReadOnlySpan<byte> LastNativeFramePacket => _nativeRenderer is { } native ? native.LastPacket : default;
 
@@ -47,7 +50,7 @@ public sealed partial class Scene3D
 
     void ResetScreenTransition()
     {
-        _transitions.Reset();
+        if (_nativeRenderer is null) _transitions.Reset();
         _transitionResetGeneration = unchecked(_transitionResetGeneration + 1);
     }
 
@@ -89,9 +92,9 @@ public sealed partial class Scene3D
         var water = CaptureNativeWater(in settings);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water);
+            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water, CaptureNativeEffects());
         NotePacketDraws();
-        LastManagedPacketDigest = packet.ComputeDigest();
+        _lastManagedPacketDigest = packet.ComputeDigest();
     }
 
     internal void RenderInternal(IGpuCommandList commands, int width, int height, IGpuFramebuffer target)
@@ -106,14 +109,15 @@ public sealed partial class Scene3D
             return;
         }
 
-        if (!TryRecordNativeFrame(commands, width, height, target, out var failure))
-            throw failure.ToException();
+        if (_deviceLost) SkipNativeView(_nativeRenderer, commands, width, height, target);
+        else RecordNativeView(commands, width, height, target);
         _profiling?.ThrowIfFailed();
     }
 
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
+        if (_deviceLost) native.RequireLiveDevice();
         if (_viewRecordedThisFrame)
         {
             native.NoteViewport(width, height);
@@ -126,19 +130,28 @@ public sealed partial class Scene3D
         }
 
         RequireClosedForPreparation();
-        var saved = new NativeViewState(this, ActiveCamera);
-        try
+        if (!_deviceLost)
         {
-            CaptureNativeView(native, width, height, in saved, first: true);
-            HarvestNativeTemporalCounts(native);
+            var saved = new NativeViewState(this, ActiveCamera);
+            try
+            {
+                CaptureNativeView(native, width, height, in saved, first: true);
+                HarvestNativeTemporalCounts(native);
+            }
+            catch (Exception error)
+            {
+                _cameraCutRequested |= _pendingNativeCut;
+                _pendingNativeCut = false;
+                saved.Restore(this);
+                native.Assets.ReportFailures();
+                if (!TakeDeviceLoss(error)) throw;
+            }
         }
-        catch
+        if (_deviceLost)
         {
-            _cameraCutRequested |= _pendingNativeCut;
-            _pendingNativeCut = false;
-            saved.Restore(this);
-            native.Assets.ReportFailures();
-            throw;
+            // Game code projects through this camera whether or not the scene draws.
+            Camera.AspectRatio = (float)width / height;
+            native.NoteViewport(width, height);
         }
         _framePrepared = true;
     }
@@ -168,15 +181,16 @@ public sealed partial class Scene3D
         PrepareNativeWaterFields(native, in water);
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
+        var debugEffects = CaptureNativeEffects();
         native.Write(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water);
+            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water, debugEffects);
         NotePacketDraws();
         native.Assets.ReportFailures();
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is
         // written by then, because the setter can change the scene, and native has not claimed it, because it can throw.
         if (first) saved.ReturnOrigin(this);
-        native.Prepare(in inputs, water);
+        native.Prepare(in inputs, water, debugEffects.Particles.Length);
         _preparedNativeEnvironment = settings.Environment;
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
@@ -192,6 +206,7 @@ public sealed partial class Scene3D
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
         bool later = _viewRecordedThisFrame;
+        bool measureTiming;
         var saved = new NativeViewState(this, later ? ActiveCamera : _preparedOriginCamera);
         try
         {
@@ -202,7 +217,8 @@ public sealed partial class Scene3D
                 Camera.AspectRatio = (float)width / height;
                 if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
             }
-            failure = native.Record(commands, target, _retired);
+            measureTiming = EnableTiming;
+            failure = native.Record(commands, target, _retired, measureTiming);
         }
         catch
         {
@@ -216,10 +232,18 @@ public sealed partial class Scene3D
             return false;
         }
         _viewRecordedThisFrame = true;
+        PublishNativeBillboardBasis();
         NotePacketDelivered();
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);
         PublishNativeFrameStats(native, failure.RecordResults);
+        if (measureTiming)
+        {
+            var time = failure.RecordResults.pass_timings;
+            const double nsPerMs = 1_000_000d;
+            _passTimingsMs = new((float)(time.shadow_depth_ns / nsPerMs), (float)(time.model_ns / nsPerMs),
+                (float)(time.transparents_ns / nsPerMs), (float)LastWaterStats.OceanStallMs, (float)(time.post_ns / nsPerMs));
+        }
         return true;
     }
 
@@ -228,7 +252,7 @@ public sealed partial class Scene3D
         _frameStats = new RenderFrameStats
         {
             DrawCalls = (int)result.scene_draw_count,
-            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count),
+            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count) + native.PreparedParticles,
             Triangles = (long)(result.rigid_triangle_count + result.skinned_triangle_count),
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);

@@ -116,7 +116,7 @@ public sealed partial class Scene3D
 
     void BeginMeshOutlineFrame()
     {
-        _targetOutlines.BeginFrame();
+        if (_nativeRenderer is null) _targetOutlines.BeginFrame();
         _outlineFrame = _outlineFrame == int.MaxValue ? 1 : _outlineFrame + 1;
         foreach (var group in _meshOutlineGroups)
         {
@@ -135,7 +135,7 @@ public sealed partial class Scene3D
 
     /// <summary>InteriorCutHighlightGpuTests reads the actual coverage mask without exposing the outline renderer.
     /// Borrowed for observation and GPU readback. Never dispose or mutate it.</summary>
-    internal IGpuTexture? OutlineCoverageForTests(bool visible) => _targetOutlines.CoverageForTests(visible);
+    internal IGpuTexture? OutlineCoverageForTests(bool visible) => ManagedOnly()._targetOutlines.CoverageForTests(visible);
 
     sealed class MeshOutlineDrawGroup
     {

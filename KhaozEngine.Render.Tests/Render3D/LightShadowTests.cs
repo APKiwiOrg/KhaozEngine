@@ -241,7 +241,7 @@ public sealed class LightShadowTests
             _targetTexture = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = _device.Factory.CreateFramebuffer(null, _targetTexture);
-            Scene = new Scene3D(_device, _target.Outputs);
+            Scene = new Scene3D(_device, _target.Outputs, renderer: RendererKind.Managed);
         }
 
         internal Scene3D Scene { get; }

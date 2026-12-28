@@ -87,14 +87,28 @@ internal sealed class NativeWriterCheck
             return;
         }
         var doc = (TileWorldDocument)save.Saved!;
-        WithPublished(save, doc, read =>
+        if (refusal is TileFoliageArgumentException && doc.Regions.Values.Any(region => region.Planes.Length != doc.PlaneCount))
+        {
+            // Handover refuses the mismatched bodies before the writer can check the foliage.
+            var manifestOnly = new TileWorldDocument { PlaneCount = doc.FoliageLayers.Max(layer => layer.Plane) + 1 };
+            foreach (var layer in doc.FoliageLayers) manifestOnly.SetFoliageLayer(layer);
+            manifestOnly.PlaneCount = doc.PlaneCount;
+            WithVersion(save, manifestOnly, CheckManifest, refusal);
+            return;
+        }
+        WithVersion(save, doc, read =>
+        {
+            CheckManifest(read);
+            foreach (TileRegion region in doc.Regions.Values.Where(region => !carried.ContainsKey(region.Coord)))
+                CheckRefusedRegion(save, doc.PlaneCount, region, refusal, read);
+        }, refusal);
+
+        void CheckManifest(TileVersionHold read)
         {
             TileWriteRefusedException? manifest = RefusalOf(read, lease =>
                 TileFileWriter.WriteManifest(lease, [.. UnloadedHashes(doc), .. carried.Values], previous?.Markers ?? []));
             if (CheckRefusal($"{save.Key} manifest", save, refusal, manifest)) _refused.Enqueue(key);
-            foreach (TileRegion region in doc.Regions.Values.Where(region => !carried.ContainsKey(region.Coord)))
-                CheckRefusedRegion(save, doc.PlaneCount, region, refusal, read);
-        });
+        }
     }
 
     static string? SkipReason(Exception refusal, TileWorldManifest? previous) => refusal switch
@@ -108,7 +122,7 @@ internal sealed class NativeWriterCheck
         _ => null,
     };
 
-    void CheckRefusedRegion(StartedSave save, int planeCount, TileRegion region, Exception first, TileNativeRead read)
+    void CheckRefusedRegion(StartedSave save, int planeCount, TileRegion region, Exception first, TileVersionHold read)
     {
         string key = $"{save.Key} region {region.Coord}";
         Exception? expected = first switch
@@ -120,7 +134,7 @@ internal sealed class NativeWriterCheck
         byte[] canonical = [];
         if (expected is null)
         {
-            canonical = new TileRegionImage(region.Coord, region, TileReadScope.Full).WriteCanonical();
+            canonical = TileRegionFile.PreviewCanonical(region);
             try { TileRegionFile.Parse(canonical, region.Coord, planeCount, key); }
             catch (TileWorldException thrown) { expected = thrown; }
         }
@@ -130,7 +144,7 @@ internal sealed class NativeWriterCheck
             Same(key, canonical, TileFileWriter.WriteRegion(read, region.Coord), regionFile: true);
     }
 
-    static TileWriteRefusedException? RefusalOf(TileNativeRead read, Func<TileNativeRead, TileFileBytes> write)
+    static TileWriteRefusedException? RefusalOf(TileVersionHold read, Func<TileVersionHold, TileFileBytes> write)
     {
         try { write(read); return null; }
         catch (TileWriteRefusedException thrown) { return thrown; }
@@ -187,25 +201,34 @@ internal sealed class NativeWriterCheck
     static List<TileWorldManifestRegion> UnloadedHashes(TileWorldDocument doc) =>
         [.. doc.UnloadedRegionHashes.Select(row => new TileWorldManifestRegion { Rx = row.Key.Rx, Rz = row.Key.Rz, Hash = row.Value })];
 
-    void WithPublished(StartedSave save, TileWorldDocument doc, Action<TileNativeRead> check)
+    void WithVersion(StartedSave save, TileWorldDocument doc, Action<TileVersionHold> check, Exception? expected = null)
     {
-        using TileNativeMirror mirror = doc.StartNativeMirror();
-        TileNativeRead read;
-        try { read = TileNativeMirror.Read(doc, null, TileReadScope.Full); }
-        catch (Exception thrown)
+        var world = TileNativeWorld.Of(doc);
+        try
         {
-            _notTaken[SaveReceipt.Escape(save.Key)] = thrown.GetType().Name;
-            return;
+            TileVersion version;
+            try { version = world.Ask(); }
+            catch (TileWorldException thrown) when (expected is TileWorldException managed &&
+                managed.Reason == TileWorldRefusal.RegionPlaneCountMismatch && thrown.Reason == managed.Reason &&
+                thrown.Region == managed.Region && thrown.ActualPlaneCount == managed.ActualPlaneCount &&
+                thrown.ExpectedPlaneCount == managed.ExpectedPlaneCount)
+            {
+                _refused.Enqueue(SaveReceipt.Escape(save.Key));
+                return;
+            }
+            catch (Exception thrown)
+            {
+                _notTaken[SaveReceipt.Escape(save.Key)] = thrown.GetType().Name;
+                return;
+            }
+            using var read = version.Hold();
+            check(read);
         }
-        using (read)
-        {
-            if (read.Reason == TileLiveIssue.None) check(read);
-            else _notTaken[SaveReceipt.Escape(save.Key)] = read.Reason.ToString();
-        }
+        finally { world.End(); }
     }
 
     void CheckWorld(StartedSave save, TileWorldDocument doc, TileWorldManifest? previous, HashSet<string> written) =>
-        WithPublished(save, doc, read =>
+        WithVersion(save, doc, read =>
         {
             // What a save leaves alone keeps the hash that the last manifest has for it, whatever that is.
             List<TileWorldManifestRegion> hashes = UnloadedHashes(doc);
@@ -218,7 +241,7 @@ internal sealed class NativeWriterCheck
                     Compare(save, file, File.ReadAllBytes(file), native, regionFile: true);
                     continue;
                 }
-                Same($"{save.Key}, region {region.Coord} that the save left alone", new TileRegionImage(region.Coord, region, TileReadScope.Full).WriteCanonical(), native, regionFile: true);
+                Same($"{save.Key}, region {region.Coord} that the save left alone", TileRegionFile.PreviewCanonical(region), native, regionFile: true);
                 hashes.Add(previous!.Regions.Last(row => row.Rx == region.Coord.Rx && row.Rz == region.Coord.Rz));
             }
             string own = TileWorldFile.ManifestPath(save.Folder);

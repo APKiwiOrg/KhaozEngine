@@ -81,7 +81,7 @@ public sealed unsafe class TilePlanParityTests
         // The first and the last archetype share a mesh.
         Demand[] first = [new("k", Samples | Solid), new("m", Solid)], replaced = [new("z", Samples), new("m", Solid), new("k", Solid)];
         Plan held;
-        using (document.StartNativeMirror())
+        using (TileVersionReads.Open(document))
         {
             using (var read = Read(document, catalogs)) held = Prepare(read, out _)!;
             Assert.Equal(first, held.Copy());
@@ -106,7 +106,7 @@ public sealed unsafe class TilePlanParityTests
         int[] keys = [.. Enumerable.Range('a', kinds)];
         RegionCoord[] regions = [default, new(-1, 0), new(0, -1)];
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in regions) document.GetOrCreateRegion(key);
         var catalogs = Load(keys);
         var seen = new HashSet<int>();
@@ -161,7 +161,7 @@ public sealed unsafe class TilePlanParityTests
         {
             var document = new TileWorldDocument { PlaneCount = 1 };
             var catalogs = new TileWorldCatalogs();
-            using (document.StartNativeMirror())
+            using (TileVersionReads.Open(document))
                 foreach (var scene in scenes)
                 {
                     catalogs = Apply(document, scene, catalogs);
@@ -172,8 +172,8 @@ public sealed unsafe class TilePlanParityTests
                 }
 
             // Every plan is read after the later publications and without its document.
-            return TileOracleTests.AssertRows(command, [.. scenes.Zip(plans).SelectMany(pair => pair.Second.Held is { } held
-                ? Fields(pair.First, held.Copy()) : TileOutcomeRows.Failure(TileProductOutcome.Read(pair.Second.Outcome).ToException()!))]);
+            return TileOracleTests.AssertRows(command, TileUnbuildableSteps.Rows(command, scenes.Zip(plans).Select(pair => pair.Second.Held is { } held
+                ? [.. Fields(pair.First, held.Copy())] : TileOutcomeRows.Failure(TileProductOutcome.Read(pair.Second.Outcome).ToException()!))));
         }
         finally
         {
@@ -187,7 +187,7 @@ public sealed unsafe class TilePlanParityTests
         RegionCoord[] order = [.. scene.Regions.Select(region => new RegionCoord(region.Coord.Rx, region.Coord.Rz))];
         if (!document.Regions.Keys.SequenceEqual(order))
         {
-            // The slot that was freed last is filled first, so this gives a fresh order.
+            // Rebuild the regions in the fixture's arrival order.
             foreach (var key in document.Regions.Keys.Reverse().ToArray()) document.DetachRegion(key);
             foreach (var key in order) document.GetOrCreateRegion(key);
             Assert.Equal(order, document.Regions.Keys);
@@ -201,7 +201,7 @@ public sealed unsafe class TilePlanParityTests
             foreach (var slot in region.Slots)
             {
                 id++;
-                objects.Add(slot.Words is null ? null! : new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
+                objects.Add(slot.Words is null ? TileUnbuildableSteps.EmptySlot(id) : new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
             }
         }
         catalogs = KeepOrLoad(catalogs, [.. scene.Kinds.Select(kind => kind.Key), .. others]);
@@ -274,7 +274,7 @@ public sealed unsafe class TilePlanParityTests
         [.. TileWorldClearance.Check(document, catalogs, new Meshes(choose)).Where(issue => issue.Code == TileWorldClearance.MeshCode)];
 
     /// <summary>The plan of one read, or null with its outcome.</summary>
-    private static Plan? Prepare(in TileNativeRead read, out khaoz_tiles_product_outcome outcome)
+    private static Plan? Prepare(in TileVersionHold read, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context), token;
         khaoz_tiles_product_outcome failure;

@@ -20,13 +20,13 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileWalkSurface
 {
     /// <summary>Metres above the mesh base, which is the anchor. May be negative, for a top sunk below the anchor.</summary>
-    public float Height { get; set; }
+    public float Height { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>West edge in mesh-local metres, null for the footprint's own west edge.</summary>
-    public float? MinX { get; set; }
+    public float? MinX { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>East edge in mesh-local metres, null for the footprint's own east edge.</summary>
-    public float? MaxX { get; set; }
+    public float? MaxX { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Low z edge in mesh-local metres, null for the footprint's own edge on that side.</summary>
-    public float? MinZ { get; set; }
+    public float? MinZ { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>High z edge in mesh-local metres, null for the footprint's own edge on that side.</summary>
-    public float? MaxZ { get; set; }
+    public float? MaxZ { get; set => TileCatalogWrites.Set(ref field, value); }
 }

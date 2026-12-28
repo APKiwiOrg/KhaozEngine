@@ -118,6 +118,14 @@ Windowing and input foundation for KhaozEngine.
     itself. So a game can save `CurrentDisplay` at any time and apply it at the next launch, and
     `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed bounds. On Wayland the position is the
     one of the fullscreen window, because no window there knows its place.
+  - A snapshot that takes a windowed window to a fullscreen mode starts it on the connected display that holds the
+    snapshot's place, so a game closed in fullscreen on a second display starts there. Windowed mode still returns to
+    the saved windowed place and size. A window already in fullscreen stays on its display, except that the Silk host
+    enters exclusive fullscreen from borderless on the primary one. A place on no connected display picks none. A
+    minimized window on the SDL host goes there when it returns. `InitialMonitor` other than `Saved`, and
+    `KE_WINDOW_MONITOR`, outrank the place until `Run` has applied them, so an exclusive window, which cannot move
+    later, starts on their display too. On Wayland only the compositor places a window, so fullscreen covers the display
+    the window is on.
   - A maximized window in windowed mode has its real bounds in `CurrentDisplay`. Applied as it was read, that snapshot
     leaves the window maximized.
   - `ApplyDisplay` does not take the bounds of a fullscreen window as windowed ones. Games saved such snapshots before
@@ -485,15 +493,24 @@ and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.
 When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
 thread can still dispose the window.
 
-When the backend supports a bounded close drain, disposal waits for submitted GPU commands before
-releasing resources. If the drain cannot confirm completion within the backend's budget, disposal
-attempts to hide the window, retains all resources, and throws the backend's close exception directly.
-Call `Dispose()` again on the same thread to retry the drain.
+The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen
+for seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is
+inconclusive, disposal attempts to hide the window first, processes the system's events and repeats the close for up
+to two seconds. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
+attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so
+a GPU that never finishes can block `Dispose` for about four seconds.
 
-If the GPU later cannot confirm that presentation has finished, disposal also attempts to hide the window,
-retains its native handle and GPU context, and throws the backend's close exception. Exclusive fullscreen
-windows on Silk are minimized before hiding to release the display. Vulkan reports `VulkanResultException`
-with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
+A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
+window, so if its GPU never finishes, it stays hidden with its device until the process ends.
+
+Two steps can be inconclusive. When the backend supports a bounded close drain, disposal waits for submitted GPU
+commands before releasing resources. After the managed teardown, the GPU close confirms that presentation has
+finished. When the time runs out, disposal throws the backend's close exception directly. After the drain it still
+holds all resources, after the GPU close the native window and the GPU context. Call `Dispose()` again on the same
+thread to try once more.
+
+Exclusive fullscreen windows on Silk are minimized before hiding to release the display. Vulkan reports
+`VulkanResultException` with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
 
 After managed teardown, a retry resumes at GPU close or window destruction. Both Silk and SDL destroy
 the window once the backend releases it. The first saved drain or teardown error surfaces after window
@@ -581,7 +598,7 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | Window | SDL | Silk | In the game |
 |---|---|---|---|
 | `Monitors` and borderless fullscreen | The whole display. On Windows borderless covers the taskbar | The work area, so the taskbar stays visible | Nothing. With a taskbar or Dock, a snapshot saved in borderless on Silk becomes the windowed size on the first start on SDL |
-| Exclusive fullscreen | The display that holds the window | Always the primary display | Nothing |
+| Exclusive fullscreen | The display that holds the window | The primary display. A snapshot applied to a windowed window goes to its own, or to the launch monitor when it is applied before the loop starts | Nothing |
 | A mode asked of a minimized window | Waits until the window returns, and so does a size or position | Brings the window back at once | Nothing |
 | A size or position asked of a maximized window | Restores the window first | Goes to GLFW as it is | Nothing |
 | The green button on macOS | `WindowMode` becomes `ExclusiveFullscreen` until the player leaves it | `WindowMode` stays `Windowed` | Read `WindowMode` when the settings screen opens, not a copy of the last choice |
@@ -676,9 +693,10 @@ can move a window, so a new position or monitor leaves a maximized window alone.
 
 Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
 reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized
-window as it is, so a refused entry leaves it maximized. The window does not return to its maximized state after
-fullscreen, except when the system started and ended that itself. On macOS a zoomed window that is dragged without a
-resize still counts as maximized, so after fullscreen it is back at the size and place from before the zoom.
+window as it is, so a refused entry leaves it maximized, unless a snapshot had to move the window first, which restores
+it. The window does not return to its maximized state after fullscreen, except when the system started and ended that
+itself. On macOS a zoomed window that is dragged without a resize still counts as maximized, so after fullscreen it is
+back at the size and place from before the zoom.
 
 When the system itself starts a fullscreen, it also puts the window back, and only what the game asked for meanwhile is
 sent. X11 reports the end before the new bounds, so `CurrentDisplay` has the earlier ones until the window system has had
@@ -720,17 +738,18 @@ snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report th
 the closest mode the display offers, which can be larger than the desktop. A size or position handed to `ApplyDisplay`
 as `CurrentDisplay` gave it is not a new request, so changing one setting keeps what waits.
 
-SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
-or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
-mode and border apply and SDL releases the requested display mode. If synchronization fails, the window
-reports the observed mode and keeps track of the outstanding transition. Assigning the mode the window
-already reports cancels that request. A cancellation the backend has not confirmed is not an error,
-because the assigned mode is in effect. SDL supplies no request ID on fullscreen events. Until a
-synchronization confirms that the backend drained or cancelled the request, the next edge in its
-direction completes it and the window applies the latest assignment. After that confirmation the next
-fullscreen change belongs to the OS, so a green-button entry stays `ExclusiveFullscreen`. SDL's X11
-synchronization drops a request once it times out and never confirms, so on X11 the first
-window-manager change in a cancelled request's direction is reverted once.
+SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor or
+window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous mode and
+border apply and SDL releases the requested display mode. If synchronization fails, the window reports the
+observed mode and keeps track of the outstanding transition. When the exit from exclusive fullscreen to
+borderless is the one that outlasts the wait, the monitor asked for with it, or with a later `MoveToMonitor`, is
+kept, and borderless covers that monitor when the exit lands. Assigning another mode drops it. Assigning the mode
+the window already reports cancels that request. A cancellation the backend has not confirmed is not an error,
+because the assigned mode is in effect. SDL supplies no request ID on fullscreen events. Until a synchronization
+confirms that the backend drained or cancelled the request, the next edge in its direction completes it and the
+window applies the latest assignment. After that confirmation the next fullscreen change belongs to the OS, so a
+green-button entry stays `ExclusiveFullscreen`. SDL's X11 synchronization drops a request once it times out and
+never confirms, so on X11 the first window-manager change in a cancelled request's direction is reverted once.
 Geometry restoration checks the fullscreen flag after each border, size or position operation because
 SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps the size and position
 for the next windowed interval. A host callback that tries to dispose a window during a native platform

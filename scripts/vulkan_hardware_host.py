@@ -60,6 +60,11 @@ class Bundle:
         return {"machine": self.system_loader, **({} if self.windows else {"archive": self.loader})}
 
     @property
+    def pipelines(self):
+        """Where each provider keeps the compiled pipelines of this pass."""
+        return self.root / "pipelines"
+
+    @property
     def layer(self):
         return self.tools / "layer/VkLayer_khronos_validation.json"
 
@@ -83,12 +88,15 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     env["PATH"] = os.pathsep.join([str(bundle.dotnet.parent), env.get("PATH", "")])
     if not bundle.windows:
         env["LD_LIBRARY_PATH"] = str(bundle.loader.parent)
-        if run.kind in ("tests", "recheck"):
+        if run.kind in ("tests", "recheck") and not run.unloads:
             # The loader unloads a driver with its last instance. NVIDIA's needs static TLS for each new load, and glibc
             # has none left after about 27 of them.
             env[KEEP_DRIVER] = "1"
     if run.validation and validation:
         env["KE_VULKAN_VALIDATION"] = run.validation
+    if run.cached:
+        # Without a name the engine takes the user's data folder, and runs without a cache where that does not exist.
+        env["KE_VULKAN_PIPELINE_CACHE"] = str(bundle.pipelines / run.provider)
     if run.assembly == CANDIDATE:
         env["KE_NATIVE_TESTS"] = "1"
     if run.loader == "fixture":
@@ -103,6 +111,8 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     if folder is not None:
         env.update(KE_VULKAN_SUITE_EVIDENCE=str(folder / "observations"), KE_GOLDEN_EVIDENCE_DIR=str(folder / "pictures"))
         (folder / "observations").mkdir(parents=True, exist_ok=True)
+    if run.provider in ("control", "candidate") and run.kind in ("tests", "recheck", "cache"):
+        env["KE_RENDERER"] = "managed"
     if run.golden:
         env["KE_VULKAN_GOLDEN_REFERENCE"] = str(bundle.evidence / "goldens/grids")
         env["KE_GOLDEN_KEEP_PICTURES"] = "1"
@@ -120,8 +130,8 @@ class Ending(NamedTuple):
     free_mb: int
 
 
-def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tree=Tree):
-    """Run one process tree with a hard time limit, and stop it before the machine runs out of memory."""
+def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tree=Tree, reserve_mb=RESERVE_MB):
+    """Run one process tree with a hard time limit, and stop it before the machine has less memory than the reserve."""
     log.parent.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen([str(part) for part in command], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
@@ -133,8 +143,8 @@ def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tre
         limit = time.monotonic() + seconds
         while not ended.wait(WATCH_SECONDS):
             seen["peak"], seen["free"] = max(seen["peak"], watched.used_mb()), min(seen["free"], watched.free_mb())
-            if seen["free"] < RESERVE_MB or time.monotonic() > limit:
-                seen["how"] = "killed" if seen["free"] < RESERVE_MB else "hung"
+            if seen["free"] < reserve_mb or time.monotonic() > limit:
+                seen["how"] = "killed" if seen["free"] < reserve_mb else "hung"
                 watched.stop()
                 return
 

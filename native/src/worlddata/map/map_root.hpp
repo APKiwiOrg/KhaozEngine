@@ -16,6 +16,10 @@
 
 namespace khaoz::worlddata::map {
 
+namespace foliage {
+class block;
+}
+
 /// A whole map in one file, or the manifest of a tiled one.
 enum class root_form : std::uint8_t { document, manifest };
 
@@ -23,6 +27,8 @@ struct root_options {
     root_form form = root_form::document;
     /// The feature types the game registers, empty for the four of the engine.
     std::span<const std::string_view> feature_types;
+    /// The folder of a manifest, normalized as C#'s MapTiledFile does it, which C# names for a tile listed twice.
+    std::string_view source_directory{};
 };
 
 struct root_bounds {
@@ -75,17 +81,23 @@ struct root_tile {
     std::string hash;
 };
 
-/// Why a root has no digest yet. It is never an empty or a wrong digest.
+/// Why a root has no digest. It is never an empty or a wrong digest.
 enum class no_digest : std::uint8_t {
-    block_not_read,
     /// A value that C# cannot write, which its check of the whole document refuses.
     value_unwritable
 };
 
-/// 64 lowercase hex digits, or why there are none.
-using root_digest = std::variant<std::string, no_digest>;
+struct digest_refusal {
+    std::shared_ptr<const refusal> detail;
+};
+
+/// Hex digits, an unavailable digest, or the typed refusal from preparing its canonical input.
+using root_digest = std::variant<std::string, no_digest, digest_refusal>;
 
 class water_block;
+class resource_transforms_block;
+class building_intent_block;
+class prefab_set_block;
 
 /// The root of a map, read but not checked as a whole document.
 class map_root {
@@ -103,8 +115,12 @@ class map_root {
     [[nodiscard]] std::span<const root_tile> tiles() const noexcept { return tiles_; }
     [[nodiscard]] std::int32_t scheme_version() const noexcept { return scheme_version_; }
     [[nodiscard]] bool unknown_feature() const noexcept { return unknown_feature_; }
+    [[nodiscard]] const foliage::block* foliage() const noexcept;
     [[nodiscard]] std::optional<std::int64_t> support_recipe() const noexcept;
     [[nodiscard]] const water_block* water() const noexcept;
+    [[nodiscard]] const resource_transforms_block* resource_transforms() const noexcept;
+    [[nodiscard]] const building_intent_block* building_intent() const noexcept;
+    [[nodiscard]] const prefab_set_block* prefabs() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.
@@ -128,8 +144,8 @@ class map_root {
     std::vector<root_tile> tiles_;
     std::int32_t scheme_version_ = 0;
     bool unknown_feature_ = false;
-    root_digest manifest_digest_ = no_digest::block_not_read;
-    root_digest native_digest_ = no_digest::block_not_read;
+    root_digest manifest_digest_ = no_digest::value_unwritable;
+    root_digest native_digest_ = no_digest::value_unwritable;
 };
 
 using map_root_result = std::variant<std::shared_ptr<const map_root>, refusal>;

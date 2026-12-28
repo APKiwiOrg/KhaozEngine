@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal sealed unsafe partial class NativeRendererHandle
 {
-    internal ulong CreateTexture(ReadOnlySpan<byte> rgba, int width, int height, TextureMipPolicy policy)
+    internal ulong CreateTexture(uint key, ReadOnlySpan<byte> rgba, int width, int height, uint levels)
     {
         RequireAssetOwner();
         fixed (byte* pixels = rgba)
@@ -20,9 +20,8 @@ internal sealed unsafe partial class NativeRendererHandle
                 width = checked((uint)width),
                 height = checked((uint)height),
                 format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                mip_policy = policy == TextureMipPolicy.None
-                    ? (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_NONE
-                    : (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_FULL,
+                level_count = levels,
+                caller_key = key,
                 pixels = pixels,
                 pixel_bytes = (uint)rgba.Length,
             };
@@ -31,6 +30,13 @@ internal sealed unsafe partial class NativeRendererHandle
             CheckAssetCall(KhaozNative.khaoz_assets_texture_create(Token, &desc, &texture, &refusal), refusal);
             return texture;
         }
+    }
+
+    internal void UnpublishTexture(ulong texture)
+    {
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckReleaseCall(KhaozNative.khaoz_assets_texture_unpublish(Token, texture, &refusal), refusal);
     }
 
     internal ulong CreateGradeLook(ulong key, ReadOnlySpan<byte> atlas)
@@ -57,7 +63,7 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_grade_look_unpublish(Token, look, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_grade_look_unpublish(Token, look, &refusal), refusal);
     }
 
     internal NativeRendererException? ReadRecordedGradeFailure()
@@ -180,7 +186,7 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_mesh_unpublish(Token, mesh, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_mesh_unpublish(Token, mesh, &refusal), refusal);
     }
 
     internal void ReleaseAsset(ulong asset)
@@ -188,7 +194,7 @@ internal sealed unsafe partial class NativeRendererHandle
         if (asset == 0 || IsClosed) return;
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_release(Token, asset, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_release(Token, asset, &refusal), refusal);
     }
 
     void RequireAssetOwner()

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -47,4 +48,36 @@ internal readonly struct TileBorrow(TileStoreHandle lease, TileBorrowSlot slot, 
     {
         if (_slot?.TryRelease(stamp) == true) _lease!.DangerousRelease();
     }
+}
+
+internal sealed class TileBorrowSlot
+{
+    private long _stamp;
+    private TileBorrowSlot? _next;
+
+    // Odd stamps are live. A stale struct copy must never release a slot that has since been reused.
+    internal TileBorrowSlot Acquire(out long stamp)
+    {
+        var slot = this;
+        while (true)
+        {
+            long free = Volatile.Read(ref slot._stamp);
+            if ((free & 1) == 0 && free < long.MaxValue - 1 &&
+                Interlocked.CompareExchange(ref slot._stamp, free + 1, free) == free)
+            {
+                stamp = free + 1;
+                return slot;
+            }
+            slot = Volatile.Read(ref slot._next) ?? slot.AddNext();
+        }
+    }
+
+    private TileBorrowSlot AddNext()
+    {
+        var next = new TileBorrowSlot();
+        return Interlocked.CompareExchange(ref _next, next, null) ?? next;
+    }
+
+    internal bool Active(long stamp) => Volatile.Read(ref _stamp) == stamp;
+    internal bool TryRelease(long stamp) => Interlocked.CompareExchange(ref _stamp, stamp + 1, stamp) == stamp;
 }

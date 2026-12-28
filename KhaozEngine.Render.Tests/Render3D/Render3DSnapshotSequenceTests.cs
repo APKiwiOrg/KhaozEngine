@@ -34,7 +34,7 @@ public sealed class Render3DSnapshotSequenceTests
         Action<Scene3D, int>? draw = parameter == "drawFrame" ? null : (_, _) => { };
         Action<int, Render3DCapture>? consume = parameter == "onFrame" ? null : (_, _) => { };
         ArgumentNullException error = Assert.Throws<ArgumentNullException>(() =>
-            Render3DSnapshot.CaptureSequence(32, 32, setup!, draw!, 1, consume!));
+            Render3DSnapshot.CaptureSequence(32, 32, setup!, draw!, 1, consume!, default));
         Assert.Equal(parameter, error.ParamName);
         Assert.False(setupCalled);
     }

@@ -23,9 +23,10 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     readonly Dictionary<int, TextureAsset> _textures = new();
     readonly Dictionary<MeshHandle, MeshAsset> _meshes = new();
 
-    sealed class TextureAsset(ulong token)
+    sealed class TextureAsset(ulong token, uint levels)
     {
         internal ulong Token { get; } = token;
+        internal uint Levels { get; } = levels;
         internal int References { get; set; }
         internal bool Unloaded { get; set; }
         internal SceneUploadLease? Lease { get; set; }
@@ -45,16 +46,21 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     internal static bool UsesExtendedMaterial(in Scene3D.SurfaceMaps maps) => maps.Normal.IsValid || maps.Roughness.IsValid ||
         maps.Emissive.IsValid || maps.EmissiveFactor != Vector3.Zero;
 
-    internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
+    internal static uint TextureKey(int slot) => checked((uint)slot + 1);
+
+    internal void LoadTexture(int slot, byte[] rgba, int width, int height, uint levels)
     {
-        if (policy != TextureMipPolicy.Full && policy != TextureMipPolicy.None) return;
         _textures.EnsureCapacity(_textures.Count + 1);
-        ulong token = renderer.CreateTexture(rgba.AsSpan(0, checked(width * height * 4)), width, height, policy);
-        try { _textures.Add(slot, new TextureAsset(token)); }
+        ulong token = renderer.CreateTexture(TextureKey(slot), rgba.AsSpan(0, checked(width * height * 4)), width, height, levels);
+        try { _textures.Add(slot, new TextureAsset(token, levels)); }
         catch { renderer.ReleaseAsset(token); throw; }
     }
 
+    internal int LiveTextureCount => _textures.Count;
+
     internal ulong TextureToken(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Token : 0;
+
+    internal uint TextureLevels(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Levels : 0;
 
     internal void Publish(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
     {
@@ -153,7 +159,9 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     /// <summary>Unloads the texture of a slot if this renderer holds it, and settles the lease once it is destroyed.</summary>
     internal bool RetireTexture(int slot, GpuRetireQueue retire, SceneUploadLease? lease = null)
     {
-        if (!_textures.Remove(slot, out var texture)) return false;
+        if (!_textures.TryGetValue(slot, out var texture)) return false;
+        renderer.UnpublishTexture(texture.Token);
+        _textures.Remove(slot);
         texture.Unloaded = true;
         texture.Lease = lease;
         if (texture.References == 0)

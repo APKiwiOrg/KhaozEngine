@@ -8,7 +8,6 @@ using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
-using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_tiles_identity_kind;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -51,15 +50,16 @@ public sealed partial class TileFormatParityTests
             return CompareIdentities(command, reader.Identity, canonical, null);
         }
 
-        using var store = new IdentityStore();
         var doc = new TileWorldDocument { PlaneCount = 1 };
+        using var lifetime = TileVersionReads.Open(doc);
+        var store = TileNativeWorld.Of(doc);
         doc.UnloadedRegionHashes[new(-1, 0)] = "AbC";
         var key = new RegionCoord(3, -1);
         doc.UnloadedRegionHashes[key] = step == 8007 ? null! : "AÉ𐐀-not-hex";
         if (step == 8007)
         {
-            store.Publish(doc, null, TileReadScope.Full);
-            var failure = Assert.Throws<TileWorldException>(() => store.Read(KHAOZ_TILES_IDENTITY_WORLD));
+            var version = store.Ask();
+            var failure = Assert.Throws<TileWorldException>(() => Identity(version, KHAOZ_TILES_IDENTITY_WORLD));
             Assert.Equal(key, failure.Region);
             return TileOracleTests.AssertRows(command, [new(6, TileFieldType.U32, (uint)failure.Reason!.Value),
                 new(7, TileFieldType.I32, (uint)key.Rx), new(8, TileFieldType.I32, unchecked((uint)key.Rz))]);
@@ -73,12 +73,12 @@ public sealed partial class TileFormatParityTests
         catalog.Archetypes["B"].Id = catalog.Archetypes["C"].Id = "𐀀";
         catalog.Archetypes["C"].LodMeshRef = "";
         catalog.Archetypes["B"].YawOffsetDegrees = command.Float(0);
-        var image = store.Publish(doc, catalog, TileReadScope.Full);
-        Assert.Equal(TileWorldHash.OfWorldAndCatalogs(doc, catalog), store.Read(KHAOZ_TILES_IDENTITY_COMBINED));
+        var image = store.Ask(catalog);
+        Assert.Equal(TileWorldHash.OfWorldAndCatalogs(doc, catalog), Identity(image, KHAOZ_TILES_IDENTITY_COMBINED));
         string lower = doc.UnloadedRegionHashes[key].ToLowerInvariant();
         doc.UnloadedRegionHashes[key] = "changed after capture";
-        var yaw = TileCatalogRows.Decode(image.Catalog).Archetypes[1].Value.YawOffsetDegrees;
-        return CompareIdentities(command, store.Read, lower, BitConverter.SingleToUInt32Bits(yaw));
+        var yaw = TileNativeWorldReadback.Catalog(image).Archetypes[1].Value.YawOffsetDegrees;
+        return CompareIdentities(command, kind => Identity(image, kind), lower, BitConverter.SingleToUInt32Bits(yaw));
     }
 
     private static TileRowFrame CompareIdentities(TileCommand input, Func<khaoz_tiles_identity_kind, string> read,
@@ -94,25 +94,23 @@ public sealed partial class TileFormatParityTests
     }
 
     [NativeFact]
-    public void WorldIdentityTracksResidencyAndFoliageAndRefusesCoverageGaps()
+    public void WorldIdentityTracksResidencyAndFoliage()
     {
-        using var store = new IdentityStore();
         var doc = new TileWorldDocument { PlaneCount = 1 };
+        using var lifetime = TileVersionReads.Open(doc);
+        var store = TileNativeWorld.Of(doc);
         var key = new RegionCoord(1, 2);
         var region = doc.GetOrCreateRegion(key);
-        region.Planes[0].Heights = [13];
+        region.Planes[0].Heights = new(TileRegion.TileCount);
+        region.Planes[0].Heights![0] = 13;
         region.Objects.Add(new() { Id = 1, Rotation = 5, X = -1 });
-        string World() => store.Read(KHAOZ_TILES_IDENTITY_WORLD);
+        string World() => Identity(store.Ask(), KHAOZ_TILES_IDENTITY_WORLD);
         string Full()
         {
-            store.Publish(doc, null, TileReadScope.Full);
             Assert.Equal(TileWorldHash.OfWorld(doc), World());
             return World();
         }
         var original = Full();
-        store.Publish(doc, null, TileReadScope.Full with { Layers = 1 });
-        Assert.Equal(khaoz_tiles_admission_reason.KHAOZ_TILES_UNCOVERED_FIELD,
-            Assert.Throws<TileAdmissionException>(() => World()).Reason);
         region.Planes[0].Heights![0] = 42;
         var edited = Full();
         Assert.NotEqual(original, edited);
@@ -123,18 +121,15 @@ public sealed partial class TileFormatParityTests
         Assert.NotEqual(edited, foliage);
         Assert.True(doc.RemoveRegion(key));
         doc.UnloadedRegionHashes[key] = "ABC";
-        store.Publish(doc, null, TileReadScope.Full, new(key, 1, TileBlockAction.Clear, TileBlockAction.Replace));
         Assert.Equal(TileWorldHash.OfWorld(doc), World());
         Assert.NotEqual(foliage, World());
         doc.RestoreRegion(region);
-        store.Publish(doc, null, TileReadScope.Full, new(key, 2, TileBlockAction.Replace, TileBlockAction.Clear));
         Assert.Equal(foliage, World());
     }
 
     [NativeFact]
     public void CatalogIdentityKeepsEditedMaterialTiesOptionalSectionsAndLiteralText()
     {
-        using var store = new IdentityStore();
         var catalog = TileWorldCatalogs.LoadJson("""
             {"materials":[{"id":9,"name":"one","color":"#123456"},{"id":2,"name":"two","color":"#ffffff"}],
              "archetypes":[{"id":"oak","name":"tree","meshRef":"m"}]}
@@ -152,47 +147,15 @@ public sealed partial class TileFormatParityTests
         tree.CollisionHeight = float.NegativeInfinity;
         tree.CollisionBoxes = [new() { YawDegrees = 1.2e-7f }, null!];
         var doc = new TileWorldDocument();
+        using var lifetime = TileVersionReads.Open(doc);
         doc.UnloadedRegionHashes[new(-2, 0)] = "\ud800A";
-        store.Publish(doc, catalog, TileReadScope.Full);
-        Assert.Equal(TileWorldHash.OfWorldAndCatalogs(doc, catalog), store.Read(KHAOZ_TILES_IDENTITY_COMBINED));
+        var version = TileNativeWorld.Of(doc).Ask(catalog);
+        Assert.Equal(TileWorldHash.OfWorldAndCatalogs(doc, catalog), Identity(version, KHAOZ_TILES_IDENTITY_COMBINED));
     }
 
-    private sealed unsafe class IdentityStore : IDisposable
+    private static string Identity(TileVersion version, khaoz_tiles_identity_kind kind)
     {
-        private readonly TileStoreHandle _owner;
-        private TileCommit _commit;
-        private TileLiveImage? _image;
-
-        internal IdentityStore()
-        {
-            var desc = new khaoz_worldstore_document_desc
-            {
-                byte_size = (uint)sizeof(khaoz_worldstore_document_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            };
-            ulong token;
-            TileNativeRefusal.ThrowIfFailed(khaoz_worldstore_create_document(&desc, &token), default);
-            _owner = TileStoreHandle.AdoptDocument(token);
-        }
-
-        internal TileLiveImage Publish(TileWorldDocument doc, TileWorldCatalogs? catalog, TileReadScope scope,
-            TileJournalEntry? entry = null)
-        {
-            var image = TileLiveImage.Capture(doc, catalog, scope);
-            var batch = entry is { } named
-                ? TilePatchTests.Standalone(image, _commit, named) : TilePatchTests.Standalone(image, _commit);
-            _commit = _owner.Borrow(token => TilePatchWriter.Apply(token, image, batch, _commit.Info.generation));
-            return _image = image;
-        }
-
-        internal string Read(khaoz_tiles_identity_kind kind) => _owner.Borrow(token =>
-        {
-            khaoz_worldstore_lease_info info;
-            TileNativeRefusal.ThrowIfFailed(khaoz_worldstore_lease_current(token, &info), default);
-            using var lease = TileStoreHandle.AdoptLease(info.lease);
-            Assert.Equal(_commit.Info.generation, info.generation);
-            return lease.Borrow(held => _image!.ReadIdentity(held, _commit, kind));
-        });
-
-        public void Dispose() => _owner.Dispose();
+        using var hold = version.Hold();
+        return hold.ReadIdentity(kind);
     }
 }

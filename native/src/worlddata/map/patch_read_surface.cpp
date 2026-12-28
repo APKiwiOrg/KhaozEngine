@@ -3,6 +3,8 @@
 #include "../common/base64.hpp"
 
 #include <bit>
+#include <optional>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -154,25 +156,28 @@ patch_result decode_surface_patch(std::string_view bytes, patch_key_view expecte
                                   std::pmr::memory_resource& storage) noexcept {
     if (const auto limit = check_patch_encoded_size(bytes.size()))
         return patch_error{*limit, {}};
-    auto malformed = refusal(refusal_reason::schema_malformed).patch(expected_key);
+    const auto malformed = [&] {
+        return patch_error{refusal(refusal_reason::schema_malformed).patch(expected_key), {}};
+    };
     if (bytes.empty())
-        return patch_error{malformed, {}};
+        return malformed();
     try {
-        patch_result decoded = patch_error{malformed, {}};
+        std::optional<patch_result> decoded;
         if (json::reader::read(bytes,
                                [&](const fp::FpScope& scope, json::node root) {
-                                   decoded = read_patch(scope, root, expected_key, storage, bytes.size());
+                                   decoded.emplace(read_patch(scope, root, expected_key, storage, bytes.size()));
                                },
-                               {.strict = true, .max_depth = max_patch_json_depth}))
-            return decoded;
+                               {.strict = true, .max_depth = max_patch_json_depth}) &&
+            decoded)
+            return std::move(*decoded);
     } catch (const refusal_error& failure) {
         return patch_error{failure.detail, {}};
     } catch (const std::bad_alloc&) {
         return patch_error{refusal(refusal_reason::out_of_memory), {}};
     } catch (...) {
-        return patch_error{malformed, {}};
+        return malformed();
     }
-    return patch_error{malformed, {}};
+    return malformed();
 }
 
 } // namespace khaoz::worlddata::map

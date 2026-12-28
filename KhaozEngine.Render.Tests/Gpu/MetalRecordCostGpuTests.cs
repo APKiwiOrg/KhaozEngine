@@ -97,7 +97,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture target = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = device.Factory.CreateFramebuffer(null, target);
-            using var scene = new Scene3D(device, fb.Outputs, StreamedWorldSceneContent.Shadows());
+            using var scene = new Scene3D(device, fb.Outputs, StreamedWorldSceneContent.Shadows(),
+                renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Outline = false;
             StreamedWorldSceneContent.FrameCamera(scene);
@@ -209,7 +210,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // Producers with GPU work of their own run here, while no list is open, which is why PrepareFrame
             // sits outside the recording rather than inside it.
-            scene.PrepareFrame();
+            scene.PrepareFrame(W, H);
 
             tally.Clear();
             ulong epochBefore = list.Encoders.Epoch;

@@ -40,7 +40,7 @@ public sealed class TileWorldSceneDissolveTests
         using IGpuTexture targetTexture = factory.CreateTexture(GpuTextureDescription.Texture2D(
             32, 24, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
         MeshHandle handle = scene.LoadMesh(MeshPrimitives.Box());

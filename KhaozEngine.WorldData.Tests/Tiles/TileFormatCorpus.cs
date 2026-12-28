@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
@@ -70,7 +71,7 @@ internal static class TileFormatCorpus
         string dirtyControl = original.Seed(Path.Combine(output, "dirty-control"));
         string dirtyCopy = original.Seed(Path.Combine(output, "dirty-copy"));
         var initialCopy = TileWorldSource.Open(dirtyCopy, options);
-        using var initialMirror = initialCopy.Document.StartNativeMirror();
+        using var initialLifetime = TileVersionReads.Open(initialCopy.Document);
         var unloaded = CompareIdentities(reader, control, initialCopy, catalogs, initialCatalog);
         var partial = TileWorldSource.Open(dirtyControl, options);
         if (manifest.Regions.Count > 0)
@@ -96,7 +97,7 @@ internal static class TileFormatCorpus
         Assert.Equal(expectedCatalog.Encode(), RelativeRows(selected, Path.Combine(copyRoot, "external")).Encode());
 
         var bodies = CompareBodies(manifest, original, full, control, restored);
-        using var fullMirror = restored.Document.StartNativeMirror();
+        using var fullLifetime = TileVersionReads.Open(restored.Document);
         var allResident = CompareIdentities(full, control, restored, catalogs, catalog);
         var identity = allResident.Managed;
         var validation = Findings(control.Document, catalogs);
@@ -110,7 +111,7 @@ internal static class TileFormatCorpus
         Assert.Equal(identity, Identity(TileWorldFile.Load(destination), catalogs));
         Assert.Equal(identity, Identity(TileWorldFile.Load(forced), catalog));
 
-        using var partialMirror = partialCopy.Document.StartNativeMirror();
+        using var partialLifetime = TileVersionReads.Open(partialCopy.Document);
         var firstResident = CompareIdentities(reader, partial, partialCopy, catalogs, selected);
         TileWorldFile.Save(partial.Document, dirtyControl);
         TileWorldFile.Save(partialCopy.Document, dirtyCopy);
@@ -222,21 +223,25 @@ internal static class TileFormatCorpus
     {
         var control = expected.Document;
         var doc = subject.Document;
-        Assert.Null(control.TileTracking);
+        Assert.Null(control.Native);
         var identity = Identity(control, catalogs);
-        using var read = TileNativeMirror.Read(doc, selected, TileReadScope.Full);
-        Assert.Equal(TileLiveIssue.None, read.Reason);
-        Assert.Equal(expected.CopyIndex().Known.ToArray(), subject.CopyIndex().Known.ToArray());
-        Assert.Equal(control.UnloadedRegionHashes, doc.UnloadedRegionHashes);
+        using var read = TileVersionReads.Read(doc, selected);
+        Assert.Equal(expected.KnownRegions.ToArray(), subject.KnownRegions.ToArray());
+        Assert.Equal(new Dictionary<RegionCoord, string>(control.UnloadedRegionHashes),
+            new Dictionary<RegionCoord, string>(doc.UnloadedRegionHashes));
         Assert.Equal(control.Regions.Keys, doc.Regions.Keys);
-        var header = TileManifestRows.Stage(doc, TileReadScope.Full);
-        Assert.Equal(header.Encode(), TileManifestRows.Stage(read.CopyManifestForTests(), "").Encode());
-        // Loading before reconstruction leaves different free slots in the two unloaded-hash dictionaries.
-        var managed = TileManifestRows.Stage(control, TileReadScope.Full);
+        var header = TileVersionReads.StageManifest(doc);
+        var (copied, loaded) = TileNativeWorldReadback.Manifest(in read);
+        Assert.Equal(doc.Regions.Keys, copied.Regions.Where((_, i) => loaded[i] == 1).Select(r => new RegionCoord(r.Rx, r.Rz)));
+        copied.Regions = [.. copied.Regions.Where((_, i) => loaded[i] == 0)];
+        // The controls can discover the same source hashes in different orders.
+        var managed = TileVersionReads.StageManifest(control);
         static void SortHashes(TileWorldManifest m) =>
             m.Regions = m.Regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToList();
         SortHashes(header.Manifest);
+        SortHashes(copied);
         SortHashes(managed.Manifest);
+        Assert.Equal(header.Encode(), TileManifestRows.Stage(copied, "").Encode());
         Assert.Equal(managed.Encode(), header.Encode());
         foreach (var key in control.UnloadedRegionHashes.Keys)
             Assert.Equal((uint)KHAOZ_TILES_UNLOADED, read.Admit(KHAOZ_TILES_MEMBERSHIP, key).membership);

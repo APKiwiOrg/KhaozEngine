@@ -14,7 +14,36 @@
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ANativeSceneInAWindowMatchesTheManagedOne",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameWithoutASystemWindowDrawsNativeLikeManaged",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameInAVisibleWindowDrawsNativeLikeManaged",
-    "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow"
+    "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersFollowTheFramesAndTheDeferredWrites",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.DeviceLossIsQuietAndSaysWhyOnce",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WindowedDeviceLossIsQuietAndLetsTheWindowClose",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateCopiesThePresentedFrame",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRetainsAnUnpresentedCaptureThroughClose",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceConsumesAnArmSetDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceRejectsAMalformedArmBeforePresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent"
+  ],
+  "window_capture": [
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceConsumesAnArmSetDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent"
   ],
   "candidate_prefixes": [
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
@@ -70,6 +99,7 @@
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
     "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
+    "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.",
     "KhaozEngine.Tests.TileEdit.RenderServiceTests."
   ],
   "control_only_cases": {
@@ -699,11 +729,19 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -732,6 +770,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
     ]
   ],
   "control_required": {
@@ -805,6 +847,12 @@
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
   ],
+  "timestamp_cases": {
+    "KhaozEngine.Render.Tests": [
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+    ]
+  },
   "device_free_cases": {
     "KhaozEngine.Render.Tests": [
       "KhaozEngine.Tests.Gpu.CoverageGpuArithmeticTests.Inventory_words_and_precise_lowering_are_pinned",
@@ -936,6 +984,48 @@
       "(programId: \"coverage.point\", expectedVariant: \"point\")",
       "(programId: \"coverage.point-dissolve\", expectedVariant: \"point-dissolve\")"
     ],
+    "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription": [
+      "(changed: VertexCode)",
+      "(changed: FragmentCode)",
+      "(changed: PreciseVertex)",
+      "(changed: LayoutName)",
+      "(changed: LayoutKind)",
+      "(changed: LayoutStages)",
+      "(changed: LayoutDynamic)",
+      "(changed: SecondLayoutElement)",
+      "(changed: SecondLayoutSet)",
+      "(changed: Topology)",
+      "(changed: Cull)",
+      "(changed: Fill)",
+      "(changed: FrontFace)",
+      "(changed: DepthClip)",
+      "(changed: Scissor)",
+      "(changed: DepthTest)",
+      "(changed: DepthWrite)",
+      "(changed: DepthComparison)",
+      "(changed: BlendEnabled)",
+      "(changed: BlendSourceColor)",
+      "(changed: BlendDestinationColor)",
+      "(changed: BlendColorFunction)",
+      "(changed: BlendSourceAlpha)",
+      "(changed: BlendDestinationAlpha)",
+      "(changed: BlendAlphaFunction)",
+      "(changed: SecondBlend)",
+      "(changed: BlendConstantRed)",
+      "(changed: BlendConstantGreen)",
+      "(changed: BlendConstantBlue)",
+      "(changed: BlendConstantAlpha)",
+      "(changed: VertexStride)",
+      "(changed: VertexStep)",
+      "(changed: VertexStepRate)",
+      "(changed: VertexFormat)",
+      "(changed: SecondVertexElement)",
+      "(changed: SecondVertexStream)",
+      "(changed: ColorFormat)",
+      "(changed: SecondColorFormat)",
+      "(changed: DepthFormat)",
+      "(changed: SampleCount)"
+    ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity": [
       "(oversized: False)",
       "(oversized: True)"
@@ -991,6 +1081,10 @@
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission": [
       "(compute: False)",
       "(compute: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library": [
+      "(renderer: Managed)",
+      "(renderer: Native)"
     ],
     "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue": [
       "(input: null, expected: null)",

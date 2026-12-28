@@ -161,7 +161,8 @@ TEST_CASE_FIXTURE(number_fixture, "managed number edge rows" * doctest::test_sui
     CHECK(cases >= 100);
 }
 
-TEST_CASE("integer division agrees with the bitwise reference at word boundaries" * doctest::test_suite("map_numbers")) {
+TEST_CASE("integer division agrees with the bitwise reference at word boundaries" *
+          doctest::test_suite("map_numbers")) {
     struct division_case {
         const char* name;
         uint128 dividend;
@@ -178,9 +179,10 @@ TEST_CASE("integer division agrees with the bitwise reference at word boundaries
         division_case{"divisor just above the word boundary", {max, max}, {1, 1}},
         division_case{"wide quotient estimate needs correction", {2, 1}, {1, 1}},
         division_case{"largest low word and high word below divisor", {max - 1, max}, {0, max}},
-        division_case{"word estimate needs one correction", {0x86297a48ee784eb8U, 0x49553dd67de86adeU},
-                      {0, 0xa701cf6cdb748b9eU}},
-        division_case{"word estimate needs two corrections", {0x064e78e24dc46d8bU, 0x270e0b44d856d615U},
+        division_case{
+            "word estimate needs one correction", {0x86297a48ee784eb8U, 0x49553dd67de86adeU}, {0, 0xa701cf6cdb748b9eU}},
+        division_case{"word estimate needs two corrections",
+                      {0x064e78e24dc46d8bU, 0x270e0b44d856d615U},
                       {0, 0xb292116bc740d68eU}},
     };
     for (const auto& item : cases) {

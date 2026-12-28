@@ -7,7 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <new>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -73,31 +76,90 @@ using refusal_versions = std::array<std::int32_t, 1>;
 struct refusal {
     explicit refusal(refusal_reason code) noexcept : reason(code) {}
 
-    [[nodiscard]] bool has(refusal_field field) const noexcept { return (presence_ & bit(field)) != 0; }
+    refusal(const refusal& other) noexcept : reason(other.reason) {
+        auto* tail = &fields_;
+        for (auto* entry = other.fields_.get(); entry != nullptr; entry = entry->next.get()) {
+            tail->reset(entry->copy());
+            if (!*tail) {
+                reason = refusal_reason::out_of_memory;
+                fields_.reset();
+                return;
+            }
+            tail = &(*tail)->next;
+        }
+    }
+
+    refusal& operator=(const refusal& other) noexcept {
+        if (this != &other)
+            *this = refusal(other);
+        return *this;
+    }
+
+    refusal(refusal&&) noexcept = default;
+    refusal& operator=(refusal&&) noexcept = default;
+
+    [[nodiscard]] bool has(refusal_field field) const noexcept { return find(field) != nullptr; }
 
 #define KHAOZ_MAP_FIELD(type, name)                                                                                    \
-    [[nodiscard]] const type& name() const noexcept { return name##_; }                                                \
-    refusal& name(type value) noexcept {                                                                               \
-        name##_ = value;                                                                                               \
-        presence_ |= bit(refusal_field::name);                                                                         \
-        return *this;                                                                                                  \
-    }
+    [[nodiscard]] const type& name() const noexcept { return get<type>(refusal_field::name); }                         \
+    refusal& name(type value) noexcept { return set(refusal_field::name, value); }
 #include "refusal_fields.inc"
 #undef KHAOZ_MAP_FIELD
 
     refusal_reason reason;
 
   private:
-    static_assert(static_cast<unsigned>(refusal_field::count) <= 64);
+    struct field_entry {
+        explicit field_entry(refusal_field id) noexcept : field(id) {}
+        virtual ~field_entry() = default;
+        [[nodiscard]] virtual field_entry* copy() const noexcept = 0;
 
-    static constexpr std::uint64_t bit(refusal_field field) noexcept {
-        return field < refusal_field::count ? std::uint64_t{1} << static_cast<unsigned>(field) : 0;
+        refusal_field field;
+        std::unique_ptr<field_entry> next;
+    };
+
+    template <typename T> struct typed_entry final : field_entry {
+        typed_entry(refusal_field field_id, const T& initial) noexcept : field_entry(field_id), value(initial) {}
+
+        [[nodiscard]] field_entry* copy() const noexcept override {
+            return new (std::nothrow) typed_entry(this->field, value);
+        }
+
+        T value;
+    };
+
+    [[nodiscard]] field_entry* find(refusal_field field) const noexcept {
+        for (auto* entry = fields_.get(); entry != nullptr; entry = entry->next.get()) {
+            if (entry->field == field)
+                return entry;
+        }
+        return nullptr;
     }
 
-    std::uint64_t presence_ = 0;
-#define KHAOZ_MAP_FIELD(type, name) type name##_{};
-#include "refusal_fields.inc"
-#undef KHAOZ_MAP_FIELD
+    template <typename T> [[nodiscard]] const T& get(refusal_field field) const noexcept {
+        static constexpr T absent{};
+        const auto* entry = static_cast<const typed_entry<T>*>(find(field));
+        return entry ? entry->value : absent;
+    }
+
+    template <typename T> refusal& set(refusal_field field, const T& value) noexcept {
+        if (reason == refusal_reason::out_of_memory)
+            return *this;
+        if (auto* entry = static_cast<typed_entry<T>*>(find(field))) {
+            entry->value = value;
+            return *this;
+        }
+        auto added = std::unique_ptr<field_entry>(new (std::nothrow) typed_entry<T>(field, value));
+        if (!added) {
+            reason = refusal_reason::out_of_memory;
+            return *this;
+        }
+        added->next = std::move(fields_);
+        fields_ = std::move(added);
+        return *this;
+    }
+
+    std::unique_ptr<field_entry> fields_;
 };
 
 /// The resolution status of an input that is invalid.

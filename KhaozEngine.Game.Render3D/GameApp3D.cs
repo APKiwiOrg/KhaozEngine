@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
@@ -23,6 +24,7 @@ namespace KhaozEngine.Game
         // parameter so the Begin -> queue -> prepare order is a named, headless-testable unit instead of three
         // statements nobody can assert on without a window.
         readonly Action<Scene3D> _drawWorld;
+        readonly Action<Frame> _render;
 
         /// <summary>Stand up the app and its 3D surface. A 3D game passes <paramref name="initialShadows"/> to size the
         /// shadow atlas at construction (resolution / cascade count / step-blend provisioning are construction-time
@@ -47,11 +49,14 @@ namespace KhaozEngine.Game
                 }
                 throw;
             }
+            CrashReport.Note("renderer", Scene.SelectedRenderer.ToString());
             _drawWorld = OnDraw3D;
+            _render = _surface3D.Render;
         }
 
         static GameAppOptions ValidateRendererOption(in GameAppOptions options)
         {
+            CrashReport.Note("renderer", null);
             if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
                 throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
                     "Choose the managed or native renderer.");
@@ -63,6 +68,10 @@ namespace KhaozEngine.Game
         /// <summary>The 3D scene (<see cref="Surface3D"/>.Scene).</summary>
         protected Scene3D Scene => _surface3D.Scene;
 
+        /// <summary>Create a preview on the window's device that uses this app's scene renderer.</summary>
+        protected Render3DPreview CreatePreview(int width, int height, ShadowSettings? shadows = null)
+            => new(Window, width, height, shadows, Scene.SelectedRenderer);
+
         /// <summary>Submit 3D instances. The scene has joined the window frame's submission when this runs. Runs in
         /// the frame's PRE-RECORD phase (after <c>OnUpdate</c>, before the frame's command list opens), so it sees this
         /// frame's simulation state and may still open a command list of its own.</summary>
@@ -71,8 +80,9 @@ namespace KhaozEngine.Game
         /// <summary>A 3D app feeds the HUD a per-pass CPU-encode timing section.</summary>
         protected override bool SupportsPassTimings => true;
 
-        /// <summary>The whole-frame draw stats: the base 2D batch total plus this scene's <see cref="Scene3D.LastFrameStats"/>.</summary>
-        protected override RenderFrameStats CollectFrameStats() => base.CollectFrameStats() + _surface3D.Scene.LastFrameStats;
+        /// <summary>The whole-frame draw stats: the base 2D batch total plus what this frame's 3D draw counted.</summary>
+        protected override RenderFrameStats CollectFrameStats() =>
+            base.CollectFrameStats() + DrawnStats(_surface3D.Scene, FrameWidth, FrameHeight);
 
         /// <summary>The <see cref="Scene3D.EnableTiming"/> decision <see cref="OnPrepareWorld"/> drives from the
         /// built-in overlay: <c>hud.Visible</c> when the overlay exists, or null ("leave the flag alone") when it
@@ -103,10 +113,10 @@ namespace KhaozEngine.Game
         /// The frame's scene contract in one place: <see cref="Scene3D.BeginFrame"/> with the window submission,
         /// then the queue fill, then
         /// <see cref="Scene3D.PrepareFrame(int, int)"/> for a positive viewport, or the legacy
-        /// <see cref="Scene3D.PrepareFrame()"/> when none is given. It runs where no command list is open, so a
-        /// producer that must submit and drain a list of its own (the FFT ocean's priming pass) does it here rather
-        /// than nested inside the frame's recording, which is a device fault on Direct3D11 in immediate-context mode
-        /// (#423).
+        /// <see cref="Scene3D.PrepareFrame()"/> when none is given and no bound water is queued. It runs where no
+        /// command list is open, so a producer that must submit and drain a list of its own (the FFT ocean's priming
+        /// pass) does it here rather than nested inside the frame's recording, which is a device fault on Direct3D11
+        /// in immediate-context mode (#423).
         /// <para>
         /// Static and scene-parameterized so the ORDER is assertable headless, the way
         /// <see cref="DesiredEnableTiming"/> makes the timing decision assertable: the loop around it still needs a
@@ -119,23 +129,33 @@ namespace KhaozEngine.Game
             if (submission is null) scene.Begin();
             else scene.BeginFrame(submission);
             drawWorld(scene);
-            if (viewportWidth > 0 && viewportHeight > 0) scene.PrepareFrame(viewportWidth, viewportHeight);
-            else scene.PrepareFrame();
+            if (HasSize(viewportWidth, viewportHeight)) scene.PrepareFrame(viewportWidth, viewportHeight);
+            else if (!scene.HasBoundWater()) scene.PrepareFrame();   // bound water refuses the call without a size
         }
+
+        static bool HasSize(int width, int height) => width > 0 && height > 0;
+
+        /// <summary>The scene's draw totals, none for a frame without a size, which drew no 3D.</summary>
+        internal static RenderFrameStats DrawnStats(Scene3D scene, int width, int height) =>
+            HasSize(width, height) ? scene.LastFrameStats : default;
 
         /// <summary>Records the 3D pass each frame before the 2D batch, into the frame's command list. The scene was
         /// begun, queued and prepared in <see cref="OnPrepareWorld"/>, so <see cref="Render3DSurface.Render"/>'s own
         /// <see cref="Scene3D.PrepareFrame()"/> call finds the frame already prepared and no-ops. Couples the scene's
         /// per-pass timing to the HUD: the resulting per-pass milliseconds are fed into the HUD's rolling meter after
         /// the render (the flag itself was set in the prepare phase).</summary>
-        protected override void OnRenderWorld(Frame frame)
-        {
-            DiagnosticsHud? hud = Diagnostics;
-            _surface3D.Render(frame);
+        protected override void OnRenderWorld(Frame frame) =>
+            RecordScene(_surface3D.Scene, _render, frame, Diagnostics?.PassTimings);
 
-            if (_surface3D.Scene.EnableTiming && hud?.PassTimings is { } pt)
+        /// <summary>Draw the prepared scene and feed the HUD its pass times, neither for a frame without a size.</summary>
+        internal static void RecordScene(Scene3D scene, Action<Frame> render, Frame frame, PassTimings? timings)
+        {
+            if (!HasSize(frame.Width, frame.Height)) return;
+            render(frame);
+
+            if (scene.EnableTiming && timings is { } pt)
             {
-                Scene3DPassTimingsMs t = _surface3D.Scene.PassTimingsMs;
+                Scene3DPassTimingsMs t = scene.PassTimingsMs;
                 pt.Sample("shadow", t.ShadowDepthMs);
                 pt.Sample("model", t.ModelMs);
                 pt.Sample("transparents", t.TransparentsMs);

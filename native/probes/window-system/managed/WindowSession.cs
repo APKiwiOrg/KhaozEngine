@@ -16,7 +16,8 @@ sealed class WindowSession(string provider, string kind, WindowRecord record)
     VulkanValidationPump? _pump;
     bool _layer;
 
-    internal SmokeClose Run(Func<AppWindow> open, Func<AppWindow, IGpuFence?> exercise, Func<string> operation)
+    internal SmokeClose Run(Func<AppWindow> open, Func<AppWindow, IGpuFence?> exercise, Func<string> operation,
+        Action<AppWindow>? release = null)
     {
         var observed = new ConcurrentBag<VulkanValidationPump>();
         VulkanValidationPump.TestPumps = observed;
@@ -33,7 +34,7 @@ sealed class WindowSession(string provider, string kind, WindowRecord record)
                 // SmokeRun disposes the window next, so nothing may follow this read.
                 finished = work.Signaled;
                 started = Stopwatch.GetTimestamp();
-            }, operation, () => _pump?.TestClosed == true);
+            }, operation, () => _pump?.TestClosed == true, release);
             if (finished is { } early)
                 record.ClosingWork = new(early, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             record.Closed = close.Closed;

@@ -11,9 +11,9 @@ import sys
 
 from packed_gpu_assets import CellRefusal, check_hash, read_json, require, sha256
 from packed_gpu_showcase_build import APP, build
-from packed_gpu_showcase_receipt import check_receipt
+from packed_gpu_showcase_receipt import check_receipt, evidence_file, launches
 import packed_gpu_window
-from packed_gpu_window import PROFILES, WINDOW_HOSTS, host_suffix
+from packed_gpu_window import PROFILES, WINDOW_HOSTS
 from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, process_env
 
@@ -25,8 +25,8 @@ def record(error):
     return error.record() if isinstance(error, CellRefusal) else {"reason": "SHOWCASE_INPUT", "detail": str(error)}
 
 
-def evidence_file(evidence, stem, host, extension="json"):
-    return evidence / f"{stem}{host_suffix(host)}.{extension}"
+def run_name(host, renderer):
+    return host if renderer is None else f"{host}-{renderer}"
 
 
 def player_arguments(handoff, profile, window_host):
@@ -35,8 +35,8 @@ def player_arguments(handoff, profile, window_host):
             "--manifest-sha256", handoff["manifestSha256"], "--player-sha256", handoff["playerSha256"]]
 
 
-def run_host(work, feed, manifest_hash, host):
-    evidence, publish, run = work / "evidence", work / "player", work / f"run-{host}"
+def run_host(work, feed, manifest_hash, host, renderer=None):
+    evidence, publish, run = work / "evidence", work / "player", work / f"run-{run_name(host, renderer)}"
     check_hash(feed / "manifest.json", manifest_hash, "FEED_MANIFEST_HASH")
     handoff = read_json(evidence / "handoff.json")
     check_hash(publish / "player.json", handoff["playerSha256"], "PLAYER_MANIFEST")
@@ -47,40 +47,45 @@ def run_host(work, feed, manifest_hash, host):
     env = {**process_env(SYSTEM_ENV), "PATH": str(Path(os.environ["SYSTEMROOT"]) / "System32"),
            "HOME": home, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "TEMP": temporary,
            "TMP": temporary, "KE_SHOWCASE_ROOM": "3D"}
+    if renderer is not None:
+        env["KE_RENDERER"] = renderer
     requested = None if host == packed_gpu_window.STOCK_HOST else host
     session, images = window_launch_env(PROFILES["win32-lavapipe"], env, os.environ, requested)
     command = [run / f"{APP}.exe", *player_arguments(handoff, "hosted-lavapipe", requested or "stock")]
-    with evidence_file(evidence, "window", host, "log").open("w", encoding="utf-8") as log:
+    with evidence_file(evidence, "window", host, "log", renderer).open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=work / "player-cwd", env=env,
                                 stdout=log, stderr=subprocess.STDOUT, timeout=300)
     receipt = run / "checks" / session["launch"] / "showcase.json"
     if receipt.is_file():
-        shutil.copyfile(receipt, evidence_file(evidence, "showcase", host))
+        shutil.copyfile(receipt, evidence_file(evidence, "showcase", host, renderer=renderer))
     require(result.returncode == 0 and receipt.is_file(), "PLAYER_EXIT", code=result.returncode)
     report = check_receipt(receipt, publish, handoff["playerSha256"], requested=requested, hosted=True, images=images,
-                           launch=session["launch"])
-    evidence_file(evidence, "hosted", host).write_text(json.dumps({"launch": session["launch"], "images": images,
-        "receiptSha256": sha256(receipt), "capture": report["captures"][0]["image"]["sha256"]}), encoding="utf-8")
-    print(f"Hosted lavapipe verified on the {host} window host. Windows hardware verdict pending.")
+                           launch=session["launch"], renderer=renderer)
+    evidence_file(evidence, "hosted", host, renderer=renderer).write_text(json.dumps({"launch": session["launch"],
+        "images": images, "receiptSha256": sha256(receipt), "capture": report["captures"][0]["image"]["sha256"]}),
+        encoding="utf-8")
+    print(f"Hosted lavapipe verified on the {host} window host, {report['renderers'][0]} renderer. "
+          "Windows hardware verdict pending.")
 
 
-def checked(evidence, host):
-    """Whether the host left a receipt that passed. Its witness is written after the check."""
-    receipt, witness = (evidence_file(evidence, stem, host) for stem in ("showcase", "hosted"))
-    log = evidence_file(evidence, "window", host, "log")
+def checked(evidence, host, renderer):
+    """Whether the run left a receipt that passed. Its witness is written after the check."""
+    receipt, witness = (evidence_file(evidence, stem, host, renderer=renderer) for stem in ("showcase", "hosted"))
+    log = evidence_file(evidence, "window", host, "log", renderer)
     return (all(path.is_file() for path in (receipt, witness, log)) and read_json(witness)["receiptSha256"] == sha256(receipt)
             and read_json(receipt)["windowHost"] == host)
 
 
 def hosted(work, feed, manifest_hash):
     refused = set()
-    for host in WINDOW_HOSTS:
+    for host, renderer in launches():
         try:
-            run_host(work, feed, manifest_hash, host)
+            run_host(work, feed, manifest_hash, host, renderer)
         except REFUSALS as error:
-            refused.add(host)
-            print(json.dumps(dict(record(error), host=host)), file=sys.stderr)
-    unchecked = [host for host in WINDOW_HOSTS if host in refused or not checked(work / "evidence", host)]
+            refused.add(run_name(host, renderer))
+            print(json.dumps(dict(record(error), host=host, renderer=renderer)), file=sys.stderr)
+    unchecked = [run_name(host, renderer) for host, renderer in launches()
+                 if run_name(host, renderer) in refused or not checked(work / "evidence", host, renderer)]
     require(not unchecked, "HOSTED_RECEIPTS", hosts=unchecked)
 
 

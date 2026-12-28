@@ -55,6 +55,18 @@ public sealed class GoldenBakeRendererScopeTests : IDisposable
         BakeAndAssertWritten("scene3d", rgba);
     }
 
+    [GpuFact]
+    public void ACaptureWithNoRendererNamedCannotBakeOnANativeDevice()
+    {
+        Environment.SetEnvironmentVariable("KE_RENDERER", null);
+        using var gpu = GpuDeviceContext.CreateHeadless();
+
+        Exception? failure = Record.Exception(() => Render3DSnapshot.Capture(1, 1, _ => { }, _ => { }));
+
+        Assert.Equal(gpu.GpuDevice is INativeGpuToken,
+            failure is NativeRendererException { Reason: NativeRendererRefusal.GoldenBakeRequiresManaged });
+    }
+
     void BakeAndAssertWritten(string name, byte[] rgba)
     {
         GoldenCompare.AssertOrUpdate(name, rgba, Width, Height,

@@ -64,11 +64,12 @@ public sealed partial class NativeSceneRendererTests
         Assert.NotEqual(0ul, scene.NativeTextureToken(scene.LoadTexture(png)));
 
         var atlas = scene.LoadTexture(pixels, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
-        Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(scene.LoadMesh(box, atlas)).Gap);
+        Assert.NotEqual(0ul, scene.NativeTextureToken(atlas));
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, atlas)).Token);
         var surface = scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, normal: albedo));
         Assert.NotEqual(0ul, scene.NativeResource(surface).Token);
-        Assert.Equal(NativeResourceGap.Texture,
-            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Gap);
+        Assert.NotEqual(0ul,
+            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Token);
         var maps = new GltfMaterialMaps(new DecodedImage(pixels, 1, 1), null, null);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, maps)).Token);
         var prop = scene.LoadProp([new(box, maps), new(MeshPrimitives.Tile(), default)]);
@@ -99,7 +100,7 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Quality.MaterialAnisotropy = 1;
         scene.Begin();
         Assert.Equal(meshToken, scene.NativeResource(textured).Token);
-        AssertRefusedUnloadKeepsKeys(scene, renderer, device.Backend, textured, meshToken, box);
+        AssertRefusedUnloadKeepsKeys(scene, renderer, device.Backend, textured, meshToken, albedo, textureToken, box);
 
         using (var submission = new GpuFrameSubmission(device))
         {
@@ -153,18 +154,26 @@ public sealed partial class NativeSceneRendererTests
     }
 
     static void AssertRefusedUnloadKeepsKeys(Scene3D scene, ulong renderer, GpuBackendKind backend,
-        MeshHandle mesh, ulong meshToken, GltfMesh box)
+        MeshHandle mesh, ulong meshToken, Scene3D.TextureHandle texture, ulong textureToken, GltfMesh box)
     {
-        Exception? failure = null;
-        var thread = new Thread(() => failure = Record.Exception(() => scene.UnloadSharedMesh("asset-test")));
-        thread.Start();
-        thread.Join();
-
-        var refusal = Assert.IsType<NativeRendererException>(failure);
-        Assert.Equal(NativeRendererRefusal.WrongThread, refusal.Reason);
-        Assert.Equal(renderer, refusal.RendererToken);
+        AssertRefusal(() => scene.UnloadSharedMesh("asset-test"));
+        AssertRefusal(() => scene.UnloadSharedTexture("asset-test"));
         Assert.Equal(meshToken, scene.NativeResource(mesh).Token);
         Assert.Equal(mesh, scene.GetOrLoadMesh("asset-test", () => throw new InvalidOperationException()));
+        Assert.Equal(textureToken, scene.NativeTextureToken(texture));
+        Assert.Equal(texture, scene.GetOrLoadTexture("asset-test", () => throw new InvalidOperationException()));
+
+        void AssertRefusal(Func<bool> unload)
+        {
+            Exception? failure = null;
+            var thread = new Thread(() => failure = Record.Exception(() => { unload(); }));
+            thread.Start();
+            thread.Join();
+
+            var refusal = Assert.IsType<NativeRendererException>(failure);
+            Assert.Equal(NativeRendererRefusal.WrongThread, refusal.Reason);
+            Assert.Equal(renderer, refusal.RendererToken);
+        }
 
         var duplicate = Assert.Throws<NativeRendererException>(() => CreatePacketKeyProbe(renderer, backend, mesh, box));
         Assert.Equal(NativeRendererRefusal.AssetDuplicateCallerKey, duplicate.Reason);

@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/interior_volumes.hpp"
 
 #include "abi/abi_guard.hpp"
@@ -240,15 +241,18 @@ void replay_interiors(const tile_command& step, row_sink& sink) {
     const bool collects = operation == collect_interiors;
     REQUIRE(inventory_member(step.entry, "operation").string() == (collects ? "collect-interiors" : "fill-interior"));
 
-    test::product_document document;
-    held_worlds worlds(input.count(16));
-    for (auto& world : worlds) {
-        const auto published = document.publish(collects ? read_interior_world(input) : read_ground_world(input));
-        world = {published.snapshot, published.context.expected_lineage};
-    }
-    manifest_frame rows;
-    (collects ? answer_windows : answer_seeds)(step, worlds, input, rows);
-    sink.append(step, rows.encode(step.input.step));
+    replay_handover_versions(
+        step, input, 16, collects ? read_interior_world : read_ground_world,
+        [&](const replay_versions& versions, row_reader data) {
+            held_worlds worlds;
+            worlds.reserve(versions.size());
+            for (const auto& snapshot : versions)
+                worlds.push_back({snapshot, admission_of(*snapshot)->lineage});
+            manifest_frame rows;
+            (collects ? answer_windows : answer_seeds)(step, worlds, data, rows);
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -272,7 +276,7 @@ constexpr std::int32_t last_region = 33554431, first_region = -33554432;
 constexpr std::size_t region_tiles = 4096;
 
 /// Marks tiles as indoors, by their place in the region.
-void put_room(region_block& body, std::size_t plane, const tile_rect& room) {
+void put_room(test::region_draft& body, std::size_t plane, const tile_rect& room) {
     test::change_layer(body.planes.at(plane).settings, [&](std::vector<std::uint8_t>& settings) {
         if (settings.empty())
             settings.resize(region_tiles);
@@ -575,7 +579,7 @@ TEST_SUITE("tiles_interiors") {
     TEST_CASE("AFailedReadLeavesNoInteriors") {
         struct fault {
             std::string_view name;
-            std::function<void(region_block&)> change;
+            std::function<void(test::region_draft&)> change;
             khaoz_tiles_outcome_field field;
         };
         const std::vector<fault> faults{
@@ -584,7 +588,6 @@ TEST_SUITE("tiles_interiors") {
             {"surplus settings", [](auto& body) { body.planes[1].settings.emplace(region_tiles + 1); },
              KHAOZ_TILES_OUTCOME_FIELD_SETTINGS},
             {"a plane less", [](auto& body) { body.planes.pop_back(); }, KHAOZ_TILES_OUTCOME_FIELD_NONE},
-            {"a null slot", [](auto& body) { body.objects.emplace_back(); }, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS},
             {"short heights under a room", [](auto& body) { body.planes[0].heights.emplace(1); },
              KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS},
             {"short heights under a roof",
@@ -602,13 +605,12 @@ TEST_SUITE("tiles_interiors") {
             put_room(body, 0, {10, 10, 2, 2});
             row.change(body);
             for (auto& object : body.objects)
-                if (object)
-                    object->x += 64;
+                object.x += 64;
             auto world = test::catalog_world({level(home, 100, {}, 2), body},
                                              {roof("slate", {1, 1}, std::string("slate"), std::nullopt)});
             test::product_document document;
             product_outcome outcome;
-            CHECK_FALSE(read_interiors(*document.publish(world).snapshot, outcome));
+            CHECK_FALSE(read_interiors(*document.publish_drafted(world).snapshot, outcome));
             CHECK(outcome.failed());
             CHECK(outcome.field == row.field);
             CHECK((outcome.region == std::optional(broken)));
@@ -670,15 +672,15 @@ TEST_SUITE("tiles_interiors") {
             {"another family", requests::asked_world(), refused::WrongFamily, {5, -5, 9}, true, [](auto& owner) {
                  requests::state_of(owner).family = family::map;
              }});
-        cases.push_back({"another lineage",
-                         changed([](auto& world) { world.all_residents = false; }),
-                         refused::WrongLineage,
-                         {5, -5, 9},
-                         true});
-        cases.push_back({"a part of the residents",
-                         changed([](auto& world) { world.all_residents = false; }),
-                         refused::IncompleteCoverage,
-                         {5, -5, 9}});
+        cases.push_back({"another lineage", changed(torn), refused::WrongLineage, {5, -5, 9}, true});
+        cases.push_back(
+            {"missing geometry",
+             requests::asked_world(),
+             refused::IncompleteCoverage,
+             {5, -5, 9},
+             false,
+             [](auto& owner) { owner.remove(tile_key(geometry_kind), khaoz::worlddata::change_cause::edit); },
+             std::nullopt});
         cases.push_back({"past the last plane", changed(torn), refused::AbsentPlane, {-1, 5, 2}});
         cases.push_back({"below the first plane", changed(torn), refused::AbsentPlane, {-1, 5, -1}});
         cases.push_back({"a short layer",
@@ -691,7 +693,7 @@ TEST_SUITE("tiles_interiors") {
         for (const auto& row : cases) {
             CAPTURE(row.name);
             test::product_document document;
-            const auto published = document.publish(row.input);
+            const auto published = document.publish_drafted(row.input);
             version_lease snapshot(published.snapshot);
             if (row.draft) {
                 std::shared_ptr<khaoz::worlddata::document> writer;

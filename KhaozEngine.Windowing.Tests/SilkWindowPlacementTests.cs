@@ -421,7 +421,7 @@ public sealed class SilkWindowPlacementTests
         return (bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y);
     }
 
-    static (int X, int Y, int Width, int Height) Centred(int monitor)
+    internal static (int X, int Y, int Width, int Height) Centred(int monitor)
     {
         var (x, y, width, height) = Covered(monitor, WindowMode.BorderlessFullscreen);
         var centre = WindowPlacement.CenterOn(new MonitorInfo(monitor, "", x, y, width, height), 640, 480);

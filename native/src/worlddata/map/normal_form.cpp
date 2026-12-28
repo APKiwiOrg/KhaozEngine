@@ -25,15 +25,18 @@ std::string readable(const raw_text& text) {
 } // namespace
 
 void form_writer::flush() {
-    if (hash_ == nullptr)
+    if (hash_ != nullptr)
+        hash_->append(std::as_bytes(std::span(output_)));
+    else if (byte_count_ != nullptr)
+        *byte_count_ += output_.size();
+    else
         return;
-    hash_->append(std::as_bytes(std::span(output_)));
     output_.clear();
 }
 
 void form_writer::begin_value() {
     constexpr std::size_t flush_at = 65536;
-    if (hash_ != nullptr && output_.size() >= flush_at)
+    if ((hash_ != nullptr || byte_count_ != nullptr) && output_.size() >= flush_at)
         flush();
     if (places_.empty() || places_.back() == place::member)
         return;
@@ -43,6 +46,12 @@ void form_writer::begin_value() {
 }
 
 void form_writer::quoted(std::string_view utf8) {
+    if (byte_count_ != nullptr) {
+        flush();
+        *byte_count_ += 2 + escaped_text_size(utf8, output_);
+        output_.clear();
+        return;
+    }
     output_.push_back('"');
     json::append_escaped(output_, utf8);
     output_.push_back('"');
@@ -103,6 +112,13 @@ void form_writer::number(double value) {
 void form_writer::mark_unwritable() {
     finite_ = false;
     null();
+}
+
+void form_writer::encoded(std::string_view bytes) {
+    if (order_ == member_order::written)
+        literal(bytes);
+    else
+        copy(json_value::document(bytes));
 }
 
 // The reader bounds the depth of a checked text, so this recursion is bounded too.

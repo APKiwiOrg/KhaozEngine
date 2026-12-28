@@ -46,6 +46,7 @@ public sealed partial class Scene3D
     {
         get
         {
+            ManagedOnly();
             var sets = new List<IGpuResourceSet>();
             CollectLiveMaterialSets(sets);
             return sets.ConvertAll(TestObservationIdentity.For).AsReadOnly();
@@ -90,7 +91,7 @@ public sealed partial class Scene3D
             if (_meshes[i] is not { MaterialSet: { } oldSet } mesh) continue;
             _meshes[i] = new Mesh(mesh.Vb, mesh.OutlineNormalVb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat,
                 in mesh.Bounds, replacementFor(oldSet), mesh.OutlineMaterialSet, mesh.SplatMaterial, mesh.AlphaCutoff,
-                mesh.TileGroundMaterial, mesh.ShadowCutoutSet, mesh.OpaqueFoliage, mesh.TileGroundProgram);
+                mesh.TileGroundMaterial, mesh.ShadowCutoutSet, mesh.OpaqueFoliage, mesh.TileGroundProgram, mesh.ExtendedMaterial);
         }
 
         for (int i = 0; i < _skinnedMeshes.Count; i++)
@@ -102,7 +103,7 @@ public sealed partial class Scene3D
                 : replacementFor(mesh.SkinnedMaterialSet);
             _skinnedMeshes[i] = new SkinnedMeshEntry(mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat,
                 materialSet, skinnedMaterialSet, mesh.OutlineMaterialSet, mesh.AlphaCutoff,
-                mesh.Source, in mesh.Bounds);
+                mesh.Source, in mesh.Bounds, extendedMaterial: mesh.ExtendedMaterial);
         }
         RebindSkinnedViewSets();
 

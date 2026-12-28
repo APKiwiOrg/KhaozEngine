@@ -11,7 +11,7 @@ from packed_gpu_gate_physical import window_pair
 from packed_gpu_gate_routes import MINIMUM, PACKED
 from packed_gpu_gate_suites import one
 from packed_gpu_receipt import STOCK_GAPS, check_success, missing_witness, wrong_provider, wrong_stock_defaults
-from packed_gpu_showcase_receipt import check_bundle, check_presentation
+from packed_gpu_showcase_receipt import check_bundle, check_presentation, evidence_file, launches
 from packed_gpu_sizes import collect as collect_sizes
 import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt
@@ -205,18 +205,26 @@ def showcase(archives, identity):
     evidence = archives.get(PACKED, "showcase-packed-win-x64-evidence")
     loader(evidence, "win32-lavapipe")
     path = one(evidence, "showcase.json")
-    hosted = read_json(path.parent / "hosted.json")
     handoff = read_json(path.parent / "handoff.json")
     digest = handoff.pop("playerSha256")
     require(handoff == read_json(player / "player.json") and handoff["commit"] == identity["source"]["commit"]
             and handoff["manifestSha256"] == identity["manifest_sha256"]
             and handoff["packageSha256"] == identity["package"]["sha256"]
             and handoff["files"][handoff["native"]] == identity["libraries"]["win-x64"]["sha256"], "PLAYER_PACKAGE")
-    report = check_bundle(path, player, digest, requested=None, hosted=True, images=hosted["images"],
-                          launch=hosted["launch"])
-    check_presentation(report, True)
-    require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
-    require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")
+    receipts = {}
+    for host, renderer in launches():
+        receipt, witness = (evidence_file(path.parent, stem, host, renderer=renderer) for stem in ("showcase", "hosted"))
+        hosted = read_json(one(path.parent, witness.name))
+        receipt = one(path.parent, receipt.name)
+        requested = None if host == packed_gpu_window.STOCK_HOST else host
+        report = check_bundle(receipt, player, digest, requested=requested, hosted=True, images=hosted["images"],
+                              launch=hosted["launch"], renderer=renderer)
+        check_presentation(report, True)
+        require(sha256(receipt) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
+        require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")
+        receipts[host, renderer] = report, hosted
+
+    report, hosted = receipts[packed_gpu_window.STOCK_HOST, None]
     started = report["startup"]["started"]
     validation = started["validation"]
     return dict(**adapter(started, report["windowsBuild"]), player_sha256=digest,

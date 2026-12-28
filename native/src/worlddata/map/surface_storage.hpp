@@ -67,4 +67,8 @@ class surface_memory_source final : public surface_file_source {
 
 [[nodiscard]] std::optional<refusal> validate_surface_digest(std::string_view digest) noexcept;
 
+/// Reads a regular tile file within its byte budget. The tile codec checks the digest after parsing.
+[[nodiscard]] surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::string_view digest,
+                                                   std::size_t max_bytes) noexcept;
+
 } // namespace khaoz::worlddata::map

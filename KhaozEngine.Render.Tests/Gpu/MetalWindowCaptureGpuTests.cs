@@ -21,48 +21,56 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalWindowCaptureGpuTests
 {
     [MetalWindowFixtureFact]
-    public Task ControlCopiesThePresentedFrame() => MetalCandidateWindowFrameGpuTests.Run("capture-control");
-
-    [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateCopiesThePresentedFrame() => MetalCandidateWindowFrameGpuTests.Run("capture-candidate");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable()
         => MetalCandidateWindowFrameGpuTests.Run("capture-stale");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateRetainsAnUnpresentedCaptureThroughClose()
         => MetalCandidateWindowFrameGpuTests.Run("capture-close");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateObservesRecycledDrawableUsageAcrossCaptureRequests()
         => MetalCandidateWindowFrameGpuTests.Run("capture-recycle");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceStartsAndStopsAfterPresent()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceConsumesAnArmSetDuringPresent()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-reentrant-arm");
 
-    [MetalWindowFixtureFact]
+    [MetalWindowTraceFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceIncludesTheSplitRecordingBegunDuringPresent()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-worker");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceAllowsOffscreenRecordingWithoutAnArm()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-unarmed");
 
-    [MetalWindowFixtureFact]
+    [MetalWindowTraceFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-admission");
 
     [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceRejectsAMalformedArmBeforePresent()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-header");
 
-    [MetalWindowFixtureFact]
+    [MetalWindowTraceFact]
+    [Trait("Category", "MetalWindowQualification")]
     public Task CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-encoded");
 
@@ -71,13 +79,6 @@ public sealed class MetalWindowCaptureGpuTests
     {
         switch (scenario)
         {
-            case "capture-control":
-                host.Layer.Retain();
-                var size = new MetalDrawableSize(MetalWindowFrameFixture.Width, MetalWindowFrameFixture.Height);
-                using (var device = MetalGpuDevice.CreateForHost(new MetalSwapchainHost(host.Layer, size),
-                    syncToVerticalBlank: false).Device)
-                    VerifyCopy(device, host);
-                break;
             case "capture-candidate":
                 using (var device = host.Open(vsync: false))
                     VerifyCopy(device, host);
@@ -154,10 +155,9 @@ public sealed class MetalWindowCaptureGpuTests
     }
 
     [SupportedOSPlatform("macos")]
-    static void VerifyCopy(IGpuDevice device, MetalWindowFrameFixture host)
+    static void VerifyCopy(CppMetalDevice device, MetalWindowFrameFixture host)
     {
         var layer = host.Layer;
-        var candidate = device as CppMetalDevice;
         var capture = Assert.IsAssignableFrom<IGpuSwapchainCapture>(device);
         var frame = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
         using var target = Staging(device);
@@ -186,18 +186,15 @@ public sealed class MetalWindowCaptureGpuTests
         Assert.True(capture.SwapchainCopyable);
         VerifyRefusals(device, capture, commands, target);
         capture.CopySwapchainColor(commands, target);
-        var recorded = candidate is null ? default : host.RecordedDrawable(candidate, commands);
-        using var hold = candidate is null ? null : host.HoldCommands(candidate, commands);
+        var recorded = host.RecordedDrawable(device, commands);
+        using var hold = host.HoldCommands(device, commands);
         commands.End();
         device.Submit(commands, fence);
         device.ResizeSwapchain(48, 36);
         device.Present();
-        if (candidate is not null)
-        {
-            Assert.Equal(recorded, host.ScheduledPresent());
-            Assert.False(fence.Signaled);
-        }
-        hold?.Dispose();
+        Assert.Equal(recorded, host.ScheduledPresent());
+        Assert.False(fence.Signaled);
+        hold.Dispose();
         device.WaitForIdle();
         Assert.True(fence.Signaled);
         Assert.Equal(48u, frame.Width);
@@ -377,9 +374,8 @@ public sealed class MetalWindowCaptureGpuTests
         using var next = device.Factory.CreateCommandList();
         using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
         using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
-        RunTraceCase((path, enabled) =>
+        RunTraceCase((path, _) =>
         {
-            if (!enabled) return;
             GpuFrameCapture.ArmNext(path);
             BeginClear(first, device.SwapchainFramebuffer!, new Color(0, 0, 1));
             first.End();
@@ -446,10 +442,8 @@ public sealed class MetalWindowCaptureGpuTests
         using var commands = device.Factory.CreateCommandList();
         using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
         using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
-        RunTraceCase((path, enabled) =>
+        RunTraceCase((path, _) =>
         {
-            if (!enabled) return;
-
             commands.Begin();
             Exception? workerFailure = null;
             nint utf8 = Marshal.StringToCoTaskMemUTF8(path);
@@ -575,9 +569,8 @@ public sealed class MetalWindowCaptureGpuTests
         using var unsubmitted = device.Factory.CreateCommandList();
         using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
         using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
-        RunTraceCase((path, enabled) =>
+        RunTraceCase((path, _) =>
         {
-            if (!enabled) return;
             BeginClear(commands, device.SwapchainFramebuffer!, new Color(0, 0, 1));
             commands.End();
             device.Submit(commands);

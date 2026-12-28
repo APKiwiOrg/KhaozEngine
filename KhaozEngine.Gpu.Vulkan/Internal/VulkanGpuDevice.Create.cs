@@ -324,7 +324,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // until whatever the next call happens to be.
                 instance.Messenger?.Pump.ThrowIfLatched("vkCreateDevice");
                 if (windowed && presentFenceExtension is null)
-                    log.Warn(VulkanPresentFenceSupport.UnavailableWarning);
+                    log.Warn(Cpp.CppGpuWindowDevice.PresentFenceWarning);
 
                 // No threading probe and no threading failure. That pair exists because a natively created
                 // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer

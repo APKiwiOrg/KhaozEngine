@@ -220,6 +220,31 @@ class member_check {
             check_properties(value, index, native);
     }
 
+    void check_tile(const json_value& root) {
+        const auto terrain = property_of(roots.document, "terrainOverrides")->child;
+        const schema_edge* sculpt = nullptr;
+        for (const auto& alternative : one_of)
+            if (alternative.node == terrain)
+                if (const auto* tiles = property_of(alternative.child, "tiles"))
+                    sculpt = tiles;
+        root.for_each_member([&](const raw_text& raw, const json_value& value) {
+            const auto name = readable_text(raw);
+            if (same_member_name(name, "$schema"))
+                return;
+            const auto length = path_.size();
+            append_property(path_, name);
+            if (same_member_name(name, "sculpt")) {
+                check(value, sculpt->child, false);
+            } else if (same_member_name(name, "placements") || same_member_name(name, "spawns") ||
+                       same_member_name(name, "playerSpawns")) {
+                check(value, property_of(roots.document, name)->child, false);
+            } else {
+                reject(refusal(reason::schema_member_unknown).field_path(std::string_view(path_)));
+            }
+            path_.resize(length);
+        });
+    }
+
   private:
     void check_properties(const json_value& value, int index, bool native) {
         if (native) {
@@ -346,5 +371,7 @@ void check_members(const json_value& root, bool manifest) {
     const int start = manifest ? roots.manifest : roots.document;
     member_check{}.check(root, start, false);
 }
+
+void check_tile_members(const json_value& root) { member_check{}.check_tile(root); }
 
 } // namespace khaoz::worlddata::map

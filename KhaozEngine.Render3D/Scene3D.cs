@@ -26,27 +26,27 @@ namespace KhaozEngine.Render3D
     {
         readonly IGpuDevice _gd;
         readonly GpuOutputDescription _targetOutput;
-        readonly ModelRenderer _model;
-        readonly PixelPostProcess _post;
-        readonly LineRenderer _lines;
-        readonly Rendering.DepthLineRenderer _depthLines;
-        readonly FillRenderer _fills;
-        readonly BillboardRenderer _billboards;
-        readonly TransitionRenderer _transitions;
-        readonly TexturedBillboardRenderer _texBillboards;
-        readonly BeamRenderer _beams;
-        readonly TrailRenderer _trails;
-        readonly Rendering.GroundDecalRenderer _decalRenderer;
-        readonly Rendering.ParticleRenderer _particleRenderer;
-        readonly Rendering.DistortionRenderer _distortionRenderer;
-        readonly Rendering.SkyRenderer _sky;
-        readonly Rendering.StarfieldRenderer _starfield;
-        readonly Rendering.WaterRenderer _water;
-        readonly Rendering.OverlayMeshRenderer _overlayMeshes;
-        readonly Rendering.SilhouetteRenderer _silhouettes;
-        readonly Rendering.TargetOutlineRenderer _targetOutlines;
-        readonly RenderResources _res;
-        // Slot-indexed GPU mesh storage parallel to _slots; a freed slot's entry is null until reused.
+        ModelRenderer _model = null!;
+        readonly PixelPostProcess _post = null!;
+        readonly LineRenderer _lines = null!;
+        readonly Rendering.DepthLineRenderer _depthLines = null!;
+        readonly FillRenderer _fills = null!;
+        readonly BillboardRenderer _billboards = null!;
+        readonly TransitionRenderer _transitions = null!;
+        readonly TexturedBillboardRenderer _texBillboards = null!;
+        readonly BeamRenderer _beams = null!;
+        readonly TrailRenderer _trails = null!;
+        readonly Rendering.GroundDecalRenderer _decalRenderer = null!;
+        readonly Rendering.ParticleRenderer _particleRenderer = null!;
+        readonly Rendering.DistortionRenderer _distortionRenderer = null!;
+        readonly Rendering.SkyRenderer _sky = null!;
+        readonly Rendering.StarfieldRenderer _starfield = null!;
+        Rendering.WaterRenderer _water = null!;
+        readonly Rendering.OverlayMeshRenderer _overlayMeshes = null!;
+        readonly Rendering.SilhouetteRenderer _silhouettes = null!;
+        Rendering.TargetOutlineRenderer _targetOutlines = null!;
+        readonly RenderResources _res = null!;
+        // Slot-indexed GPU mesh storage parallel to _slots. A freed slot's entry is null until reused.
         readonly List<Mesh?> _meshes = new();
         readonly MeshSlotMap _slots = new();
         // Bound once here (not rebuilt per call) so RenderInternal's per-frame ApplyAlphaCutoffs costs no closure
@@ -249,19 +249,12 @@ namespace KhaozEngine.Render3D
         /// contract.</summary>
         public int CulledSkinnedInstances => _culledSkinnedInstances;
 
-        /// <summary>
-        /// Per-pass CPU encode timing: off by default (no cost, existing scenes byte-stable and no
-        /// <c>Stopwatch</c> calls). Set <c>true</c> to populate <see cref="PassTimingsMs"/> each frame - a
-        /// developer/profiling toggle, not a visual quality setting (compare <see cref="FrustumCulling"/>, which is
-        /// pixel-neutral either way; this one changes nothing about rendered output in either state). See
-        /// <see cref="Scene3DPassTimingsMs"/> remarks for exactly what is and is not measured.
-        /// </summary>
+        /// <summary>Measure per-pass CPU time without changing the rendered image, off by default.</summary>
         public bool EnableTiming { get; set; }
 
         Scene3DPassTimingsMs _passTimingsMs;
 
-        /// <summary>Last-frame per-pass CPU encode milliseconds, always 0 on a native scene. On a managed one 0 until
-        /// <see cref="EnableTiming"/> is true, and the last recorded value once it is turned off again.</summary>
+        /// <summary>Per-pass CPU milliseconds of the last successful <see cref="EnableTiming"/> view, zero on a lost native device.</summary>
         public Scene3DPassTimingsMs PassTimingsMs => _passTimingsMs;
 
         // Always-on per-frame draw counters (draw calls / instances / triangles / buffer-update bytes). Plain
@@ -269,25 +262,10 @@ namespace KhaozEngine.Render3D
         // EnableTiming (which brackets Stopwatch reads), these cost a handful of adds and stay on unconditionally.
         RenderFrameStats _frameStats;
 
-        /// <summary>
-        /// Last-frame GPU draw counters for this scene: draw-call, instance, and estimated-triangle totals over the
-        /// geometry passes (rigid instanced, terrain splat, CPU-skinned, and the shadow-caster depth pass), one
-        /// draw-call increment per effect/overlay submission (decals, water, sky, billboards, beams, trails,
-        /// debug fills/lines), and the per-frame instance + skinned vertex upload bytes. Always on (no enable flag).
-        /// Reset and finalized each frame inside the render pass (like <see cref="DrawnInstances"/> /
-        /// <see cref="PassTimingsMs"/>), so read it after the scene has rendered the frame. A <see cref="Begin"/>
-        /// without a render leaves the previous frame's totals. Aggregate it with a 2D batch's <c>FrameStats</c> via
-        /// <see cref="RenderFrameStats.op_Addition"/> for a whole-frame total. Post-process fullscreen blits are not
-        /// itemized (their CPU encode time shows in <see cref="PassTimingsMs"/>'s post field instead).
-        /// </summary>
+        /// <summary>Always-on draw, instance, triangle and upload totals from the last render, counted by the renderer that drew it.</summary>
         public RenderFrameStats LastFrameStats => _frameStats;
 
-        /// <summary>Last-frame water diagnostics (ocean FFT stall cost + clipmap rebuild count). Issue #374: these
-        /// used to be internal-only counters on the water renderer, reachable by KhaozEngine's own tests but not by
-        /// a consuming game. Always populated regardless of <see cref="EnableTiming"/> (the underlying counters are
-        /// plain fields/a Stopwatch read that already run unconditionally inside the water renderer, the same
-        /// always-on shape as <see cref="LastFrameStats"/>). See <see cref="WaterFrameStats"/> for exactly what each
-        /// field means and when it goes stale.</summary>
+        /// <summary>Water diagnostics from the most recent report. Native scenes report clipmap rebuilds and zero ocean stall counters.</summary>
         public WaterFrameStats LastWaterStats => _nativeRenderer is null ? new(_water.LastOceanCost.Stalls, _water.LastOceanCost.StallMs, _water.LastClipmapRebuilds) : _nativeWaterStats;
 
         /// <summary>
@@ -323,7 +301,7 @@ namespace KhaozEngine.Render3D
         /// <summary>Test/profiling seam onto the batched ground-decal renderer (its <c>ForceFullscreenQuads</c> parity
         /// toggle). Internal - the renderer type is internal. A GPU test flips the toggle to prove the footprint
         /// bounding renders pixel-identically to full-viewport coverage.</summary>
-        internal Rendering.GroundDecalRenderer DecalRenderer => _decalRenderer;
+        internal Rendering.GroundDecalRenderer DecalRenderer => ManagedOnly()._decalRenderer;
 
         /// <summary>Host-set per-frame clock (seconds) driving beam pulse/scroll (see <see cref="DrawBeam"/> /
         /// <see cref="BeamStyle"/>). Set it once per frame in your draw callback (it runs after <see cref="Begin"/>),
@@ -423,6 +401,12 @@ namespace KhaozEngine.Render3D
         /// per-frame path. Mirrors <see cref="DebugReadSplatAlbedoMip"/>.</summary>
         internal float[] DebugReadShadowMap(out int width, out int height)
         {
+            if (_nativeRenderer is not null)
+            {
+                RefuseNestedUpload("Scene3D.DebugReadShadowMap");
+                (width, height) = (_nativeShadowLayout.Resolution * _nativeShadowLayout.CascadeCount, _nativeShadowLayout.Resolution);
+                return ReadNativeShadowMap();
+            }
             var tex = _model.ShadowMap.ShadowTexture;
             width = (int)tex.Width; height = (int)tex.Height;
             var f = _gd.Factory;
@@ -450,16 +434,6 @@ namespace KhaozEngine.Render3D
         // of range or unloaded slots return null, so the renderer falls back to its dummy textures.
         IGpuTexture? ResolveTextureByListIndex(int listIndex) =>
             listIndex >= 0 && listIndex < _textures.Count ? _textures[listIndex] : null;
-
-        /// <summary>Number of texture slots still holding a live GPU texture (loaded and not yet unloaded). For tests.</summary>
-        internal int LiveTextureCount
-        {
-            get { int n = 0; foreach (var t in _textures) if (t != null) n++; return n; }
-        }
-
-        /// <summary>Mip-level count of the GPU texture backing <paramref name="h"/> (0 if the slot is empty). For tests
-        /// (guards the mip-chain invariant that keeps distant model/prop surfaces from aliasing).</summary>
-        internal uint MipLevelsOf(TextureHandle h) => h.IsValid ? _textures[h.ListIndex]?.MipLevels ?? 0u : 0u;
 
         /// <summary>Number of mesh slots still holding a live GPU mesh (loaded and not yet unloaded). For tests
         /// (e.g. a streaming sink's teardown must return this to its pre-load baseline - no leaked chunk meshes).</summary>
@@ -771,17 +745,12 @@ namespace KhaozEngine.Render3D
                 return;
             }
 
-            // Additive billboards (sparks, muzzle flashes) are order-independent, so they expand straight to the
-            // vertex stream in submission order and skip the sort. Camera basis is constant across a frame's
-            // billboards; compute it once (on the first call) and reuse.
-            if (!_billboardBasisValid)
-            {
-                BillboardGeometry.CameraBasis(ActiveCamera.Forward, out _billboardRight, out _billboardUp);
-                _billboardBasisValid = true;
-            }
+            QueueAdditiveBillboard(worldPos, size, color);
+            if (_nativeRenderer is not null) return;
+
             Span<Vector3> pos = stackalloc Vector3[6];
             Span<Vector2> uv = stackalloc Vector2[6];
-            BillboardGeometry.Triangles(ToRender(worldPos), size, _billboardRight, _billboardUp, pos, uv);   // exception queue, see the class doc: reduced at submission, nothing reads it CPU-side
+            BillboardGeometry.Triangles(ToRender(worldPos), size, _billboardRight, _billboardUp, pos, uv);
             for (int i = 0; i < 6; i++)
                 _billboardAdditive.Add(new BillboardRenderer.BillboardVertex(pos[i], uv[i], color));
         }
@@ -943,15 +912,15 @@ namespace KhaozEngine.Render3D
 
         // Current internal render-target size (physical pixels). Exposed for tests to assert MatchViewport resizes
         // and FixedInternal stays put; not part of the public surface.
-        internal int RenderTargetWidth => _res.Width;
-        internal int RenderTargetHeight => _res.Height;
+        internal int RenderTargetWidth => ManagedOnly()._res.Width;
+        internal int RenderTargetHeight => ManagedOnly()._res.Height;
 
         // The internal chain's bloom half-res targets, for tests: none with bloom off, and none while the temporal resolve
         // runs the chain over its display targets, else exactly BloomMath.HalfResSize(RenderTargetWidth,
         // RenderTargetHeight), re-derived on a resize or RenderScale change. Not part of the public surface.
-        internal bool BloomAllocated => _res.BloomAllocated;
-        internal int BloomTargetWidth => _res.BloomWidth;
-        internal int BloomTargetHeight => _res.BloomHeight;
+        internal bool BloomAllocated => ManagedOnly()._res.BloomAllocated;
+        internal int BloomTargetWidth => ManagedOnly()._res.BloomWidth;
+        internal int BloomTargetHeight => ManagedOnly()._res.BloomHeight;
 
         /// <summary>
         /// Whether the final internal-target -> viewport blit is a genuine DOWNSCALE that should be filtered with a
@@ -1258,9 +1227,7 @@ namespace KhaozEngine.Render3D
             public MeshRun(int meshIndex, uint start, uint count) : this(new MeshHandle(meshIndex), start, count) { }
         }
 
-        /// <summary>One queued colour-only alpha billboard (world centre + half-size + RGBA tint). Stored in
-        /// submission order, then sorted back-to-front by view depth before the vertex stream is built. Additive
-        /// billboards are not stored here (they bypass the sort - see <see cref="_billboardAdditive"/>).</summary>
+        /// <summary>One queued colour-only billboard, with world centre, half-size and RGBA tint.</summary>
         internal struct BillboardItem
         {
             public Vector3 Center;

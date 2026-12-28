@@ -189,14 +189,8 @@ namespace KhaozEngine.Showcase
             // match on the resolved room title, so "3D" or "mini" is enough.
             _autoRoom = ShowcaseRoomSelection.Resolve(Rooms, Environment.GetEnvironmentVariable("KE_SHOWCASE_ROOM"));
 
-            // KE_SHOWCASE_FRAME_CAP pins the frame-cap intent for a measured run. The default Auto resolves to a
-            // SOFTWARE cap on the INCUMBENT Metal backend plus vsync (FrameCap.Resolve), and that cap slept the
-            // loop before the present ever blocked. A capture taken under it therefore reads the acquire-wait
-            // counters as near zero no matter how the backend acquires, which is a false pass rather than a
-            // reading. MM4's exit criterion is stated against the UNCAPPED capture for exactly that reason, so the
-            // run that reads it has to be able to ask for one. It still has to: gate 5 measured MetalNative's
-            // present as throttling from vsync and took it OUT of the capped arm (M-W3), so this lever is what an
-            // incumbent baseline capture needed, and what pinned the two runs to the same pacing on both backends.
+            // A fixed cap waits between two frames, so the next present can block less. A present-pacing capture is
+            // taken with "uncapped" or "auto", which adds no software cap.
             if (ParseFrameCap(System.Environment.GetEnvironmentVariable("KE_SHOWCASE_FRAME_CAP")) is { } cap)
                 FrameCap = cap;
 
@@ -247,8 +241,7 @@ namespace KhaozEngine.Showcase
 
         protected override void OnUpdate(float dt)
         {
-            // Metered from the RAW frame delta, not the dt handed in here (which is time-scaled), so a capture
-            // measures the machine. No-op unless KE_TELEMETRY_PATH armed it.
+            // The unscaled delta, so a capture measures the machine and not the time scale. The frame loop clamps it to 100 ms.
             _telemetry.Sample(Clock.RealDeltaSeconds, Clock.ElapsedRealSeconds, Window);
 
             HandleDisplayKeys();
@@ -317,7 +310,7 @@ namespace KhaozEngine.Showcase
         protected override void OnRenderWorld(Frame frame)
         {
             base.OnRenderWorld(frame);
-            if (_scenes.Active is Room3D) ShowcaseQualification.Rendered();
+            if (_scenes.Active is Room3D) ShowcaseQualification.Rendered(Scene.LastFrameRenderer?.ToString());
         }
 #endif
 

@@ -6,7 +6,7 @@ namespace khaoz::worlddata::map {
 
 std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
-    const auto capacity = membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
+    auto capacity = membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
     if (view.records.size() > byte_limit / sizeof(const topology_record*))
         return capacity;
     byte_limit -= view.records.size() * sizeof(const topology_record*);

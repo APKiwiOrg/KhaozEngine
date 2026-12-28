@@ -8,13 +8,18 @@ public readonly record struct CoverageEquipmentCommand(uint CommandId, CoverageS
 
 public sealed partial class Scene3D
 {
-    /// <summary>Stage a complete rigid material snapshot without queuing any draw. Storage is reserved at cold equip.</summary>
+    /// <summary>Stage a complete rigid material snapshot without queuing a draw. Native scenes return false with UnsupportedAdapter.</summary>
     public bool TryStageCoverageEquipment(MotionKey actorKey, ulong equipmentInstanceId,
         ReadOnlySpan<CoverageEquipmentCommand> commands, ReadOnlySpan<RigidInstanceDraw> draws,
         Span<RigidInstanceDraw> frozenDraws, out CoverageFailure failure)
     {
         RequireCoverageThread();
         uint commandId = commands.IsEmpty ? 0 : commands[0].CommandId;
+        if (_nativeRenderer is not null)
+        {
+            failure = UnsupportedCoverage(equipmentInstanceId, commandId);
+            return false;
+        }
         SkinnedHostCoverage? owner = null;
         foreach (var host in _coverageHosts) if (host.Actor == actorKey) owner = host;
         if (_disposalComplete || _coverageArena.Generation == 0 || _framePrepared || actorKey.IsNone || equipmentInstanceId == 0 || owner is null)

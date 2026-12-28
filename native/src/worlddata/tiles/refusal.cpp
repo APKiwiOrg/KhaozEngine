@@ -29,7 +29,7 @@ template <std::unsigned_integral T> void write_le(std::span<uint8_t>& bytes, T v
 
 bool valid_summary(const khaoz_tiles_refusal& summary) noexcept {
     if (summary.family == KHAOZ_TILES_FAMILY_WORLD &&
-        (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED))
+        (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED))
         return false;
     if (summary.family == KHAOZ_TILES_FAMILY_WRITE &&
         (summary.reason == 0 || summary.reason > KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING))

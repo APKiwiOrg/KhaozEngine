@@ -25,6 +25,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     bool _hasRecordedFrame, _carriesBathymetry, _carriesOcean;
 
     internal ulong? LastPacketDigest { get; private set; }
+    internal int PreparedParticles { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
 
     internal ReadOnlySpan<byte> LastPacket => _writer.Packet;
@@ -46,6 +47,11 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
+    internal void RequireLiveDevice() => _renderer.RequireLiveDevice();
+
+    internal void RequireHostObjects(IGpuCommandList commands, IGpuFramebuffer target) =>
+        _renderer.RequireHostObjects(commands, target);
+
     internal bool ConfigureShadowLayout(int resolution, int cascadeCount) =>
         _renderer.ConfigureShadowLayout(resolution, cascadeCount);
 
@@ -59,17 +65,18 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water) =>
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water, NativeDebugEffects debugEffects) =>
         _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
-            lights, in pointClusterView, effects, decals, water);
+            lights, in pointClusterView, effects, decals, water, debugEffects);
 
     /// <summary>Prepares the packet that was written last.</summary>
-    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water)
+    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water, int particleCount)
     {
         var prepared = _renderer.Prepare(_writer.Packet);
         LastPacketDigest = prepared.packet_digest;
         _carriesBathymetry = water.HasBathymetry;
         _carriesOcean = water.HasOcean;
+        PreparedParticles = particleCount;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
@@ -86,9 +93,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal NativeRendererException CreateLaterWaterRefusal() => _renderer.CreateRefusal(
         NativeRendererRefusal.LaterWaterView, "Draw one view with water in each Begin.", NativeRendererFeature.Water);
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire, bool measureTiming)
     {
-        var result = _renderer.Record(commands, target);
+        var result = _renderer.Record(commands, target, measureTiming);
         if (result.Status == 0)
         {
             _hasRecordedFrame = true;

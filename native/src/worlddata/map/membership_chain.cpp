@@ -20,7 +20,7 @@ membership_chain_demand_result membership_chain_cells(const map_effective_view& 
     const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side);
     const auto low_x = origin_x + int128{rect.min_x}, low_z = origin_z + int128{rect.min_z};
     const auto high_x = low_x + int128{rect.width}, high_z = low_z + int128{rect.depth};
-    const auto precision = membership_prepare_failure{membership_prepare_status::not_representable, {}};
+    auto precision = membership_prepare_failure{membership_prepare_status::not_representable, {}};
     if (!fits_int64(origin_x) || !fits_int64(origin_z) || !fits_int64(high_x) || !fits_int64(high_z))
         return precision;
     for (const auto& vertex : vertices) {

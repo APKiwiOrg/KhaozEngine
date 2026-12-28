@@ -109,6 +109,14 @@ class wait_control {
         return read() & commands;
     }
 
+    uint32_t begun_renderings() const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_begun_renderings"));
+        REQUIRE(read != nullptr);
+        return read();
+    }
+
     uint32_t upload_target_state() const { return observe<uint32_t>("gpu_fixture_upload_target_state"); }
 
     gpu_fixture_geometry_lifetime geometry_lifetime() const {

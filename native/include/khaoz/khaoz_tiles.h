@@ -197,6 +197,10 @@ enum khaoz_tiles_refusal_reason {
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_WIDTH_INVALID = 143,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_BREAKUP_OUTSIDE_RANGE = 144,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED = 145,
+    KHAOZ_TILES_REASON_OBJECT_ALREADY_PLACED = 146,
+    KHAOZ_TILES_REASON_MARKER_ALREADY_PLACED = 147,
+    KHAOZ_TILES_REASON_PLANE_ALREADY_PLACED = 148,
+    KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED = 149,
 };
 
 /* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
@@ -320,22 +324,10 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
 };
 
-/* A retained region is resident in the base and has not changed. Only a patch of all residents can say so. */
-enum khaoz_tiles_action {
-    KHAOZ_TILES_KEEP = 0,
-    KHAOZ_TILES_REMOVE = 1,
-    KHAOZ_TILES_UPSERT = 2,
-    KHAOZ_TILES_RETAIN = 3
-};
-/* A trusted patch brings the layers of a region in its rows, and a shared one as tokens in a table of its planes. */
-enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2, KHAOZ_TILES_SHARED_LIVE = 3 };
+/* Collision-map patches take REMOVE and UPSERT. */
+enum khaoz_tiles_action { KHAOZ_TILES_REMOVE = 1, KHAOZ_TILES_UPSERT = 2 };
 enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
-enum khaoz_tiles_membership {
-    KHAOZ_TILES_UNKNOWN = 0,
-    KHAOZ_TILES_RESIDENT = 1,
-    KHAOZ_TILES_UNLOADED = 2,
-    KHAOZ_TILES_ABSENT = 3
-};
+enum khaoz_tiles_membership { KHAOZ_TILES_RESIDENT = 1, KHAOZ_TILES_UNLOADED = 2, KHAOZ_TILES_ABSENT = 3 };
 enum khaoz_tiles_operation {
     KHAOZ_TILES_FIELDS = 1,
     KHAOZ_TILES_REGION = 2,
@@ -353,12 +345,10 @@ enum khaoz_tiles_admission_reason {
     KHAOZ_TILES_INCOMPLETE_SCOPE = 4,
     KHAOZ_TILES_UNCOVERED_FIELD = 5,
     KHAOZ_TILES_STALE_BASE = 6,
-    KHAOZ_TILES_MISSING_CANONICAL = 7,
     KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
     KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
     KHAOZ_TILES_CATALOG_ORDINAL = 10,
     KHAOZ_TILES_CATALOG_INCOMPLETE = 11,
-    KHAOZ_TILES_CANONICAL_MISMATCH = 12,
     KHAOZ_TILES_HASH_CASE_MISMATCH = 13
 };
 
@@ -369,61 +359,112 @@ typedef struct khaoz_tiles_read_context {
     uint64_t expected_binding;
 } khaoz_tiles_read_context;
 
-/* The tokens stand in the bit order of both masks: heights, underlay, overlay, overlay shape, overlay rotation and */
-/* settings. A layer that is covered and not present is unallocated. Its token is zero. */
-typedef struct khaoz_tiles_shared_plane {
-    khaoz_worldstore_token layers[6];
-    uint8_t coverage;
-    uint8_t presence;
-    uint8_t reserved[6];
-} khaoz_tiles_shared_plane;
+/* What a block holds. The values of a layer, or the rows of one list of a region with their texts. */
+enum khaoz_tiles_block_kind {
+    KHAOZ_TILES_BLOCK_BYTES = 1,
+    KHAOZ_TILES_BLOCK_SHORTS = 2,
+    KHAOZ_TILES_BLOCK_OBJECTS = 3,
+    KHAOZ_TILES_BLOCK_MARKERS = 4
+};
 
-/* Only an upserted region of a shared patch has planes. Its rows leave the fields 6 to 11 out. */
-typedef struct khaoz_tiles_patch_region {
-    int32_t rx;
-    int32_t rz;
-    const uint8_t* rows;
-    const uint8_t* canonical;
-    uint32_t row_bytes;
-    uint32_t canonical_bytes;
-    uint32_t ordinal;
-    uint8_t action;
-    uint8_t source_action;
-    uint8_t cause;
-    uint8_t reserved;
-    const khaoz_tiles_shared_plane* planes;
-    uint32_t plane_count;
-    uint32_t reserved2;
-} khaoz_tiles_patch_region;
+/* A run of UTF-16 units in the block of its row, counted in units from the start of its texts. No unit is changed or */
+/* checked, so half a surrogate pair stays what it is. A null text has the length KHAOZ_TILES_NO_TEXT and offset 0. */
+typedef struct khaoz_tiles_text_place {
+    uint32_t offset;
+    uint32_t length;
+} khaoz_tiles_text_place;
 
-/* A buffer has one holder in its token and one in every layer of a stored region that shares it. */
+#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu
+
+/* Tags are one run of units: their count in two units, low half first, then for each its length in two units and its */
+/* own units. A null tag has the length KHAOZ_TILES_NO_TEXT. A null list has no run, an empty one has the count 0. */
+typedef struct khaoz_tiles_object_slot {
+    int64_t id;
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+    int32_t rotation;
+    khaoz_tiles_text_place archetype;
+    khaoz_tiles_text_place tags;
+} khaoz_tiles_object_slot;
+
+typedef struct khaoz_tiles_marker_slot {
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+    khaoz_tiles_text_place name;
+    khaoz_tiles_text_place tags;
+} khaoz_tiles_marker_slot;
+
+/* A block has one holder in its token and one in every layer of a stored region that shares it. */
 typedef struct khaoz_tiles_layer_counts {
     uint64_t buffers;
     uint64_t bytes;
     uint64_t holders;
 } khaoz_tiles_layer_counts;
 
-typedef struct khaoz_tiles_patch_desc {
+/* UTF-16 units, including isolated surrogates. Present distinguishes an empty text from a null text. */
+typedef struct khaoz_tiles_text_view {
+    const uint16_t* units;
+    uint32_t count;
+    uint8_t present;
+    uint8_t reserved[3];
+} khaoz_tiles_text_view;
+
+enum khaoz_tiles_region_state {
+    KHAOZ_TILES_REGION_GONE = 0,
+    KHAOZ_TILES_REGION_LOADED = 1,
+    KHAOZ_TILES_REGION_KNOWN = 2
+};
+
+/* Heights, underlay, overlay, overlay shape, overlay rotation and settings. Zero means an absent layer. */
+typedef struct khaoz_tiles_plane_blocks {
+    khaoz_worldstore_token layers[6];
+} khaoz_tiles_plane_blocks;
+
+/* Loaded regions bring every block. Zero is an empty list. A known region without a hash is taken, but its identity */
+/* and its file are refused. The order of the loaded regions changes by an edit if one that came or left is an edit. */
+typedef struct khaoz_tiles_region_blocks {
+    int32_t rx;
+    int32_t rz;
+    uint8_t state;
+    uint8_t cause;   /* A khaoz_worldstore_change_cause. */
+    uint8_t arrived; /* An arrived region goes last even when it was loaded in the base. */
+    uint8_t reserved;
+    uint32_t plane_count;
+    const khaoz_tiles_plane_blocks* planes;
+    khaoz_worldstore_token objects;
+    khaoz_worldstore_token markers;
+    khaoz_tiles_text_view hash;
+} khaoz_tiles_region_blocks;
+
+typedef struct khaoz_tiles_world_header {
+    khaoz_tiles_text_view id;
+    khaoz_tiles_text_view display_name;
+    const khaoz_tiles_text_view* catalog_paths;
+    int64_t next_object_id;
+    uint32_t catalog_path_count;
+    int32_t plane_count;
+    float tile_size;
+    float plane_height;
+} khaoz_tiles_world_header;
+
+/* Null parts are kept. An empty byte view clears its part. The first hand-over needs a header, and zero as base and */
+/* as lineage. */
+typedef struct khaoz_tiles_handover {
     uint32_t byte_size;
     uint32_t abi_version;
     uint64_t lineage;
-    uint64_t expected_base;
-    uint64_t prior_binding;
-    const uint8_t* header;
-    const uint8_t* catalog;
-    const khaoz_tiles_patch_region* regions;
-    uint32_t header_bytes;
-    uint32_t catalog_bytes;
+    uint64_t base;
+    const khaoz_tiles_world_header* header;
+    const khaoz_tiles_byte_view* foliage;
+    const khaoz_tiles_byte_view* clearance;
+    const khaoz_tiles_byte_view* index;
+    const khaoz_tiles_byte_view* catalogs;
+    const khaoz_tiles_region_blocks* regions;
     uint32_t region_count;
-    uint8_t tag;
-    uint8_t all_residents;
-    uint8_t catalog_action;
-    uint8_t catalog_covered;
-    /* order_cause is a khaoz_worldstore_change_cause. It is required with all_residents and refused without it. */
-    uint8_t has_order_cause;
-    uint8_t order_cause;
-    uint8_t reserved[6];
-} khaoz_tiles_patch_desc;
+    uint32_t loaded_count;
+} khaoz_tiles_handover;
 
 typedef struct khaoz_tiles_publication_info {
     uint64_t lineage;
@@ -964,16 +1005,6 @@ enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_COMBINED = 3
 };
 
-typedef struct khaoz_tiles_canonical_desc {
-    uint32_t byte_size;
-    uint32_t abi_version;
-    khaoz_worldstore_token lease;
-    uint64_t expected_lineage;
-    khaoz_tiles_region_coord key;
-    uint64_t revision;
-    khaoz_tiles_byte_view canonical;
-} khaoz_tiles_canonical_desc;
-
 /* Raw and invariant-lower UTF-16 share a code-unit count. Present distinguishes empty from null. */
 typedef struct khaoz_tiles_hash_case {
     khaoz_tiles_region_coord key;
@@ -1458,6 +1489,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_original_region(khaoz_worldst
                                                                    khaoz_tiles_refusal* refusal);
 /* Disjoint buffers receive complete row streams only. A short span reports all required sizes without writes. */
 /* Loaded flags correspond to known region slots in manifest order. A verified hash is 64 lowercase ASCII bytes. */
+/* Handed-over versions list known regions by block key, then loaded regions in arrival order with null hashes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_manifest(khaoz_worldstore_token lease,
                                                             khaoz_tiles_manifest_buffers* buffers,
                                                             khaoz_tiles_manifest_counts* counts,
@@ -1468,7 +1500,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_refusal* refusal);
 
 /* Gives the bytes of a file, for a region also their SHA-256, and opens no file. A short buffer reports the required */
-/* size without writes. A refusal comes before any byte. A region needs whole coverage and the header of its version. */
+/* size without writes. A refusal comes before any byte. A region needs a resident body and a header. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
                                                            uint8_t* dst, uint32_t capacity, khaoz_tiles_file_info* info,
                                                            khaoz_tiles_refusal* refusal);
@@ -1483,22 +1515,38 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byt
                                                            uint32_t capacity, khaoz_tiles_file_info* info,
                                                            khaoz_tiles_refusal* refusal);
 
-/* Makes a buffer for one layer, zeroed or with a copy of the values, and gives its token and a pointer to write it. */
-/* An element has one or two bytes. Write only before the first patch that names the token, and only while it lives. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size, uint32_t count, const void* values,
-                                                           khaoz_worldstore_token* layer, void** data);
-/* Release each token once, on any thread. The publications that share the buffer keep it. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer);
-/* Counts the living buffers of the process, their bytes and their holders. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts);
+/* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no */
+/* texts. Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never */
+/* again: a place outside the texts, a run of tags that ends elsewhere or a size past 32 bits is */
+/* KHAOZ_ERROR_INVALID_ARGUMENT. A layer may be written through data until a prepared version names its token. */
+/* Row blocks are immutable. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_create(uint32_t kind, uint32_t count, const void* values,
+                                                           const uint16_t* texts, uint32_t text_units,
+                                                           khaoz_worldstore_token* block, void** data);
+/* Release each token once, on any thread. The versions that hold the block keep it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_release(khaoz_worldstore_token block);
+/* Counts the living blocks of the process, their bytes and their holders. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_usage(khaoz_tiles_layer_counts* counts);
 
-/* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
-/* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
-/* A shared patch with a token that no longer lives is KHAOZ_ERROR_STALE_HANDLE, unless its records are invalid. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,
-                                                          const khaoz_tiles_patch_desc* desc,
-                                                          khaoz_tiles_publication_info* info,
-                                                          khaoz_tiles_refusal* refusal);
+/* Prepares a hidden version and returns its lease. The version shares the caller's blocks. */
+/* On STALE_BASE, info names the newest version. A refusal leaves the document and input tokens intact. */
+/* The binding in info is the generation of the catalog block, or zero without one. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_version(khaoz_worldstore_token document,
+                                                              const khaoz_tiles_handover* handover,
+                                                              khaoz_tiles_publication_info* info,
+                                                              khaoz_worldstore_lease_info* lease,
+                                                              khaoz_tiles_refusal* refusal);
+/* Shows the newest hand-over version from a live lease of this document. Already shown succeeds without changing it. */
+/* A refusal says STALE_BASE for an older or an abandoned version, WRONG_LINEAGE for a lease of another document and */
+/* WRONG_FAMILY for a version that was not handed over. */
+/* If the prepared lease was released before publishing, abandon the hidden versions. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_token document,
+                                                              khaoz_worldstore_token lease,
+                                                              khaoz_tiles_refusal* refusal);
+/* Forgets hidden versions and describes the shown one. Held leases stay valid. A fresh document reports zeros. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_abandon_versions(khaoz_worldstore_token document,
+                                                               khaoz_tiles_publication_info* shown);
+
 /* Field operations select one plane and a six-bit layer mask, with independent object and marker flags. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token lease,
                                                               const khaoz_tiles_requirement* requirement,
@@ -1546,10 +1594,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_w
                                                         const khaoz_tiles_path_buffers* buffers,
                                                         khaoz_tiles_path_counts* counts, khaoz_tiles_refusal* refusal);
 
-/* Bind a detached managed write to the unchanged original body on the producing lease. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,
-                                                            const khaoz_tiles_canonical_desc* desc,
-                                                            khaoz_tiles_refusal* refusal);
 /* Supply one casing pair per unloaded key for world and combined, none for catalogs. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token lease,
                                                             const khaoz_tiles_read_context* context, uint32_t kind,
@@ -1610,7 +1654,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_yaw_radians(const khaoz_tiles_yaw_
                                                           khaoz_tiles_refusal* refusal);
 /* Places one mesh on the ground under the centre of its rotated footprint. An attached slot whose region is not */
 /* resident or whose archetype does not resolve leaves no outcome. The row then names the slot, and the object when */
-/* there is one, with resolved 0. An empty slot, one past the end of the list and a failed height leave an outcome. */
+/* there is one, with resolved 0. A slot past the end of the list and a failed height leave an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_placement_desc* desc,
     khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
@@ -1619,22 +1663,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
 /* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. */
 /* Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless */
 /* an outcome comes before it. A region that is not resident, a plane outside the document and a catalog without a */
-/* surface have both counts zero and read no object. Otherwise a null object, and a height under a valid surface that */
-/* cannot be read, leave an outcome. */
+/* surface have both counts zero and read no object. Otherwise a height under a valid surface that cannot be read */
+/* leaves an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The highest walk surface over the point, below the terrain or not. Without one, on a plane outside the document */
-/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A null object leaves an outcome when */
-/* its region is within reach of the point, and so does a height that cannot be read under a surface over the point. */
+/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A height that cannot be read under a */
+/* surface over the point leaves an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The nearest walk surface that the ray lands on from above. A miss leaves a clear hit without an outcome. A plane */
 /* outside the document, a level or rising ray, a direction shorter than 1e-6, a negative or NaN limit and values */
-/* without a finite length or place always miss. A null object in a region near the ray leaves an outcome, and so */
-/* does a height that cannot be read under an object near the ray, whether the ray lands on it or not. */
+/* without a finite length or place always miss. A height that cannot be read under an object near the ray leaves an */
+/* outcome, whether the ray lands on it or not. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
     khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
@@ -1648,8 +1692,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
     khaoz_tiles_placed_box* box, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
 /* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
-/* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
-/* outcome. A short array reports the required count and stays as it is. The boxes are counted before a row is built. */
+/* slots. A region that is not resident has no box. A height that cannot be read leaves an outcome. A short array */
+/* reports the required count and stays as it is. The boxes are counted before a row is built. */
 /* A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
@@ -1659,7 +1703,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
 /* The authored collision boxes and the walk decks that physics installs for the objects of one region and plane, in */
 /* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A slot that places */
 /* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
-/* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
+/* the first deck, so the outcome of a height that cannot be read can belong to a later object. */
 /* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
 /* they are. Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear */
 /* counts, unless an outcome comes before it. */
@@ -1718,8 +1762,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore
 /* Fixes what a clearance check reads before its first mesh: the settings, the rules, the objects that take part and */
 /* the meshes to acquire. The plan is a handle that needs neither the lease nor the document, so no later edit */
 /* reaches it. It is zero after a refusal, an outcome or an error. Settings without a rule give an empty plan and */
-/* read no object. Otherwise the first object that the scan cannot take decides. A null object leaves an outcome. An */
-/* object without the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
+/* read no object. Otherwise the first object that the scan cannot take decides. An object without */
+/* the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
 /* for what the managed check throws there. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_clearance(khaoz_worldstore_token lease,
                                                                 const khaoz_tiles_read_context* context,

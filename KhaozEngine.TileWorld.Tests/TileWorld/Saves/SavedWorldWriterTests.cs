@@ -11,12 +11,6 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 /// <summary>The native writer against the managed one, over every save of the judge's scripts. Only these tests use it.</summary>
 public sealed class SavedWorldWriterTests(ITestOutputHelper output)
 {
-    /// <summary>Saves of documents that the native store does not take, each with the reason. A row that it takes is a wrong row.</summary>
-    static readonly Dictionary<string, string> NotTaken = new(StringComparer.Ordinal)
-    {
-        ["refused/a plane that is null/saved"] = nameof(TileLiveIssue.NullPlane),
-    };
-
     static IEnumerable<KeyValuePair<string, string>> AllowedSkips(string group)
     {
         if (group == "refused")
@@ -69,7 +63,7 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         var receipt = new SaveReceipt { Observer = native.Watch };
         SaveScripts.Run(group, receipt, scratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1"));
 
-        AssertComplete(native, receipt, NotTaken.Where(row => row.Key.StartsWith(group + "/", StringComparison.Ordinal)), AllowedSkips(group));
+        AssertComplete(native, receipt, AllowedSkips(group));
     }
 
     /// <summary>Native tests cannot reach the files here, so they have a copy.</summary>
@@ -105,17 +99,16 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         if (roots.Length == 0) cases.Add("worlds/generated", c => SaveScripts.AnyWorld(c, SaveWorlds.Generated(9, 3, new(0, 0), new(1, 0), new(-1, 2))));
         cases.Run(scratch.Path);
 
-        AssertComplete(native, receipt, [], []);
+        AssertComplete(native, receipt, []);
     }
 
-    void AssertComplete(NativeWriterCheck native, SaveReceipt receipt, IEnumerable<KeyValuePair<string, string>> notTaken,
-        IEnumerable<KeyValuePair<string, string>> allowedSkips)
+    void AssertComplete(NativeWriterCheck native, SaveReceipt receipt, IEnumerable<KeyValuePair<string, string>> allowedSkips)
     {
         string[] written = [.. NativeWriterCheck.WrittenFiles(receipt.Answers)];
         output.WriteLine($"{native.Files.Count} of {written.Length} files compared, from {receipt.Answers.Values.Count(answer => answer == "saved")} finished saves, {native.Refused.Count} saves refused by both, {native.Skipped.Count} skipped, {native.NotTaken.Count} not taken");
 
         Assert.True(native.Problems.Count == 0, $"{native.Problems.Count} problems, the first:\n{string.Join('\n', native.Problems.Take(15))}");
-        Assert.Equal(notTaken.OrderBy(row => row.Key, StringComparer.Ordinal), native.NotTaken.OrderBy(row => row.Key, StringComparer.Ordinal));
+        Assert.Empty(native.NotTaken);
         Assert.Equal(allowedSkips.OrderBy(row => row.Key, StringComparer.Ordinal), native.Skipped.OrderBy(row => row.Key, StringComparer.Ordinal));
         Assert.Empty(SaveReceipt.Stopped(receipt.Answers));
         string[] refused = [.. receipt.RefusedSaves.Order(StringComparer.Ordinal)];

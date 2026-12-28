@@ -22,12 +22,21 @@ struct raw_text {
     [[nodiscard]] std::optional<std::string> decoded() const;
 };
 
+/// Counts default encoder bytes using one bounded scratch buffer.
+[[nodiscard]] std::size_t escaped_text_size(std::string_view text, std::string& scratch);
+/// The byte count of the quoted text System.Text.Json writes for a text as it stands in the file.
+[[nodiscard]] std::size_t compact_text_size(const raw_text& text, std::string& scratch);
+
+class json_children;
+
 /// One value of a text that is already checked, held as the shared reader just before it.
 class json_value {
   public:
     explicit json_value(const json::token_reader& before) noexcept : before_(before) {}
     /// The single value of a whole text, comments and trailing commas allowed.
     [[nodiscard]] static json_value document(std::string_view text) { return json_value(json::token_reader(text)); }
+
+    [[nodiscard]] json::token_reader tokens() const noexcept { return before_; }
 
     [[nodiscard]] json_kind kind() const;
     /// Only for a string.
@@ -38,6 +47,8 @@ class json_value {
     [[nodiscard]] bool boolean() const;
     /// Whether JsonNode can copy every string and member name in this value into a converter.
     [[nodiscard]] bool has_readable_text() const;
+    /// The byte count of the compact value System.Text.Json gives its converters.
+    [[nodiscard]] std::int64_t compact_size() const;
 
     /// Calls visit(name, value) for each member of an object, in the order of the file.
     template <typename Visit> void for_each_member(Visit&& visit) const {
@@ -68,9 +79,28 @@ class json_value {
     }
 
   private:
+    friend class json_children;
+
     static void skip(json::token_reader& reader);
 
     json::token_reader before_;
+};
+
+/// A cursor over one checked container, for callers that keep their own stack.
+class json_children {
+  public:
+    struct entry {
+        std::optional<raw_text> name;
+        json_value value;
+    };
+
+    explicit json_children(const json_value& value);
+    [[nodiscard]] std::optional<entry> next();
+
+  private:
+    json::token_reader reader_;
+    bool object_;
+    bool finished_ = false;
 };
 
 } // namespace khaoz::worlddata::map

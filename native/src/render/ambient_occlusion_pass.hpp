@@ -17,7 +17,7 @@ inline constexpr recording_target ambient_diffuse_target{std::string_view{"ao.di
 class ambient_occlusion_pass final : public recording_pass {
   public:
     explicit ambient_occlusion_pass(ground_decal_upload& decals)
-        : recording_pass(recording_slot::after_opaque), decals_(decals) {}
+        : recording_pass(recording_slot::after_opaque, timing_group::transparents), decals_(decals) {}
 
     // Creates everything the request adds. A refusal releases it again and names the creation that failed.
     [[nodiscard]] std::optional<khaoz_render_ambient_occlusion_failure> reserve(pass_context& context);

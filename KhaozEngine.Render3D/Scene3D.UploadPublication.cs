@@ -45,7 +45,7 @@ public sealed partial class Scene3D
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
-    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
@@ -53,18 +53,23 @@ public sealed partial class Scene3D
         => PublishMesh(SceneUploadPublication.From(source), vertices, normals, indices, material, outline,
             splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram, nativeUpload);
 
-    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
         NativeSceneAssets.MeshUpload nativeUpload = default)
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
+        int previousSlotCount = _slots.SlotCount;
         int index = _slots.Alloc(out int generation, meshOrder);
+        bool extended = _nativeRenderer is null
+            ? _model.UsesExtendedMaterial(material)
+            : nativeUpload.Gap == NativeResourceGap.None && nativeUpload.Ground is null &&
+              NativeSceneAssets.UsesExtendedMaterial(nativeUpload.Maps);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
             source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
-            tileGroundProgram);
+            tileGroundProgram, extended);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);
@@ -78,7 +83,8 @@ public sealed partial class Scene3D
         {
             _coverageUploads.Remove((index, generation));
             if (index < _meshes.Count) _meshes[index] = null;
-            _slots.Free(index, generation);
+            if (_nativeRenderer is null) _slots.Free(index, generation);
+            else _slots.CancelUnpublished(index, previousSlotCount);
             throw;
         }
     }
@@ -119,7 +125,7 @@ public sealed partial class Scene3D
     // list, or the public load's list of what it has not yet published.
     TileGroundMaterialHandle LoadTileGroundMaterial(IGpuTexture albedo, IGpuBuffer ubo,
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
-        TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
+        TileGroundProgram[]? layerPrograms = null)
     {
         IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
@@ -139,8 +145,6 @@ public sealed partial class Scene3D
         }
         int slot = _tileGroundMaterials.Count;
         _tileGroundMaterials.EnsureCapacity(slot + 1);
-        // Last, so that a refusal leaves only what this load retires itself.
-        if (native is { } source) _nativeRenderer?.Assets.LoadGround(new(slot, Splat: false), in source, _retired);
         _tileGroundMaterials.Add(entry);
         return new(slot);
     }

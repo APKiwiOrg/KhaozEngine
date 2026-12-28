@@ -36,7 +36,8 @@ class frame_recording {
                     std::span<const recorded_diagnostic_reader> readers, recording_calls calls = {});
 
     khaoz_render_record_results record(renderer_state& renderer, const prepared_frame& frame,
-                                       gfx::command_handle commands, gfx::framebuffer_handle target);
+                                       gfx::command_handle commands, gfx::framebuffer_handle target,
+                                       bool measure_timing = false);
     // The sets of the last record would keep the memory of a released asset until another one follows, if any does.
     void release_sets_naming(uint64_t resource) { targets_.release_sets_naming(resource); }
     void configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
@@ -57,6 +58,7 @@ class frame_recording {
         return diagnostics_.ambient_occlusion_failure.has_value();
     }
     [[nodiscard]] const khaoz_render_temporal_diagnostics& recorded_temporal() const noexcept { return temporal_; }
+    [[nodiscard]] bool all_passes_have_timing_groups() const noexcept;
     void abandon() noexcept;
 
   private:

@@ -15,7 +15,7 @@ public sealed partial class Scene3D
     readonly CoverageFrameArena _coverageArena = new();
     readonly Dictionary<(int, int), CoverageUploadEvidence> _coverageUploads = [];
     internal bool CoverageUploadRetainedForTests(MeshHandle mesh) =>
-        _coverageUploads.ContainsKey((mesh.Index, mesh.Generation));
+        ManagedOnly()._coverageUploads.ContainsKey((mesh.Index, mesh.Generation));
 
     static int AllocateCoverageSceneStamp()
     {
@@ -31,11 +31,13 @@ public sealed partial class Scene3D
     }
 
     /// <summary>Admit every material slice of one exact uploaded annotated host and its immutable table.</summary>
+    /// <exception cref="CoverageFrameStateException">The native renderer reports <see cref="CoverageFailureCode.UnsupportedAdapter"/>.</exception>
     public SkinnedHostCoverage CreateHostCoverage(Skeleton skeleton, IReadOnlyList<SkinnedMeshHandle> meshes, CoverageRecessionTable table)
     {
         RequireCoverageThread();
         ObjectDisposedException.ThrowIf(_disposalComplete, this);
         ArgumentNullException.ThrowIfNull(skeleton); ArgumentNullException.ThrowIfNull(meshes); ArgumentNullException.ThrowIfNull(table);
+        if (_nativeRenderer is not null) throw new CoverageFrameStateException(UnsupportedCoverage());
         if (meshes.Count == 0) throw new ArgumentException("A host requires every material slice.", nameof(meshes));
         var uploaded = new SkinnedGltfMesh[meshes.Count];
         for (int i = 0; i < meshes.Count; i++)
@@ -63,6 +65,9 @@ public sealed partial class Scene3D
         _coverageHosts.Add(owner);
         return owner;
     }
+
+    static CoverageFailure UnsupportedCoverage(ulong equipmentInstanceId = 0, uint commandId = 0) =>
+        new(CoverageFailureCode.UnsupportedAdapter, null, equipmentInstanceId, commandId, 0, 0);
 
     internal void BindCoverageActor(SkinnedHostCoverage owner, MotionKey actor)
     {
@@ -175,7 +180,7 @@ public sealed partial class Scene3D
                 && meshes[i].SceneStamp == handle.SceneStamp) return i;
         return -1;
     }
-    internal int CoverageEntryForTests(SkinnedCoverageFrame frame) => RequireCoverage(frame).EntryIndex;
+    internal int CoverageEntryForTests(SkinnedCoverageFrame frame) => ManagedOnly().RequireCoverage(frame).EntryIndex;
     internal bool CoverageActorRegisteredForTests(MotionKey actor, IReadOnlyList<SkinnedMeshHandle> handles) =>
-        _coverageHosts.Any(h => h.Actor == actor && h.Meshes.SequenceEqual(handles));
+        ManagedOnly()._coverageHosts.Any(h => h.Actor == actor && h.Meshes.SequenceEqual(handles));
 }

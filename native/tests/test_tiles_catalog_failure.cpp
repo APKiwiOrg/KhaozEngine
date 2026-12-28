@@ -1,9 +1,12 @@
 #include "khaoz/khaoz_tiles.h"
+#include "worlddata/tiles/manifest_text.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <cstdlib>
 #include <new>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 thread_local bool reject_catalog_allocations = false;
@@ -23,12 +26,22 @@ void* operator new(std::size_t size) {
     throw std::bad_alloc{};
 }
 
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(size);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+
 void operator delete(void* memory) noexcept {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this executable's scalar allocation.
     std::free(memory);
 }
 
 void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
+
+void operator delete(void* memory, const std::nothrow_t&) noexcept { ::operator delete(memory); }
 
 namespace {
 const uint8_t* catalog_bytes(const void* text) { return static_cast<const uint8_t*>(text); }
@@ -95,5 +108,29 @@ TEST_CASE("FailedCatalogAppendCannotResumeWithoutCleanupMemory" * doctest::test_
     REQUIRE_FALSE(refusal.present);
     CHECK(info.selection == KHAOZ_TILES_COMPLETE);
     CHECK(info.binding != 0);
+}
+
+template <class Copy> bool runs_out_of_memory(Copy copy) {
+    const fail_catalog_allocations failing;
+    try {
+        static_cast<void>(copy());
+    } catch (const std::bad_alloc&) {
+        return true;
+    }
+    return false;
+}
+
+TEST_CASE("AFailedCopyOfATextLeavesBothTexts" * doctest::test_suite("tiles_catalog_failure")) {
+    using khaoz::worlddata::tiles::manifest_text;
+    const manifest_text bytes(std::string(100, 'x'));
+    const manifest_text units(std::u16string(100, u'x'));
+    for (const auto& [from, other] : {std::pair(bytes, units), std::pair(units, bytes)}) {
+        manifest_text target(other);
+        CHECK(runs_out_of_memory([&] { return manifest_text(from); }));
+        CHECK(runs_out_of_memory([&] { return &(target = from); }));
+        CHECK(target == other);
+        target = from;
+        CHECK(target == from);
+    }
 }
 } // namespace

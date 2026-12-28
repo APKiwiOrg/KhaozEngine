@@ -3,6 +3,7 @@
 #include "admission.hpp"
 #include "catalog.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "region_things.hpp"
 #include "tile_math.hpp"
 
 #include <array>
@@ -31,8 +32,7 @@ struct product_check {
 [[nodiscard]] product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context,
                                           product_need need);
 
-/// The part of the check that depends on the version alone: its family, and from its scope to the coverage of each
-/// resident.
+/// Checks the version's family, geometry, resident order and resident bodies.
 [[nodiscard]] product_check check_complete(const version& snapshot);
 
 struct tile_geometry {
@@ -68,7 +68,6 @@ class region_memo {
 /// Borrows one admitted version, which must outlive the view. A view belongs to one call on one thread.
 struct product_view {
     const version* snapshot;
-    const admission* state;
     tile_geometry geometry;
     std::span<const region_coord> order;
     /// Null unless the need includes it.
@@ -86,6 +85,7 @@ struct product_view {
 
 [[nodiscard]] const catalog_material* find_material(const catalog_data& rows, std::uint16_t key);
 /// A null or empty key resolves to nothing, as the managed lookup does.
+[[nodiscard]] const catalog_archetype* find_archetype(const catalog_data& rows, const text_ref& key);
 [[nodiscard]] const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key);
 
 /// What the managed read would have thrown once it reached this value.
@@ -111,8 +111,7 @@ void fail_argument(product_outcome& outcome, khaoz_tiles_outcome_parameter param
 [[nodiscard]] bool check_plane(const product_view& view, std::int32_t plane, product_outcome& outcome) noexcept;
 [[nodiscard]] const region_plane* plane_at(const region_block& body, std::int32_t plane,
                                            product_outcome& outcome) noexcept;
-[[nodiscard]] const region_object* object_at(const region_block& body, std::size_t slot,
-                                             product_outcome& outcome) noexcept;
+[[nodiscard]] object_handle object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept;
 
 /// Records a failure for an index past the end of a present layer.
 [[nodiscard]] bool check_element(const region_block& body, std::int32_t plane, khaoz_tiles_outcome_field layer,

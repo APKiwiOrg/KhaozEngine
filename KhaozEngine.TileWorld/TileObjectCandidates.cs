@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
@@ -29,7 +28,7 @@ internal readonly struct TileObjectCandidates
         readonly int _minRx, _maxRx, _maxRz;
         int _rx, _rz;
         bool _regionsRemain, _hasObjects;
-        List<TileObject>.Enumerator _objects;
+        TileList<TileObject>.Enumerator _objects;
 
         internal Enumerator(TileWorldDocument document, TileRect rect, int? plane)
         {

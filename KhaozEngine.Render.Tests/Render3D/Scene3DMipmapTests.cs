@@ -13,14 +13,14 @@ namespace KhaozEngine.Tests.Render3D
     // single level (MipLevels == 1) reintroduces the aliasing, and this catches it.
     public sealed class Scene3DMipmapTests
     {
-        static void WithScene(Action<Scene3D> body)
+        static void WithScene(RendererKind? renderer, Action<Scene3D> body)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             var f = gpu.GpuDevice.Factory;
             using IGpuTexture rt = f.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = f.CreateFramebuffer(null, rt);
-            using var scene = new Scene3D(gpu.GpuDevice, fb.Outputs);
+            using var scene = new Scene3D(gpu.GpuDevice, fb.Outputs, renderer: renderer);
             body(scene);
         }
 
@@ -31,8 +31,10 @@ namespace KhaozEngine.Tests.Render3D
             return px;
         }
 
-        [GpuFact]
-        public void LoadTexture_BuildsFullMipChain_ForMinifiableTexture() => WithScene(scene =>
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void LoadTexture_BuildsFullMipChain_ForMinifiableTexture(bool managed) => WithScene(managed ? RendererKind.Managed : null, scene =>
         {
             // 64x64 -> floor(log2(64)) + 1 == 7 levels. Without the mip chain this would be 1 and distant surfaces alias.
             var h = scene.LoadTexture(Rgba(64, 64), 64, 64);
@@ -40,7 +42,7 @@ namespace KhaozEngine.Tests.Render3D
         });
 
         [GpuFact]
-        public void LoadTexture_LeavesTinyTextureSingleLevel() => WithScene(scene =>
+        public void LoadTexture_LeavesTinyTextureSingleLevel() => WithScene(null, scene =>
         {
             // A 1x1 texture (e.g. a solid default) has no mip chain to build and must stay a single level - byte-for-byte
             // the pre-fix behaviour, so the model pass's 1x1-white default path is untouched.

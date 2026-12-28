@@ -28,7 +28,7 @@ public sealed unsafe class TileBoxParityTests
     public void RaisedBoxSkipsGroundLowering()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)200);
         document.SetCornerHeightCm(13, 10, 0, 50);
         document.GetRegion(default)!.Objects.Add(new() { Id = 9, ArchetypeId = "p", X = 10, Z = 10 });
@@ -55,7 +55,7 @@ public sealed unsafe class TileBoxParityTests
     public void BoxesFollowTheLivePlacementOfEverySlot()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         RegionCoord[] regions = [new(-1, -1), new(0, -1), default, new(2, 0)];
         foreach (var key in regions)
         {
@@ -111,10 +111,9 @@ public sealed unsafe class TileBoxParityTests
         const float most = float.MaxValue, endless = float.PositiveInfinity;
         float below = MathF.BitDecrement(most);
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)100);
-        // The last corner is missing, so a plan that covers the whole region fails.
-        document.GetOrCreateRegion(new(1, 0)).Planes[0].Heights = new(TileRegion.TileCount - 1);
+        document.GetOrCreateRegion(new(1, 0)).Planes[0].HeightsOrAlloc().Fill((short)50);
         (float Min, float Max)[] spans =
         [
             (-0.5f, 0.5f), (0f, float.Epsilon), (0f, 3 * float.Epsilon), (-below, below), (-most, most), (3e38f, 3.4e38f), (-3.35e38f, 3.35e38f),
@@ -129,7 +128,7 @@ public sealed unsafe class TileBoxParityTests
             (0, 0f, 0f), (1, 0f, 0f), (0, 0f, 90f), (0, W0cOffset, 0f), (0, 0f, 45f), (2, 1e-6f, 0f), (0, 0f, float.Epsilon), (372828, 0f, 90f),
             (1, 3e-6f, 16.738016f), (0, 3e38f, 3e38f), (0, 0f, endless), (0, float.NaN, 0f), (0, endless, 0f), (0, 45f, -45f),
         ];
-        var seen = new HashSet<(bool Found, bool Failed, bool Turned)>();
+        var seen = new HashSet<(bool Found, bool Turned)>();
         using var read = Read(document, null);
         for (int turn = 0; turn < turns.Length; turn++)
             for (int i = 0; i < spans.Length * heights.Length; i++)
@@ -139,9 +138,10 @@ public sealed unsafe class TileBoxParityTests
                 var box = Place(read, document, null, Supplied(new() { SizeX = 1 + i % 2, SizeZ = 1, YawOffsetDegrees = offset },
                     new() { X = 10, Z = 20, Rotation = rotation },
                     new() { MinX = x.Min, MaxX = x.Max, MinY = y.Min, MaxY = y.Max, MinZ = z.Min, MaxZ = z.Max, YawDegrees = yaw }), out var outcome);
-                seen.Add((box.found != 0, outcome.kind != 0, box.orientation[1] != 0f));
+                Assert.Equal(0, outcome.kind);
+                seen.Add((box.found != 0, box.orientation[1] != 0f));
             }
-        Assert.Equal([(false, false, false), (false, true, false), (true, false, false), (true, false, true)], seen.Order());
+        Assert.Equal([(false, false), (true, false), (true, true)], seen.Order());
     }
 
     [NativeFact]
@@ -149,7 +149,7 @@ public sealed unsafe class TileBoxParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = 0;
         var oak = catalogs.Archetypes["oak"];
@@ -164,7 +164,7 @@ public sealed unsafe class TileBoxParityTests
 
         (trunk.YawDegrees, oak.CollisionBoxes[2].MaxX) = (30f, -1f);
         objects[0].Id = long.MinValue;
-        objects.AddRange([null!, new() { ArchetypeId = "oak", Plane = 2 }]);
+        objects.Add(new() { ArchetypeId = "oak", Plane = 2 });
         oak.IsRoof = true;
         using var edited = Read(document, catalogs);
         // A roof keeps its boxes for a caller that names one.
@@ -176,26 +176,25 @@ public sealed unsafe class TileBoxParityTests
         Assert.Equal(Bytes(before[0]), Bytes(Place(held, null, null, Attached(default, 0, 0), out _)));
 
         Assert.Empty(Placed(edited, document, catalogs, default, 0, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
-        Fails(edited, 1, 0, new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = default(RegionCoord), Index = 1 }, document);
-        Fails(edited, 2, 0, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
+        Assert.Equal(0, outcome.kind);
+        Fails(edited, 1, 0, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
         { Plane = 2 }, document);
         // No live read takes a slot, so nothing shows how it fails past the end.
-        foreach (uint slot in (uint[])[3, 1u << 31, uint.MaxValue])
+        foreach (var (objectSlot, boxSlot) in ((uint, uint)[])[(2, 3), (1u << 31, 1u << 31), (uint.MaxValue, uint.MaxValue)])
         {
-            Fails(edited, slot, 0, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-            { Region = default(RegionCoord), Index = slot }, null);
-            Fails(edited, 0, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES)
-            { Region = default(RegionCoord), Index = slot }, null);
+            Fails(edited, objectSlot, 0, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
+            { Region = default(RegionCoord), Index = objectSlot }, null);
+            Fails(edited, 0, boxSlot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES)
+            { Region = default(RegionCoord), Index = boxSlot }, null);
         }
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(new(), new() { X = 3, Z = 4 }, trunk), out _).found);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Placed(read, null, null, default, 0, out _)).Reason);
 
-        void Fails(in TileNativeRead read, uint objectSlot, uint boxSlot, TileProductOutcome expected, TileWorldDocument? live)
+        void Fails(in TileVersionHold read, uint objectSlot, uint boxSlot, TileProductOutcome expected, TileWorldDocument? live)
         {
             Assert.Equal(Bytes(default), Bytes(Place(read, live, catalogs, Attached(default, objectSlot, boxSlot), out var failure)));
             Assert.Equal(expected, TileProductOutcome.Read(failure));
@@ -216,14 +215,14 @@ public sealed unsafe class TileBoxParityTests
             SetShapes(catalogs, scene.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = BoxesOracle.ReadQuery(command, ref at);
                 var region = new RegionCoord(query.Region.Rx, query.Region.Rz);
-                List<TileRow> answer;
+                TileRow[] answer;
                 khaoz_tiles_product_outcome outcome;
                 if (query.Mode == BoxesOracle.RegionQuery)
                 {
@@ -237,7 +236,7 @@ public sealed unsafe class TileBoxParityTests
                         attached ? Attached(region, (uint)query.ObjectSlot, (uint)query.BoxSlot) : Supplied(query), out outcome);
                     answer = [new(2, TileFieldType.Bool, box.found), .. Fields(box, attached)];
                 }
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
             }
             return rows;
         }
@@ -286,7 +285,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>The native box, compared with the live placement unless there is no document.</summary>
-    internal static khaoz_tiles_placed_box Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
+    internal static khaoz_tiles_placed_box Place(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
         khaoz_tiles_box_request asked, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -303,7 +302,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live loops unless there is no document.</summary>
-    internal static khaoz_tiles_placed_box[] Placed(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
+    internal static khaoz_tiles_placed_box[] Placed(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
         int plane, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

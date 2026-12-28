@@ -6,6 +6,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -27,7 +28,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels", "Cover",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -39,21 +40,18 @@ TILE_COMMON = (
     (6, 5001, 5105, "managed", "native-region"),
     (7, 6001, 6127, "managed", "native-schema"),
     (7, 6201, 6255, "managed", "native-catalog"),
-    (8, 7001, 7010, "managed", "native-live"),
     (9, 8001, 8007, "managed", "native-identity"),
-    (11, 10001, 10003, "managed", "native-patch"),
-    (12, 11001, 11003, "managed", "native-patch"),
-    (13, 12001, 12002, "managed", "native-patch"),
-    (14, 13001, 13002, "managed", "native-patch"),
+    (11, 10001, 10003, "managed", "native-handover"),
+    (12, 11001, 11003, "managed", "native-handover"),
+    (13, 12001, 12002, "managed", "native-handover"),
+    (14, 13001, 13002, "managed", "native-handover"),
 )
 TILE_PENDING = (
     (2, 1001, 1006, "managed"),
     (4, 3002, 3004, "managed"),
-    (10, 9001, 9015, "managed-contract", "native-patch"),
-    (11, 10101, 10117, "managed-contract", "managed-bridge"),
 )
-TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f"
-TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
+TILE_COMMON_DIGEST = "8d0d8ca4eef3e7f42641dc37f0a37afe74c3a1ae5ef5118fbdd1984446fadcab"
+TILE_PENDING_DIGEST = "3822eb2b332e3b0668778bf68cc1209866d1e86c180e005254449bd4ca501f07"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
@@ -100,29 +98,29 @@ TILE_COMPANIONS = {
     "managed": {
         "callbacks": "TileTraceTests.TileTraceMatchesGolden",
         "residency": "TileTraceTests.TileTraceMatchesGolden",
-        "selection": "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
-        "capture": "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
-        "unchanged": "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
-        "retirement": "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
-        "directEdit": "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
-        "height": "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
-        "recapture": "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
-        "adoption": "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
-        "repair": "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
-        "sparse": "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
-        "reload": "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "selection": "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection",
+        "capture": "TileNativeWorldTests.AnUncertainPrepareReturnsToTheShownBasisAndKeepsEarlierHolds(basis: \"shown\")",
+        "unchanged": "TileRendererLeaseTests.ARendererCanReadItsVersionWhileTheDocumentPreparesShowsAndAbandons",
+        "retirement": "TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
+        "directEdit": "TileNativeWorldTests.IncrementalQuestionsMatchTheManagedWorldAndAFreshNativeTwin",
+        "adoption": "TileNativeWorldTests.AnUncertainPublishRecoversTheVersionNativeAlreadyShows(hasShown: True)",
+        "repair": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: False)",
+        "knownDeletion": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: True)",
+        "reload": "TileNativeWorldCauseTests.LoadingAKnownRegionRemovesItsSourceWithResidencyCause",
         "layout": "TileLayoutTests.RecordsMatchC11Layout",
-        "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
-        "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+        "refusal": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: False)",
+        "refusalUnknown": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: True)",
+        "lineage": "TileNativeWorldTests.StaleBaseAbandonsHiddenVersionsAndResetsOnlyForAForeignShow(foreignShown: True, duringPublish: False)",
         "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
         "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
         "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
         "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
         "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
         "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
-        "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+        "productHold": "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
+        "rawHandover": "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
-        "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "productAccess": "TileNativeWorldTests.PlaneCountRefusalPreservesItsFieldsAndThePreviousVersion",
         "productCheckpoint": "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
@@ -196,7 +194,6 @@ TILE_COMPANIONS = {
         "clearanceRelease": "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
     },
     "native": {
-        "scope": "TilesPatch",
         "format": "TilesFormat",
         "restart": "TilesCatalogFailure",
         "layout": "TilesLayout",
@@ -236,7 +233,7 @@ TILE_COMPANIONS = {
         "interiors": "TilesInteriors",
     },
 }
-TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
+TILE_REPLAY_INPUTS = ("nativeInput",)
 TILE_STEP_LIST = "required-product-steps.tsv"
 TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
 TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
@@ -246,7 +243,6 @@ GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 COMPUTE_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.SharedComputeRecordingRefusalTests."
 TEXTURED_GOLDEN_IDENTITIES = {
     "vulkan-textured-candidate": ("candidate", "CppVulkanProvider", "CppGpuDevice"),
-    "vulkan-textured-control": ("control", "VulkanBackendProvider", "VulkanGpuDevice"),
 }
 TEXTURED_GOLDEN_CASES = {
     "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
@@ -260,24 +256,9 @@ PAIRED_RENDERER_CASES = {
     )
     for value in ("False", "True")
 }
-UNPORTED_NATIVE_RENDERER_SCENES = (
-    "Golden3D_AlphaOverlap",
-    "Golden3D_Beam_DepthInterleaved",
-    "Golden3D_Bloom",
-    "Golden3D_FilledOverlay",
-    "Golden3D_HdrEmissiveBloom",
-    "Golden3D_ParticlesFlipbook",
-    "Golden3D_ParticlesModern",
-    "Golden3D_TexturedBillboard_DepthInterleaved",
-)
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
     "Golden3D_OutlineToggle_DoesNotFlip",
-}
-NATIVE_RENDERER_ROSTER_CASES = {
-    'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
-    f'(name: "{name}")'
-    for name in UNPORTED_NATIVE_RENDERER_SCENES
 }
 P1_NATIVE_RENDERER_SCENES = {
     "DefaultPost_RendersUprightWithoutOutline",
@@ -315,7 +296,7 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(drawnAs: "{drawn_as}")'
-    for drawn_as in ("model", "bounded water", "silhouette", "outline", "skinned outline")
+    for drawn_as in ("model", "bounded water", "silhouette", "overlay", "outline", "skinned outline")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -571,6 +552,9 @@ UPLOAD_CASES = {
 } | {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("water", "hidden roof", "focus moved", "handles", "foliage focus", "foliage wind")
+} | {
+    UPLOAD_CLASS + f"DirectTextureUploadPublishesTheRequestedMipChain(oneLevel: {one_level}, levels: {levels})"
+    for one_level, levels in ((False, 3), (True, 1))
 }
 MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
 MAP_UPLOAD_CASES = {
@@ -697,6 +681,125 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'DroppedLaterViewKeepsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
     for change, frame in (("bloom", 1), ("size", 2))
+}
+P7_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDebugEffectsTests."
+P7_EFFECTS_CASES = {
+    P7_EFFECTS_CLASS + 'FillsMatchManagedAndGolden(fixture: "Golden3D_FilledOverlay")',
+} | {
+    P7_EFFECTS_CLASS + f'DebugEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_EFFECTS_CLASS + f'DebugQueuesFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_EFFECTS_CLASS + f'DebugFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("wire occlusion", "fill over grading")
+}
+P7_VERTEX_FAULT_CASES = {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedVertexEffectPreservesTheLastFrameAndRetries"
+    f'(effect: "{effect}", route: "{route}", fault: {fault}, creation: {creation})'
+    for effect, route, fault, creations in (
+        ("billboard", "first", 114, (1, 2, 3)), ("billboard", "first", 112, (1, 2)),
+        ("billboard", "first", 111, (1, 2)), ("billboard", "growth", 114, (1,)),
+        ("beam", "first", 114, (1, 2)), ("beam", "first", 112, (1,)),
+        ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
+        ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
+        ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+        ("overlay mesh", "first", 114, (1,)), ("overlay mesh", "first", 112, (1,)),
+        ("overlay mesh", "first", 111, (1,)), ("overlay mesh", "motion", 112, (1,)),
+        ("overlay mesh", "growth", 114, (1,)), ("overlay mesh", "growth", 111, (1,)),
+        ("textured billboard", "first", 114, (1, 2)), ("textured billboard", "first", 112, (1, 2)),
+        ("textured billboard", "first", 111, (1, 2)), ("textured billboard", "motion", 112, (1, 2)),
+        ("textured billboard", "growth", 114, (1,)),
+    )
+    for creation in creations
+}
+P7_VERTEX_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererVertexEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_AlphaOverlap", "scene3d_alpha_overlap"),
+                            ("Golden3D_Beam_DepthInterleaved", "scene3d_beam"), ("Golden3D_Bloom", "scene3d_bloom"))
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'VertexEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view", "alpha basis")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("display fog", "additive fog", "trail fog", "trail rendering", "textured fog",
+                    "fog horizon", "beam over temporal sky", "collision overlay", "textured billboards")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererOverlayMeshTests.OverlaySlotsAndPixelsMatchManagedThroughGrowth"
+    f'(route: "{route}")'
+    for route in ("base", "msaa", "temporal")
+}
+P7_PARTICLE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererParticleTests."
+P7_EFFECTS_CASES |= {
+    P7_PARTICLE_CLASS + f'ParticlesMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_ParticlesModern", "scene3d_particles_modern"),
+                            ("Golden3D_ParticlesFlipbook", "scene3d_particles_flipbook"),
+                            ("Golden3D_HdrEmissiveBloom", "scene3d_hdr_bloom"))
+} | {
+    P7_PARTICLE_CLASS + f'ParticleRunsAndUploadsMatchAcrossFrames(route: "{route}")'
+    for route in ("ldr", "msaa", "supersampled", "combined temporal")
+} | {
+    P7_PARTICLE_CLASS + f'ParticlesUseTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_PARTICLE_CLASS + f'ParticleFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("reactive", "history", "disocclusion", "far origin", "flipbook", "flat ground fade", "fog",
+                    "ghosting")
+}
+P7_TEXTURE_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTextureEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_TEXTURE_EFFECTS_CLASS + 'MeshMipPoliciesMatchManaged(sceneName: "mesh atlas and single level")',
+    P7_TEXTURE_EFFECTS_CLASS + 'TexturedBillboardsMatchManagedAndGolden(fixture: "Golden3D_TexturedBillboard_DepthInterleaved")',
+} | {
+    P7_TEXTURE_EFFECTS_CLASS + f'TexturedBillboardRunsMatchManagedAcrossFrames(route: "{route}")'
+    for route in ("msaa", "combined temporal")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedTextureUploadLeavesItsSlotAvailableForRetry(fault: 122)",
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
+    for path in ("idle", "prepared", "between frames")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedParticleResourceKeepsTheRecordedFrame"
+    f"(growth: {growth}, fault: {fault}, creation: {creation})"
+    for growth, fault, creations in (
+        ("False", 114, (1, 2)), ("False", 112, (1,)), ("False", 111, (1,)),
+        ("False", 110, (1, 2)), ("True", 114, (1,)),
+    )
+    for creation in creations
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
+    for change in ("atlas", "motion", "resize")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ParticlesOfUnloadedTexturesShareOneSet(motionSheet: {motion})"
+    for motion in ("False", "True")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.LiveBillboardAfterAStaleRunKeepsItsVertexOffset"
+    f"(blend: {blend})" for blend in ("Alpha", "Additive")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
+    for cancel in ("False", "True")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+    f'(call: "{call}", closeScene: {close})'
+    for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                        ("release", "False"), ("release", "True"))
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+    f"(oneMapIsNew: {new})" for new in ("False", "True")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+    for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
+    for load in ("texture", "ground")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -969,6 +1072,7 @@ CAUSTIC_FAULTS = (
 )
 OCEAN_FAULTS = ((110, 2), (114, 3), (111, 4), (112, 2))
 METAL_WINDOW_CLASS = "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests."
+METAL_WINDOW_CAPTURE_CLASS = "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests."
 NATIVE_WINDOW_CASES = {
     METAL_WINDOW_CLASS + f'ANativeSceneInAWindowMatchesTheManagedOne(scenario: "{scenario}", host: "{host}")'
     for scenario in ("frames", "uncleared", "resize", "suppressed", "preview", "lifetime", "close")
@@ -980,14 +1084,50 @@ NATIVE_WINDOW_CASES = {
 }
 REQUIRED = {
     "managed-metal-window-qualification": NATIVE_WINDOW_CASES | {
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
+    } | {
+        METAL_WINDOW_CLASS + case for case in (
+            "PublicCandidateOpensABorrowedCocoaWindow",
+            "AppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
+            "AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
+            "AppWindowRetainsTheHostUntilNativeCloseFinishes",
+            "CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+            "CloseDrainCanRetryAWindowedDevice",
+            "CountersFollowTheFramesAndTheDeferredWrites",
+            "DeviceLossIsQuietAndSaysWhyOnce",
+            "FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+            "HeadlessCloseDrainCanRetry",
+            "PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+            "ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+            "SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+            "VsyncReenableAppliesAtTheOwnerBoundary",
+            "WindowedDeviceLossIsQuietAndLetsTheWindowClose",
+            "WorkerDisposeCannotWithdrawTheOwnersWindow",
+        )
+    } | {
+        METAL_WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateCopiesThePresentedFrame",
+            "CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+            "CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+            "CandidateRetainsAnUnpresentedCaptureThroughClose",
+            "CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceRejectsAMalformedArmBeforePresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
+    },
+    "managed-metal-window-capture": {
+        METAL_WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+            "CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
-    "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | CHARACTER_SCENE_CASES | {
         case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
     } | {
@@ -1061,7 +1201,7 @@ REQUIRED = {
             "ManagedWindowCaptureSeparatesRequestedSupportAndCurrentImage",
             "ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers",
             "ManagedWindowWithoutPresentFencesWarnsOnceAndReportsItsRoute",
-            "MemoryTotalsFollowEachResourceLikeTheControl",
+            "MemoryTotalsFollowEachResource",
             'ManagedWindowLossSaysWhyOnceAndLetsTheWindowClose(scenario: "window-surface-loss-fixture")',
             'ManagedWindowLossSaysWhyOnceAndLetsTheWindowClose(scenario: "window-device-loss-fixture")',
             "PipelineCacheStartsTheNextDeviceWarm(compute: False, frozen: False)",
@@ -1088,7 +1228,6 @@ REQUIRED = {
             "CompiledComputeReportsInvalidWorkgroupAxis(x: 8, y: 0, z: 2, axis: 1, value: 0)",
             "CompiledComputeReportsInvalidWorkgroupAxis(x: 65536, y: 65535, z: 2, axis: 2, value: 2)",
             "CompiledComputeReportsDuplicateLogicalBinding",
-            "ComputeCapabilityMatchesTheManagedVulkanDevice",
             "ComputeUniformRotationUsesFrozenFrameDepth",
             "ComputeDispatchRequiresRecordingAndABoundPipeline",
             "ComputePipelineBindPreservesReleasedPipelineIdentifiers",
@@ -1118,18 +1257,12 @@ REQUIRED = {
             "MipGenerationKeepsEveryLayerDistinct(usage: Sampled | GenerateMipmaps, cubesOrLayers: 2, array: False, layers: 2)",
             "MipGenerationKeepsEveryLayerDistinct(usage: Sampled | Cubemap | GenerateMipmaps, cubesOrLayers: 1, array: False, layers: 6)",
             "MipGenerationKeepsEveryLayerDistinct(usage: Sampled | Cubemap | GenerateMipmaps, cubesOrLayers: 2, array: False, layers: 12)",
-            "DepthTransfersUseTheMappedRowPitch(format: R32Float, managed: False, uploadFromStaging: False)",
-            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: False, uploadFromStaging: False)",
-            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: False, uploadFromStaging: True)",
-            "DepthTransfersUseTheMappedRowPitch(format: R32Float, managed: True, uploadFromStaging: False)",
-            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: True, uploadFromStaging: False)",
-            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: True, uploadFromStaging: True)",
-            "CubeArrayShaderSamplesTheSecondCube(managed: False)",
-            "CubeArrayShaderSamplesTheSecondCube(managed: True)",
-            "CubeAttachmentWritesTheFirstFaceOnly(managed: False)",
-            "CubeAttachmentWritesTheFirstFaceOnly(managed: True)",
-            "StorageAndSampledUsageCanShareATexture(managed: False)",
-            "StorageAndSampledUsageCanShareATexture(managed: True)",
+            "DepthTransfersUseTheMappedRowPitch(format: R32Float, uploadFromStaging: False)",
+            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: False)",
+            "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: True)",
+            "CubeArrayShaderSamplesTheSecondCube",
+            "CubeAttachmentWritesTheFirstFaceOnly",
+            "StorageAndSampledUsageCanShareATexture",
             "MipCreationRejectsCombinedStagingUsage",
             "MipGenerationAcceptsControlProfiles(usage: GenerateMipmaps, levels: 7)",
             "MipGenerationAcceptsControlProfiles(usage: Sampled | GenerateMipmaps, levels: 4)",
@@ -1178,8 +1311,7 @@ REQUIRED = {
             "FramebufferDuplicateIdentifiesSlotAndTextureToken",
             "FramebufferShapeRefusalIdentifiesTheMismatchedAttachment",
             "GraphicsPipelineRefusesMismatchedCompiledBindings",
-            "MappedBufferReadbackRefusesWithBothModes(candidate: True)",
-            "MappedBufferReadbackRefusesWithBothModes(candidate: False)",
+            "MappedBufferReadbackRefusesWithBothModes",
             "MappedBufferCopyAndUpdatesReportTheUsingCommand",
             "FencedTextureReadMapRefusesUnsignaledFence",
             "MappedTextureRefusalsBelongToTheCopyAndSubmitOperations",
@@ -1188,21 +1320,60 @@ REQUIRED = {
             "HeadlessPresentRefusesDisposal",
             "HeadlessResizeIsIgnoredEvenAfterDisposal",
             "RefusedPinnedAdapterCarriesItsKey",
-            "ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter",
-            'PinnedAdapterResolvesCompletedFrameTimestamps(candidate: False)',
-            'PinnedAdapterResolvesCompletedFrameTimestamps(candidate: True)',
-            "ControlTimestampHostWaitSurfacesLatchedStrictValidation",
+            "CapabilitiesFollowWhatThePinnedAdapterReports",
+            "PinnedAdapterResolvesCompletedFrameTimestamps",
             "PipelineDiagnosticReadReportsCaptureWasNotRequested",
             "AvailableCompilerReportReadsWithoutReflectionSerialization",
-            "FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter",
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "capture-off")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "attempts-1")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "attempts-2")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "attempts-3")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "cancelled")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "cancel-in-check")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "throwing-check")',
-            'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "compiler-flags")',
+            "FrozenCompilerCaptureFollowsThePinnedAdapter",
+            "GraphicsPipelineIdentityHashesItsProgram(precise: False)",
+            "GraphicsPipelineIdentityHashesItsProgram(precise: True)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: VertexCode)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: FragmentCode)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: PreciseVertex)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: LayoutName)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: LayoutKind)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: LayoutStages)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: LayoutDynamic)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondLayoutElement)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondLayoutSet)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: Topology)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: Cull)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: Fill)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: FrontFace)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: DepthClip)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: Scissor)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: DepthTest)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: DepthWrite)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: DepthComparison)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendEnabled)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendSourceColor)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendDestinationColor)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendColorFunction)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendSourceAlpha)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendDestinationAlpha)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendAlphaFunction)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondBlend)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendConstantRed)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendConstantGreen)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendConstantBlue)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: BlendConstantAlpha)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: VertexStride)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: VertexStep)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: VertexFormat)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondVertexElement)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondVertexStream)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: ColorFormat)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SecondColorFormat)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: DepthFormat)",
+            "GraphicsPipelineIdentityFollowsItsDescription(changed: SampleCount)",
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "capture-off")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "attempts-1")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "attempts-2")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "attempts-3")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "cancelled")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "cancel-in-check")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "throwing-check")',
+            'RefusedBudgetedReadReportsItsErrorAndNoCounts(scenario: "compiler-flags")',
             "ForeignCandidateTimestampPoolIdentifiesItsOwnerAndType",
             'FrozenDiagnosticRefusalIdentifiesRuntimeInvocations(compilerMetadata: False)',
             'FrozenDiagnosticRefusalIdentifiesRuntimeInvocations(compilerMetadata: True)',
@@ -1320,7 +1491,6 @@ REQUIRED = {
             "PipelineCacheOfALostDeviceIsNeverWritten(lostWhileClosing: False)",
             "PipelineCacheOfALostDeviceIsNeverWritten(lostWhileClosing: True)",
             "InterleavedRecordingsKeepTheirDataAcrossListAndFenceReuse",
-            "ControlResetPendingFenceTracksOnlyReplacementSubmission",
             "ResetPendingFenceTracksOnlyReplacementSubmission",
             "PresentRetainsABufferUntilItsSubmissionCompletes",
             "PresentReclaimsDisposedBuffersEveryCompletedFrame",
@@ -1343,6 +1513,7 @@ REQUIRED = {
             "ShaderCompilationDoesNotBlockFencePolling",
             "ParkedDescriptorAllocationLeavesQueueOperationsAvailable",
             "PreciseGraphicsProgramDeclaresModeOnlyInVertexModule",
+            "ASecondShaderSetOfOneProgramCreatesNoModule",
             "ModuleCreationFailureReportsDriverResultAndAllowsRetry",
             "LatchedDeviceLossWinsOverModuleCreationFailure",
             "ChildDisposalSurvivesFailedDeviceTeardown",
@@ -1356,23 +1527,23 @@ REQUIRED = {
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',
             "ZeroEnumeratedDevicesCarryTheCount",
             "DeviceCreationFailureReportsTheDriverCallAndResult",
-            'InstanceVersionRefusalsMatchControl(scenario: "version-select-negative")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-select-low")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-fallback-negative")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-negative")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-low")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing-create")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing-extensions")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-create")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-extensions")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-none")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-zero")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-rejected")',
-            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-low")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-select-negative")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-select-missing")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-select-low")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-fallback-negative")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-diagnostic-negative")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-diagnostic-missing")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-diagnostic-low")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-select-missing-create")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-select-missing-extensions")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-diagnostic-missing-create")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-diagnostic-missing-extensions")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-globals-create-failure")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-omit-layers")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-adapters-none")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-adapters-zero")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-adapters-rejected")',
+            'InstanceVersionRefusalsNameTheMissingRequirement(scenario: "version-adapters-low")',
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "no-physical-devices")',
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-rejected")',
@@ -1384,47 +1555,47 @@ REQUIRED = {
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: True)',
             "EnumeratedExecutablesSurviveAnEmptyStatisticSet",
             "MalformedStatisticTagRefusesWithoutPublishingOutput",
-            'CandidateWireBoundaryPreservesTheManagedPrefix(delta: -1)',
-            'CandidateWireBoundaryPreservesTheManagedPrefix(delta: 0)',
-            'CandidateWireBoundaryPreservesTheManagedPrefix(delta: 1)',
-            'CompilerEvidenceDifferential(scenario: "cancel-after-snapshot", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "cancel-at-count", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "empty-executables", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "empty-statistics", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "excess-fill", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "excess-fill-and-limit", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "excess-statistic-fill", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "executables-above", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "executables-below", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "executables-fit", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "flags-above", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "flags-below", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "flags-fit", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "loss-first-count", lossStep: 3)',
-            'CompilerEvidenceDifferential(scenario: "loss-first-fill", lossStep: 4)',
-            'CompilerEvidenceDifferential(scenario: "loss-properties-count", lossStep: 1)',
-            'CompilerEvidenceDifferential(scenario: "loss-properties-fill", lossStep: 2)',
-            'CompilerEvidenceDifferential(scenario: "loss-second-count", lossStep: 5)',
-            'CompilerEvidenceDifferential(scenario: "loss-second-fill", lossStep: 6)',
-            'CompilerEvidenceDifferential(scenario: "limit-before-terminal-check", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "malformed", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "nan", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "negative-infinity", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "per-executable-above", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "per-executable-below", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "per-executable-fit", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "positive-infinity", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "pre-cancelled", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "retry-loss", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "retry-statistic-loss", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "text-above", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "text-below", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "text-fit", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "throw-after-snapshot", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "throw-at-count", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "total-above", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "total-below", lossStep: 0)',
-            'CompilerEvidenceDifferential(scenario: "total-fit", lossStep: 0)',
+            'CandidateWireBoundaryPreservesTheReportPrefix(delta: -1)',
+            'CandidateWireBoundaryPreservesTheReportPrefix(delta: 0)',
+            'CandidateWireBoundaryPreservesTheReportPrefix(delta: 1)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "cancel-after-snapshot", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "cancel-at-count", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "empty-executables", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "empty-statistics", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "excess-fill", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "excess-fill-and-limit", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "excess-statistic-fill", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "executables-above", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "executables-below", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "executables-fit", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "flags-above", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "flags-below", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "flags-fit", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-first-count", lossStep: 3)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-first-fill", lossStep: 4)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-properties-count", lossStep: 1)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-properties-fill", lossStep: 2)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-second-count", lossStep: 5)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "loss-second-fill", lossStep: 6)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "limit-before-terminal-check", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "malformed", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "nan", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "negative-infinity", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "per-executable-above", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "per-executable-below", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "per-executable-fit", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "positive-infinity", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "pre-cancelled", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "retry-loss", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "retry-statistic-loss", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "text-above", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "text-below", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "text-fit", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "throw-after-snapshot", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "throw-at-count", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "total-above", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "total-below", lossStep: 0)',
+            'CompilerReportKeepsWhatTheDriverAnswered(scenario: "total-fit", lossStep: 0)',
             'CompilerOwnerPrecedesCallerChecks(state: "dispose-at-start", supported: True, throwAt: "vkGetPipelineExecutablePropertiesKHR/count-before")',
             'CompilerOwnerPrecedesCallerChecks(state: "disposed", supported: False, throwAt: null)',
             'CompilerOwnerPrecedesCallerChecks(state: "disposed", supported: True, throwAt: "read-start")',
@@ -1448,23 +1619,18 @@ REQUIRED = {
             "PortabilitySamplerLodBiasFollowsTheAdvertisedFeature(supported: True)",
             "PortabilitySamplerLodBiasFollowsTheAdvertisedFeature(supported: False)",
             "GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits",
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-cube-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-cube-candidate")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-usage-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-usage-candidate")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-mips-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-mips-candidate")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-mips-cube-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-mips-cube-candidate")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-matrix-candidate")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-matrix-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-candidate")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-cube")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-usage")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-mips")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-mips-cube")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-matrix")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-msaa-copy")',
             "ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly",
-            "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
+            "ASubmitLossIsQuietAndEveryLaterReadReportsIt",
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "cpp")',
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "managed")',
             "MemoryTotalsOfALostDeviceAreInvalidWithAReason",
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-control")',
-            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-candidate")',
+            'TextureAdmissionRefusalsCarryTheirReason(scenario: "texture-probe-transfer")',
             "MipCreationRefusesMultisampling",
             "MipCreationRefusesUnavailableAdapterFeatures(feature: 35)",
             "MipCreationRefusesUnavailableAdapterFeatures(feature: 36)",
@@ -1478,9 +1644,14 @@ REQUIRED = {
     },
     "managed-gpu-render": {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
-        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
+        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLoss",
     },
     "managed-gpu-render-faults": {
+        *(
+            "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests.CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt"
+            f"(renderer: {renderer}, disableTimestamps: {disabled})"
+            for renderer in ("Managed", "Native") for disabled in (False, True)
+        ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
@@ -1632,6 +1803,16 @@ REQUIRED = {
             for frame, buffers, images, sets, pipelines in (
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
+        *P7_VERTEX_FAULT_CASES,
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
+            f'(stage: "{stage}", fault: {fault}, creation: {creation})'
+            for stage, fault, creation in (
+                ("depth vertex", 114, 1), ("depth uniform", 114, 2),
+                ("fill vertex", 114, 1), ("fill uniform", 114, 2),
+                ("depth pipeline", 112, 1), ("fill pipeline", 112, 1),
+                ("depth grown", 114, 1), ("fill grown", 114, 1))
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
@@ -1752,8 +1933,11 @@ REQUIRED = {
                                              (111, 2, 2), (111, 3, 3), (114, 1, 1), (114, 2, 2))
         ),
         *(
-            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
+            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+            f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+            for load, buffers, images, descriptors in (
+                ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -1785,6 +1969,12 @@ REQUIRED = {
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")
+        ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeDeviceLossFaultTests.ALostDeviceSkipsTheNativeFrame(moment: "{moment}")'
+            for moment in ("before the frame", "before preparation", "before recording", "during recording",
+                           "before a later view", "released instead",
+                           "released after the loss")
         ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
         *(
@@ -1868,11 +2058,16 @@ COCOA_TESTS = {
     "gpu.Metal.MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit",
     "gpu.Metal.MetalUniformWriteReachesAnOlderOpenList",
     "gpu.Metal.MetalUniformWriteRefusesBytesAnOlderPrefixHasRead",
+    "gpu.Metal.MetalListsOfOneWindowFrameSubmitWithoutAWait",
+    "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWritesInOrder",
+    "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite",
+    "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused",
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
     "gpu.Metal.MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight",
     "gpu.Metal.MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize",
+    "gpu.Metal.MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables",
     "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
     "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromANotificationGetter",
@@ -1886,21 +2081,120 @@ COCOA_TESTS = {
 }
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+# They skip on a GPU without timestamp counters.
+TIMESTAMP_CTESTS = {
+    "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
+    "gpu.Metal.MetalTimestampTailResolvesAndRejectsCompletionLoss",
+    "gpu.Metal.MetalTimestampLossDuringClockSamplingSkipsTheCounterRead",
+    "gpu.Metal.MetalTimestampTailUsesThePoolsPreparedStageDescriptor",
+    "gpu.Metal.MetalTimestampInvalidSampleRemainsTerminal",
+    "gpu.Metal.MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion",
+}
 
-NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
+P9_RENDERER_CASES = {
+    *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
+      for row in range(56)),
+    "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
+    "(width: 80, height: 56)",
+    *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
+      f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"
+      for shadows in (False, True)),
+}
+
+READBACK_FIXTURE_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererReadbackFixtureTests.ReadbackFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("cascade skinned casters", "frustum culled caster", "hlod crossfade shadows", "prop crossfade shadows",
+                    "early culled casters", "compacted refit", "temporal counts", "cut shimmer", "cascade cut")
+}
+
+COMBINED_SCENE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCombinedSceneTests."
+COMBINED_SCENE_CASES = {
+    COMBINED_SCENE_CLASS + f'EveryEffectOverWaterInFogMatchesManaged(route: "{route}")'
+    for route in ("ldr", "hdr", "msaa", "temporal", "far origin", "switching")
+} | {
+    COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
+    for route in ("temporal", "msaa")
+}
+
+def rows(method, *arguments):
+    return {f"KhaozEngine.Tests.{method}({row})" for row in arguments}
+
+
+# What holds the paired rows up: the contracts of the renderer, its choice and the comparison itself.
+RENDERER_CONTRACT_CASES = (
+    rows("Gpu.NativeRendererConstructionTests.AColdMippedLoadRefusesBeforeCreatingAnythingAndCanRetry",
+         *(f'kind: "{kind}", attempted: "Scene3D.{call}"' for kind, call in (
+             ("splat", "LoadSplatMaterial"), ("texture", "LoadTexture"), ("tile", "LoadTileGroundMaterial"))))
+    | rows("Gpu.NativeRendererConstructionTests.NativeConstructionCreatesOnlyHostResources", "preview: False", "preview: True")
+    | rows("Gpu.NativeRendererConstructionTests.NativeSceneLoadsDrawsAndUnloadsWithOnlyRetirementObjects", "extent: 48")
+    | rows("Gpu.NativeRendererCoverageTests.CoverageRefusesBeforeTheUncoveredHostDraws", "tileWorld: False", "tileWorld: True")
+    | rows("Gpu.NativeRendererSettingsTests.SettingsProduceDistinctManagedSignals",
+           *(f'signal: "debug view", view: {view}' for view in ("Disocclusion", "History", "MotionVectors", "Reactive", "Shimmer")),
+           'signal: "detail", view: None', 'signal: "irradiance", view: None')
+    | rows("Gpu.PairedPixelComparisonTests.OneChangedPixelIsLocatedAndJudgedAgainstBothLimits",
+           "width: 333, height: 3, delta: 2, aboveBar: 0, passes: False",
+           "width: 500, height: 2, delta: 2, aboveBar: 0, passes: True",
+           "width: 500, height: 2, delta: 3, aboveBar: 1, passes: False")
+    | rows("Render3D.NativeRendererRefusalTests.AssetRefusalsKeepTheirStructuredIdentifiers",
+           *(f"reason: {reason}, expected: {name}, hasValues: {values}" for reason, name, values in (
+               (57, "AssetIncomplete", True), (58, "AssetSubmitted", False), (64, "AssetDescriptorSize", True),
+               (65, "AssetDescriptorVersion", True), (66, "AssetDescriptorField", True), (67, "AssetTokenStale", True),
+               (68, "AssetTokenKind", True), (69, "AssetInUse", True), (70, "AssetProgramRequired", False),
+               (71, "AssetProgramLayout", False), (72, "AssetGpuFailure", False), (73, "AssetHostAllocation", False),
+               (74, "AssetDuplicateCallerKey", False))))
+    | rows("Render3D.NativeRendererRefusalTests.MalformedEffectRowsKeepTheirPacketIdentifiers",
+           *(f"reason: {reason}, kind: {kind}" for reason, kind in ((80, 43), (81, 45), (82, 45), (83, 48))))
+    | rows("Render3D.NativeRendererRefusalTests.MapsRendererRefusalAndItsIdentifiers",
+           *(f"reason: {reason}, expected: {name}, descriptorValue: {value}" for reason, name, value in (
+               (17, "PacketMalformed", "null"), (31, "ResourceRetirement", "null"), (32, "DescriptorBackend", 77),
+               (46, "PacketMalformed", 77), (47, "PacketMalformed", 77), (52, "PacketMalformed", 77),
+               (53, "PacketMalformed", 77))))
+    | rows("Render3D.NativeRendererRefusalTests.RecordedDiagnosticsRefusalsKeepTheirStructuredIdentifiers",
+           "reason: 40, status: 1, expected: RecordedDiagnosticsKind, kind: 0, hasByteCounts: False",
+           "reason: 41, status: 6, expected: RecordedDiagnosticsCapacity, kind: 101, hasByteCounts: True",
+           "reason: 42, status: 1, expected: FrameNotRecorded, kind: 0, hasByteCounts: False")
+    | rows("Render3D.SceneRendererSelectionTests.ADeviceWithoutANativeTokenRecordsAManagedFrame",
+           'environment: "MaNaGeD", option: null', 'environment: "native", option: Managed',
+           'environment: "unknown", option: null', "environment: null, option: Managed",
+           "environment: null, option: null")
+    | rows("Render3D.SceneRendererSelectionTests.ADeviceWithANativeTokenTakesTheNativeRendererUnlessAskedForManaged",
+           'environment: "MaNaGeD", option: null, expected: Managed',
+           'environment: "native", option: Managed, expected: Managed',
+           'environment: "unknown", option: null, expected: Native',
+           "environment: null, option: Managed, expected: Managed",
+           "environment: null, option: null, expected: Native")
+    | rows("Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAManagedProvider",
+           'environment: "NaTiVe", option: null', 'environment: "managed", option: Native')
+    | {"KhaozEngine.Tests." + name for name in (
+        "Gpu.NativeRendererGoldenFamilyTests.ReadOnlyComparisonUsesTheRequestedFamilyEvenDuringABake",
+        "Gpu.NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasANativeRow",
+        "Gpu.PairedPixelComparisonTests.EqualRgbaFramesHaveNoDifference",
+        "Gpu.PairedPixelComparisonTests.PacketMismatchIsReportedBeforeExaminingTheImages",
+        "Gpu.PairedPixelComparisonTests.PixelFailureWritesFullResolutionEvidence",
+        "Render3D.NativeFramePacketTests.WarmWriterAllocatesNoManagedBytes",
+        "Render3D.NativeRendererRefusalTests.ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh",
+        "Render3D.NativeRendererRefusalTests.EveryNativeAssetKindAndFieldHasAPublicName",
+        "Render3D.NativeRendererRefusalTests.GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers",
+        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity",
+        "Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAGoldenWrite")}
+)
+NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
+                                  | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
-                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
-                                  | REQUIRED["managed-gpu-render-programs"])
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
+                                  | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
 }
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
+REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
+# These suites run whatever carries the trait, so a case that ran without an entry could later vanish unseen.
+CLOSED_SUITES = {"metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"}
 
 
 DRIVER_CTEST_PREFIXES = {
@@ -2090,7 +2384,7 @@ def check_tile_declarations(inventory, products):
         if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
             raise ValueError(f"TileWorld {key} differs from its registration")
     for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
-        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or not entry.keys().isdisjoint(TILE_REPLAY_INPUTS):
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or len(entry) != 9 or "nativeInput" in entry:
             raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
     records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
     records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])
@@ -2155,10 +2449,7 @@ def check_tile_trace(root, side, counts, native):
     families, digest = tile_families(directory, inventory)
     expected = {"schema": 1, "case": name, "side": side, "inventory": hashlib.sha256(raw).hexdigest(),
                 "all": digest, "families": families,
-                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
-    if not managed:
-        scope = [bytes.fromhex(entry["expected"]) for entry in inventory["pending"] if entry["opcode"] == 10]
-        expected["kernel"] = {"10": tile_digest(scope)}
+                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {}}
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
@@ -2175,7 +2466,22 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None):
+def native_renderer_planner():
+    """The matrix planner, which owns the parts of the Vulkan native renderer suite."""
+    return runpy.run_path(str(NATIVE.parent / "scripts/gpu-test-shards.py"))
+
+
+def ctest_passed(case):
+    """Whether a case ran without a fault, or is one of those that may exit with their own skip code."""
+    if any(case.find(fault) is not None for fault in ("failure", "error")):
+        return False
+    if (skipped := case.find("skipped")) is not None:
+        return case.attrib["name"] in TIMESTAMP_CTESTS and skipped.get("message") == "SKIP_RETURN_CODE=77"
+    return case.get("status") == "run"
+
+
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
+                  native_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2183,9 +2489,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if counters is None or len(results) != int(counters.attrib["total"]):
             raise ValueError("TRX total does not match the recorded results")
     else:
-        results = [(case.attrib["name"], case.get("status") == "run"
-                    and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
-                   for case in root.findall(".//testcase")]
+        results = [(case.attrib["name"], ctest_passed(case)) for case in root.findall(".//testcase")]
 
     if not results:
         raise ValueError("No native test cases executed")
@@ -2193,6 +2497,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     required = set(REQUIRED[suite])
     if fault_part is not None:
         required = required_rows_by_part(required)[fault_part]
+    if native_part is not None:
+        part_of = native_renderer_planner()["native_renderer_part"]
+        required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
@@ -2219,6 +2526,12 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     unexpected = sorted(counts.keys() - required) if fault_part is not None else []
     if unexpected:
         raise ValueError(f"Unexpected cases in renderer fault part {fault_part}: {unexpected}")
+    foreign = sorted(name for name in counts if part_of(name) != native_part) if native_part is not None else []
+    if foreign:
+        raise ValueError(f"Cases of another part in native renderer part {native_part}: {foreign}")
+    unlisted = sorted(counts.keys() - set(REQUIRED[suite])) if suite in CLOSED_SUITES else []
+    if unlisted:
+        raise ValueError(f"Cases that ran without an entry in {suite}: {unlisted}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:
@@ -2236,6 +2549,15 @@ def check_fault_artifacts(directory):
     )
 
 
+def check_native_artifacts(directory, suite):
+    leg = suite.removesuffix("-renderer")
+    return sum(
+        check_results(ET.parse(Path(directory) / f"native-renderer-tests-{leg}-{part}" /
+                               "native-renderer-vulkan-native.trx").getroot(), suite, native_part=part)
+        for part, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
@@ -2245,9 +2567,16 @@ def main():
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
                         help="renderer fault part, or all when results is the artifact directory")
+    parser.add_argument("--native-part", help="Vulkan native renderer part, or all when results is the artifact directory")
     args = parser.parse_args()
     if args.fault_part and args.suite != RENDER_FAULT_SUITE:
         parser.error(f"--fault-part requires the {RENDER_FAULT_SUITE} suite")
+    if args.native_part:
+        if not args.suite.endswith("vulkan-native-renderer"):
+            parser.error("--native-part requires a Vulkan native renderer suite")
+        parts = [name for name, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]]
+        if args.native_part not in (*parts, "all"):
+            parser.error(f"--native-part takes {', '.join(parts)} or all")
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
@@ -2257,9 +2586,12 @@ def main():
     try:
         if args.fault_part == "all":
             count = check_fault_artifacts(args.results)
+        elif args.native_part == "all":
+            count = check_native_artifacts(args.results, args.suite)
         else:
-            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
-                                  rid=args.rid, require_cocoa=args.require_cocoa, fault_part=args.fault_part)
+            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid,
+                                  require_cocoa=args.require_cocoa, fault_part=args.fault_part,
+                                  native_part=args.native_part)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

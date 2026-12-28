@@ -2,9 +2,12 @@
 
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "refusal_error.hpp"
 #include "root_table.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -80,20 +83,16 @@ class root_members {
 
 std::optional<std::string> id_of(const surface_row& row) { return row.surface ? row.surface->id : std::nullopt; }
 
-// The patches of one surface with their digests, nothing where a patch has none.
-std::optional<std::vector<patch_digest>> patches_of(const digest_source& source, const std::optional<std::string>& id) {
+// The patches of one surface with their digests.
+std::vector<patch_digest> patches_of(const digest_source& source, const std::optional<std::string>& id) {
     std::vector<patch_digest> result;
     for (const auto& patch : source.patches) {
         const auto key = patch.data().key;
         if (!id || key.surface_id != *id)
             continue;
         const auto digest = surface_patch_digest(patch);
-        if (const auto* const failed = std::get_if<refusal>(&digest)) {
-            // Running out of memory is no property of the value.
-            if (failed->reason == refusal_reason::out_of_memory)
-                reject(*failed);
-            return std::nullopt;
-        }
+        if (const auto* const failed = std::get_if<refusal>(&digest))
+            throw digest_refusal_error{*failed};
         result.push_back({key, std::get<digest256>(digest)});
     }
     return result;
@@ -127,7 +126,9 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
             std::optional<std::string> digest = surface.semantic_sha256;
             if (!stored) {
                 const auto patches = patches_of(source, surface.id);
-                digest = patches ? surface_digest(surface, *patches, reading.document_fp) : std::nullopt;
+                if (const auto refused = surface_digest_refusal(surface))
+                    throw digest_refusal_error{*refused};
+                digest = surface_digest(surface, patches, reading.document_fp);
                 known = known && digest.has_value();
             }
             const auto found = table_members(type, *row->value);
@@ -193,9 +194,7 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
     return at < source.found.size() ? source.found[at] : std::nullopt;
 }
 
-root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
-    if (source.missing_block)
-        return no_digest::block_not_read;
+static root_digest hash_manifest(const digest_source& source, value_reading& reading) {
     std::string buffer;
     auto hash = digest_stream("");
     form_writer out(reading.document_fp, buffer, member_order::written, hash);
@@ -209,9 +208,7 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
     return hex_text(hash.digest());
 }
 
-root_digest native_digest_of(const digest_source& source, value_reading& reading) {
-    if (source.missing_block)
-        return no_digest::block_not_read;
+static root_digest hash_native_root(const digest_source& source, value_reading& reading) {
     std::string buffer;
     auto hash = digest_stream({"kemap/native-root/2\0", 20});
     form_writer out(reading.document_fp, buffer, member_order::ordinal, hash);
@@ -237,6 +234,24 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
         return no_digest::value_unwritable;
     out.flush();
     return hex_text(hash.digest());
+}
+
+template <typename Hash> static root_digest or_refusal(Hash hash, const digest_source& source, value_reading& reading) {
+    try {
+        return hash(source, reading);
+    } catch (digest_refusal_error& error) {
+        if (error.detail.reason == refusal_reason::out_of_memory)
+            reject(error.detail);
+        return digest_refusal{std::make_shared<const refusal>(std::move(error.detail))};
+    }
+}
+
+root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_manifest, source, reading);
+}
+
+root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_native_root, source, reading);
 }
 
 } // namespace khaoz::worlddata::map

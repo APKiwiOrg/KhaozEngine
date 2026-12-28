@@ -56,6 +56,9 @@ internal sealed class WindowedBounds
         _position.Return(putBack);
     }
 
+    /// <summary>Owes the window its place again, because it is about to be moved off it for fullscreen.</summary>
+    public void LeavePlace() => _position.Return(putBack: false);
+
     /// <summary>Takes the place a window returns to onto a monitor that is there now, unless one shows it.</summary>
     public void KeepVisible(IReadOnlyList<MonitorInfo> monitors)
     {

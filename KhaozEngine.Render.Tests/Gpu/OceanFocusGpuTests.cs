@@ -101,6 +101,7 @@ namespace KhaozEngine.Tests.Gpu
         public void EveryNewKnobAtItsDefaultRendersByteIdenticallyToAnUntouchedSeaState(int resolution)
         {
             RequireCompute();
+            using var observed = new OceanFocusScene { ObservesMaps = true };
 
             byte[] untouched = CaptureAtResolution(_ => { });
             byte[] written = CaptureAtResolution(sea =>
@@ -121,7 +122,7 @@ namespace KhaozEngine.Tests.Gpu
 
             byte[] CaptureAtResolution(Action<WaterSeaState> configure)
             {
-                var (pixels, sampled, storageOutputs) = _sea.CaptureWithOceanMaps(sea =>
+                var (pixels, sampled, storageOutputs) = observed.CaptureWithOceanMaps(sea =>
                 {
                     sea.CascadeResolution = resolution;
                     configure(sea);

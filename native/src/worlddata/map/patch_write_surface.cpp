@@ -71,9 +71,10 @@ patch_bytes_result encode(const surface_patch_view& patch) noexcept {
         auto bytes = writer::write({}, [&](writer& json) {
             try {
                 write_patch(json, patch);
-            } catch (const refusal_error&) {
+            } catch (const refusal_error& refused) {
                 // The managed writer flushes its pending bytes while unwinding a refusal.
-                checkpoint(json);
+                if (refused.detail.reason != refusal_reason::out_of_memory)
+                    checkpoint(json);
                 throw;
             }
         });

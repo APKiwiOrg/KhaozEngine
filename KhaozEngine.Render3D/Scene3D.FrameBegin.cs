@@ -30,10 +30,8 @@ public sealed partial class Scene3D
         if (_coverageRegistered) throw StaleCoverage(null);
         ReleasePendingSkinnedViews();   // the frame that unloaded them has recorded its draws
         if (submission is not null) _retired.BeginFrame(submission);
-        ApplyPendingShadowLayout();
-        ApplyPendingPointShadowLayout();
-        ApplyMaterialAnisotropy();
-        if (submission is null) _retired.BeginFrame();
+        ApplyDeviceChanges();
+        if (submission is null) RetireAtBoundary();
         LatchRenderOrigin();
         BeginFrameView();   // one frame index per Begin (Scene3D.FrameView.cs)
         BeginCoverageFrame(submission);
@@ -58,6 +56,7 @@ public sealed partial class Scene3D
         _billboardAlphaItems.Clear();
         _billboardAlpha.Clear();
         _billboardAdditive.Clear();
+        _billboardAdditiveItems.Clear();
         _particleSprites.Clear();
         _particleSorted.Clear();
         _distortionSprites.Clear();

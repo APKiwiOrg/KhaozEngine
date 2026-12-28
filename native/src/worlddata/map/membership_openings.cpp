@@ -11,9 +11,9 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure bad{invalid, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure bad{invalid, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure precision{not_representable, {}};
 
 bool names_opening(const map_effective_view& view, const bound_ref& bound, const topology_record& record) noexcept {
     return bound.opening && view.record(*bound.opening).record == &record;

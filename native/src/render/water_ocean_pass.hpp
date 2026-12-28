@@ -52,7 +52,7 @@ class water_ocean_state {
 // Evolves the FFT ocean in the list that draws it. The foam and the time it grew to move with a published record only.
 class water_ocean_pass final : public recording_pass {
   public:
-    water_ocean_pass() : recording_pass(recording_slot::after_opaque) {}
+    water_ocean_pass() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

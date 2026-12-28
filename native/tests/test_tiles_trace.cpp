@@ -59,26 +59,6 @@ json::node member(json::node value, std::string_view key) {
     return result.value;
 }
 
-std::pair<std::size_t, std::string> scope_frames(json::node inventory) {
-    const auto frames = replay_scope();
-    REQUIRE(frames.size() == 15);
-    std::string bytes;
-    std::size_t count = 0;
-    member(inventory, "pending").for_each_element([&](std::size_t, json::node entry) {
-        if (member(entry, "opcode").number_text() != "10")
-            return;
-        REQUIRE(member(entry, "step").number_text() == std::to_string(9001 + count));
-        REQUIRE(unhex(member(entry, "input").string()) == std::string(1, static_cast<char>(count + 1)));
-        const auto expected = unhex(member(entry, "expected").string());
-        row_reader reader(std::as_bytes(std::span(expected)));
-        compare_frame(read_frame(reader), frames.at(count));
-        reader.end();
-        bytes += frames.at(count++);
-    });
-    REQUIRE(count == frames.size());
-    return {count, digest(bytes)};
-}
-
 void replay(const tile_command& step, row_sink& sink) {
     switch (step.input.step / 100) {
     case 140:
@@ -185,7 +165,6 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     REQUIRE(commands.size() == frames.size());
     row_sink sink;
     const auto legacy = fixture("format1/legacy.json");
-    std::pair<std::size_t, std::string> kernel;
     const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
         REQUIRE(valid_inventory(root, commands, frames));
         const auto entries = member(root, "common");
@@ -205,7 +184,6 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
             }
             replay({scope, input, frames.at(i), entry, canonical}, sink);
         });
-        kernel = scope_frames(root);
     });
     REQUIRE(parsed);
 
@@ -230,8 +208,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     output << sink.bytes;
     output.close();
     REQUIRE(output.good());
-    receipt << R"(},"all":")" << all << R"(","kernel":{"10":{"count":)" << kernel.first << R"(,"digest":")"
-            << kernel.second << R"("}},"companions":{"scope":"passed"}})";
+    receipt << R"(},"all":")" << all << R"(","companions":{}})";
     std::cout << receipt.str() << '\n';
 }
 } // namespace khaoz::worlddata::tiles::trace

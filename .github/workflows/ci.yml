@@ -184,9 +184,13 @@ jobs:
           sh scripts/check-agent-instructions.sh --tree
           sh scripts/check-scratch.sh --tree
           sh scripts/tests/check-scratch.test.sh
+          sh scripts/tests/tree-guards.test.sh
+          sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/check-fp-control-tests.sh --tree
           sh scripts/tests/check-fp-control-tests.test.sh
+          python3 -B scripts/check-managed-renderer-tests.py
+          python3 -B scripts/tests/check-managed-renderer-tests.test.py
       # Fail fast if the docs' "current version" declarations drifted from Directory.Build.props. Runs
       # on every event, both paths, so a selective docs-only push is still guarded.
       - name: Check doc version consistency

@@ -152,7 +152,21 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         return checked((int)size);
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, bool measureTiming = false)
+    {
+        var (list, framebuffer) = RequireHostObjects(commands, target);
+        khaoz_render_record_results results;
+        khaoz_render_refusal refusal;
+        uint flags = measureTiming ? (uint)khaoz_render_record_flags.KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS : 0;
+        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, flags, &results, &refusal);
+        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+        GC.KeepAlive(commands);
+        GC.KeepAlive(target);
+        GC.KeepAlive(this);
+        return new(status, refusal, Backend) { RecordResults = results };
+    }
+
+    internal (ulong List, ulong Framebuffer) RequireHostObjects(IGpuCommandList commands, IGpuFramebuffer target)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         ulong list = BorrowToken(commands, nameof(commands));
@@ -165,14 +179,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
                 HostCommandListToken = list, HostTargetField = mismatch.Field, HostColorAttachment = mismatch.ColorAttachment,
                 Expected = mismatch.Expected, Actual = mismatch.Actual,
             };
-        khaoz_render_record_results results;
-        khaoz_render_refusal refusal;
-        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
-        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
-        GC.KeepAlive(commands);
-        GC.KeepAlive(target);
-        GC.KeepAlive(this);
-        return new(status, refusal, Backend) { RecordResults = results };
+        return (list, framebuffer);
     }
 
     ulong BorrowToken(object host, string parameter)

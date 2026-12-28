@@ -11,7 +11,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCapture, IGpuWindowHostResume
 {
-    static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
+    internal const string PresentFenceWarning = "Vulkan swapchain maintenance is unavailable. Present retirement uses "
+        + "best-effort present queue idle, which cannot guarantee presentation engine completion.";
+
+    internal static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
 
     internal CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
         GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode, string? pipelineCache)
@@ -19,7 +22,7 @@ internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCap
     {
         const uint queueIdle = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE;
         if ((ReadPresentationObservation().device_features & queueIdle) != 0)
-            LogSink.Warn(VulkanPresentFenceSupport.UnavailableWarning);
+            LogSink.Warn(PresentFenceWarning);
     }
 
     public bool SwapchainCopySourceRequested

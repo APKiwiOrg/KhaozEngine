@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Exercise the product inventory and replay tracked paths with the pinned shared matcher."""
 import argparse
-from contextlib import redirect_stdout
+from concurrent.futures import ProcessPoolExecutor
+from copy import deepcopy
+from functools import cache
 from hashlib import sha256
-from io import StringIO
 import importlib.util
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -22,25 +24,81 @@ from packed_gpu_gate_workflows import Context, Document
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load_matcher(path):
-    sys.path.insert(0, str(path.parent.parent / 'lib'))
-    sys.path.insert(0, str(path.parent))
-    spec = importlib.util.spec_from_file_location('ci_scope', path)
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def plan(full, segments, directory, native_base=None):
-    options = [] if native_base is None else ['--native-base', native_base, '--include-candidate-gate']
-    result = subprocess.run(
-        [sys.executable, '-B', str(ROOT / 'scripts/ci-product-build.py'), str(full).lower(),
-         json.dumps(segments), '--solutions', str(directory), *options],
-        cwd=ROOT, text=True, capture_output=True,
-    )
+def load_matcher(path):
+    sys.path.insert(0, str(path.parent.parent / 'lib'))
+    sys.path.insert(0, str(path.parent))
+    return load_module('ci_scope', path)
+
+
+@cache
+def planner():
+    """The planner and its one reading of the repository, because a run of its own opens every project file again."""
+    module = load_module('ci_product_build', ROOT / 'scripts/ci-product-build.py')
+    return module, module.read_repository()
+
+
+@cache
+def head_commit():
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+
+
+def planned(arguments, environment=os.environ, repository=None):
+    module, checkout = planner()
+    parser = module.argument_parser()
+    parser.prog = 'ci-product-build.py'
+    try:
+        options = parser.parse_args(arguments)
+    except SystemExit as refusal:
+        raise AssertionError(f'The planner does not take these arguments: {arguments}') from refusal
+    with patch.dict(os.environ, environment):
+        result = module.plan(options, repository or checkout)
+    return json.loads(json.dumps(result))
+
+
+def planned_by_command(arguments):
+    command = [sys.executable, '-B', 'scripts/ci-product-build.py', *arguments]
+    result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+def plan(full, segments, directory, native_base=None, run=planned):
+    options = [] if native_base is None else ['--native-base', native_base, '--include-candidate-gate']
+    return run([str(full).lower(), json.dumps(segments), '--solutions', str(directory), *options])
+
+
+# Hands the step's own planner arguments to this process and gives the step the answer.
+ANSWERED_PLANNER = '''python3() {
+  if [[ "$1 $2" != '-B scripts/ci-product-build.py' ]]; then command python3 "$@"; return; fi
+  printf '%s\\0' "${@:3}" >> "$FIXTURE_PLANNER/arguments"
+  cat "$FIXTURE_PLANNER/plan" 2> /dev/null
+}
+'''
+
+
+def run_step(script, environment):
+    """Run a workflow step up to its planner call, plan with the arguments it gave, then run it with that plan."""
+    with tempfile.TemporaryDirectory() as directory:
+        command = ['bash', '-e', '-c', ANSWERED_PLANNER + script]
+        options = {'cwd': ROOT, 'env': {**environment, 'FIXTURE_PLANNER': directory}, 'capture_output': True, 'text': True}
+        stopped = subprocess.run(command, **options)
+        asked = Path(directory) / 'arguments'
+        assert stopped.returncode and asked.is_file(), f'The step must stop when it gets no plan: {stopped.stderr}'
+        arguments = asked.read_text()
+        asked.unlink()
+        answer = planned(arguments.split('\0')[:-1], environment)
+        (Path(directory) / 'plan').write_text(json.dumps(answer))
+        output = subprocess.run(command, check=True, **options).stdout
+        assert asked.read_text() == arguments, 'The step must ask for one plan, because every call gets the same answer'
+        return output
 
 
 def check_solution_destination_alias(scratch):
@@ -75,7 +133,7 @@ def check_test_stage_routing(matcher, rules, scratch):
     linux = plan(False, ['physics-jolt'], plan_work)
     adapter = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
     assert adapter in linux['test_roots']
-    retained = plan(False, ['render'], plan_work, subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
+    retained = plan(False, ['render'], plan_work, head_commit())
     assert not retained['native'] and adapter in retained['test_roots'], retained
     water = plan(False, ['water-kernel'], plan_work)
     assert linux['physics_rids'] == ['linux-x64']
@@ -144,8 +202,8 @@ def check_test_stage_routing(matcher, rules, scratch):
 def check_pr_physics_routes():
     route_path = ROOT / 'scripts/ci_product_pr_routes.py'
     assert route_path.is_file(), 'Product Scope needs a PR route planner'
-    planner = runpy.run_path(str(route_path))
-    select = planner['select']
+    routes = runpy.run_path(str(route_path))
+    select = routes['select']
     nav_path = 'KhaozEngine.Movement/PhysicsNavBake.cs'
     items_path = 'tools/Items.Benchmark.Tests/ItemsBenchmarkAcceptanceTests.cs'
     for kind, labels, removed, full, segments, paths, expected in (
@@ -171,7 +229,7 @@ def check_pr_physics_routes():
 
     with tempfile.TemporaryDirectory() as directory:
         event = Path(directory) / 'pr.json'
-        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        head = head_commit()
         for kind, labels, full, expected in (
             ('synchronize', [], True, True),
             ('synchronize', ['unrelated'], True, True),
@@ -185,15 +243,13 @@ def check_pr_physics_routes():
             payload = ({'merge_group': {'base_sha': head, 'head_sha': head}} if event_name == 'merge_group'
                        else {'pull_request': {'labels': [{'name': label} for label in labels]}})
             event.write_text(json.dumps({'action': kind, 'label': {'name': 'ci/product-only'}, **payload}))
-            command = [sys.executable, '-B', 'scripts/ci-product-build.py', str(full).lower(), '[]',
-                       '--native-base', head, '--scope-event', event_name, '--pr-event-file', str(event)]
-            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
-            plan = json.loads(result.stdout)
+            plan = planned([str(full).lower(), '[]', '--native-base', head, '--scope-event', event_name,
+                            '--pr-event-file', str(event)])
             assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
             if expected:
-                assert (planner['UNSHARDED_SUITE_SKIP'] in plan['pr_full_skips']) == (event_name == 'pull_request')
+                assert (routes['UNSHARDED_SUITE_SKIP'] in plan['pr_full_skips']) == (event_name == 'pull_request')
 
-    skips = set(planner['FULL_PR_NON_TEST_SKIPS'])
+    skips = set(routes['FULL_PR_NON_TEST_SKIPS'])
     gpu = (ROOT / '.github/workflows/cross-platform-gpu.yml').read_text()
     jobs = gpu[gpu.index('\njobs:\n'):]
     blocks = re.split(r'^  ([A-Za-z0-9_-]+):\n', jobs, flags=re.M)
@@ -205,6 +261,9 @@ def check_pr_physics_routes():
             label = name.group(1).strip("'\"") if name else job
             display = f'GPU / {label}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
+        elif condition and re.search(r"needs\.legs\.outputs\.\w+ != '\[\]'", condition.group(1)):
+            display = 'GPU / ' + re.search(r'^    name: (.*)$', body, re.M).group(1)
+            assert display in routes['full_non_test_skips']('pull_request'), f'GPU job {job} skips when its plan is empty'
 
     for workflow in ('desktop-packed-qualification.yml', 'gpu-packed-cell.yml', 'showcase-packed-win-x64.yml',
                      'vulkan-headless-qualification.yml', 'windows-packed-vulkan-goldens.yml'):
@@ -290,27 +349,15 @@ def check_bench_physics_staging(workflow, graph):
 
 
 def check_registered_native_roots(scratch):
-    build = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))
-    load = runpy.run_path
-    managed = load(str(ROOT / "native/scripts/run-managed-tests.py"))["managed_projects"]
+    module, repository = planner()
     registry = scratch / "native/ci/managed-tests.txt"
     registry.parent.mkdir(parents=True)
     registry.write_text((ROOT / "native/ci/managed-tests.txt").read_text()
                         + "KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj\n")
-
-    def fixture_load(path):
-        if Path(path).name == "run-managed-tests.py":
-            return {"managed_projects": lambda _: managed(scratch)}
-        return load(path)
+    repository = repository._replace(native_projects=module.registered_native_projects(repository.graph, scratch))
 
     for segment, expected in (("foundation", True), ("world-map", False)):
-        output = StringIO()
-        args = ["ci-product-build.py", "false", json.dumps([segment]), "--include-candidate-gate"]
-        with patch("runpy.run_path", side_effect=fixture_load), \
-                patch("sys.argv", args), redirect_stdout(output):
-            result = build["main"]()
-        assert result in (None, 0), result
-        actual = json.loads(output.getvalue())
+        actual = planned(["false", json.dumps([segment]), "--include-candidate-gate"], repository=repository)
         assert actual["native"] == expected, (segment, actual)
         render = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
         assert (render in actual["build_roots"]) == expected
@@ -351,7 +398,7 @@ def check_tooling_and_census_routes(matcher, rules):
         '      - uses: actions/setup-dotnet', 1)[0]
     command = re.compile(r'^          ((?:sh|python3) scripts/tests/\S+\.test\.(?:sh|py))$', re.M)
     expected = command.findall(legacy)
-    assert len(expected) == 18, 'Expected eighteen legacy tooling registrations'
+    assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
     problems = []
@@ -363,7 +410,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
     if command.findall(stage) != expected:
-        problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
+        problems.append('Test: tooling must execute the twenty legacy fixture commands in order')
 
     for path in (
         'scripts/ci-prior-gate.sh', 'scripts/hooks/file-change-guard.pl', '.githooks/pre-push',
@@ -415,14 +462,12 @@ def product_scope_plan(decision, event, before, checkout=None, tested='false'):
     }
     if checkout is not None:
         env.update(GIT_DIR=str(checkout / '.git'), GIT_WORK_TREE=str(checkout))
-    output = subprocess.check_output(['bash', '-ec', assign + '\nprintf "%s\n" "$plan"'],
-                                     cwd=ROOT, env=env, text=True)
-    return json.loads(output)
+    return json.loads(run_step(assign + '\nprintf "%s\n" "$plan"', env))
 
 
 def check_candidate_native_plans(matcher, rules, scratch):
     proof = 'KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs'
-    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    head = head_commit()
     failures = []
     for label, paths in (
         ('workflow-only full run', ['.github/workflows/product-ci.yml']),
@@ -436,29 +481,26 @@ def check_candidate_native_plans(matcher, rules, scratch):
     checkout = scratch / 'failed-push'
     checkout.mkdir()
 
-    def git(*args):
-        return subprocess.check_output(['git', '-C', str(checkout), '-c', 'user.name=Fixture',
-                                        '-c', 'user.email=fixture@example.test', '-c', 'core.hooksPath=/dev/null',
-                                        '-c', 'commit.gpgSign=false', *args])
+    def git(*args, **options):
+        return subprocess.check_output(['git', '-C', str(checkout), *args], text=True, **options)
 
-    def change(path, contents):
-        file = checkout / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(contents)
-        git('add', path)
-        git('commit', '-qm', contents)
-        return git('rev-parse', 'HEAD').decode().strip()
+    def move_to(commit):
+        git('update-ref', '--no-deref', 'HEAD', commit)
 
     git('init', '-q')
-    projects = subprocess.check_output(['git', 'ls-files', '--', '*.csproj'], cwd=ROOT, text=True).splitlines()
-    for project in projects:
-        entry = checkout / project
-        entry.parent.mkdir(parents=True, exist_ok=True)
-        entry.touch()
-    git('add', *projects)
-    passing = change('native/fixture.txt', 'passing native inputs')
-    before = change('native/fixture.txt', 'unvalidated native inputs')
-    current = change(proof, 'render proof change')
+    git('fast-import', '--quiet', input=''.join(
+        f'commit refs/heads/history\ncommitter Fixture <fixture@example.test> {index} +0000\n'
+        f'data {len(contents)}\n{contents}\nM 100644 inline {path}\ndata {len(contents)}\n{contents}\n'
+        for index, (path, contents) in enumerate((
+            ('native/fixture.txt', 'passing native inputs'),
+            ('native/fixture.txt', 'unvalidated native inputs'),
+            (proof, 'render proof change'),
+            ('KhaozEngine.Render.Tests/Render2D/ImageDecodeProcess.cs', 'native image test change'),
+            ('tools/NavCapture.Research.Tests/Fixture.cs', 'untested navigation tooling'),
+            ('README.md', 'unaffected prose'),
+        ))))
+    passing, before, current, image, nav, prose = git('rev-list', '--reverse', 'refs/heads/history').split()
+    move_to(current)
     repo = 'owner/engine'
     path = '.github/workflows/product-ci.yml'
     workflow = matcher.Workflow(repo, path, 'main', 'current')
@@ -509,15 +551,14 @@ def check_candidate_native_plans(matcher, rules, scratch):
     reused = product_scope_plan(new_base._replace(full=True), 'push', before, checkout, tested='true')
     assert reused['reuse'] and not any(reused['pr_routes'].values()) and not reused['pr_physics_rids']
 
-    image = change('KhaozEngine.Render.Tests/Render2D/ImageDecodeProcess.cs', 'native image test change')
+    move_to(image)
     image_scope = matcher.decide('push', {'before': current}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
                                  image, run_git, lambda _: {'workflow_runs': history}, workflow)
     assert not image_scope.full and image_scope.segments == ['render'], image_scope
     result = product_scope_plan(image_scope, 'push', current, checkout)
     assert result['candidate'] and result['native'], result
 
-    nav = change('tools/NavCapture.Research.Tests/Fixture.cs', 'untested navigation tooling')
-    prose = change('README.md', 'unaffected prose')
+    move_to(prose)
     nav_scope = matcher.decide('push', {'before': nav}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
                                prose, run_git, lambda _: {'workflow_runs': history}, workflow)
     result = product_scope_plan(nav_scope, 'push', nav, checkout)
@@ -531,7 +572,7 @@ def workflow_job(workflow, job):
 
 def check_carried_skips(finish, needs, scratch):
     """A reused group or unrelated label removal accepts every needed skip but Scope and the extras, new jobs too."""
-    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - uses: ', 1)[0]
+    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - ', 1)[0]
     script = step.split('        run: ', 1)[1]
     gate = ' '.join(step.split('        if: >-\n', 1)[1].split('\n        env:', 1)[0].split())
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
@@ -617,11 +658,12 @@ def check_native_gpu_verdict():
         assert run.holds(run.condition(verify['if'])) == (result != 'skipped'), result
 
 
-def check_merge_group_reuse(scratch):
+def merge_group_scope(scratch):
+    """A runner of the scope step for one landing, whose native stage resolver finds or misses a retained stage."""
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - uses: ', 1)[0]
     script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    head = head_commit()
     event = scratch / 'merge-group.json'
     event.write_text(json.dumps({'action': 'checks_requested', 'merge_group': {'base_sha': head, 'head_sha': head}}))
     resolver = scratch / 'reuse-resolver'
@@ -641,7 +683,7 @@ def check_merge_group_reuse(scratch):
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
     tree = '2' * 40
 
-    def scope_step(full, segments, vouch_routes, *, event_name='merge_group', retained='yes'):
+    def scope_step(full, segments, vouch_routes, *, event_name='merge_group', retained='yes', run=run_step):
         temp = Path(tempfile.mkdtemp(dir=scratch))
         vouch = '' if vouch_routes is None else json.dumps(
             {'run': 10, 'attempt': 2, 'url': url, 'tree': tree, 'routes': vouch_routes})
@@ -651,12 +693,20 @@ def check_merge_group_reuse(scratch):
                'GITHUB_OUTPUT': str(temp / 'output'), 'GITHUB_STEP_SUMMARY': str(temp / 'summary'),
                'RUNNER_TEMP': str(temp), 'KE_NATIVE_STAGE_RESOLVER': str(resolver),
                'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained}
-        subprocess.run(['bash', '-e', '-c', script], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+        run(script, env)
         outputs = dict(line.split('=', 1) for line in (temp / 'output').read_text().splitlines())
         return outputs, (temp / 'summary').read_text(), temp
 
-    full_routes = ['gpu', 'nav', 'terrain', 'tooling']
-    outputs, summary, temp = scope_step(True, [], full_routes)
+    return scope_step, url, tree
+
+
+FULL_ROUTES = ['gpu', 'nav', 'terrain', 'tooling']
+
+
+def check_merge_group_reuse(scratch):
+    scope_step, url, tree = merge_group_scope(scratch)
+    outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
+        ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
     assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr', 'tooling-pr'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
@@ -669,16 +719,16 @@ def check_merge_group_reuse(scratch):
         assert url in text and tree in text and 'attempt 2' in text, text
     assert 'Test: secrets' in outputs['reason'] and 'test-secrets' in summary, (outputs['reason'], summary)
 
-    for case, arguments, options in (
-        ('stage miss', (True, [], full_routes), {'retained': 'no'}),
-        ('route disagreement', (True, [], ['gpu']), {}),
-        ('no vouching run', (True, [], None), {}),
-        ('pull request', (True, [], full_routes), {'event_name': 'pull_request'}),
-    ):
-        outputs, summary, _ = scope_step(*arguments, **options)
-        assert outputs['group-reuse'] == 'false' and outputs['group-reuse-required'] == '', (case, outputs)
-        assert outputs['native'] == 'true' and 'Merge group reuse' not in summary, (case, outputs)
 
+def check_merge_group_refusal(case, vouch_routes, options, scratch):
+    scope_step, _, _ = merge_group_scope(scratch)
+    outputs, summary, _ = scope_step(True, [], vouch_routes, **options)
+    assert outputs['group-reuse'] == 'false' and outputs['group-reuse-required'] == '', (case, outputs)
+    assert outputs['native'] == 'true' and 'Merge group reuse' not in summary, (case, outputs)
+
+
+def check_partial_merge_group_reuse(scratch):
+    scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
     assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr'], outputs
@@ -688,6 +738,9 @@ def check_merge_group_reuse(scratch):
     assert 'Runs Test: secrets.' in outputs['reason'], outputs
     assert 'test-secrets' in summary, summary
 
+
+def check_merge_group_jobs(scratch):
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
     assert {'scope', 'gpu-pr', 'tooling-pr'} <= needs
@@ -720,23 +773,21 @@ def check_merge_group_reuse(scratch):
 
 
 def check_native_reference_growth(matcher, rules, manifest):
-    build = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))
-    canonical = set(projects(ROOT / 'KhaozEngine.slnx'))
-    outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
-    graph = build['audit_inventory'](manifest, canonical, outside)
-    assert build['audit_rules'](manifest, graph, full=True)
+    build, repository = planner()
+    graph = deepcopy(repository.graph)
+    assert build.audit_rules(manifest, graph, full=True)
     check_bench_physics_staging((ROOT / '.github/workflows/gpu-hosted-bench.yml').read_text(), graph)
 
     render, = manifest['render']['roots']
     driver, = manifest['compile-windows-console-driver']['roots']
     gpu_roots = manifest['render']['roots'] + manifest['map-editor']['roots']
-    assert driver not in build['closure'](graph, gpu_roots)
+    assert driver not in build.closure(graph, gpu_roots)
     full, segments, _ = matcher.select(rules, [str(Path(driver).with_name('Source.cs'))])
     assert not full and not {'render', 'map-editor'}.intersection(segments)
     graph[render].add(driver)
-    assert driver in build['closure'](graph, gpu_roots)
+    assert driver in build.closure(graph, gpu_roots)
     try:
-        build['audit_rules'](manifest, graph, full=True)
+        build.audit_rules(manifest, graph, full=True)
     except ValueError:
         return
     raise AssertionError('Native scope audit accepted a stale render closure after adding a reference')
@@ -774,30 +825,39 @@ def source_code(path):
                         (ROOT / path).read_text())
 
 
+def sources_naming(*words):
+    """The tracked C# files that hold one of the words, found in the index so that only edited files are opened."""
+    options = {'cwd': ROOT, 'capture_output': True, 'text': True, 'check': True}
+    words = [option for word in words for option in ('-e', word)]
+    found = subprocess.run(['git', 'grep', '--cached', '-lzF', *words, '--', '*.cs'], **options).stdout
+    edited = subprocess.run(['git', 'ls-files', '-mz', '--', '*.cs'], **options).stdout
+    return sorted({Path(path) for path in (found + edited).split('\0') if path})
+
+
 def device_tests(canonical, manifest):
     test_roots = {
         Path(path).parent: path for entry in manifest.values() if entry['role'] == 'test'
         for path in entry['roots'] if path in canonical
     }
-    tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', '*.cs'], cwd=ROOT).decode().split('\0')
-    definitions = []
-    sources = []
-    for path in map(Path, filter(None, tracked)):
-        test_root = next((test_roots[parent] for parent in path.parents if parent in test_roots), None)
-        if not test_root and path.parts[0] != 'KhaozEngine.TestSupport.Gpu':
-            continue
-        code = source_code(path)
-        definitions.append(code)
-        if test_root:
-            sources.append((test_root, code))
+
+    def test_root(path):
+        return next((test_roots[parent] for parent in path.parents if parent in test_roots), None)
+
     gated = {declaration[1].removesuffix('Attribute')
-             for code in definitions for declaration in FACT_TYPE.finditer(code)
+             for path in sources_naming('FactAttribute', 'TheoryAttribute')
+             if test_root(path) or path.parts[0] == 'KhaozEngine.TestSupport.Gpu'
+             for code in [source_code(path)] for declaration in FACT_TYPE.finditer(code)
              if TEST_GATE.search(class_body(code, declaration.end()))}
     assert {'GpuFact', 'GpuTheory'} <= gated, gated
     names = '|'.join(re.escape(name) for name in sorted(gated))
     use = re.compile(r'\[(?:[^\[\]\r\n]*,)?\s*'
                      rf'(?:[\w.:]+\.)?(?:{names})(?:Attribute)?(?=\s*[\](,])')
-    return {root for root, code in sources if use.search(code)}, use
+    roots = set()
+    for path in sources_naming(*gated):
+        root = test_root(path)
+        if root and root not in roots and use.search(source_code(path)):
+            roots.add(root)
+    return roots, use
 
 
 def runs_path(matcher, rules, requested, path):
@@ -938,7 +998,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         output.write_text('')
         subprocess.run(
             ['bash', '-c', pick],
-            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'managed', 'BAKE': 'false',
+            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'ordinary', 'BAKE': 'false',
                  'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
             cwd=ROOT, check=True, capture_output=True,
         )
@@ -981,17 +1041,20 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
         expected_events = () if name == 'terrain-format' else ('push', 'schedule', 'workflow_dispatch', 'merge_group')
         assert base_events == expected_events, (name, base_events)
         assert_external_routes(matcher, rules, requested, workflow, (*shared_build, *external))
-        role = 'compile' if name == 'windows-console' else 'test'
-        assert all(manifest[segment]['role'] == role for segment in requested), requested
-        roots = {path for segment in requested for path in manifest[segment]['roots']}
+        roles = {'test', 'compile'} if name == 'windows-console' else {'test'}
+        assert {manifest[segment]['role'] for segment in requested} == roles, requested
+        roots = {role: {path for segment in requested if manifest[segment]['role'] == role
+                        for path in manifest[segment]['roots']} for role in roles}
+        expected = {'test': set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))}
         if name == 'windows-console':
             smoke = (ROOT / 'scripts/tests/windows-console-smoke.ps1').read_text()
             targets = re.search(r"foreach \(\$head in @\(([^)]+)\)\)", smoke)[1]
-            expected = {f'tools/WindowsConsoleProbe/{target}.csproj'
-                        for target in re.findall(r"'([^']+)'", targets)}
-        else:
-            expected = set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))
-        assert expected and roots == expected, (name, roots, expected)
+            expected['compile'] = {f'tools/WindowsConsoleProbe/{target}.csproj'
+                                   for target in re.findall(r"'([^']+)'", targets)}
+            built = re.search(r"scripts/ci-product-build\.py false '([^']+)'", workflow)
+            assert built, 'Expected a managed Windows planner call'
+            assert set(json.loads(built[1])) == {segment for segment in requested if manifest[segment]['role'] == 'test'}
+        assert all(expected.values()) and roots == expected, (name, roots, expected)
         # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
         if name == 'terrain-format':
             product = (ROOT / '.github/workflows/product-ci.yml').read_text()
@@ -1011,7 +1074,80 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
             assert isinstance(build_segments, list) and len(build_segments) == len(requested)
             assert set(build_segments) == set(requested), (build_segments, requested)
             foliage = plan(False, build_segments, scratch)
-            assert set(projects(scratch / 'product.slnx')) == set(foliage['test_roots']) == expected
+            assert set(projects(scratch / 'product.slnx')) == set(foliage['test_roots']) == expected['test']
+
+
+def check_solutions(matcher, rules, manifest, canonical, scratch):
+    outside = subprocess.check_output(
+        [sys.executable, '-B', str(ROOT / 'scripts/outside-solution-projects.py'), 'list'],
+        cwd=ROOT, text=True,
+    ).splitlines()
+    full = plan(True, [], scratch)
+    assert plan(True, [], scratch, run=planned_by_command) == full, 'The command must plan what this process plans'
+    roots = projects(scratch / 'product.slnx')
+    tests = projects(scratch / 'tests.slnx')
+    assert sorted(roots) == sorted(canonical + outside)
+    assert len(roots) == len(set(roots))
+    assert len(tests) == 47 and len(outside) == 28
+    assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
+    assert set(tests) == set(full['test_roots'])
+    assert not set(tests) & set(outside)
+    assert len(projects(scratch / 'water.slnx')) == 3
+    assert set(full['overlays']) == {'sql-accounts', 'sql-catalog', 'sql-server', 'water-kernel'}
+
+    _, tokens, _ = matcher.select(rules, ['tools/Renderer.Perf.Tooling.Tests/Source.cs'])
+    partial = plan(False, tokens, scratch)
+    assert not partial['test_roots'] and not partial['overlays']
+    assert projects(scratch / 'product.slnx') == sorted(
+        item for token in tokens for item in manifest[token]['roots'])
+    assert all(token.startswith('compile-') for token in tokens)
+    empty = plan(False, [], scratch)
+    assert empty['build_roots'] == [] and not empty['native']
+
+
+def check_native_builds(matcher, rules, manifest, scratch):
+    native_base = head_commit()
+    for path, expected, expect_native in (
+        ('KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs', True, False),
+        ('KhaozEngine.Gpu/Source.cs', True, True),
+        ('KhaozEngine.Gpu.Vulkan/Source.cs', True, True),
+        ('tools/KhaozEngine.ShaderBuild/Source.cs', True, True),
+        ('KhaozEngine.Audio/Source.cs', True, True),
+    ):
+        affected_full, tokens, _ = matcher.select(rules, [path])
+        result = plan(affected_full, tokens, scratch, native_base)
+        assert result['candidate'] == expected, (path, result)
+        assert result['native'] == expect_native, (path, result)
+        candidate_project, = manifest['compile-vulkan-candidate-tests']['roots']
+        assert (candidate_project in result['build_roots']) == expected, (path, result)
+    assert plan(False, ['render'], scratch)['native']
+
+    _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
+    assert plan(False, tokens, scratch)['native']
+    for path in (
+        'KhaozEngine.Render2D/ImageRgba.cs',
+        'KhaozEngine.TestSupport.Native/NativeAttributes.cs',
+        'native/src/image/visual_decode.cpp',
+    ):
+        full, tokens, _ = matcher.select(rules, [path])
+        assert not full and 'render' in tokens, path
+        assert plan(False, tokens, scratch)['native'], path
+
+
+CHECKS = []
+
+
+def run_check(index):
+    with tempfile.TemporaryDirectory() as scratch:
+        CHECKS[index](Path(scratch))
+
+
+def run_side_by_side(checks):
+    """Run the checks in forks of this process, which keep its one reading of the repository."""
+    CHECKS.extend(checks)
+    with ProcessPoolExecutor(6, mp_context=multiprocessing.get_context('fork')) as pool:
+        for _ in pool.map(run_check, range(len(checks))):
+            pass
 
 
 def main():
@@ -1054,69 +1190,27 @@ def main():
     assert 'audio' in matcher.select(rules, ['KhaozEngine.Audio/Source.cs'])[1]
     assert matcher.decide('pull_request', {}, 'branch', None, '', None, None, None).full
 
-    outside = subprocess.check_output(
-        [sys.executable, '-B', str(ROOT / 'scripts/outside-solution-projects.py'), 'list'],
-        cwd=ROOT, text=True,
-    ).splitlines()
     canonical = projects(ROOT / 'KhaozEngine.slnx')
-    with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as scratch:
-        scratch = Path(scratch)
-        check_solution_destination_alias(scratch)
-        check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
-        check_native_call_sites(matcher, rules, manifest, scratch)
-        check_registered_native_roots(scratch)
-        check_test_stage_routing(matcher, rules, scratch)
-        check_pr_physics_routes()
-        check_physics_load_attestation(scratch)
-        check_candidate_native_plans(matcher, rules, scratch)
-        check_merge_group_reuse(scratch)
-        full = plan(True, [], scratch)
-        roots = projects(scratch / 'product.slnx')
-        tests = projects(scratch / 'tests.slnx')
-        assert sorted(roots) == sorted(canonical + outside)
-        assert len(roots) == len(set(roots))
-        assert len(tests) == 47 and len(outside) == 28
-        assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
-        assert set(tests) == set(full['test_roots'])
-        assert not set(tests) & set(outside)
-        assert len(projects(scratch / 'water.slnx')) == 3
-        assert set(full['overlays']) == {'sql-accounts', 'sql-catalog', 'sql-server', 'water-kernel'}
-
-        _, tokens, _ = matcher.select(rules, ['tools/Renderer.Perf.Tooling.Tests/Source.cs'])
-        partial = plan(False, tokens, scratch)
-        assert not partial['test_roots'] and not partial['overlays']
-        assert projects(scratch / 'product.slnx') == sorted(
-            item for token in tokens for item in manifest[token]['roots'])
-        assert all(token.startswith('compile-') for token in tokens)
-        empty = plan(False, [], scratch)
-        assert empty['build_roots'] == [] and not empty['native']
-
-        native_base = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-        for path, expected, expect_native in (
-            ('KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs', True, False),
-            ('KhaozEngine.Gpu/Source.cs', True, True),
-            ('KhaozEngine.Gpu.Vulkan/Source.cs', True, True),
-            ('tools/KhaozEngine.ShaderBuild/Source.cs', True, True),
-            ('KhaozEngine.Audio/Source.cs', True, True),
-        ):
-            affected_full, tokens, _ = matcher.select(rules, [path])
-            result = plan(affected_full, tokens, scratch, native_base)
-            assert result['candidate'] == expected, (path, result)
-            assert result['native'] == expect_native, (path, result)
-            candidate_project, = manifest['compile-vulkan-candidate-tests']['roots']
-            assert (candidate_project in result['build_roots']) == expected, (path, result)
-        assert plan(False, ['render'], scratch)['native']
-
-        _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
-        assert plan(False, tokens, scratch)['native']
-        for path in (
-            'KhaozEngine.Render2D/ImageRgba.cs',
-            'KhaozEngine.TestSupport.Native/NativeAttributes.cs',
-            'native/src/image/visual_decode.cpp',
-        ):
-            full, tokens, _ = matcher.select(rules, [path])
-            assert not full and 'render' in tokens, path
-            assert plan(False, tokens, scratch)['native'], path
+    planner()
+    run_side_by_side([
+        lambda scratch: check_merge_group_reuse(scratch),
+        lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
+        lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
+        lambda scratch: check_solution_destination_alias(scratch),
+        lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),
+        lambda scratch: check_native_call_sites(matcher, rules, manifest, scratch),
+        lambda scratch: check_registered_native_roots(scratch),
+        lambda scratch: check_test_stage_routing(matcher, rules, scratch),
+        lambda scratch: check_pr_physics_routes(),
+        lambda scratch: check_physics_load_attestation(scratch),
+        lambda scratch: check_candidate_native_plans(matcher, rules, scratch),
+        lambda scratch: check_merge_group_refusal('stage miss', FULL_ROUTES, {'retained': 'no'}, scratch),
+        lambda scratch: check_merge_group_refusal('route disagreement', ['gpu'], {}, scratch),
+        lambda scratch: check_merge_group_refusal('no vouching run', None, {}, scratch),
+        lambda scratch: check_merge_group_refusal('pull request', FULL_ROUTES, {'event_name': 'pull_request'}, scratch),
+        lambda scratch: check_partial_merge_group_reuse(scratch),
+        lambda scratch: check_merge_group_jobs(scratch),
+    ])
 
     if args.replay:
         paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')

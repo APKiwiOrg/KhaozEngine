@@ -44,24 +44,18 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter()
+    public void CapabilitiesFollowWhatThePinnedAdapterReports()
     {
-        var controlProvider = new VulkanBackendProvider();
-        var settings = controlProvider.ResolveHeadlessSettings(new(false, false));
-        using var control = controlProvider.CreateHeadless(settings).Device;
-        string adapter = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control)
-            .DiagnosticConfiguration.AdapterKey;
-        IGpuHeadlessDiagnosticProvider candidateProvider = new CppVulkanProvider();
-        using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
-        var expected = control.Capabilities;
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(provider.ResolveHeadlessSettings(new(false, false))).Device);
+        var expected = PinnedVulkanAdapter.Read(device.DiagnosticConfiguration.AdapterKey).Capabilities;
         var actual = device.Capabilities;
         Assert.Multiple(
             () => Assert.Equal(expected.DeviceName, actual.DeviceName),
             () => Assert.Equal(expected.ClipSpaceYInverted, actual.ClipSpaceYInverted),
             () => Assert.Equal(expected.DepthRangeZeroToOne, actual.DepthRangeZeroToOne),
             () => Assert.Equal(expected.SamplerAnisotropy, actual.SamplerAnisotropy),
-            () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
-                Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
+            () => Assert.Equal(expected.SamplerLodBias, actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
             () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
             () => Assert.Equal(expected.SupportsTimestamps, actual.SupportsTimestamps),

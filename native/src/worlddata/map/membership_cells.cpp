@@ -11,8 +11,8 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure precision{not_representable, {}};
 
 bool charge(std::size_t count, std::size_t size, std::size_t& bytes) noexcept {
     if (count > bytes / size)

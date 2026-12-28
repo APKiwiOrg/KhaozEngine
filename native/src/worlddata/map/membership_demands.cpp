@@ -13,9 +13,9 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure precision{not_representable, {}};
-constexpr membership_prepare_failure posed{pose_not_built, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure posed{pose_not_built, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
 
 bool is_geometry(surface_role role) noexcept {
     return role == surface_role::support_floor || role == surface_role::ceiling;

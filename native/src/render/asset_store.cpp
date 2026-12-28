@@ -68,6 +68,7 @@ void asset_store::clear_completed() noexcept {
     skins_.clear();
     materials_.clear();
     skinned_sets_.clear();
+    texture_keys_.clear();
     textures_.clear();
     grade_keys_.clear();
     grade_looks_.clear();
@@ -76,35 +77,6 @@ void asset_store::clear_completed() noexcept {
     ground_.clear();
     foliage_.clear();
     const auto sampler = std::move(material_sampler_);
-}
-
-gfx::texture_desc asset_store::describe_texture(const khaoz_assets_texture_desc& desc, stream_source source) {
-    require_field(desc.width != 0, KHAOZ_ASSETS_WIDTH, 1, desc.width);
-    require_field(desc.height != 0, KHAOZ_ASSETS_HEIGHT, 1, desc.height);
-    require_field(desc.format == KHAOZ_GPU_FORMAT_RGBA8_UNORM, KHAOZ_ASSETS_FORMAT, KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                  desc.format);
-    require_field(desc.mip_policy <= KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIP_POLICY, KHAOZ_ASSETS_MIPS_NONE,
-                  desc.mip_policy);
-    require_stream(desc.pixels, desc.pixel_bytes, packed_rgba8(desc.width, desc.height), KHAOZ_ASSETS_PIXELS,
-                   KHAOZ_ASSETS_PIXEL_BYTES, source);
-
-    const auto levels =
-        desc.mip_policy == KHAOZ_ASSETS_MIPS_NONE ? 1u : std::bit_width(std::max(desc.width, desc.height));
-    auto usage = gfx::texture_usage::sampled;
-    if (levels > 1)
-        usage = usage | gfx::texture_usage::generate_mipmaps;
-    return {desc.width, desc.height, gfx::pixel_format::rgba8_unorm, usage, levels};
-}
-
-resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc) {
-    const auto description = describe_texture(desc, stream_source::descriptor);
-    const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE);
-    auto image = gpu_.create_texture(description);
-    gpu_.upload_texture(image.borrow(), {desc.width, desc.height}, byte_span(desc.pixels, desc.pixel_bytes));
-    if (description.mip_levels > 1)
-        generate_levels(gpu_, image.borrow());
-    textures_.emplace(token, texture_entry{std::move(image), description});
-    return token;
 }
 
 resource_token asset_store::create_grade_look(const khaoz_assets_grade_look_desc& desc) {
@@ -357,13 +329,6 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
     return retirement;
 }
 
-void asset_store::release_texture(resource_token token) {
-    const auto found = require_live_entry(token, textures_);
-    require_unused(token, found->second.references);
-    found->second.image.reset();
-    textures_.erase(found);
-}
-
 void asset_store::release_material(resource_token token) {
     const auto found = require_live_entry(token, materials_);
     auto& entry = found->second;
@@ -514,13 +479,6 @@ outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const
                 return mesh ? std::optional{mesh->material.alpha_cutoff} : std::nullopt;
             },
             skins};
-}
-
-std::optional<texture_view> asset_store::texture(resource_token token) const {
-    const auto found = textures_.find(token);
-    if (found == textures_.end())
-        return std::nullopt;
-    return texture_view{found->second.image.borrow(), found->second.description};
 }
 
 } // namespace khaoz::render

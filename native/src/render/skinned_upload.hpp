@@ -16,7 +16,7 @@ void draw_rest(const gfx::recorder& commands, const skinned_mesh_view& mesh);
 
 class skinned_upload final : public recording_pass {
   public:
-    skinned_upload() : recording_pass(recording_slot::frame_begin) {}
+    skinned_upload() : recording_pass(recording_slot::frame_begin, timing_group::model) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

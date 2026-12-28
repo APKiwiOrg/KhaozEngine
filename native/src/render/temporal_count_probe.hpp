@@ -19,7 +19,7 @@ struct temporal_count_grid {
 class temporal_count_probe final : public recording_pass {
   public:
     explicit temporal_count_probe(const temporal_resolve_pass& resolve)
-        : recording_pass(recording_slot::after_opaque), resolve_(resolve) {}
+        : recording_pass(recording_slot::after_opaque, timing_group::post), resolve_(resolve) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -16,8 +16,10 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent / "native/probes/window-system")]
+import packed_gpu_gate
 from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
+import packed_gpu_gate_samples as samples
 from packed_gpu_refusals import refusal
 from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
 from packed_gpu_gate_cells import cells, opened, player, probes, write
@@ -37,13 +39,28 @@ PACKAGE = dict(id="KhaozEngine.Native", version="1.0.0", sha256="d" * 64)
 IMAGE = dict(sha256="e" * 64, abi=1, rid="osx-arm64")
 
 
+def remembered(function):
+    proofs = {}
+
+    def proof(subject, *rest):
+        key = getattr(subject, "key", None) or rest[0]
+        if key not in proofs:
+            proofs[key] = function(subject, *rest)
+        return deepcopy(proofs[key])
+    return proof
+
+
 class ReceiptTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         owner = unittest.TestCase()
         cls.addClassCleanup(owner.doCleanups)
         cls.campaign = Campaign(owner)
-        cls.complete = cls.campaign.finish()
+        # A replay changes the packed route alone, so the other routes keep the proofs of the complete run.
+        cls.other_routes = {name: remembered(getattr(packed_gpu_gate, name))
+                            for name in ("matrix", "stock_metal", "product_gpu", "headless")}
+        with patch.multiple(packed_gpu_gate, **cls.other_routes):
+            cls.complete = cls.campaign.finish()
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -101,9 +118,18 @@ class ReceiptTests(unittest.TestCase):
         for leg in ("vulkan-headless-windows", "vulkan-headless-linux-arm64"):
             differential = result["rows"][leg + "/render-10"]
             self.assertTrue(differential["matched_failures"])
-            self.assertTrue(differential["approved_provider_skips"])
+            self.assertEqual([], differential["approved_provider_skips"])
         self.assertEqual("passed", result["rows"]["desktop-packed/goldens"]["counts"]["verdict"])
         self.assertTrue(result["rows"]["desktop-packed/showcase"]["player_sha256"])
+        required = samples.REQUIRED["REQUIRED"]
+        for api in ("vulkan", "windows-vulkan", "metal"):
+            receipts = [row["required_results"] for key, row in result["rows"].items()
+                        if key.startswith(f"all/{api}/native-renderer/") and not key.endswith("/summary")]
+            self.assertEqual(len(required[f"{api}-native-renderer"]), sum(sum(cases.values()) for cases in receipts))
+        stock = result["rows"]["metal-native/render-2"]
+        self.assertGreater(stock["counts"]["passed"], 0)
+        self.assertEqual(result["rows"]["all/metal/candidate/render-2"]["candidate_window_contracts"],
+                         stock["candidate_window_contracts"])
         self.assertIn("desktop-packed/refusals/d3d11-only", result["required"])
         self.assertIn("all/vulkan/candidate/render-10", result["required"])
         self.assertNotIn("all/vulkan/candidate/render-2", result["required"])
@@ -125,7 +151,8 @@ class ReceiptTests(unittest.TestCase):
             KIT["directory_archive"](directory, path)
             campaign.downloads[item["id"]] = path
             item["digest"] = "sha256:" + sha256(path)
-            return campaign.finish(self.runs)
+            with patch.multiple(packed_gpu_gate, **self.other_routes):
+                return campaign.finish(self.runs)
 
     def test_successful_jobs_do_not_replace_a_missing_windows_verdict(self):
         self.assertEqual("passed", self.complete["outcome"])
@@ -661,6 +688,14 @@ class ReceiptTests(unittest.TestCase):
                 with self.assertRaises(CellRefusal) as failure:
                     showcase(Local(), identity)
                 self.assertEqual(reason, failure.exception.reason)
+
+        write(receipt, original)
+        managed = receipt.with_name("showcase-managed.json")
+        variant = read_json(managed) | dict(renderers=["Native"])
+        with self.assertRaises(CellRefusal) as failure:
+            write(managed, variant)
+            showcase(Local(), identity)
+        self.assertEqual("RENDERER", failure.exception.reason)
 
     def test_packed_cocoa_receipt_is_bound_to_the_staged_image(self):
         kit = runpy.run_path(str(SCRIPTS / "tests/packed-gpu-window.test.py"))

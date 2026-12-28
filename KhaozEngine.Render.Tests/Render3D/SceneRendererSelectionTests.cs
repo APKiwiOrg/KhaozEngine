@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -11,8 +12,11 @@ public sealed class SceneRendererSelectionTests
 {
     [Theory]
     [InlineData(null, null)]
+    [InlineData("unknown", null)]
+    [InlineData("MaNaGeD", null)]
     [InlineData("native", RendererKind.Managed)]
-    public void ManagedSelectionRecordsAManagedFrame(string? environment, RendererKind? option)
+    [InlineData(null, RendererKind.Managed)]
+    public void ADeviceWithoutANativeTokenRecordsAManagedFrame(string? environment, RendererKind? option)
     {
         WithRenderer(environment, () =>
         {
@@ -26,7 +30,7 @@ public sealed class SceneRendererSelectionTests
 
             scene.Begin();
             scene.PrepareFrame(64, 48);
-            using (GpuRecording.Open(device, commands, nameof(ManagedSelectionRecordsAManagedFrame)))
+            using (GpuRecording.Open(device, commands, nameof(ADeviceWithoutANativeTokenRecordsAManagedFrame)))
                 scene.RenderInternal(commands, 64, 48, target);
 
             Assert.Equal(RendererKind.Managed, scene.LastFrameRenderer);
@@ -35,7 +39,7 @@ public sealed class SceneRendererSelectionTests
 
     [Theory]
     [InlineData("managed", RendererKind.Native)]
-    [InlineData("native", null)]
+    [InlineData("NaTiVe", null)]
     public void NativeSelectionRefusesAManagedProvider(string environment, RendererKind? option)
     {
         WithRenderer(environment, () =>
@@ -66,6 +70,27 @@ public sealed class SceneRendererSelectionTests
                 Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", prior);
             }
         });
+    }
+
+    [Theory]
+    [InlineData(null, null, RendererKind.Native)]
+    [InlineData("unknown", null, RendererKind.Native)]
+    [InlineData("MaNaGeD", null, RendererKind.Managed)]
+    [InlineData(null, RendererKind.Managed, RendererKind.Managed)]
+    [InlineData("native", RendererKind.Managed, RendererKind.Managed)]
+    public void ADeviceWithANativeTokenTakesTheNativeRendererUnlessAskedForManaged(
+        string? environment, RendererKind? option, RendererKind expected)
+    {
+        WithRenderer(environment, () =>
+        {
+            using var device = new TokenDevice();
+            Assert.Equal(expected, RendererSelection.Resolve(device, option));
+        });
+    }
+
+    sealed class TokenDevice : FakeGpuDevice, INativeGpuToken
+    {
+        public ulong NativeToken => 1;
     }
 
     static void WithRenderer(string? value, Action test)

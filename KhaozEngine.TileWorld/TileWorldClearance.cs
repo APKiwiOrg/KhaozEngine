@@ -204,12 +204,12 @@ public static class TileWorldClearance
 
     static bool AnyArchetype(TileWorldCatalogs catalogs, IReadOnlyList<string> tags)
     {
-        foreach (TileObjectArchetype archetype in catalogs.Archetypes.Values)
+        foreach (TileObjectArchetype archetype in catalogs.ArchetypeValues)
             if (HasAnyTag(archetype.Tags, tags)) return true;
         return false;
     }
 
-    static bool HasAnyTag(List<string>? tags, IReadOnlyList<string> wanted)
+    static bool HasAnyTag(TileList<string>? tags, IReadOnlyList<string> wanted)
     {
         if (tags is null) return false;
         foreach (string tag in wanted)

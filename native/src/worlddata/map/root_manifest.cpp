@@ -139,7 +139,8 @@ manifest_index read_manifest_index(const json_value& root, const fp::FpScope& do
     return index;
 }
 
-void check_manifest_index(manifest_index& index, std::span<const root_surface> surfaces) {
+void check_manifest_index(manifest_index& index, std::span<const root_surface> surfaces,
+                          std::string_view source_directory) {
     if (!(index.sculpt_cell_size > 0.0F) || std::isinf(index.sculpt_cell_size)) {
         const bool finite = std::isfinite(index.sculpt_cell_size);
         reject(refusal(finite ? reason::value_outside_range : reason::value_nonfinite)
@@ -159,8 +160,13 @@ void check_manifest_index(manifest_index& index, std::span<const root_surface> s
     const auto twice = std::ranges::adjacent_find(index.tiles, [](const root_tile& left, const root_tile& right) {
         return left.x == right.x && left.z == right.z;
     });
-    if (twice != index.tiles.end())
-        reject(refusal(reason::identity_duplicate).tile_x(twice->x).tile_z(twice->z).subject_kind("tile index entry"));
+    if (twice != index.tiles.end()) {
+        auto refused = refusal(reason::identity_duplicate);
+        refused.tile_x(twice->x).tile_z(twice->z).subject_kind("tile index entry");
+        if (!source_directory.empty())
+            refused.source_name(source_directory);
+        reject(refused);
+    }
 
     index.directory = std::get<surface_storage_index>(made).directory();
 }

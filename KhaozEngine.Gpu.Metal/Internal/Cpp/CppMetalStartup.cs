@@ -11,7 +11,7 @@ internal static class CppMetalStartup
     internal static int ReportRequest(ILogger log, bool presenting)
     {
         MetalValidationReport.ReportRequest(log, MetalValidationReader.Current());
-        CppMetalDeviceRequest.WarnUnlessSystemDefault(MetalDeviceSelection.FromEnvironment(), log);
+        CppMetalDeviceRequest.WarnIfSet(MetalDeviceSelection.FromEnvironment(), log);
         int framesInFlight = MetalFramesInFlight.FromEnvironment(out string? unrecognized, presenting);
         if (unrecognized is not null) log.Warn(MetalFramesInFlight.UnrecognizedWarning(unrecognized, presenting));
         return framesInFlight;

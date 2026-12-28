@@ -48,7 +48,7 @@ internal sealed record TileClearanceReport(khaoz_tiles_clearance_issue[] Issues,
 internal static unsafe class TileClearanceAdapter
 {
     /// <summary>The native answer to <see cref="TileWorldClearance.Check"/> for the borrowed world, whatever the source edits meanwhile.</summary>
-    internal static IReadOnlyList<TileWorldIssue> Check(in TileNativeRead world, ITileMeshGeometry meshes)
+    internal static IReadOnlyList<TileWorldIssue> Check(in TileVersionHold world, ITileMeshGeometry meshes)
     {
         ArgumentNullException.ThrowIfNull(meshes);
         using var plan = Prepare(world);
@@ -62,7 +62,7 @@ internal static unsafe class TileClearanceAdapter
     }
 
     /// <summary>Fixes the world of one check before its first mesh. The plan needs neither the borrow nor the document.</summary>
-    internal static TileStoreHandle Prepare(in TileNativeRead world)
+    internal static TileStoreHandle Prepare(in TileVersionHold world)
     {
         ulong lease = world.ProductLease(out var context), token;
         khaoz_tiles_product_outcome outcome;

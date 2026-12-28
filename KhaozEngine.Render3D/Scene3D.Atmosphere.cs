@@ -8,8 +8,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    readonly AtmosphereRenderer _atmosphere;
-    internal AtmosphereRenderer AtmosphereForTests => _atmosphere;
+    readonly AtmosphereRenderer _atmosphere = null!;
+    internal AtmosphereRenderer AtmosphereForTests => ManagedOnly()._atmosphere;
 
     /// <summary>Refreshes physical lighting at this render's absolute altitude, then records the LUT targets
     /// before shadow fitting or model uniforms read the lighting. Disabled frames never resolve CPU tables.</summary>

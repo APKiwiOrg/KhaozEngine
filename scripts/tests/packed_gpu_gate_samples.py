@@ -27,9 +27,11 @@ TRX = V["TRX"]
 RENDER = "KhaozEngine.Render.Tests"
 
 
-def native_trx(path, suite):
+def native_trx(path, suite, part=None):
     root = ET.Element("TestRun")
     names = REQUIRED["REQUIRED"][suite]
+    if part:
+        names = [name for name in names if SHARDS["native_renderer_part"](name) == part]
     ET.SubElement(root, "Counters", total=str(len(names)))
     for name in sorted(names):
         result = ET.SubElement(root, "UnitTestResult", testName=name, outcome="Passed")
@@ -45,7 +47,6 @@ def native_trx(path, suite):
 def product(folder):
     textured, sanitized = folder / "vulkan-textured-results", folder / "vulkan-sanitized-results"
     for path, suite in ((textured / "managed.trx", "managed-gpu"), (textured / "wait.trx", "managed-gpu-wait"),
-                        (textured / "textured-control.trx", "vulkan-textured-control"),
                         (textured / "textured-candidate.trx", "vulkan-textured-candidate"),
                         (sanitized / "textured-sanitized.trx", "vulkan-textured-candidate"),
                         (sanitized / "paired-sanitized.trx", "vulkan-paired-renderer")):
@@ -95,9 +96,8 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
         methods.update(tuple(entry) for entry in VK["positive"] if entry[0] == RENDER)
         theories.update({row["method"]: row["suffixes"] for group in VK["required_theory_rows"].values() for row in group})
         methods.update((RENDER, name) for name in theories)
-    skip = next(item for item in VK["skips"] if item.get("provider") == "candidate" and item["assembly"] == RENDER)
     if exceptions:
-        methods.update([(RENDER, "Example.Optional"), (RENDER, skip["methods"][0])])
+        methods.add((RENDER, "Example.Optional"))
     roots, records = {}, []
     adapter, version = "llvmpipe", 1
     if leg == V["EVIDENCE"]["WINDOWS"]:
@@ -110,8 +110,6 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
             if assembly in VK["stock_hosts"]:
                 stdout = "KE_GPU_STOCK_PROVIDER " + V["EVIDENCE"]["PROVIDERS"]["stock"][0]
             outcome, message = "Passed", ""
-            if exceptions and method == skip["methods"][0] and provider == "candidate":
-                stdout, outcome, message = "", "NotExecuted", skip["reason"]
             if method == "Example.Optional":
                 outcome, message = "Failed", "same result"
                 stdout += '\nKE_VULKAN_FAILURE [{"type":"Xunit.Sdk.TrueException"}]'
@@ -131,7 +129,8 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
         write(obs / (name + ".pumps.json"), [V["pump"](1, mode.title())] if armed else [])
         backend, device = V["EVIDENCE"]["PROVIDERS"][provider]
         write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter=adapter, Armed=armed,
-              Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5))
+              Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5,
+              Renderer=None if provider == "stock" or scope in ("probe", "contracts") else "managed"))
     discovery = folder / (prefix + "discovery.jsonl")
     discovery.write_text("".join(records))
     differential = not ordinary and scope not in ("probe", "contracts")
@@ -156,7 +155,7 @@ def metal_suite(folder, scope, provider, stage):
     records = []
     for assembly, group in grouped.items():
         host = dict(assembly=assembly, pid=12, provider=metal.PROVIDERS[provider][0])
-        proof = dict(provider=host["provider"], validationSink=True, validationEvent="host")
+        proof = dict(provider=host["provider"], validationSink=True, validationEvent="host", renderer="managed")
         if stage:
             proof["native"] = dict(rid=stage["rid"], abi=stage["abi"], sha256=stage["sha256"],
                                    path=str(host_library(Path("/tests"), stage["rid"])))
@@ -190,14 +189,23 @@ def metal_suite(folder, scope, provider, stage):
     discovery.write_text("".join(records))
     write(folder / "metal-suite.json", metal.receipt(provider, obs, folder, discovery, "push", scope, stage))
     if scope == "render-2":
-        native_trx(folder / "metal-window-contracts/metal-window-contracts.trx", "managed-metal-window-qualification")
+        window_contracts(folder / "metal-window-contracts")
+
+
+def window_contracts(folder):
+    native_trx(folder / "metal-window-contracts.trx", "managed-metal-window-qualification")
+    native_trx(folder / "metal-window-capture.trx", "managed-metal-window-capture")
+
+
+def plain(folder):
+    folder.mkdir(parents=True)
+    root = ET.Element(TRX + "TestRun")
+    trx_case(root, RENDER, "Example.Plain", "", 1, "")
+    ET.ElementTree(root).write(folder / "plain.trx")
 
 
 def warp(folder, scope):
-    folder.mkdir(parents=True)
-    root = ET.Element(TRX + "TestRun")
-    trx_case(root, RENDER, "Example.Warp", "", 1, "")
-    ET.ElementTree(root).write(folder / "warp.trx")
+    plain(folder)
     if scope in ("render-3", "render-4"):
         logs = folder.parent / ("golden-deltas-direct3d11-native-" + scope)
         logs.mkdir()

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -7,6 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
+    [Collection("GraphicsBackendGlobalState")]
     public sealed class Render3DSnapshotBackendGpuTests
     {
         const int Width = 80;
@@ -17,11 +19,11 @@ namespace KhaozEngine.Tests.Gpu
         {
             (Action<Scene3D> setup, Action<Scene3D> drawFrame) richScene = CreateScene();
             Render3DCapture capture = Render3DSnapshot.CaptureWithBackend(
-                Width, Height, richScene.setup, richScene.drawFrame, frames: 2);
+                Width, Height, richScene.setup, richScene.drawFrame, default);
 
             (Action<Scene3D> setup, Action<Scene3D> drawFrame) legacyScene = CreateScene();
             byte[] legacyRgba = Render3DSnapshot.Capture(
-                Width, Height, legacyScene.setup, legacyScene.drawFrame, frames: 2);
+                Width, Height, legacyScene.setup, legacyScene.drawFrame, default);
 
             Assert.Equal(Width, capture.Width);
             Assert.Equal(Height, capture.Height);
@@ -29,6 +31,63 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(Enum.IsDefined(capture.Backend));
             Assert.False(GpuBackendSelector.IsRetired(capture.Backend));
             Assert.Equal(legacyRgba, capture.Rgba);
+            Assert.Null(capture.GpuTimeMs);
+        }
+
+        [GpuTheory]
+        [InlineData(null)]
+        [InlineData("managed")]
+        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer)
+        {
+            string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+            try
+            {
+                Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
+                using var context = GpuDeviceContext.CreateHeadless();
+                RendererKind expected = renderer is null && context.GpuDevice is INativeGpuToken
+                    ? RendererKind.Native : RendererKind.Managed;
+
+                var (setup, draw) = CreateScene();
+                Assert.Equal(expected, Render3DSnapshot.CaptureWithBackend(Width, Height, setup, draw, default).Renderer);
+                using var preview = new Render3DPreview(context.GpuDevice, Width, Height);
+                Assert.Equal(expected, preview.Scene.SelectedRenderer);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+            }
+        }
+
+        [NativeRendererFaultTheory]
+        [InlineData(RendererKind.Managed, false)]
+        [InlineData(RendererKind.Managed, true)]
+        [InlineData(RendererKind.Native, false)]
+        [InlineData(RendererKind.Native, true)]
+        public unsafe void CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt(RendererKind renderer, bool disableTimestamps)
+        {
+            const string setting = "KE_RENDERER";
+            const byte disableNextDeviceTimestamps = 79;
+            string? previous = Environment.GetEnvironmentVariable(setting);
+            nint fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+            try
+            {
+                Environment.SetEnvironmentVariable(setting, renderer.ToString());
+                if (disableTimestamps)
+                {
+                    var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
+                    control(disableNextDeviceTimestamps);
+                }
+
+                var (setup, draw) = CreateScene();
+                var capture = Render3DSnapshot.CaptureWithGpuTime(Width, Height, setup, draw, frames: 2);
+                Assert.Equal(renderer, capture.Renderer);
+                Assert.Equal(!disableTimestamps, capture.GpuTimeMs.HasValue);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(setting, previous);
+                NativeLibrary.Free(fixture);
+            }
         }
 
         static (Action<Scene3D> Setup, Action<Scene3D> DrawFrame) CreateScene()

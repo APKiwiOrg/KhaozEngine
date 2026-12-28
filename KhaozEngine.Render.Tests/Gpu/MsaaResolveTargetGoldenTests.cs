@@ -150,7 +150,7 @@ namespace KhaozEngine.Tests.Gpu
         static Capture CaptureResolveTargets(IGpuDevice gd, IGpuFramebuffer finalFB, AntiAliasing aa)
         {
             IGpuResourceFactory f = gd.Factory;
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             MeshHandle floor = scene.LoadMesh(MeshPrimitives.Tile(14f, 0.1f));
             MeshHandle box = scene.LoadMesh(MeshPrimitives.Box(1.2f));
             MeshHandle sphere = scene.LoadMesh(MeshPrimitives.Sphere(0.8f));

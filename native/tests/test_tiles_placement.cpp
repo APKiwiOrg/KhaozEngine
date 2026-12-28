@@ -50,7 +50,7 @@ struct region_slot {
     std::uint32_t slot;
 };
 
-void add_rows(manifest_frame& rows, const std::optional<region_slot>& source, const region_object& object,
+void add_rows(manifest_frame& rows, const std::optional<region_slot>& source, object_ref object,
               const catalog_archetype* archetype, const placement_pose& pose) {
     const auto when = [](bool present, auto value) { return present ? std::optional(value) : std::nullopt; };
     const bool attached = source.has_value(), resolved = archetype != nullptr;
@@ -105,17 +105,18 @@ void attached_rows(const fp::FpScope& scope, const version& world, row_reader& i
     const region_slot source{{rx, integer(input)}, input.word()};
     const auto origin = read_origin(input, view.geometry.tile_size);
     product_outcome outcome;
-    const auto [object, archetype] = find_attached(view, source.region, source.slot, outcome);
+    const auto [held, archetype] = find_attached(view, source.region, source.slot, outcome);
     if (add_failure(rows, outcome))
         return;
-    REQUIRE(object != nullptr);
+    REQUIRE(held != nullptr);
+    const auto object = borrowed(held);
     if (!archetype)
-        return add_rows(rows, source, *object, nullptr, {});
-    const placement placed{*archetype, *object};
+        return add_rows(rows, source, object, nullptr, {});
+    const placement placed{*archetype, object};
     const auto pose = place(scope, world, placed, origin, outcome);
     check_by_key(scope, world, placed, origin, pose, !outcome.failed());
     if (!add_failure(rows, outcome))
-        add_rows(rows, source, *object, archetype, pose);
+        add_rows(rows, source, object, archetype, pose);
 }
 
 void placement_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
@@ -125,9 +126,9 @@ void placement_rows(const fp::FpScope& scope, const version& world, row_reader& 
     const auto object = read_object(input);
     const auto origin = read_origin(input, product_view_of(world, product_need::world).geometry.tile_size);
     product_outcome outcome;
-    const auto pose = place(scope, world, {archetype, object}, origin, outcome);
+    const auto pose = place(scope, world, {archetype, test::object_view_of(object)}, origin, outcome);
     if (!add_failure(rows, outcome))
-        add_rows(rows, std::nullopt, object, &archetype, pose);
+        add_rows(rows, std::nullopt, test::object_view_of(object), &archetype, pose);
 }
 
 } // namespace
@@ -175,7 +176,7 @@ bool is_turn(const basis& turn, float cosine, float sine) {
 }
 
 /// Ground at zero with raised corners, on two planes of which the second has no heights of its own.
-region_block ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
+test::region_draft ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
     auto body = test::empty_region(coord, 2);
     auto& heights = body.planes.front().heights;
     heights.emplace(tiles_per_region);
@@ -208,14 +209,14 @@ catalog_data gated_catalog() {
     return rows;
 }
 
-/// Tiles of two metres. An oak, an empty slot and an object of an unknown archetype stand on tile (10, 20).
+/// Tiles of two metres. An oak, an object of an unknown archetype and an elm stand on tile (10, 20).
 test::product_input gated_world() {
     auto input = test::empty_world(2);
     input.header.tile_size = 2.0F;
     auto& body =
         input.residents.emplace_back(ground({0, 0}, {{11, 20, 300}, {11, 21, 100}, {12, 21, 700}, {12, 22, 500}}));
-    body.objects = {stored_object("oak", {10, 20, 0}, 5), std::nullopt, stored_object("elm", {10, 20, 0}, 1),
-                    stored_object("oak", {10, 20, 2}, 0)};
+    body.objects = {stored_object("oak", {10, 20, 0}, 5), test::unresolved_object(),
+                    stored_object("elm", {10, 20, 0}, 1), stored_object("oak", {10, 20, 2}, 0)};
     input.catalog = gated_catalog();
     return input;
 }
@@ -315,12 +316,14 @@ TEST_SUITE("tiles_placement") {
         auto input = test::empty_world();
         input.residents = {ground({0, 0}, {{5, 8, 200}, {5, 9, 200}})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const khaoz::fp::FpScope scope;
         catalog_archetype archetype;
         auto object = stored_object("post", {4, 8, 0}, 0);
         product_outcome outcome;
-        const auto pose = [&] { return place(scope, *world.snapshot, {archetype, object}, {}, outcome); };
+        const auto pose = [&] {
+            return place(scope, *world.snapshot, {archetype, test::object_view_of(object)}, {}, outcome);
+        };
         const auto matrix = [](std::uint32_t cosine, std::uint32_t sine, std::uint32_t minus_sine) {
             return matrix_bits{cosine, 0, minus_sine, 0, 0,          one,        0,           0,
                                sine,   0, cosine,     0, bits(4.5F), bits(1.0F), bits(-8.5F), one};
@@ -337,7 +340,7 @@ TEST_SUITE("tiles_placement") {
             const auto found = pose();
             CHECK((bits(found.local_to_world) == matrix(cosine, sine, minus_sine)));
             CHECK((bits(found.orientation) == turned));
-            CHECK((bits(local_to_world(scope, *world.snapshot, {archetype, object}, outcome)) ==
+            CHECK((bits(local_to_world(scope, *world.snapshot, {archetype, test::object_view_of(object)}, outcome)) ==
                    bits(found.local_to_world)));
         }
         CHECK_FALSE(outcome.failed());
@@ -492,8 +495,6 @@ TEST_SUITE("tiles_placement") {
             CHECK(outcome.kind == kind);
             CHECK((all_zero(row) && all_zero(refusal)));
         };
-        fails(attached_desc({0, 0}, 1), KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-        CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 1));
         fails(attached_desc({0, 0}, 4), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 4));
         for (const std::uint32_t slot : {0x80000000U, 0xffffffffU}) {

@@ -37,6 +37,7 @@
          (TileWorldFile.WriteAtomic), so a catalog is always one complete file, and reports and draws collision boxes
          through the placement physics builds them with (TileCollisionBoxes), so the two never disagree. -->
     <InternalsVisibleTo Include="KhaozEngine.TileEdit.Tool" />
+    <InternalsVisibleTo Include="KhaozEngine.TileEdit.Tests" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <EmbeddedResource Include="tileworld.catalog.schema.json" />
   </ItemGroup>

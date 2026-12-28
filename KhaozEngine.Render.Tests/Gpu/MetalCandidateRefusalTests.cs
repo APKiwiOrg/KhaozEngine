@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,12 +25,11 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateFact]
+    [SupportedOSPlatform("macos")]
     public void TimestampCapabilityAgreesWithPoolAdmission()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
-        Assert.Equal(control.Capabilities.SupportsTimestamps, device.Capabilities.SupportsTimestamps);
+        Assert.Equal(PinnedMetalAdapter.Read().TakesTimestamps, device.Capabilities.SupportsTimestamps);
         if (device.Capabilities.SupportsTimestamps)
         {
             using var pool = device.Factory.CreateTimestampPool(2);
@@ -93,7 +93,7 @@ public sealed class MetalCandidateRefusalTests
             (nameof(IGpuCommandList.SetVertexBuffer), geometry, missing => commands.SetVertexBuffer(0, missing ? null! : geometry)),
             (nameof(IGpuCommandList.SetIndexBuffer), geometry,
                 missing => commands.SetIndexBuffer(missing ? null! : geometry, GpuIndexFormat.UInt16)),
-            (MetalCommandList.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
+            (CppMetalCommands.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
         ];
         // A bind the last recording accepted is refused again once it ended.
         commands.Begin();
@@ -118,11 +118,10 @@ public sealed class MetalCandidateRefusalTests
         commands.End();
     }
 
-    [MetalCandidateFact]
+    [MetalTimestampFact]
     public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        if (!device.Capabilities.SupportsTimestamps) return;
         using var pool = device.Factory.CreateTimestampPool(2);
         using var unused = device.Factory.CreateTimestampPool(2);
         using var commands = device.Factory.CreateCommandList();
@@ -153,44 +152,28 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
     }
 
-    [MetalCandidateFact]
-    public void TimestampOwnershipReportsControlContextsAndCandidateOwners()
+    [MetalTimestampFact]
+    public void TimestampOwnershipRefusalsNameTheirContextAndOwners()
     {
-        using var candidate = MetalTestProvider.CreateHeadless();
-        using var otherCandidate = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        var controlProvider = new MetalBackendProvider();
-        using var control = controlProvider.CreateHeadless().Device;
-        using var otherControl = controlProvider.CreateHeadless().Device;
-        if (!control.Capabilities.SupportsTimestamps) return;
+        using var device = MetalTestProvider.CreateHeadless();
+        using var other = MetalTestProvider.CreateHeadless();
+        var owners = (Assert.IsType<CppMetalDevice>(device).Identity, Assert.IsType<CppMetalDevice>(other).Identity);
 
-        var expected = ReadTimestampOwnershipRefusals(control, otherControl);
-        var actual = ReadTimestampOwnershipRefusals(candidate, otherCandidate);
-        Assert.Equal(("timestamp pool", "completion"), (expected.Pool.Context, expected.Fence.Context));
-        Assert.Equal((expected.Pool.Context, expected.Fence.Context), (actual.Pool.Context, actual.Fence.Context));
-        var owner = Assert.IsType<CppMetalDevice>(candidate).Identity;
-        var other = Assert.IsType<CppMetalDevice>(otherCandidate).Identity;
-        Assert.Equal((owner, other), (actual.Pool.ExpectedOwner, actual.Pool.ActualOwner));
-        Assert.Equal((owner, other), (actual.Fence.ExpectedOwner, actual.Fence.ActualOwner));
-    }
-
-    static (GpuResourceOwnershipArgumentException Pool, GpuResourceOwnershipArgumentException Fence)
-        ReadTimestampOwnershipRefusals(IGpuDevice device, IGpuDevice other)
-    {
         using var commands = device.Factory.CreateCommandList();
         using var pool = device.Factory.CreateTimestampPool(1);
         using var foreignPool = other.Factory.CreateTimestampPool(1);
         using var foreignFence = other.Factory.CreateFence();
         commands.Begin();
         var poolRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => commands.BeginTimestamps(foreignPool, 1));
-        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, poolRefusal.Reason);
+        Assert.Equal((GpuResourceOwnershipRefusal.DifferentDevice, "timestamp pool"), (poolRefusal.Reason, poolRefusal.Context));
+        Assert.Equal(owners, (poolRefusal.ExpectedOwner, poolRefusal.ActualOwner));
         commands.BeginTimestamps(pool, 1);
         commands.WriteTimestamp(pool, 0);
         commands.EndTimestamps(pool);
         commands.End();
         var fenceRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => pool.TryResolve(foreignFence, new ulong[1], out _));
-        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, fenceRefusal.Reason);
-        return (poolRefusal, fenceRefusal);
+        Assert.Equal((GpuResourceOwnershipRefusal.DifferentDevice, "completion"), (fenceRefusal.Reason, fenceRefusal.Context));
+        Assert.Equal(owners, (fenceRefusal.ExpectedOwner, fenceRefusal.ActualOwner));
     }
 
     [MetalCandidateTheory]
@@ -198,33 +181,39 @@ public sealed class MetalCandidateRefusalTests
     [InlineData(true)]
     public void EscapedBundleVariantKeepsItsConstructionIdentity(bool oversized)
     {
-        string suffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %2C; | ";
-        if (oversized) suffix += new string('x', 18_000);
+        string padding = oversized ? new string('x', 18_000) : "";
+        string suffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %2C; | " + padding;
+        string writtenSuffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %252C%3B %7C " + padding;
         var firstName = (Id: "a,variant=b", Variant: "c" + suffix);
         var secondName = (Id: "a", Variant: "b,variant=c" + suffix);
         var first = LoadWitnessProgram(firstName);
         var second = LoadWitnessProgram(secondName);
+        string firstFlags = WitnessFlags("program=a%2Cvariant%3Db,variant=c" + writtenSuffix);
+        string secondFlags = WitnessFlags("program=a,variant=b%2Cvariant%3Dc" + writtenSuffix);
 
         using var candidate = MetalTestProvider.CreateHeadless();
         var candidateFirst = ReadGraphicsWitness(candidate, first);
         var candidateSecond = ReadGraphicsWitness(candidate, second);
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using var control = new MetalBackendProvider().CreateHeadless().Device;
-        var controlFirst = ReadGraphicsWitness(control, first).Identity;
-        var controlSecond = ReadGraphicsWitness(control, second).Identity;
+        using var again = MetalTestProvider.CreateHeadless();
+        Assert.Equal(candidateFirst.Identity.PipelineSha256, ReadGraphicsWitness(again, first).Identity.PipelineSha256);
 
-        Assert.Equal(controlFirst.PipelineSha256, candidateFirst.Identity.PipelineSha256);
-        Assert.Equal(controlSecond.PipelineSha256, candidateSecond.Identity.PipelineSha256);
-        Assert.Equal(controlFirst.CompilerFlags, candidateFirst.Identity.CompilerFlags);
-        Assert.Equal(controlSecond.CompilerFlags, candidateSecond.Identity.CompilerFlags);
-        Assert.Equal(controlFirst.SourceSha256, controlSecond.SourceSha256);
-        Assert.NotEqual(controlFirst.PipelineSha256, controlSecond.PipelineSha256);
+        Assert.Equal((firstFlags, secondFlags), (candidateFirst.Identity.CompilerFlags, candidateSecond.Identity.CompilerFlags));
+        Assert.Equal(candidateFirst.Identity.SourceSha256, candidateSecond.Identity.SourceSha256);
         Assert.NotEqual(candidateFirst.Identity.PipelineSha256, candidateSecond.Identity.PipelineSha256);
         Assert.Equal(firstName, ReadBundleName(candidateFirst.Identity.CompilerFlags));
         Assert.Equal(secondName, ReadBundleName(candidateSecond.Identity.CompilerFlags));
         Assert.Equal(ExpectedNativeFlags(candidateFirst.Identity, oversized), candidateFirst.NativeFlags);
         Assert.Equal(ExpectedNativeFlags(candidateSecond.Identity, oversized), candidateSecond.NativeFlags);
         Assert.NotEqual(candidateFirst.NativeFlags, candidateSecond.NativeFlags);
+    }
+
+    static string WitnessFlags(string program)
+    {
+        var validation = MetalValidationReader.Current();
+        string stage = "metal/compile;languageVersion=3.2;fastMath=1;preserveInvariance=0;khaozengine.shader-bundle/1," + program
+            + ";capture=none;reflection=none;nativeCompilerVersion=unavailable;debugLayer=" + validation.DebugLayerArmed
+            + ";shaderValidation=" + validation.ShaderValidationArmed + ";os=" + Environment.OSVersion.VersionString;
+        return "Vertex: " + stage + " | Fragment: " + stage;
     }
 
     static GpuShaderProgram LoadWitnessProgram((string Id, string Variant) name)
@@ -358,7 +347,7 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateTheory]
-    [InlineData(MetalDeviceSelection.EnvVarName, "0", 0)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "0", 1)]
     [InlineData(MetalDeviceSelection.EnvVarName, "99", 1)]
     [InlineData(MetalDeviceSelection.EnvVarName, "a-gpu-this-machine-does-not-have", 1)]
     [InlineData(MetalFramesInFlight.EnvVarName, "2", 0)]
@@ -436,6 +425,7 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
+    [SupportedOSPlatform("macos")]
     public void DiagnosticSettingsFreezeTheRequestedEvidence()
     {
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
@@ -473,29 +463,15 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(GpuDiagnosticStatus.Unsupported, executable.PhysicalRegisters.Status);
         Assert.Equal(GpuDiagnosticProvenance.HardwareLimit, executable.ExecutionWidth.Provenance);
         Assert.Equal(GpuDiagnosticStatus.Available, executable.ExecutionWidth.Status);
-        Assert.Contains(executable.Statistics, statistic => statistic.Name == "timestamp-counters-usable");
+        var (width, maximum) = PinnedMetalAdapter.ReadLimits(program);
+        var limits = (Limit(width, "threadExecutionWidth"), Limit(maximum, "maxTotalThreadsPerThreadgroup"));
+        Assert.Equal(limits, ComputeLimits(executable));
+        var advertised = AdvertisedCounters(PinnedMetalAdapter.Read());
+        Assert.Equal(advertised, executable.Statistics.Select(CounterIdentity));
 
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using var control = new MetalBackendProvider().CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
-        using var controlLayout = control.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);
-        using var controlShader = control.Factory.CreateComputeShader(program);
-        using var controlPipeline = control.Factory.CreateComputePipeline(new(controlShader, controlLayout));
-        var controlReport = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(controlPipeline).ReadCompilerReport();
-        var controlExecutable = Assert.Single(controlReport.Executables);
-        Assert.Equal(controlReport.Status, report.Status);
-        Assert.Equal(controlExecutable.ExecutionWidth, executable.ExecutionWidth);
-        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, executable.MaximumThreadsPerGroup);
-        Assert.Equal(controlExecutable.Statistics.Select(CounterIdentity), executable.Statistics.Select(CounterIdentity));
-
-        using var controlReplay = new MetalBackendProvider().CreateHeadless(replaySettings).Device;
-        var disabledControl = ReadDiagnosticEvidence(controlReplay, program);
-        var disabledCandidate = ReadDiagnosticEvidence(replay, program);
-        Assert.Empty(disabledControl.Statistics);
-        Assert.Empty(disabledCandidate.Statistics);
-        Assert.Equal(controlExecutable.ExecutionWidth, disabledControl.ExecutionWidth);
-        Assert.Equal(disabledControl.ExecutionWidth, disabledCandidate.ExecutionWidth);
-        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, disabledControl.MaximumThreadsPerGroup);
-        Assert.Equal(disabledControl.MaximumThreadsPerGroup, disabledCandidate.MaximumThreadsPerGroup);
+        var disabled = ReadDiagnosticEvidence(replay, program);
+        Assert.Empty(disabled.Statistics);
+        Assert.Equal(limits, ComputeLimits(disabled));
 
         using var ordinary = MetalTestProvider.CreateHeadless();
         var ordinaryEvidence = ReadDiagnosticEvidence(ordinary, program);
@@ -508,6 +484,24 @@ public sealed class MetalCandidateRefusalTests
 
     static (string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?) CounterIdentity(GpuPipelineStatistic statistic)
         => (statistic.Name, statistic.Metric.Status, statistic.Metric.Provenance, statistic.Metric.Value);
+
+    static (GpuDiagnosticMetric, GpuDiagnosticMetric) ComputeLimits(GpuPipelineExecutableReport executable)
+        => (executable.ExecutionWidth, executable.MaximumThreadsPerGroup);
+
+    static GpuDiagnosticMetric Limit(ulong threads, string property) => new(new(GpuDiagnosticValueType.UInt64, UInt64: threads),
+        "threads", "MTLComputePipelineState." + property, GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.HardwareLimit);
+
+    [SupportedOSPlatform("macos")]
+    static IEnumerable<(string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?)> AdvertisedCounters(
+        PinnedMetalAdapter adapter)
+    {
+        var yes = new GpuDiagnosticValue(GpuDiagnosticValueType.Boolean, Boolean: true);
+        yield return adapter.TakesTimestamps
+            ? ("timestamp-counters-usable", GpuDiagnosticStatus.Available, GpuDiagnosticProvenance.HardwareLimit, yes)
+            : ("timestamp-counters-usable", GpuDiagnosticStatus.Unsupported, GpuDiagnosticProvenance.HardwareLimit, null);
+        foreach (string name in adapter.Counters)
+            yield return (name, GpuDiagnosticStatus.Available, GpuDiagnosticProvenance.HardwareLimit, yes);
+    }
 
     static GpuPipelineExecutableReport ReadDiagnosticEvidence(IGpuDevice device, GpuComputeProgram program)
     {
@@ -539,6 +533,27 @@ public sealed class MetalCandidateRefusalTests
 sealed class MetalCandidateFactAttribute : FactAttribute
 {
     public MetalCandidateFactAttribute() => Skip = MetalCandidateRefusalTests.SkipReason();
+}
+
+sealed class MetalTimestampFactAttribute : FactAttribute
+{
+    static readonly Lazy<bool> Unsupported = new(() =>
+    {
+        using var unobserved = MetalDeviceObservation.Use(null);
+        try
+        {
+            using var device = MetalTestProvider.CreateHeadless();
+            return !device.Capabilities.SupportsTimestamps;
+        }
+        catch (Exception)
+        {
+            return false; // A broken device fails in the test, never as a skip.
+        }
+    });
+
+    public MetalTimestampFactAttribute()
+        => Skip = MetalCandidateRefusalTests.SkipReason() ?? (Unsupported.Value
+            ? "This GPU has no timestamp counters. The test runs on a physical Mac." : null);
 }
 
 sealed class MetalCandidateTheoryAttribute : TheoryAttribute

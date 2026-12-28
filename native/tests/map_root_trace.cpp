@@ -65,17 +65,21 @@ std::string refused(const refusal& error) {
     return row;
 }
 
+std::string digits_or_refusal(const root_digest& value) {
+    if (const auto* digits = std::get_if<std::string>(&value))
+        return *digits;
+    if (const auto* failure = std::get_if<digest_refusal>(&value))
+        return "refused:" + refused(*failure->detail);
+    return "-";
+}
+
 class row {
   public:
     void number(std::int64_t value) { data_ += '|' + std::to_string(value); }
     void bits(float value) { number(std::bit_cast<std::uint32_t>(value)); }
     void text(std::string_view value) { data_ += '|' + hex(value); }
     void text(const std::optional<std::string>& value) { value ? text(std::string_view(*value)) : blank(); }
-    void digest(const root_digest& value) {
-        if (const auto* digits = std::get_if<std::string>(&value))
-            return text(std::string_view(*digits));
-        text(std::string_view(std::get<no_digest>(value) == no_digest::block_not_read ? "?" : "-"));
-    }
+    void digest(const root_digest& value) { text(std::string_view(digits_or_refusal(value))); }
     void blank() { data_ += "|-"; }
     [[nodiscard]] std::string take() { return std::move(data_); }
 
@@ -142,10 +146,12 @@ std::string accepted(const map_root& root, root_form form) {
 
 std::string refusal_row(const refusal& error) { return refused(error); }
 
+std::string digest_text(const root_digest& value) { return digits_or_refusal(value); }
+
 std::string answer(std::string_view bytes, root_form form, std::span<const std::string_view> feature_types) {
     const auto result = read_map_root(bytes, {form, feature_types});
     if (const auto* error = std::get_if<refusal>(&result))
-        return refused(*error);
+        return refusal_row(*error);
     return accepted(*std::get<std::shared_ptr<const map_root>>(result), form);
 }
 

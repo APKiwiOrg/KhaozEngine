@@ -40,7 +40,7 @@ namespace KhaozEngine.Render3D
         MotionVectorsView? _motionVectorsView;
 
         /// <summary>Whether the MotionVectors pass has been built. For tests.</summary>
-        internal bool MotionVectorsViewBuiltForTests => _motionVectorsView is not null;
+        internal bool MotionVectorsViewBuiltForTests => ManagedOnly()._motionVectorsView is not null;
 
         /// <summary>Draw the frame's debug view over <paramref name="target"/>, once per render right after the post
         /// chain. <see cref="SceneDebugView.None"/> draws nothing. The view is the one the frame's first render latched

@@ -73,18 +73,19 @@ public sealed partial class Scene3D
         _coverageCompletion = null;
     }
 
-    /// <summary>The most recent preparation/publication refusal for this actor in the current frame.</summary>
+    /// <summary>The latest coverage refusal for this actor in the current frame, or UnsupportedAdapter on native scenes.</summary>
     public CoverageFailure CoverageFailureFor(MotionKey actor)
     {
         RequireCoverageThread();
         ObjectDisposedException.ThrowIf(_disposalComplete, this);
+        if (_nativeRenderer is not null) return UnsupportedCoverage();
         foreach (var owner in _coverageHosts) if (owner.Actor == actor) return owner.Request.Failure;
         return new(CoverageFailureCode.IdentityMismatch, null, 0, 0, 0, 0);
     }
 
     internal CoverageHistorySnapshot CoverageHistoryForTests(MotionKey actor)
     {
-        foreach (var owner in _coverageHosts) if (owner.Actor == actor) return owner.Request.History.Committed;
+        foreach (var owner in ManagedOnly()._coverageHosts) if (owner.Actor == actor) return owner.Request.History.Committed;
         return default;
     }
 }

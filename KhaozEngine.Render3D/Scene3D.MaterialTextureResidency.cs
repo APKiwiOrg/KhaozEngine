@@ -88,8 +88,8 @@ public sealed partial class Scene3D
 
         TextureHandle handle = LoadTexture(image.Rgba, image.Width, image.Height);
         image.Source?.ReleaseAfterUpload();
-        IGpuTexture texture = _textures[handle.ListIndex]!;
-        var entry = new ResidentTexture(handle, identity, ChainBytes(texture.Width, texture.Height, texture.MipLevels))
+        uint mips = TextureMipPolicy.Full.LevelsFor(image.Width, image.Height);
+        var entry = new ResidentTexture(handle, identity, ChainBytes((uint)image.Width, (uint)image.Height, mips))
         {
             References = 1,
         };
@@ -136,7 +136,9 @@ public sealed partial class Scene3D
     }
 
     /// <summary>The managed texture behind a resident handle, borrowed for binding.</summary>
-    internal IGpuTexture? MaterialTextureOf(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
+    internal IGpuTexture? MaterialTextureOf(TextureHandle handle) => ManagedOnly().FindMaterialTexture(handle);
+
+    IGpuTexture? FindMaterialTexture(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
 
     // A convenience load is about to draw with a texture an admitted upload is still writing. It cannot wait for the
     // uploads in flight, so it writes the remaining rows and generates the chain now, as LoadTexture would have. It
@@ -159,12 +161,17 @@ public sealed partial class Scene3D
     internal bool ReleaseMaterialTexture(TextureHandle handle)
     {
         if (!handle.IsValid || !_residentByList.TryGetValue(handle.ListIndex, out ResidentTexture? entry)) return false;
-        if (--entry.References > 0) return true;
+        RequireUploadOwnerThread();
+        if (entry.References > 1)
+        {
+            entry.References--;
+            return true;
+        }
+        RetireTexture(handle, entry.Lease);
         _residentByList.Remove(handle.ListIndex);
         if (entry.Identity is not null) _residentByIdentity.Remove(entry.Identity);
         _residentMaterialBytes -= entry.Bytes;
         entry.Fill = null;
-        RetireTexture(handle, entry.Lease);
         return true;
     }
 
@@ -237,10 +244,10 @@ public sealed partial class Scene3D
 
     /// <summary>The model material set a mesh draws with, or null when it binds the renderer default. Borrowed for
     /// observation: never dispose or mutate it.</summary>
-    internal IGpuResourceSet? MeshMaterialSetForTests(MeshHandle handle) => _meshes[handle.Index]?.MaterialSet;
+    internal IGpuResourceSet? MeshMaterialSetForTests(MeshHandle handle) => ManagedOnly()._meshes[handle.Index]?.MaterialSet;
 
     /// <summary>A skinned mesh's two material sets: the model-layout one the CPU-skinned path binds and the skinned
     /// fragment one the GPU-skinned path binds. Borrowed for observation: never dispose or mutate them.</summary>
     internal (IGpuResourceSet? Model, IGpuResourceSet? Skinned) SkinnedMaterialSetsForTests(SkinnedMeshHandle handle) =>
-        _skinnedMeshes[handle.Index] is { } entry ? (entry.MaterialSet, entry.SkinnedMaterialSet) : (null, null);
+        ManagedOnly()._skinnedMeshes[handle.Index] is { } entry ? (entry.MaterialSet, entry.SkinnedMaterialSet) : (null, null);
 }

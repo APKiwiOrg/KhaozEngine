@@ -11,6 +11,7 @@ internal sealed unsafe class TileNativeWriter : IDisposable
     private readonly TileStoreHandle _document;
 
     internal ulong Token { get; }
+    internal bool IsClosed => _document.IsClosed;
 
     internal TileNativeWriter()
     {

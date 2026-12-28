@@ -127,6 +127,12 @@ jobs:
           sw_vers | tee "$RUNNER_TEMP/packed-provisioning.log"
           [[ "$(sw_vers -productVersion)" == 26.* && "$(uname -m)" == arm64 ]]
           bash scripts/run-packed-gpu-window-profiles.sh
+      - name: 'Test: every window cell started on the engine defaults or skips it by name'
+        if: inputs.window-profiles != ''
+        shell: bash
+        run: |
+          python -B scripts/packed_gpu_stock_window.py "$KE_PACKED_WORK" "$KE_PACKED_FEED" "$KE_PACKED_RID" |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: 'Package: measure the JIT and NativeAOT publishes'
         if: inputs.window-profiles == ''
         shell: bash

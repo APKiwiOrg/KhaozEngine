@@ -14,8 +14,8 @@ for `osx-x64`. The status block and the sections after it describe the Objective
 this package as the control of the comparison suites and has no public registration.
 
 The C++ backend opens the
-default adapter and its queue through the shared native ABI. A `KE_METAL_DEVICE` request that lands on
-another device warns and still opens the default. It reads and reports `KE_METAL_VALIDATION` and
+default adapter and its queue through the shared native ABI. It opens no other device, so `KE_METAL_DEVICE` has
+no effect except one warning in the log, whatever the variable names. It reads and reports `KE_METAL_VALIDATION` and
 `KE_METAL_FRAMES_IN_FLIGHT` as [described below](#the-device-the-queue-and-the-two-variables-that-steer-them), and
 logs the reason once when the support check answers no. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
@@ -154,14 +154,16 @@ close. `PlatformWindowLeaseUnavailable` reports a platform window that another d
 leases, a window with no presentation handles, a call from inside a platform operation or a
 native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
-waits for the scheduled present buffers and drawable retirement.
+waits for the scheduled present buffers and drawable retirement. A present never waits for a drawable that the
+system still holds.
 The typed presentation refusals carry the affected token when available. A stale frame includes
 the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
 window remains alive. Close drains render work and the matching drawable retirements before
-returning the lease. If close is busy or inconclusive, `AppWindow` hides the window, keeps its
-context, and retries GPU close on the next owner-thread `Dispose`. A foreign host must likewise
-keep its window alive and retry on the owner thread. A definitive close reports any device fault
-after releasing the lease.
+returning the lease. Core Animation can keep the drawables of a window that is on screen for seconds. A close
+right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
+[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). A foreign host
+must likewise order its window out, keep it alive, process events and retry on the owner thread. A definitive close
+reports any device fault after releasing the lease.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
@@ -257,6 +259,11 @@ pipeline-state block and the index binding behind it, the transfer family and it
 `CAMetalLayer` and the present boundary over it with its orphan target and its queued resize, plus the
 three verification spikes, which exist to answer a question rather than to run in a game.
 
+`Internal/Cpp` is the C# side of the C++ backend. It uses only itself, `Internal/Shared` and the public types of
+the package, so the Objective-C backend can go without touching it. The other files under `Internal` are the
+Objective-C backend. When both backends use a type, its shared half sits in `Internal/Shared` and the rest in a
+`.Managed.cs` file.
+
 **Call `Register()` unconditionally and on every operating system.** Registering says a provider EXISTS, which
 is a fact about your app's wiring. Whether this machine can run it is the separate question
 `GpuBackendSelector.IsBackendSupported` answers, and the two are kept apart on purpose: a missing registration
@@ -302,13 +309,13 @@ analogue here and none was invented, and there is no second queue and no async c
 thread-safe, command buffers execute in ENQUEUE order, and `commit` enqueues, so committing under one lock makes
 submit order the observable order by construction.
 
-**`KE_METAL_DEVICE`** picks a different one. It takes a zero-based index into `MTLCopyAllDevices()`, a
-case-insensitive substring of a device name, or `discrete`, `integrated` or `low-power`. Unset, the DEFAULT is
-`MTLCreateSystemDefaultDevice()` rather than element zero of the enumeration, and that is a decision rather than
-a shortcut: the deleted Veldrid Metal backend called that function, `GpuCapabilities.DeviceName` was compared
-against it under a zero-permitted-difference bar, and taking the array's first element instead would have
-swapped the GPU underneath the one gate that had to isolate the backend swap. An ordinary run therefore never
-enumerates at all.
+**`KE_METAL_DEVICE`** picks a different one on the Objective-C provider. It takes a zero-based index into
+`MTLCopyAllDevices()`, a case-insensitive substring of a device name, or `discrete`, `integrated` or
+`low-power`. Unset, the DEFAULT is `MTLCreateSystemDefaultDevice()` rather than element zero of the
+enumeration, and that is a decision rather than a shortcut: the deleted Veldrid Metal backend called that
+function, `GpuCapabilities.DeviceName` was compared against it under a zero-permitted-difference bar, and
+taking the array's first element instead would have swapped the GPU underneath the one gate that had to isolate
+the backend swap. An ordinary run therefore never enumerates at all.
 
 Metal has exactly one classification flag, `-isLowPower`, and no `isDiscrete` and no device-type enumeration of
 the kind Vulkan has. So `discrete` means "not low-power", and `integrated` and `low-power` are the same

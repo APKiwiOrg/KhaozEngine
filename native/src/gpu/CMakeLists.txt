@@ -12,7 +12,7 @@ target_sources(khaoz_native_objects PRIVATE
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
-    vulkan/surface_admission.cpp vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
+    vulkan/surface_admission.cpp vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp vulkan/uniform_front.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/window_frames.cpp vulkan/window_recovery.cpp
     vulkan/swapchain_generation.cpp vulkan/swapchain_capture.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
@@ -66,7 +66,7 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_handle_borrow.cpp
-        ../../tests/test_gpu_resolve_lifetime.cpp
+        ../../tests/test_gpu_resolve_lifetime.cpp ../../tests/test_gpu_uniform_slots.cpp
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
@@ -178,6 +178,9 @@ if(BUILD_TESTING)
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
             MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit
             MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
+            MetalListsOfOneWindowFrameSubmitWithoutAWait MetalSplitWindowFrameKeepsItsUniformWritesInOrder
+            MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite
+            MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
             MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
@@ -193,6 +196,7 @@ if(BUILD_TESTING)
             MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
             MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight
             MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize
+            MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
             MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
             MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied
@@ -221,6 +225,8 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuAttachmentClearContract "--test-case=${case}")
     endforeach()
+    khaoz_add_doctest(gpu.Abi.UniformSlotsReportEveryRangeThatSharesASlot 1
+        --case-sensitive=true --test-suite=GpuUniformSlots --test-case=UniformSlotsReportEveryRangeThatSharesASlot)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalLeavesTheArmUntouched)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -303,7 +309,7 @@ if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_device_backend.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
-        ../../tests/test_gpu_legacy_routing.cpp
+        ../../tests/test_gpu_legacy_routing.cpp ../../tests/test_gpu_release_observer.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp ../../tests/test_gpu_timestamps.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
@@ -371,7 +377,8 @@ if(BUILD_TESTING)
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
         DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent
         ShaderStorageBarriersDependOnThePreviousAccess ShaderStorageImagesOrderLaterAccessToTheSameImage
-        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints)
+        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints
+        ReleaseObserverFindsAResourceFreedBeforeItsWait)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
@@ -382,6 +389,7 @@ if(BUILD_TESTING)
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
+            ../../tests/test_gpu_metal_uniform_front.cpp ../../tests/test_gpu_metal_presents.cpp
             ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
@@ -398,6 +406,11 @@ if(BUILD_TESTING)
             MetalCountersCountOnlyTheWaitsThatBlock MetalQueueRefusalNamesItsDevice
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
+            MetalUniformWritesAheadOfTheirDrawsKeepOnePass MetalUniformWriteBehindAUseStaysBehindIt
+            MetalOverlappingUniformWritesLandInTheirOrder MetalRecordedUniformWriteWinsOverDeviceWrites
+            MetalDroppedListLeavesItsUniformWritesOut MetalListsRecordedTogetherKeepTheirOwnUniforms
+            MetalUniformWriteBehindAVertexFetchStaysBehindIt MetalUnsubmittedUniformWriteStaysInvisible
+            MetalSubmitWaitsForTheListThatReadsItsUniformSegment
             MetalRepeatedComputeBindsRecordNoExtraCommands MetalRepeatedDispatchKeepsItsBuffersProtected
             MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne MetalEveryWindowARepeatedDrawReadsStaysProtected
             MetalRepeatedDrawRefusesABufferInAFencedRead
@@ -421,13 +434,20 @@ if(BUILD_TESTING)
             MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration
             MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
             MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
-            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
+            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease
+            MetalPresentsGoOnWhileTheSystemKeepsTheirDrawables MetalPresentsWithUnfinishedGpuWorkStayLimited
+            MetalDrawableCountsOnceHoweverOftenItsReleaseIsReported)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
         foreach(case MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
+        endforeach()
+        foreach(case MetalTimestampPollSurvivesAnOccupiedReadbackGate MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
+            MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion)
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES SKIP_RETURN_CODE 77)
         endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalMemoryReportHasNoAllocationCount
@@ -466,8 +486,14 @@ if(BUILD_TESTING)
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
-            ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp)
+            ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp
+            ../../tests/gpu_uniform_scene.cpp ../../tests/test_gpu_uniform_front.cpp)
         foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
+            UniformWritesAheadOfTheirDrawsKeepOnePass UniformWriteBehindAUseStaysBehindIt
+            UniformWriteBehindAUseInANewFrameSegmentStaysBehindIt
+            UniformWriteStaysBehindAUseThatThousandsOfDrawsFollowed
+            OverlappingUniformWritesLandInTheirOrder RecordedUniformWriteWinsOverDeviceWrites
+            DroppedListLeavesItsUniformWritesOut ListsRecordedTogetherKeepTheirOwnUniforms
             DeviceUniformWritesToBusySegmentsApplyInArrivalOrder
             LossAtSubmitTakesTheListAndArmsNoFence LossAtAWaitEndsItAndLaterCallsNameThatWait
             LossAtBeginStillOpensTheList LossWhileRecordingSendsNothingMoreToTheDriver)

@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.TileWorld;
 
@@ -10,10 +9,6 @@ internal sealed class TileMirrorGates
 {
     private Handoff? _beforeBorrow, _beforePublish;
     private TaskCompletionSource? _beforeWriter;
-    private Action<khaoz_tiles_patch_desc>? _beforePatch;
-
-    /// <summary>Makes each publication capture and send everything, as the first one does.</summary>
-    internal bool CopiesEverything { get; set; }
 
     internal void BeforeBorrow()
     {
@@ -21,11 +16,7 @@ internal sealed class TileMirrorGates
     }
 
     internal void BeforeWriter() => Interlocked.Exchange(ref _beforeWriter, null)?.SetResult();
-    internal void BeforePatch(in khaoz_tiles_patch_desc patch) => Interlocked.Exchange(ref _beforePatch, null)?.Invoke(patch);
     internal void BeforePublish() => Interlocked.Exchange(ref _beforePublish, null)?.Pause();
-
-    /// <summary>Shows the next patch as native code gets it. Its addresses end with the call.</summary>
-    internal void WatchNextPatch(Action<khaoz_tiles_patch_desc> watch) => _beforePatch = watch;
 
     internal Task ObserveNextWriter() =>
         (_beforeWriter = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;

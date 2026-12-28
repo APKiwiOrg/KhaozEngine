@@ -32,7 +32,10 @@ void write_cover(form_writer& out, const record_ref& cover) {
            }));
 }
 
-void write_body(form_writer& out, const water_body& body) {
+} // namespace
+
+void write_water_body(form_writer& out, const water_body& body) {
+    using namespace water_wire;
     std::vector<form_writer::member> members{
         {"id", [&] { out.text(body.id); }},
         {"surfaceY", [&] { out.number(body.surface_y == 0.0F ? 0.0F : body.surface_y); }},
@@ -46,17 +49,16 @@ void write_body(form_writer& out, const water_body& body) {
     out.object(std::move(members));
 }
 
-void write_medium(form_writer& out, const water_medium& medium) {
+void write_water_medium(form_writer& out, const water_medium& medium) {
+    using namespace water_wire;
     object(
         out, write_scalar(out, "key", medium.key), write_scalar(out, "kind", std::string_view("Water")),
         field("wadeSpeedScale", [&] { out.number(medium.wade_speed_scale == 0.0F ? 0.0F : medium.wade_speed_scale); }));
 }
 
-} // namespace
-
 void water_block::write(form_writer& out) const {
-    water_wire::object(out, ordered(out, "media", media_, &water_medium::key, write_medium),
-                       ordered(out, "bodies", bodies_, &water_body::id, write_body));
+    water_wire::object(out, ordered(out, "media", media_, &water_medium::key, write_water_medium),
+                       ordered(out, "bodies", bodies_, &water_body::id, write_water_body));
 }
 
 } // namespace khaoz::worlddata::map

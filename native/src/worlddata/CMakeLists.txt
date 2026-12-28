@@ -1361,7 +1361,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapSceneAcquisition 4 --test-suite=map_scene_acquisition)
+    khaoz_add_doctest(worlddata.MapSceneAcquisition 5 --test-suite=map_scene_acquisition)
     khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests

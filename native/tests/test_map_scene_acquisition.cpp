@@ -286,6 +286,39 @@ TEST_CASE("explicit foliage seats contribute facts without widening the main vie
     CHECK(cases == 2);
 }
 
+TEST_CASE("a later seat capacity refusal keeps the first seat's patch facts" *
+          doctest::test_suite("map_scene_acquisition")) {
+    const auto map = map_trace::opened(open_map::from_folder("fixtures/map/maps/shore/tiled"));
+    const auto generation = capture(*map, "shore");
+    const std::array seats{point_seat(1, 0), point_seat(2, 1)};
+    const scene_acquisition_foliage request{{{}, seats}, {}};
+    scene_scope scope{};
+    scope.draw = {100, -128, 100, 101, 128, 101};
+    scope.surfaces.minimum = {100, 100};
+    scope.surfaces.maximum = {101, 101};
+    scope.surfaces.roles = scene_roles;
+    const auto control = acquire_scene(*map, generation, scope, {}, request);
+    REQUIRE(control.scene);
+    REQUIRE(control.work.patch_scopes > 0);
+    CHECK(std::ranges::none_of(control.scene->surface_view().reads,
+                               [](const auto& read) { return read.status == surface_patch_status::present; }));
+
+    scene_acquisition_limits limits;
+    limits.patch_scopes = control.work.patch_scopes - 1;
+    const auto stopped = acquire_scene(*map, generation, scope, limits, request);
+    CHECK(stopped.status == scoped_scene_status::capacity_exceeded);
+    if (const auto& capacity = stopped.capacity) {
+        CHECK(capacity->budget().view() == "MaxPatchScopes");
+        CHECK(capacity->actual_count() == control.work.patch_scopes);
+        CHECK(capacity->limit() == limits.patch_scopes);
+    } else {
+        FAIL("The last seat must name its exhausted scope allowance");
+    }
+    CHECK_FALSE(stopped.scene);
+    CHECK(stopped.witness.known_empty.empty());
+    CHECK(std::ranges::any_of(stopped.witness.present, [](const auto& key) { return key.kind == "Patch"; }));
+}
+
 TEST_CASE("a missing or damaged native dependency retains only the known scene witness" *
           doctest::test_suite("map_scene_acquisition")) {
     const auto files = map_session::files_of_map("shore");

@@ -172,10 +172,12 @@ public sealed class NativeFoliageInventoryTightnessLayoutTests
         ];
         foreach (var layout in layouts)
         {
-            object held = RuntimeHelpers.GetUninitializedObject(layout.Type);
-            long bytes = AllocationMeasurement.Measure("resident foliage control " + layout.Type.Name,
-                () => held = RuntimeHelpers.GetUninitializedObject(layout.Type));
-            GC.KeepAlive(held); Assert.Equal(layout.Bytes, bytes);
+            object? held = null;
+            void Create() => held = RuntimeHelpers.GetUninitializedObject(layout.Type);
+            // The region starts with a collection, which can take the type's creation cache from an earlier warm call.
+            long[] bytes = AllocationMeasurement.Measure("resident foliage control " + layout.Type.Name, Create, [Create]);
+            GC.KeepAlive(held);
+            Assert.Equal([layout.Bytes], bytes);
         }
     }
 }

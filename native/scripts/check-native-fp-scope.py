@@ -48,6 +48,9 @@ FP_PRAGMA = re.compile(
 )
 # MSVC's <numeric> turns precise semantics off, which is error C3198 while fenv_access is on.
 NUMERIC_INCLUDE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<numeric>", re.MULTILINE)
+FP_SCOPE_OBJECT = re.compile(
+    r"(?<!~)\bFpScope(?:\s*\{\s*\}|\s*\(\s*\)|\s+(?:const\s+)?[a-zA-Z_]\w*\s*[;{=])"
+)
 FP_ENVIRONMENT_WRITE = re.compile(
     r"\b(?:fe(?:clear|disable|enable|hold|raise|set)except|feset(?:env|exceptflag|mode|round)"
     r"|feupdateenv|_mm_setcsr)\s*\("
@@ -208,8 +211,12 @@ def audit_sources(problems, areas):
             text, assembly, includes = scan_source(contents)
             pragmas = list(FP_PRAGMA.finditer(text))
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                if source in FP_TESTS or source in GLTF_FP_HELPERS or includes_scope(source, includes):
+                direct_scope_include = includes_scope(source, includes)
+                if source in FP_TESTS or source in GLTF_FP_HELPERS or direct_scope_include:
                     boundaries.add(source)
+                if not direct_scope_include and (scope := FP_SCOPE_OBJECT.search(text)):
+                    line = contents.physical_line(scope.start())
+                    problems.append(f"{source}:{line}: FpScope object requires a direct include of common/fp_scope.hpp")
                 if NUMERIC_INCLUDE.search(text):
                     numeric_users.add(source)
             if source == ENVIRONMENT_HEADER:

@@ -49,9 +49,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
                            "khaoz_yyjson", "khaoz_native_json_objects", "khaoz_native_matrix_inverse_objects",
-                           "khaoz_native_worlddata_tests",
-                           "khaoz_native_tiles_allocation_tests",
-                           "khaoz_native_tiles_catalog_failure_tests")
+                           "khaoz_native_worlddata_tests", "khaoz_native_tiles_allocation_tests",
+                           "khaoz_native_map_seed_tests", "khaoz_native_tiles_catalog_failure_tests")
         ]
         audit = AUDIT["audit_release_fp"]
         audit("linux-x64", entries, ("worlddata",))

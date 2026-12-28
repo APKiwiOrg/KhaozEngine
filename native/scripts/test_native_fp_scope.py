@@ -162,6 +162,34 @@ class NativeFpScopeTests(unittest.TestCase):
                 self.entries[source]["command"] += " -frounding-math"
                 self.assert_passed(self.run_guard())
 
+    def test_opening_scope_requires_a_direct_include(self):
+        self.write_source("src/forwarded_scope.hpp", '#include "common/fp_scope.hpp"\n')
+        self.entries[WORLDDATA_MATH] = {
+            "directory": str(self.native),
+            "file": WORLDDATA_MATH,
+            "command": f"clang++ -I src -c {WORLDDATA_MATH}",
+        }
+        for statement in ("const khaoz::fp::FpScope scope;", "khaoz::fp::FpScope{};"):
+            with self.subTest(statement=statement):
+                self.write_source(WORLDDATA_MATH, f'#include "forwarded_scope.hpp"\nvoid work() {{ {statement} }}\n')
+                self.assert_rejected(self.run_guard(), f"{WORLDDATA_MATH}:2:")
+
+    def test_taking_scope_by_reference_does_not_require_a_direct_include(self):
+        self.write_source("src/forwarded_scope.hpp", '#include "common/fp_scope.hpp"\n')
+        self.write_source(
+            WORLDDATA_MATH,
+            '#include "forwarded_scope.hpp"\n'
+            'void work(const khaoz::fp::FpScope& scope) {}\n'
+            '// const khaoz::fp::FpScope scope;\n'
+            'const char* example = "khaoz::fp::FpScope{};";\n',
+        )
+        self.entries[WORLDDATA_MATH] = {
+            "directory": str(self.native),
+            "file": WORLDDATA_MATH,
+            "command": f"clang++ -I src -c {WORLDDATA_MATH}",
+        }
+        self.assert_passed(self.run_guard())
+
     def test_worlddata_cannot_change_rounding_outside_the_guard(self):
         source = "src/worlddata/math/portable_math.cpp"
         self.write_source(source, "#include <cfenv>\nvoid change_rounding() { std::fesetround(FE_UPWARD); }\n")

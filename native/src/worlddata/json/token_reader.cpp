@@ -4,6 +4,8 @@
 
 #include "abi/utf8.hpp"
 
+#include <algorithm>
+
 namespace khaoz::worlddata::json {
 namespace {
 
@@ -37,7 +39,8 @@ token token_reader::read() {
         throw read_error{};
     if (marker == '}' || marker == ']')
         return close(marker);
-    if (marker != ',')
+    // System.Text.Json reports a comma at end of input before advancing past it.
+    if (marker != ',' || pos_ + 1 == text_.size())
         throw read_error{};
     ++pos_;
     skip_trivia();
@@ -109,6 +112,9 @@ token token_reader::value(char marker) {
         return last_ = token::null;
     if (literal("true") || literal("false"))
         return last_ = token::boolean;
+    // System.Text.Json stops at the first byte of a literal that differs.
+    const std::string_view word = marker == 'n' ? "null" : marker == 't' ? "true" : marker == 'f' ? "false" : "";
+    pos_ += static_cast<std::size_t>(std::ranges::mismatch(word, text_.substr(pos_)).in1 - word.begin());
     throw read_error{};
 }
 
@@ -133,9 +139,15 @@ token token_reader::close(char marker) {
     return last_ = object ? token::end_object : token::end_array;
 }
 
+void token_reader::leave(std::size_t end) {
+    pos_ = end;
+    last_ = objects_[--depth_] ? token::end_object : token::end_array;
+}
+
 bool token_reader::literal(std::string_view word) {
     if (!text_.substr(pos_).starts_with(word))
         return false;
+    value_ = text_.substr(pos_, word.size());
     pos_ += word.size();
     return true;
 }
@@ -167,8 +179,11 @@ void token_reader::string() {
         if (text_[pos_] != 'u')
             continue;
         const auto digits = text_.substr(pos_ + 1, 4);
-        if (digits.size() != 4 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos)
+        const auto wrong = digits.find_first_not_of("0123456789abcdefABCDEF");
+        if (digits.size() != 4 || wrong != std::string_view::npos) {
+            pos_ += 1 + std::min(wrong, digits.size());
             throw read_error{};
+        }
         if (one_of(digits[0], "dD")) {
             if (one_of(digits[1], "89abAB")) {
                 if (high_end != 0)

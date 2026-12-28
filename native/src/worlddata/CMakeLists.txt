@@ -1278,10 +1278,15 @@ set_property(SOURCE map/scene_foliage_acquire.cpp APPEND PROPERTY COMPILE_OPTION
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_pack.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_pack_memory.cpp")
     khaoz_add_doctest(worlddata.MapFoliagePack 2 --test-suite=map_foliage_pack)
     khaoz_add_doctest(worlddata.MapFoliagePackSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_pack_seeds)
+    khaoz_add_doctest(worlddata.MapFoliagePackAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_foliage_pack_allocations)
     khaoz_add_doctest(worlddata.MapSceneFoliage 3 --test-suite=map_scene_foliage)
-    set_tests_properties(worlddata.MapFoliagePack worlddata.MapFoliagePackSeeds worlddata.MapSceneFoliage
+    set_tests_properties(worlddata.MapFoliagePack worlddata.MapFoliagePackSeeds worlddata.MapFoliagePackAllocations
+        worlddata.MapSceneFoliage
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture foliage-packs.tsv scene-foliage.tsv foliage-continuation-map.tsv foliage-continuation.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

@@ -8,7 +8,7 @@ namespace khaoz::worlddata::map {
 
 struct effective_marker_height {
     std::string_view mode;
-    std::optional<prefab_marker_binding> binding;
+    std::optional<prefab_placement_binding> binding;
     std::optional<support_face_key> face;
     std::optional<std::string_view> space;
     std::optional<record_ref> via;

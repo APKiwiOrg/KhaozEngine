@@ -142,12 +142,14 @@ effective_roof_result build_effective_roof_intent(const effective_roof_input& in
 }
 
 effective_annotation_validation validate_effective_annotations(
-    roof_intent_view intent, std::span<const prefab_light> lights, std::span<const prefab_marker> markers,
+    roof_intent_view intent, std::span<const effective_annotation_light> lights, std::span<const prefab_marker> markers,
     std::span<const std::string_view> live_placements, std::span<const effective_patch_input> patches) noexcept {
     try {
         if (intent.roofs.empty() && intent.links.empty() && intent.groups.empty() && lights.empty() && markers.empty())
             return {};
-        prefab_document::unique_id(lights, "effective light");
+        prefab_document::unique(
+            lights, "effective light", [](const auto& row) { return row.value.id; },
+            [](refusal& error, const auto& row) { error.entity_id(row.value.id); });
         prefab_document::unique_id(markers, "effective marker");
         prefab_document::unique(
             markers, "effective marker name", [](const auto& row) { return row.name; },
@@ -175,10 +177,10 @@ effective_annotation_validation validate_effective_annotations(
                 require_reference(group, "RoofGroup", groups, "roof group");
         }
         for (const auto& light : lights) {
-            if (auto error = validate_light(light))
+            if (auto error = validate_light(light.value))
                 return std::move(*error);
-            if (light.owner)
-                require_reference(*light.owner, "Placement", placements, "light owner");
+            if (light.value.owner)
+                require_reference(*light.value.owner, "Placement", placements, "light owner");
         }
         for (const auto& marker : markers)
             if (auto error = validate_marker(marker))

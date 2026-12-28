@@ -4209,6 +4209,22 @@ live placements and room records. A live transferred placement wins over an inac
 Marker capture keeps the authored order, follows it with prefab markers in ordinal order, and
 collects duplicate IDs before duplicate names. Support sampling runs after marker capture.
 
+**Effective map product**
+
+Placement supports share one initial source per resolution. The resolver prepares local bindings
+in world space, samples the admitted window, and refuses support from a placement whose own
+height is still missing. It applies accepted height deltas to placements and their resources
+only after every placement resolves. The new context retains the sealed patch, record, surface
+hash and storey storage and computes a digest over the changed transforms.
+
+Marker heights sample the final source. The annotation digest includes value provenance for
+payload-2 markers. Support witnesses are retained beside the marker and placement results.
+The product compiles sorted partial paint targets from one window when a native source is
+present, or from the complete effective context when all patches are local. Resident membership,
+roof policy and plant queries receive the existing intent, paint and blocker views.
+The managed trace covers 32 whole, tiled, directed and seeded products. The allocation suite
+interrupts preparation and checks that the same context can produce a complete answer again.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

@@ -61,16 +61,13 @@ void light(form_writer& output, const effective_annotation_light& resolved) {
     output.object(std::move(members));
 }
 
-void binding(form_writer& output, const prefab_marker_binding& value) {
-    const bool surface = value.kind == "Surface";
-    output.object(
-        {{"kind", [&] { output.text(value.kind); }},
-         {"surfaceId", [&] { optional_text(output, surface ? std::optional(value.id) : std::nullopt); }},
-         {"spaceId", [&] { optional_text(output, surface ? std::nullopt : std::optional(value.id)); }},
-         {"referenceY", [&] { optional_number(output, surface ? std::nullopt : std::optional(value.reference_y)); }},
-         {"searchBelow", [&] { optional_number(output, surface ? std::nullopt : std::optional(value.search_below)); }},
-         {"searchAbove",
-          [&] { optional_number(output, surface ? std::nullopt : std::optional(value.search_above)); }}});
+void binding(form_writer& output, const prefab_placement_binding& value) {
+    output.object({{"kind", [&] { output.text(value.kind); }},
+                   {"surfaceId", [&] { optional_text(output, value.surface_id); }},
+                   {"spaceId", [&] { optional_text(output, value.space_id); }},
+                   {"referenceY", [&] { optional_number(output, value.reference_y); }},
+                   {"searchBelow", [&] { optional_number(output, value.search_below); }},
+                   {"searchAbove", [&] { optional_number(output, value.search_above); }}});
 }
 
 void face(form_writer& output, const support_face_key& value) {

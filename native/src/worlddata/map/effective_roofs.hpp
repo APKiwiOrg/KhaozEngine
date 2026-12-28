@@ -1,6 +1,6 @@
 #pragma once
 
-#include "effective_children.hpp"
+#include "effective_annotations.hpp"
 #include "effective_source_input.hpp"
 #include "refusal_findings.hpp"
 #include "roof_intent.hpp"
@@ -37,7 +37,7 @@ using effective_annotation_validation = std::variant<std::monostate, refusal, fi
 
 /// Validates the copied intent against live placements and the effective context's room records.
 [[nodiscard]] effective_annotation_validation validate_effective_annotations(
-    roof_intent_view intent, std::span<const prefab_light> lights, std::span<const prefab_marker> markers,
+    roof_intent_view intent, std::span<const effective_annotation_light> lights, std::span<const prefab_marker> markers,
     std::span<const std::string_view> live_placements, std::span<const effective_patch_input> patches) noexcept;
 
 } // namespace khaoz::worlddata::map

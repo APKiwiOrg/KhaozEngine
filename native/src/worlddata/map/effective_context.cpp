@@ -68,12 +68,13 @@ root_surface digest_row(const prefab_surface& value) {
     return result;
 }
 
-std::string context_digest(const fp::FpScope& scope, const effective_enumeration& input,
+std::string context_digest(const fp::FpScope& scope, std::span<const std::string_view> parts,
+                           std::span<const standalone_transform> transforms,
                            std::span<const effective_patch_input> patches) {
     auto hash = digest_stream({"kemap/effective-resources/1\0", 28});
     std::string buffer;
     form_writer out(scope, buffer, member_order::written, hash);
-    const auto order = stable_row_order(std::span(input.transforms), [](const auto& a, const auto& b) {
+    const auto order = stable_row_order(transforms, [](const auto& a, const auto& b) {
         const auto kind = ordinal_compare(a.kind, b.kind);
         return kind == 0 ? ordinal_compare(a.owner_id, b.owner_id) : kind;
     });
@@ -81,7 +82,7 @@ std::string context_digest(const fp::FpScope& scope, const effective_enumeration
         {"parts",
          [&] {
              out.array([&] {
-                 for (const auto part : input.digest_parts)
+                 for (const auto part : parts)
                      out.text(part);
              });
          }},
@@ -191,7 +192,7 @@ struct effective_context_draft {
         output.source_storeys_.reserve(output.storeys_.size());
         for (const auto& row : output.storeys_)
             output.source_storeys_.push_back({row.id, row.instance_id, row.payload_version});
-        output.digest_ = context_digest(scope, enumeration, output.patches_);
+        output.digest_ = context_digest(scope, enumeration.digest_parts, enumeration.transforms, output.patches_);
     }
 };
 
@@ -215,6 +216,40 @@ effective_context_result build_effective_context(std::shared_ptr<const effective
         return refusal(reason::out_of_memory);
     } catch (const std::bad_variant_access&) {
         return refusal(reason::prefab_state_unreadable);
+    }
+}
+
+effective_context_result rebuild_effective_context(std::shared_ptr<const effective_context> initial,
+                                                   std::span<const standalone_transform> transforms) noexcept {
+    try {
+        if (!initial)
+            return refusal(reason::prefab_state_unreadable);
+        const fp::FpScope scope;
+        auto output = std::make_shared<effective_context>();
+        output->backing_ = initial->backing_ ? initial->backing_ : initial;
+        output->enumeration_ = initial->enumeration_;
+        std::map<std::string_view, space_pose> surface_poses;
+        for (const auto& row : transforms) {
+            if (row.kind == "Surface")
+                surface_poses.emplace(row.owner_id, surface_pose(row.pose));
+            if (row.kind == "Record")
+                output->record_poses_.push_back({row.owner_id, surface_pose(row.pose)});
+        }
+        std::ranges::sort(output->record_poses_, ordinal_less{}, &effective_record_pose::id);
+        output->surfaces_ = initial->surfaces_;
+        for (auto& row : output->surfaces_) {
+            const auto pose = surface_poses.find(row.ground.id);
+            row.pose = pose == surface_poses.end() ? std::nullopt : std::optional(pose->second);
+        }
+        output->digest_ =
+            context_digest(scope, output->enumeration_->digest_parts, transforms, output->source().patches);
+        return std::shared_ptr<const effective_context>(std::move(output));
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
     }
 }
 

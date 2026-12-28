@@ -133,9 +133,10 @@ TEST_SUITE("map_space_growth") {
         std::vector<map::space_patch_read> reads(view.reads.begin(), view.reads.end());
         std::vector<map::surface_patch> patches;
         patches.reserve(2 * many);
-        constexpr std::array<std::int32_t, 4> heights{};
-        constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
-        constexpr std::array<std::uint64_t, 1> presence{1};
+        // GCC 14 copies a constant local array into a lambda that takes its address.
+        static constexpr std::array<std::int32_t, 4> heights{};
+        static constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
         const auto add = [&](map::patch_key_view key, std::int32_t row) {
             auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 256U);
             storage->view = {key, {0, row, 1, 1}, heights, cells, presence, {}, {}, {}};

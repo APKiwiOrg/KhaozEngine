@@ -12,15 +12,19 @@
 #include <set>
 
 namespace khaoz::worlddata::map::paint {
-namespace {
 
-exact_value enclosing(arithmetic& math, const wide_rational& value, bool ceiling) {
+exact_value enclosing_bound(arithmetic& math, const wide_rational& value, bool ceiling) {
     exact_value result;
     if (value.try_narrow(result) == exact_status::ok)
         return result;
     auto low = std::numeric_limits<std::int64_t>::min();
     auto high = std::numeric_limits<std::int64_t>::max();
-    if (math.compare(value, wide_rational::from(low)) < 0 || math.compare(value, wide_rational::from(high)) > 0)
+    const auto one = wide_rational::from(1);
+    const auto lower = wide_rational::from(low);
+    const auto upper = wide_rational::from(high);
+    const auto min_order = math.compare(value, ceiling ? math.subtract(lower, one) : lower);
+    const auto max_order = math.compare(value, ceiling ? upper : math.add(upper, one));
+    if (min_order < 0 || (ceiling && min_order == 0) || max_order > 0 || (!ceiling && max_order == 0))
         throw precision_error{};
     while (low < high) {
         const auto mid = std::midpoint(high, low);
@@ -29,12 +33,14 @@ exact_value enclosing(arithmetic& math, const wide_rational& value, bool ceiling
         else
             high = mid - 1;
     }
-    if (ceiling && math.compare(wide_rational::from(low), value) != 0)
+    if (ceiling && math.compare(wide_rational::from(low), value) < 0)
         ++low;
     if (exact_value::make(low, 1, result) != exact_status::ok)
         throw precision_error{};
     return result;
 }
+
+namespace {
 
 struct read_row {
     std::int64_t slot_z;
@@ -89,9 +95,10 @@ find_target_cells(arithmetic& math, const effective_surface& target, std::span<c
     std::pmr::map<std::pair<std::int64_t, std::int64_t>, target_cells> hit(&memory);
     for (const auto& item : paints) {
         const auto& box = item.box;
-        const auto range = take(cell_range(
-            target.ground.frame, {enclosing(math, box.minimum.x, false), enclosing(math, box.minimum.z, false)},
-            {enclosing(math, box.maximum.x, true), enclosing(math, box.maximum.z, true)}));
+        const auto range =
+            take(cell_range(target.ground.frame,
+                            {enclosing_bound(math, box.minimum.x, false), enclosing_bound(math, box.minimum.z, false)},
+                            {enclosing_bound(math, box.maximum.x, true), enclosing_bound(math, box.maximum.z, true)}));
         if (range.max_x <= range.min_x || range.max_z <= range.min_z)
             continue;
         const auto max_z = floor_slot(range.max_z - 1);

@@ -33,7 +33,12 @@ struct paint_allowance {
     std::size_t prepared_bytes = std::numeric_limits<std::size_t>::max();
 };
 
-using paint_region_result = std::variant<paint_region_set, refusal>;
+struct paint_capacity_refusal {
+    refusal first;
+    refusal capacity;
+};
+
+using paint_region_result = std::variant<paint_region_set, refusal, paint_capacity_refusal>;
 
 [[nodiscard]] paint_region_result compile_paint_regions(const map_effective_view& view, std::string_view target,
                                                         const space_refinement_limits& limits = {},

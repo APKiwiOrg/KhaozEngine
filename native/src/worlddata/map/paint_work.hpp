@@ -7,8 +7,15 @@
 
 namespace khaoz::worlddata::map::paint {
 
-[[noreturn]] inline void refuse_unmeasured(std::string_view budget, std::int64_t limit) {
-    reject(refusal(refusal_reason::work_capacity_exceeded).budget(budget).limit(limit));
+struct unmeasured_work final : std::exception {
+    unmeasured_work(std::string_view name, std::int32_t maximum) noexcept : budget(name), limit(maximum) {}
+
+    std::string_view budget;
+    std::int32_t limit;
+};
+
+[[noreturn]] inline void refuse_unmeasured(std::string_view budget, std::int32_t limit) {
+    throw unmeasured_work(budget, limit);
 }
 
 inline void require_count(std::int64_t value, std::int64_t limit, std::string_view budget) {

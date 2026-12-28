@@ -4101,11 +4101,11 @@ conflicts are checked before occlusion. The owned result retains ordered materia
 original face keys and a digest over their exact coordinates.
 
 The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
-or pair producer can refuse without a measured count. Temporary polygons stay wide. Published
-points narrow only after the target plane supplies their exact height. Native prepared bytes are
-charged to the remaining allowance.
+or pair producer keeps the requested demand on its capacity cause when it has no measured count.
+Temporary polygons stay wide. Published points narrow only after the target plane supplies
+their exact height. Native prepared bytes are charged to the remaining allowance.
 
-The managed trace compares 35 directed and 24 seeded cases. The native allocation suite interrupts
+The managed trace compares 37 directed and 24 seeded cases. The native allocation suite interrupts
 compilation and checks that the same view can produce a complete answer again.
 
 **Effective prefab owners and geometry**

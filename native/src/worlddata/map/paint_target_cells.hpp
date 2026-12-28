@@ -19,6 +19,8 @@ struct target_face {
 
 using face_pair = std::pair<std::size_t, std::size_t>;
 
+exact_value enclosing_bound(arithmetic& math, const wide_rational& value, bool ceiling);
+
 std::optional<std::pmr::vector<target_cells>>
 find_target_cells(arithmetic& math, const effective_surface& target, std::span<const source> paints,
                   std::span<const space_patch_read> reads, std::int64_t allowance, std::pmr::memory_resource& memory);

@@ -58,7 +58,10 @@ struct scene {
           includes_paint(row[12] == "1") {}
 
     void add(const std::vector<std::string_view>& row) {
-        if (row[0] == "S") {
+        if (row[0] == "A") {
+            carried.emplace(refusal_reason::work_capacity_exceeded);
+            carried->budget(row[1]).actual_count(integer<std::int64_t>(row[2])).limit(integer<std::int64_t>(row[3]));
+        } else if (row[0] == "S") {
             descriptor item{std::string(row[1]), row[5] == "-" ? std::string{} : std::string(row[5]), {}, {}};
             item.surface.role = integer<std::uint8_t>(row[2]);
             item.surface.policy = integer<std::uint8_t>(row[3]);
@@ -102,12 +105,15 @@ struct scene {
         return result;
     }
 
+    paint_allowance allowance() const noexcept { return {.acquired_capacity = carried ? &*carried : nullptr}; }
+
     std::string name;
     std::string target;
     space_refinement_limits limits;
     bool has_context;
     space_acquire_status status;
     bool includes_paint;
+    std::optional<refusal> carried;
     std::vector<descriptor> descriptors;
     std::vector<surface_patch> patches;
     std::vector<effective_surface> surfaces;

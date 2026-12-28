@@ -7,6 +7,7 @@ using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Tests.MapDoc.Storage;
@@ -47,6 +48,10 @@ public sealed class MapPaintRegionTraceTests
         Write(text, Scene("posed-budget", 2), Default with { MaxContextPatches = 1 });
         Write(text, hole with { Name = "both-patch-pair" }, Default with { MaxContextPatches = 0, MaxPairChecks = 0 });
         Write(text, hole with { Name = "both-pair-vertices" }, Default with { MaxPairChecks = 0, MaxRefinementVertices = 0 });
+        var discarded = PairDiscard();
+        var pairDemand = LastRequired(discarded, n => Default with { MaxPairChecks = n });
+        Write(text, discarded with { Name = "discarded-pair-exact" }, Default with { MaxPairChecks = pairDemand });
+        Write(text, discarded with { Name = "discarded-pair-excess" }, Default with { MaxPairChecks = pairDemand - 1 });
         foreach (var (name, set) in Limits())
         {
             var bound = LastRequired(hole, set);
@@ -146,6 +151,20 @@ public sealed class MapPaintRegionTraceTests
         return new(name, set, "target", poses);
     }
 
+    static PaintCase PairDiscard()
+    {
+        var scene = Scene("discarded-pair", 8);
+        var set = scene.Set;
+        var frame = set.Refs[1].Frame with { CellUnitMetres = new(1, 8) };
+        set.Refs[1] = set.Refs[1] with { Frame = frame };
+        set.Patches.Remove(new("a", 0, 0));
+        var random = new Dice(67);
+        Patch(set, "a", 0, 4, 1, 1, 5, random, false);
+        set.Refs.Add(Surface("b", frame, scene.Target, 2));
+        Patch(set, "b", 0, 5, 1, 1, 7, random, false);
+        return scene;
+    }
+
     static PaintCase SceneFromMap(string directory)
     {
         var map = MapDocumentFile.Load(Path.Combine(directory, "whole.json"));
@@ -214,6 +233,8 @@ public sealed class MapPaintRegionTraceTests
             budget.MaxSourceFacesPerBound, budget.MaxPairChecks, budget.MaxRefinementFaces,
             budget.MaxRefinementVertices, budget.MaxContextPatches, budget.MaxContextFaces,
             (byte)(scoped?.Status ?? MapAcquireStatus.Complete), scoped is null ? 1 : 0);
+        if (scoped?.Capacity is { } carried)
+            Line(text, "A", carried.LimitName, carried.Requested, carried.Allowance);
         foreach (var surface in row.Set.Refs)
         {
             var frame = surface.Frame;
@@ -243,6 +264,9 @@ public sealed class MapPaintRegionTraceTests
             Line(text, "E", (int)error.Reason!.Value, error.SurfaceId, error.OtherSurfaceId, error.FieldPath, error.Budget,
                 error.ActualCount, error.Limit, error.ActualInteger,
                 error.AcquireStatus is { } status ? (byte)status : null, error.Operation);
+            if (error.InnerException is MapSceneCapacityException cause &&
+                (error.Reason != MapDocumentRefusal.WorkCapacityExceeded || error.ActualCount is null))
+                Line(text, "U", cause.LimitName, cause.Requested, cause.Allowance);
         }
         Line(text, "X");
     }

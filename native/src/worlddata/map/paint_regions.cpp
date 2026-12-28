@@ -63,6 +63,12 @@ class paint_memory final : public std::pmr::memory_resource {
     std::size_t demand_{};
 };
 
+paint_region_result with_capacity(refusal first, refusal capacity) noexcept {
+    if (first.reason == reason::out_of_memory || capacity.reason == reason::out_of_memory)
+        return refusal(reason::out_of_memory);
+    return paint_capacity_refusal{std::move(first), std::move(capacity)};
+}
+
 struct candidate {
     const source* paint;
     polygon points;
@@ -314,11 +320,13 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
                                           const space_refinement_limits& limits, paint_allowance allowance) noexcept {
     paint_memory memory(allowance.prepared_bytes);
     try {
-        if (view.status != space_acquire_status::complete)
-            reject(refusal(reason::acquisition_incomplete)
-                       .surface_id(target_id)
-                       .acquire_status(static_cast<std::uint8_t>(view.status))
-                       .field_path("Status"));
+        if (view.status != space_acquire_status::complete) {
+            auto error = refusal(reason::acquisition_incomplete);
+            error.surface_id(target_id).acquire_status(static_cast<std::uint8_t>(view.status)).field_path("Status");
+            if (allowance.acquired_capacity)
+                return with_capacity(std::move(error), *allowance.acquired_capacity);
+            return error;
+        }
         if (allowance.acquired_capacity)
             reject(*allowance.acquired_capacity);
         if (std::ranges::find(view.scope.roles, surface_role::paint_override) == view.scope.roles.end())
@@ -341,6 +349,12 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
         }
         result.digest = digest(scope, result);
         return result;
+    } catch (const unmeasured_work& stopped) {
+        auto first = refusal(reason::work_capacity_exceeded);
+        first.budget(stopped.budget).limit(stopped.limit);
+        auto capacity = first;
+        capacity.actual_count(static_cast<std::int64_t>(stopped.limit) + 1);
+        return with_capacity(std::move(first), std::move(capacity));
     } catch (refusal_error& error) {
         return memory.refused() ? memory.detail() : std::move(error.detail);
     } catch (const std::bad_alloc&) {

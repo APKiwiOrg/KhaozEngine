@@ -1,5 +1,7 @@
 #include "map_paint_region_fixture.hpp"
+#include "worlddata/map/paint_target_cells.hpp"
 
+#include <limits>
 #include <ostream>
 #include <sstream>
 
@@ -56,6 +58,13 @@ std::string trace(const refusal& error) {
     return output.str();
 }
 
+std::string trace(const paint_capacity_refusal& error) {
+    std::ostringstream output;
+    output << trace(error.first) << "U\t" << error.capacity.budget().view() << '\t' << error.capacity.actual_count()
+           << '\t' << error.capacity.limit() << '\n';
+    return output.str();
+}
+
 void compare_lines(std::string_view expected, std::string_view measured) {
     if (expected.starts_with("D\t") && measured.starts_with("D\t")) {
         const auto expected_break = expected.find('\n');
@@ -94,11 +103,11 @@ void compare(std::string_view group) {
             if (row[0] == "X") {
                 CAPTURE(current->name);
                 const auto view = current->view();
-                const auto result = compile_paint_regions(view, current->target, current->limits);
+                const auto result = compile_paint_regions(view, current->target, current->limits, current->allowance());
                 compare_lines(expected, std::visit([](const auto& value) { return trace(value); }, result));
                 current.reset();
                 ++count;
-            } else if (row[0] == "R" || row[0] == "D" || row[0] == "E") {
+            } else if (row[0] == "R" || row[0] == "D" || row[0] == "E" || row[0] == "U") {
                 expected.append(line).push_back('\n');
             } else {
                 current->add(row);
@@ -118,4 +127,18 @@ TEST_CASE("managed paint matches native exact regions and ordered refusals" *
 TEST_CASE("seeded paint matches native exact regions and ordered refusals" *
           doctest::test_suite("map_paint_regions_seeds")) {
     compare("seeds");
+}
+
+TEST_CASE("fallback rounding admits the last whole metre inside the signed range" *
+          doctest::test_suite("map_paint_regions")) {
+    paint::arithmetic math(*std::pmr::get_default_resource());
+    constexpr auto lowest = std::numeric_limits<std::int64_t>::min();
+    constexpr auto highest = std::numeric_limits<std::int64_t>::max();
+    const auto half = math.divide(wide_rational::from(1), wide_rational::from(2));
+    const auto above = math.add(wide_rational::from(highest), half);
+    const auto below = math.subtract(wide_rational::from(lowest), half);
+    CHECK(paint::enclosing_bound(math, above, false).numerator() == highest);
+    CHECK(paint::enclosing_bound(math, below, true).numerator() == lowest);
+    CHECK_THROWS_AS(paint::enclosing_bound(math, above, true), paint::precision_error);
+    CHECK_THROWS_AS(paint::enclosing_bound(math, below, false), paint::precision_error);
 }

@@ -15,11 +15,13 @@ P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,
 E	134	missing	-	Scope.Roles	-	-	-	-	0	-
 X
 C	directed	status-before-roles	missing	0	16384	65536	32768	131072	256	262144	2	0
+A	MaxCandidatePatches	1	0
 S	target	0	0	0	-	1	1	1	100	0
 S	a	2	0	2	target	1	1	1	100	0
 P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"BQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"BwAAAAMAAAABAAAABwAAAA==","cells":"AQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 E	134	missing	-	Status	-	-	-	-	2	-
+U	MaxCandidatePatches	1	0
 X
 C	directed	hole	target	0	16384	65536	32768	131072	256	262144	0	1
 S	target	0	0	0	-	1	1	1	100	0
@@ -337,6 +339,26 @@ P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ"
 P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"BwAAAAMAAAABAAAABwAAAAcAAAAGAAAABgAAAAYAAAAGAAAAAAAAAAcAAAAAAAAAAAAAAAQAAAABAAAAAwAAAAEAAAADAAAABgAAAAIAAAAGAAAAAAAAAAIAAAABAAAAAgAAAA==","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 E	103	-	-	-	MaxPairChecks	1	0	-	-	-
 X
+C	directed	discarded-pair-exact	target	0	16384	14	32768	131072	256	262144	0	1
+S	target	0	0	0	-	1	1	1	100	0
+S	a	2	0	2	target	1	8	1	100	0
+S	b	2	0	2	target	1	8	1	100	0
+P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":4,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"BQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+P	b	0	0	{"key":{"surfaceId":"b","slotX":"0","slotZ":"0"},"cellMinX":5,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"BwAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"BwAAAAMAAAABAAAABwAAAA==","cells":"AQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+D	6305eb8f22bc5d78553f6dbf96268081129ab13e3d4bc13c5e812162f720df48
+R	target	target	0	0	0	0	0	0	a	2	5	0	0	0	1/2,1/20,0/1 5/8,9/200,0/1 5/8,1/20,1/8 1/2,11/200,1/8
+R	target	target	0	0	0	0	0	0	b	2	7	0	0	0	5/8,9/200,0/1 3/4,1/25,0/1 3/4,9/200,1/8 5/8,1/20,1/8
+X
+C	directed	discarded-pair-excess	target	0	16384	13	32768	131072	256	262144	0	1
+S	target	0	0	0	-	1	1	1	100	0
+S	a	2	0	2	target	1	8	1	100	0
+S	b	2	0	2	target	1	8	1	100	0
+P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":4,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"BQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+P	b	0	0	{"key":{"surfaceId":"b","slotX":"0","slotZ":"0"},"cellMinX":5,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"BwAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"BwAAAAMAAAABAAAABwAAAA==","cells":"AQAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+E	103	-	-	-	MaxPairChecks	14	13	-	-	-
+X
 C	directed	context-patches-exact	target	0	16384	65536	32768	131072	2	262144	0	1
 S	target	0	0	0	-	1	1	1	100	0
 S	a	2	0	2	target	1	1	1	100	0
@@ -366,6 +388,7 @@ S	a	2	0	2	target	1	1	1	100	0
 P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":3,"depth":3,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==","cells":"BQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAABQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAABQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAA","presence":"7wEAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"BwAAAAMAAAABAAAABwAAAAcAAAAGAAAABgAAAAYAAAAGAAAAAAAAAAcAAAAAAAAAAAAAAAQAAAABAAAAAwAAAAEAAAADAAAABgAAAAIAAAAGAAAAAAAAAAIAAAABAAAAAgAAAA==","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 E	103	-	-	-	MaxContextPatches	-	1	-	-	-
+U	MaxContextPatches	2	1
 X
 C	directed	context-faces-exact	target	0	16384	65536	32768	131072	256	32	0	1
 S	target	0	0	0	-	1	1	1	100	0
@@ -456,6 +479,7 @@ S	a	2	0	2	target	1	1	1	100	0
 P	a	0	0	{"key":{"surfaceId":"a","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":3,"depth":3,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==","cells":"BQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAABQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAABQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAA","presence":"7wEAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"BwAAAAMAAAABAAAABwAAAAcAAAAGAAAABgAAAAYAAAAGAAAAAAAAAAcAAAAAAAAAAAAAAAQAAAABAAAAAwAAAAEAAAADAAAABgAAAAIAAAAGAAAAAAAAAAIAAAABAAAAAgAAAA==","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 E	103	-	-	-	MaxPairChecks	-	39	-	-	-
+U	MaxPairChecks	40	39
 X
 C	directed	regions-exact	target	0	16384	65536	16	131072	256	262144	0	1
 S	target	0	0	0	-	1	1	1	100	0
@@ -995,6 +1019,7 @@ P	b	0	0	{"key":{"surfaceId":"b","slotX":"0","slotZ":"0"},"cellMinX":1,"cellMinZ"
 P	shield	0	0	{"key":{"surfaceId":"shield","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==","cells":"CQAAAAAAAAAJAAAAAAAAAAkAAAAAAAAACQAAAAAAAAAJAAAAAAAAAAkAAAAAAAAACQAAAAAAAAAJAAAAAAAAAAkAAAAAAAAACQAAAAAAAAAJAAAAAAAAAAkAAAAAAAAACQAAAAAAAAAJAAAAAAAAAAkAAAAAAAAACQAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 P	target	0	0	{"key":{"surfaceId":"target","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"AwAAAAcAAAAEAAAAAQAAAAcAAAAFAAAAAwAAAAIAAAAEAAAAAAAAAAMAAAABAAAABwAAAAIAAAACAAAABgAAAAcAAAADAAAABwAAAAAAAAACAAAAAgAAAAUAAAAEAAAABQAAAA==","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
 E	103	-	-	-	MaxPairChecks	-	37	-	-	-
+U	MaxPairChecks	38	37
 X
 C	seeds	seed-5	target	0	16384	65536	32768	131072	256	262144	0	1
 S	target	0	0	0	-	1	1	1	100	0

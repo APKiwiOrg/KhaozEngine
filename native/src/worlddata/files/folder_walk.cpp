@@ -7,7 +7,7 @@ namespace khaoz::worlddata::files {
 namespace {
 
 constexpr std::size_t max_links = 40;
-// Each folder below the root keeps a system handle open for the length of the walk.
+// Each folder below the start keeps a system handle open for the length of the walk.
 constexpr std::size_t max_folders = 64;
 
 std::filesystem::path trim_separator(std::filesystem::path path) {
@@ -123,6 +123,7 @@ outcome folder_walk::enter_caller_directory(const std::filesystem::path& directo
     }
     parents_.insert(parents_.end(), std::make_move_iterator(below_root.rbegin()),
                     std::make_move_iterator(below_root.rend()));
+    start_depth_ = parents_.size();
     return {};
 }
 
@@ -225,7 +226,7 @@ result<walked_entry> folder_walk::follow(path_components pending) {
             return walked_entry{kind, std::move(name)};
         if (kind != node_kind::directory)
             return path_error(operation::open_folder, io_reason::directory_missing);
-        if (parents_.size() > max_folders)
+        if (parents_.size() >= start_depth_ + max_folders)
             return path_error(operation::open_folder);
         auto directory = open_child_directory(parent(), name);
         if (const auto* failure = std::get_if<error>(&directory))

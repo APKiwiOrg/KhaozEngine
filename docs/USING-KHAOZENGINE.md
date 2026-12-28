@@ -15274,6 +15274,8 @@ refusals carry `ActualPlaneCount` and `ExpectedPlaneCount`, and object/marker pl
 
 `Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`, and `PrefabObjectOutsideBounds`
 or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative `Tile`, `Width` and `Height`.
+Turning a prefab uses `PrefabObjectOutsideBounds` without `SourceName` when the turn would put an anchor
+outside the coordinate range, with the `Tile` as it was before the turn.
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`

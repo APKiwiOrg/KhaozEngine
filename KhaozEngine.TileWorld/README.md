@@ -423,8 +423,8 @@ The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes
 save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
 and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
 directory or a region file. Copy the world to a separate folder using regular files before saving it there.
-If the previous manifest cannot be read after recovery, the writer checks every unloaded region against its
-carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
+If the previous manifest cannot be read after recovery, or its marker list is null, the writer checks every
+unloaded region against its carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
 The writer keeps those regions' marker index entries from the document's source and refuses the save if it
 needs those entries and has no source. It prepares the manifest and marker index before replacing any region,
 so a non-finite header value or a marker without a name cannot leave the world half saved.
@@ -648,7 +648,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
 | `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
-| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint | `SourceName`, `PrefabName`, `ArchetypeId`, full relative `Tile`, `Width`, `Height` |
+| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range | `PrefabName`, `ArchetypeId`, full relative `Tile` as it was before a turn, `Width`, `Height`, plus `SourceName` on load |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |

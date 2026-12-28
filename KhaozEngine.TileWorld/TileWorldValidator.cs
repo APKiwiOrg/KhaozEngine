@@ -52,12 +52,12 @@ public static class TileWorldValidator
             foreach (TileFoliageArchetype archetype in layer.Archetypes)
                 if (catalogs.Archetype(archetype.Id) is null)
                     issues.Add(new("foliage.archetype",
-                        $"foliage layer '{layer.Id}' references archetype '{archetype.Id}', which is not in the catalog",
+                        $"foliage layer '{TileRefusalDetails.Preview(layer.Id)}' references archetype '{TileRefusalDetails.Preview(archetype.Id)}', which is not in the catalog",
                         null, null));
             foreach (ushort underlay in layer.AllowedUnderlays)
                 if (catalogs.Material(underlay) is null)
                     issues.Add(new("foliage.underlay",
-                        $"foliage layer '{layer.Id}' allows underlay {underlay}, which is not in the catalog",
+                        $"foliage layer '{TileRefusalDetails.Preview(layer.Id)}' allows underlay {underlay}, which is not in the catalog",
                         null, null));
         }
         foreach (TileRegion region in doc.Regions.Values.OrderBy(r => r.Coord.Rz).ThenBy(r => r.Coord.Rx))
@@ -72,13 +72,13 @@ public static class TileWorldValidator
             foreach (TileMarker m in region.Markers)
             {
                 if ((uint)m.Plane >= (uint)doc.PlaneCount)
-                    issues.Add(new("marker.plane", $"marker '{m.Name}' is on plane {m.Plane}, the world has {doc.PlaneCount}", region.Coord, m.Coord));
+                    issues.Add(new("marker.plane", $"marker '{TileRefusalDetails.Preview(m.Name)}' is on plane {m.Plane}, the world has {doc.PlaneCount}", region.Coord, m.Coord));
                 if (!region.Coord.Rect.Contains(m.X, m.Z))
-                    issues.Add(new("marker.region", $"marker '{m.Name}' at ({m.X}, {m.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(m.X, m.Z)}", region.Coord, m.Coord));
+                    issues.Add(new("marker.region", $"marker '{TileRefusalDetails.Preview(m.Name)}' at ({m.X}, {m.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(m.X, m.Z)}", region.Coord, m.Coord));
                 if (m.Name is null)
                     issues.Add(new("marker.name", $"marker at ({m.X}, {m.Z}) on plane {m.Plane} needs a name", region.Coord, m.Coord));
                 else if (!seenMarkers.Add(m.Name))
-                    issues.Add(new("marker.duplicateName", $"marker name '{m.Name}' is used more than once", region.Coord, m.Coord));
+                    issues.Add(new("marker.duplicateName", $"marker name '{TileRefusalDetails.Preview(m.Name)}' is used more than once", region.Coord, m.Coord));
             }
         }
         return issues;
@@ -93,7 +93,7 @@ public static class TileWorldValidator
         IReadOnlyList<TileWorldIssue> issues = Validate(doc, catalogs);
         if (issues.Count == 0) return;
         string head = string.Join(" | ", issues.Take(5).Select(i => $"[{i.Code}] {i.Message}"));
-        throw new TileWorldException(TileWorldRefusal.WorldValidationFailed, $"world '{doc.Id}' has {issues.Count} validation issues: {head}")
+        throw new TileWorldException(TileWorldRefusal.WorldValidationFailed, $"world '{TileRefusalDetails.Preview(doc.Id)}' has {issues.Count} validation issues: {head}")
         { WorldId = doc.Id, IssueCount = issues.Count, Issues = issues };
     }
 
@@ -136,7 +136,7 @@ public static class TileWorldValidator
         if (!seenIds.Add(o.Id))
             issues.Add(new("object.duplicateId", $"object id {o.Id} is used more than once", region.Coord, o.Coord));
         if ((uint)o.Plane >= (uint)doc.PlaneCount)
-            issues.Add(new("object.plane", $"object {o.Id} ('{o.ArchetypeId}') is on plane {o.Plane}, the world has {doc.PlaneCount}", region.Coord, o.Coord));
+            issues.Add(new("object.plane", $"object {o.Id} ('{TileRefusalDetails.Preview(o.ArchetypeId)}') is on plane {o.Plane}, the world has {doc.PlaneCount}", region.Coord, o.Coord));
         if (!region.Coord.Rect.Contains(o.X, o.Z))
             issues.Add(new("object.region", $"object {o.Id} at ({o.X}, {o.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(o.X, o.Z)}", region.Coord, o.Coord));
         // Content reaches here straight off disk, so a region file carrying "archetypeId": null lands as a
@@ -149,7 +149,7 @@ public static class TileWorldValidator
         TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
         if (a is null)
         {
-            issues.Add(new("archetype.missing", $"object {o.Id} references archetype '{o.ArchetypeId}', which is not in the catalog", region.Coord, o.Coord));
+            issues.Add(new("archetype.missing", $"object {o.Id} references archetype '{TileRefusalDetails.Preview(o.ArchetypeId)}', which is not in the catalog", region.Coord, o.Coord));
             return;
         }
         TileRect fp = TileFootprint.Of(a, o.X, o.Z, o.Rotation);
@@ -157,7 +157,7 @@ public static class TileWorldValidator
             for (int x = fp.X; x < fp.X1; x++)
                 if (doc.RegionAt(x, z) is null)
                 {
-                    issues.Add(new("object.footprint", $"object {o.Id} ('{o.ArchetypeId}') footprint tile ({x}, {z}) lies in region {RegionCoord.Of(x, z)}, which does not exist", region.Coord, o.Coord));
+                    issues.Add(new("object.footprint", $"object {o.Id} ('{TileRefusalDetails.Preview(o.ArchetypeId)}') footprint tile ({x}, {z}) lies in region {RegionCoord.Of(x, z)}, which does not exist", region.Coord, o.Coord));
                     return;
                 }
     }

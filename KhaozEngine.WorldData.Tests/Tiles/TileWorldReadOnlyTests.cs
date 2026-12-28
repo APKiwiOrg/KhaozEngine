@@ -40,6 +40,7 @@ public sealed class TileWorldReadOnlyTests
 
         Assert.Equal((TileWorldRefusal.RegionJsonMalformed, path, edge), (error.Reason, error.SourceName, error.Region));
         Assert.IsType<InvalidOperationException>(error.InnerException);
+        Assert.Equal(region, TileWorldFiles.Open(fixture.Directory).ReadRegionFile(edge));
     }
 
     [NativeFact]
@@ -57,6 +58,20 @@ public sealed class TileWorldReadOnlyTests
         Assert.DoesNotContain("\u001b", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("\n", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(new string('x', 201), error.Message, StringComparison.Ordinal);
+    }
+
+    [NativeFact]
+    public void A_refused_read_does_not_cut_a_long_path_or_its_cause()
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile([]);
+        string path = Path.Combine(fixture.Directory, new string('d', 120), new string('e', 120), "catalog.json");
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([path]));
+
+        Assert.Equal(TileWorldRefusal.CatalogReadFailed, error.Reason);
+        Assert.Equal(path, error.SourceName);
+        Assert.IsType<DirectoryNotFoundException>(error.InnerException);
+        Assert.DoesNotContain("…", error.Message, StringComparison.Ordinal);
     }
 
     private static string WriteRegion(TileFormatParityTests.ManifestFile fixture, RegionCoord coord, byte[] bytes, string hash)

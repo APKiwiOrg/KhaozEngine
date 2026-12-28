@@ -141,19 +141,19 @@ public static partial class TileWorldFile
             foreach (TileObject o in region.Objects)
             {
                 if (!rect.Contains(o.X, o.Z))
-                    throw new TileWorldException(TileWorldRefusal.RegionObjectOutsideBounds, $"region {region.Coord}: object {o.Id} '{o.ArchetypeId}' is anchored at ({o.X}, {o.Z}), outside its own region, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionObjectOutsideBounds, $"region {region.Coord}: object {o.Id} '{TileRefusalDetails.Preview(o.ArchetypeId)}' is anchored at ({o.X}, {o.Z}), outside its own region, refusing to save a world no load would accept")
                     { Region = region.Coord, ObjectId = o.Id, ArchetypeId = o.ArchetypeId, Tile = o.Coord };
                 if ((uint)o.Plane >= (uint)doc.PlaneCount)
-                    throw new TileWorldException(TileWorldRefusal.RegionObjectPlaneOutsideRange, $"region {region.Coord}: object {o.Id} '{o.ArchetypeId}' is on plane {o.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionObjectPlaneOutsideRange, $"region {region.Coord}: object {o.Id} '{TileRefusalDetails.Preview(o.ArchetypeId)}' is on plane {o.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
                     { Region = region.Coord, ObjectId = o.Id, ArchetypeId = o.ArchetypeId, Plane = o.Plane, PlaneCount = doc.PlaneCount };
             }
             foreach (TileMarker m in region.Markers)
             {
                 if (!rect.Contains(m.X, m.Z))
-                    throw new TileWorldException(TileWorldRefusal.RegionMarkerOutsideBounds, $"region {region.Coord}: marker '{m.Name}' is at ({m.X}, {m.Z}), outside its own region, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionMarkerOutsideBounds, $"region {region.Coord}: marker '{TileRefusalDetails.Preview(m.Name)}' is at ({m.X}, {m.Z}), outside its own region, refusing to save a world no load would accept")
                     { Region = region.Coord, MarkerName = m.Name, Tile = m.Coord };
                 if ((uint)m.Plane >= (uint)doc.PlaneCount)
-                    throw new TileWorldException(TileWorldRefusal.RegionMarkerPlaneOutsideRange, $"region {region.Coord}: marker '{m.Name}' is on plane {m.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionMarkerPlaneOutsideRange, $"region {region.Coord}: marker '{TileRefusalDetails.Preview(m.Name)}' is on plane {m.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
                     { Region = region.Coord, MarkerName = m.Name, Plane = m.Plane, PlaneCount = doc.PlaneCount };
             }
         }
@@ -292,7 +292,9 @@ public static partial class TileWorldFile
             fault.ThrowAt(TileSaveStep.PreviousManifest);
             using var capture = TileManifestCapture.Read(logicalDirectory, directory);
             var manifest = JsonSerializer.Deserialize<TileWorldManifest>(capture.ReadOriginalText(), TileWorldJson.Manifest);
-            return (manifest, manifest is null ? new JsonException("The previous manifest has no object.") : null);
+            return manifest?.Markers is null
+                ? (null, new JsonException("The previous manifest has no object or no marker list."))
+                : (manifest, null);
         }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.ManifestReadFailed &&
             ex.InnerException is FileNotFoundException or DirectoryNotFoundException) { return (null, null); }

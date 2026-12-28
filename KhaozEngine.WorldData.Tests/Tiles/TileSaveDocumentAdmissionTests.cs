@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -16,9 +17,11 @@ public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
     private static readonly RegionCoord Home = new(0, 0);
 
     [NativeTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Save_requires_the_source_to_preserve_unloaded_markers_when_the_manifest_cannot_be_read(bool hasSource)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Save_requires_the_source_to_preserve_unloaded_markers_when_the_manifest_cannot_be_used(bool hasSource, bool nullMarkers)
     {
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         string folder = fixture.Directory;
@@ -32,7 +35,13 @@ public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
         var source = TileWorldSource.Open(folder);
         source.EnsureLoaded(Home);
         source.Document.SetUnderlay(1, 1, 0, 2);
-        var fault = new TileSaveFault(TileSaveStep.PreviousManifest);
+        TileSaveFault fault = nullMarkers ? default : new(TileSaveStep.PreviousManifest);
+        if (nullMarkers)
+        {
+            var root = JsonNode.Parse(File.ReadAllText(fixture.Path))!;
+            root["markers"] = null;
+            File.WriteAllText(fixture.Path, root.ToJsonString());
+        }
         if (!hasSource)
         {
             source.Document.Source = null;
@@ -124,8 +133,12 @@ public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
                 }
 
                 loaded++;
-                admitted.GetOrCreateRegion(Home);
-                admitted.SetUnderlay(2, 2, 0, 4);
+                TileWorldDocument expected = TileWorldFile.Load(folder);
+                foreach (TileWorldDocument document in new[] { admitted, expected })
+                {
+                    document.GetOrCreateRegion(Home);
+                    document.SetUnderlay(2, 2, 0, 4);
+                }
                 try { TileWorldFile.Save(admitted, folder); }
                 catch (Exception ex) when (ex is TileWorldException or ArgumentException or InvalidOperationException or NullReferenceException)
                 {
@@ -145,8 +158,11 @@ public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
                 {
                     currentRegion = null;
                     TileWorldDocument reloaded = TileWorldFile.Load(folder);
-                    if (!SameContent(admitted, reloaded))
+                    if (!SameContent(expected, reloaded))
                         failures.Add($"{subject}: saved content changed.");
+                    TileWorldSource source = TileWorldSource.Open(folder);
+                    if (reloaded.Regions[Home].Markers.Any(marker => source.FindMarker(marker.Name)?.Coord != marker.Coord))
+                        failures.Add($"{subject}: the saved marker index is incomplete.");
                 }
                 catch (Exception ex) when (ex is TileWorldException or ArgumentException or InvalidOperationException or NullReferenceException)
                 {
@@ -156,7 +172,7 @@ public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
         }
 
         output.WriteLine($"Loaded {loaded}, refused at load {refusedLoad}, refused at save {refusedSave}.");
-        Assert.InRange(refusedSave, 3, loaded);
+        Assert.InRange(refusedSave, 3, loaded / 4);
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 

@@ -279,7 +279,8 @@ result<opened_file> open_directory(const std::filesystem::path& path) {
     if (path.native().find(L'\0') != std::wstring::npos)
         return path_error(operation::open_folder);
     auto spelling = extended_path(path);
-    if (spelling.size() == 48 && spelling.starts_with(LR"(\\?\Volume{)") && spelling.back() == L'}')
+    if (spelling.size() == 48 && spelling.back() == L'}' &&
+        (spelling.starts_with(LR"(\\?\Volume{)") || spelling.starts_with(LR"(\??\Volume{)")))
         spelling.push_back(L'\\');
     const HANDLE handle = CreateFileW(spelling.c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, share_all, nullptr,
                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);

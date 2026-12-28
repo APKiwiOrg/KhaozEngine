@@ -203,22 +203,22 @@ internal sealed class TileRefusalDetails
             4 => new ArgumentNullException(Text(KHAOZ_TILES_FIELD_PARAM_NAME)),
             5 => new FormatException(),
             7 => new FileNotFoundException("The tile file was not found.", path),
-            8 => new DirectoryNotFoundException($"{Preview(path)}: tile file directory was not found."),
-            9 => new UnauthorizedAccessException($"{Preview(path)}: access to the tile file was denied."),
+            8 => new DirectoryNotFoundException($"{Location(path)}: tile file directory was not found."),
+            9 => new UnauthorizedAccessException($"{Location(path)}: access to the tile file was denied."),
             10 => FileIoCause(path, Long(KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR)),
-            11 => new EndOfStreamException($"{Preview(path)}: the tile file ended before all bytes were read."),
+            11 => new EndOfStreamException($"{Location(path)}: the tile file ended before all bytes were read."),
             _ => throw new InvalidDataException(),
         };
     }
 
     private static IOException FileIoCause(string? path, long? systemError)
     {
-        if (systemError is null) return new IOException($"{Preview(path)}: could not read the tile file.");
+        if (systemError is null) return new IOException($"{Location(path)}: could not read the tile file.");
 
         int code = unchecked((int)systemError.Value);
         bool windows = OperatingSystem.IsWindows();
         int nameTooLong = windows ? 206 : OperatingSystem.IsMacOS() ? 63 : 36;
-        string message = $"{Preview(path)}: {Marshal.GetPInvokeErrorMessage(code)}";
+        string message = $"{Location(path)}: {Marshal.GetPInvokeErrorMessage(code)}";
         if (code == nameTooLong) return new PathTooLongException(message);
 
         int hresult = windows ? unchecked((int)0x80070000) | code : code;
@@ -323,9 +323,20 @@ internal sealed class TileRefusalDetails
         };
     }
 
-    internal static string Preview(string? value)
+    /// <summary>Escapes a value from a file for a message and cuts it at 200 characters.</summary>
+    internal static string Preview(string? value) => Escape(value, 200);
+
+    /// <summary>Escapes a path for a message. Only a reference too long for any system to open is cut.</summary>
+    internal static string Location(string? path) => Escape(path, MaxLocation);
+
+    /// <summary>Returns the text of a cause for a message, with the path and the system's reason of a file error whole.</summary>
+    internal static string Reason(Exception? cause) =>
+        Escape(cause?.Message, cause is IOException or UnauthorizedAccessException ? 2 * MaxLocation : 200);
+
+    private const int MaxLocation = 4_096;
+
+    private static string Escape(string? value, int limit)
     {
-        const int limit = 200;
         if (string.IsNullOrEmpty(value)) return "";
 
         var preview = new StringBuilder(Math.Min(value.Length, limit));
@@ -350,7 +361,7 @@ internal sealed class TileRefusalDetails
 
     private string Describe(TileWorldRefusal reason, string? source, RegionCoord? region, Exception? cause, bool findingsAtLimit)
     {
-        string location = source is null ? "Tile world" : Preview(source);
+        string location = source is null ? "Tile world" : Location(source);
         if (region is { } key) location += $": region {key}";
         string? field = Text(KHAOZ_TILES_FIELD_FIELD);
         string diagnostic = reason switch
@@ -386,6 +397,6 @@ internal sealed class TileRefusalDetails
             _ when field is not null => $"tile operation refused ({reason}) at {Preview(field)}.",
             _ => $"tile operation refused ({reason}).",
         };
-        return cause is null ? $"{location}: {diagnostic}" : $"{location}: {diagnostic} {Preview(cause.Message)}";
+        return cause is null ? $"{location}: {diagnostic}" : $"{location}: {diagnostic} {Reason(cause)}";
     }
 }

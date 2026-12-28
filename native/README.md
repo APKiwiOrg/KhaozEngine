@@ -5400,6 +5400,13 @@ Each compound value occupies fields in a single row.
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
 
+`worlddata.MapResourcePose` and the managed pose trace check 200,000 seeded
+poses and points in eight groups. The digest covers validated and composed poses,
+transformed exact points, rotated normals and the fields of any refusal. A present
+pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
+outside the inclusive one-million-metre limit. Height makes the same freeze and
+then passes through binary32.
+
 #### World-data hash streams
 
 Every variable-length list begins with its decimal count, in the header or

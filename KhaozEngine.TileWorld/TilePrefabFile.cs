@@ -38,20 +38,12 @@ public static class TilePrefabFile
         ArgumentNullException.ThrowIfNull(prefab);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string destination = Path.GetFullPath(path);
-        if (prefab.PlaneCount > TileWriteBudget.Planes)
-            throw TileWriteBudget.Limit(path, "planeCount", prefab.PlaneCount, TileWriteBudget.Planes);
-        long corners = (prefab.Width + 1L) * (prefab.Height + 1L);
-        if (prefab.Width > 0 && prefab.Height > 0 && corners > TileWriteBudget.PrefabSamples)
-            throw new TileWorldException(TileWorldRefusal.PrefabFootprintTooLarge, $"{path}: prefab footprint exceeds the sample limit.")
-            {
-                SourceName = path, PrefabName = prefab.Name, Width = prefab.Width, Height = prefab.Height,
-                Actual = corners, Limit = TileWriteBudget.PrefabSamples,
-            };
         if (TilePendingSave.Backend is not null)
         {
             TileNativePrefabSave.Save(prefab, path, destination);
             return;
         }
+        CheckWriteLimits(prefab, path);
         bool check = TileWriteBudget.Prefab(prefab).NeedsExact(TileWriteBudget.PrefabBytes);
         var dto = new PrefabDto
         {
@@ -75,6 +67,19 @@ public static class TilePrefabFile
         if (check) TileWriteBudget.Check(bytes, TileWriteBudget.PrefabBytes, path);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         TileWorldFile.WriteAtomic(destination, bytes, shortScratchName: true);
+    }
+
+    internal static void CheckWriteLimits(TilePrefab prefab, string path)
+    {
+        if (prefab.PlaneCount > TileWriteBudget.Planes)
+            throw TileWriteBudget.Limit(path, "planeCount", prefab.PlaneCount, TileWriteBudget.Planes);
+        long corners = (prefab.Width + 1L) * (prefab.Height + 1L);
+        if (prefab.Width > 0 && prefab.Height > 0 && corners > TileWriteBudget.PrefabSamples)
+            throw new TileWorldException(TileWorldRefusal.PrefabFootprintTooLarge, $"{TileRefusalDetails.Location(path)}: prefab footprint exceeds the sample limit.")
+            {
+                SourceName = path, PrefabName = prefab.Name, Width = prefab.Width, Height = prefab.Height,
+                Actual = corners, Limit = TileWriteBudget.PrefabSamples,
+            };
     }
 
     /// <summary>Reads an editable prefab from a file through the native worlddata reader.</summary>

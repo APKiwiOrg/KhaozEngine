@@ -30,10 +30,14 @@ public sealed partial class TileEditSession
             throw new TileWorldException(TileWorldRefusal.WorldSaveLockUnavailable,
                 $"{TileRefusalDetails.Location(path)}: the home directory is unavailable.")
             { WorldDirectory = path, SourceName = path, SaveOutcome = TileWorldSaveOutcome.Refused };
-        ValidateSaveLocked(editing);
+        try { ValidateSaveLocked(editing); }
+        catch (TileWorldException error)
+        {
+            throw error.WithSaveResult(error.Message, path, TileWorldSaveOutcome.Refused);
+        }
         SaveResult result;
         bool exclusive;
-        using (var lease = AcquireSaveLock(path, create))
+        using (var lease = TileSaveLock.AcquireForSave(path, create))
         using (var pending = TilePendingSave.Prepare(editing.Document, lease, backend, force: false, replace, copyOnly: copy))
         {
             result = new(lease.AbsoluteDirectory, pending.WorldHash)
@@ -48,15 +52,6 @@ public sealed partial class TileEditSession
         }
         WarnIfUnlocked(path, exclusive);
         return result;
-    }
-
-    private static TileSaveLock AcquireSaveLock(string path, bool create)
-    {
-        try { return TileSaveLock.Acquire(path, create); }
-        catch (TileWorldException error)
-        {
-            throw error.WithSaveResult(error.Message, path, TileWorldSaveOutcome.Refused);
-        }
     }
 
     private OpenResult CreateVersionLocked(TileEditingDocument editing, TileSaveLock lease,

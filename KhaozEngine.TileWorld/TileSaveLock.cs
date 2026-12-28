@@ -47,6 +47,15 @@ internal sealed unsafe class TileSaveLock : IDisposable
 
     internal static TileSaveLock Acquire(string directory, bool create) => new(directory, create);
 
+    internal static TileSaveLock AcquireForSave(string directory, bool create)
+    {
+        try { return Acquire(directory, create); }
+        catch (TileWorldException error)
+        {
+            throw error.WithSaveResult(error.Message, directory, TileWorldSaveOutcome.Refused);
+        }
+    }
+
     internal TResult Borrow<TResult>(Func<ulong, TResult> use) => _handle.Borrow(use);
 
     internal TileWorldFinishSaveResult Finish(bool verify) => _handle.Borrow(token =>

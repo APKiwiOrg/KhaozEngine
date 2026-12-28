@@ -167,7 +167,7 @@ internal static unsafe class TileFileWriter
         }
     }
 
-    internal static void ThrowIfRefused(int status, in khaoz_tiles_refusal value)
+    private static void ThrowIfRefused(int status, in khaoz_tiles_refusal value)
     {
         bool own = value.family == (byte)KHAOZ_TILES_FAMILY_WRITE;
         if (status != 0 || value.present == 0 || (!own && value.family != (byte)KHAOZ_TILES_FAMILY_WORLD))

@@ -109,13 +109,21 @@ internal sealed class TilePendingSave : IDisposable
         if (destination.ReplacedFolder)
             destination = destination with { Baseline = null };
 
-        var version = TileNativeWorld.Of(doc).Ask();
-        using var hold = version.Hold();
+        TileVersion version;
         TilePreparedSave plan;
-        try { plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create); }
+        try
+        {
+            version = TileNativeWorld.Of(doc).Ask();
+            using var hold = version.Hold();
+            plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create);
+        }
         catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk && error.DiskChange is null)
         {
             throw TileSaveConflict.Describe(lease, destination, error.ExpectedHash, error.ActualHash, error.Region);
+        }
+        catch (Exception error) when (error is TileWorldException or InvalidOperationException)
+        {
+            throw TileSavePreparationRefusal.Describe(doc, lease.Directory, error);
         }
         try { return new(doc, lease, destination, plan, version.At, create); }
         catch { plan.Dispose(); throw; }

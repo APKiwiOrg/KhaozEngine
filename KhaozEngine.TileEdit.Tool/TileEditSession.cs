@@ -80,13 +80,17 @@ public sealed partial class TileEditSession
             throw new ArgumentOutOfRangeException(nameof(tileSize), tileSize, "tileSize must be finite and positive.");
         lock (_lock)
         {
-            using var lease = TileSaveLock.Acquire(path, create: true);
+            using var lease = UsesVersionWriter
+                ? TileSaveLock.AcquireForSave(path, create: true) : TileSaveLock.Acquire(path, create: true);
             WarnIfUnlocked(path, lease.Exclusive);
             if (ManifestEntryExists(lease.AbsoluteDirectory))
                 throw new TileWorldException(TileWorldRefusal.SessionWorldExists,
                     $"{path}: a world already exists there ({TileWorldFile.ManifestPath(path)}). Open it, or " +
                     "choose a different directory.")
-                { WorldDirectory = path, SourceName = TileWorldFile.ManifestPath(path) };
+                {
+                    WorldDirectory = path, SourceName = TileWorldFile.ManifestPath(path),
+                    SaveOutcome = UsesVersionWriter ? TileWorldSaveOutcome.Refused : null,
+                };
 
             var doc = new TileWorldDocument
             {

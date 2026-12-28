@@ -55,7 +55,7 @@ public static partial class TileWorldFile
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         if (TilePendingSave.Backend is { } backend)
         {
-            using var lease = TileSaveLock.Acquire(directory, create: true);
+            using var lease = TileSaveLock.AcquireForSave(directory, create: true);
             using var pending = TilePendingSave.Prepare(doc, lease, backend, force, replace);
             pending.ThrowIfFailed(pending.Commit());
             return;

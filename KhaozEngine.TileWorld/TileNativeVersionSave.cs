@@ -76,11 +76,7 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
             plan.Own(prepared.plan);
             old.Own(prepared.previous_world);
             next.Own(prepared.next_world);
-            try { TileNativeRefusal.ThrowIfSaveFailed(status, refusal, lease); }
-            catch (TileWorldException error)
-            {
-                throw error.WithSaveResult(error.Message, lease.Directory, TileWorldSaveOutcome.Refused);
-            }
+            TileNativeRefusal.ThrowIfSaveFailed(status, refusal, lease);
             if (plan.IsInvalid || next.IsInvalid)
                 throw new InvalidDataException("Native tiles returned an incomplete save plan.");
             var before = old.IsInvalid ? new TileSavedManifest(prepared.previous_revision, null) : Manifest(old, prepared.previous_revision);

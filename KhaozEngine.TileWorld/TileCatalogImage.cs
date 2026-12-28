@@ -1,30 +1,25 @@
 using System;
-using static KhaozEngine.TileWorld.TileLiveImage;
+using static KhaozEngine.TileWorld.TileValueEquality;
 
 namespace KhaozEngine.TileWorld;
 
 internal sealed class TileCatalogImage
 {
-    private readonly TileWorldCatalogs _selection;
     private readonly byte[] _rows;
     private readonly TileCatalogRows _frozen;
 
     internal ReadOnlySpan<byte> Rows => _rows;
 
-    internal TileCatalogImage(TileWorldCatalogs selection, TileCatalogRows staged)
+    internal TileCatalogImage(TileCatalogRows staged)
     {
-        _selection = selection;
         _rows = staged.Encode();
         _frozen = TileCatalogRows.Decode(_rows);
     }
 
-    internal bool SameSelection(TileCatalogImage? previous) =>
-        previous is not null && _selection == previous._selection && Rows.SequenceEqual(previous.Rows);
-
-    internal bool Matches(TileWorldCatalogs? catalog)
+    internal bool MatchesValues(TileWorldCatalogs catalog)
     {
-        if (catalog != _selection || catalog.Materials.Count != _frozen.Materials.Length ||
-            catalog.Archetypes.Count != _frozen.Archetypes.Length) return false;
+        if (catalog.MaterialCount != _frozen.Materials.Length ||
+            catalog.ArchetypeCount != _frozen.Archetypes.Length) return false;
         var materials = catalog.MaterialEntries();
         foreach (var row in _frozen.Materials)
         {
@@ -58,7 +53,7 @@ internal sealed class TileCatalogImage
         if (a.Id != b.Id || a.Name != b.Name || a.MeshRef != b.MeshRef || a.LodMeshRef != b.LodMeshRef ||
             a.SizeX != b.SizeX || a.SizeZ != b.SizeZ || a.CollisionKind != b.CollisionKind ||
             a.IsRoof != b.IsRoof || a.Interactive != b.Interactive || !SameBits(a.YawOffsetDegrees, b.YawOffsetDegrees) ||
-            !TileRegionImage.SameTags(a.Tags, b.Tags) || !SameBits(a.CollisionHeight, b.CollisionHeight) ||
+            !SameTags(a.Tags, b.Tags) || !SameBits(a.CollisionHeight, b.CollisionHeight) ||
             a.WalkSurfaces?.Count != b.WalkSurfaces?.Count || a.CollisionBoxes?.Count != b.CollisionBoxes?.Count)
             return false;
         for (int i = 0; i < a.WalkSurfaces?.Count; i++)

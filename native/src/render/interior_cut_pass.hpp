@@ -15,7 +15,7 @@ class interior_cut_pass final : public recording_pass {
 
     [[nodiscard]] pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
-    void record(pass_context&) override {}
+    void record(record_context&) override {}
     void publish() noexcept override { rows_ = nullptr; }
     void discard() noexcept override;
     void abandon() noexcept override {}

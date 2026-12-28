@@ -36,10 +36,10 @@ public static class TileWorldValidator
 
         // The loader already refused these per file. A catalog edited in memory since, or merged from parts built
         // in code, can still carry one, and the save path is where an editor has to hear about it.
-        foreach (GroundMaterial material in catalogs.Materials.Values.OrderBy(m => m.Id))
+        foreach (GroundMaterial material in catalogs.MaterialValues.OrderBy(m => m.Id))
             if (GroundMaterialSteepRules.Problem(material, catalogs) is { } problem)
                 issues.Add(new("material.steep", problem, null, null));
-        foreach (GroundMaterial material in catalogs.Materials.Values.OrderBy(m => m.Id))
+        foreach (GroundMaterial material in catalogs.MaterialValues.OrderBy(m => m.Id))
             if (GroundMaterialReliefRules.Problem(material) is { } problem)
                 issues.Add(new("material.relief", problem, null, null));
 

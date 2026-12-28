@@ -1,16 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 
 namespace KhaozEngine.TileWorld;
 
 public sealed partial class TileWorldDocument
 {
     readonly List<TileFoliageLayer> _foliageLayers = new();
-    ReadOnlyCollection<TileFoliageLayer>? _foliageView;
 
     /// <summary>Optional cosmetic foliage layers. The layers are immutable and ordered by authoring order.</summary>
-    public IReadOnlyList<TileFoliageLayer> FoliageLayers => _foliageView ??= _foliageLayers.AsReadOnly();
+    public IReadOnlyList<TileFoliageLayer> FoliageLayers { get; }
 
     /// <summary>Finds a foliage layer by ordinal id, or null when absent.</summary>
     public TileFoliageLayer? GetFoliageLayer(string id)
@@ -33,9 +31,11 @@ public sealed partial class TileWorldDocument
         {
             if (!string.Equals(_foliageLayers[i].Id, layer.Id, StringComparison.Ordinal)) continue;
             _foliageLayers[i] = layer;
+            Touch(TileWorldPart.Foliage);
             return;
         }
         _foliageLayers.Add(layer);
+        Touch(TileWorldPart.Foliage);
     }
 
     /// <summary>Removes one foliage layer. Returns false when it was absent.</summary>
@@ -46,6 +46,7 @@ public sealed partial class TileWorldDocument
         {
             if (!string.Equals(_foliageLayers[i].Id, id, StringComparison.Ordinal)) continue;
             _foliageLayers.RemoveAt(i);
+            Touch(TileWorldPart.Foliage);
             return true;
         }
         return false;
@@ -53,7 +54,11 @@ public sealed partial class TileWorldDocument
 
     internal void AttachFoliageRows(IReadOnlyList<TileFoliageLayerDto> layers)
     {
-        foreach (var row in layers) _foliageLayers.Add(new TileFoliageLayer(row));
+        if (layers.Count == 0) return;
+        var staged = new TileFoliageLayer[layers.Count];
+        for (int i = 0; i < staged.Length; i++) staged[i] = new(layers[i]);
+        _foliageLayers.AddRange(staged);
+        Touch(TileWorldPart.Foliage);
     }
 
     internal void ValidateFoliageLayers()

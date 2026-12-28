@@ -52,12 +52,14 @@ internal sealed class MapEffectiveContext
     internal IReadOnlyDictionary<string, MapSurfaceRef> SurfaceIndexForTests => _surfaces;
     readonly Dictionary<string, MapEffectiveTransform> _transformValues;
     internal MapSurfaceSet Surfaces { get; }
+    /// <summary>The digests of the patches in <see cref="Surfaces"/>, which nobody changes.</summary>
+    internal MapPatchDigests PatchDigests { get; } = new();
     internal IReadOnlyDictionary<string, MapEffectiveTransform> Transforms { get; }
     internal string Digest { get; }
     internal IReadOnlyList<MapStoreyDoc> Storeys { get; }
     internal IReadOnlyDictionary<string, MapWaterBodyDoc> WaterSources { get; }
     internal MapEffectiveContext(MapSurfaceSet surfaces, IReadOnlyDictionary<string, MapEffectiveTransform> transforms, string digest,
-        IReadOnlyList<MapStoreyDoc>? storeys = null, IReadOnlyList<MapWaterBodyDoc>? waterSources = null)
+        IReadOnlyList<MapStoreyDoc>? storeys = null, IReadOnlyList<MapWaterBodyDoc>? waterSources = null, MapPatchDigests? known = null)
     {
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(256L + 128L * surfaces.Refs.Count + 96L * transforms.Count + 8L * (storeys?.Count ?? 0)));
@@ -70,6 +72,10 @@ internal sealed class MapEffectiveContext
         var waterIndex = water.Clone().Bodies.ToDictionary(b => b.Id, StringComparer.Ordinal);
         WaterSources = new ReadOnlyDictionary<string, MapWaterBodyDoc>(waterIndex);
         Surfaces = surfaces.Clone();
+        // The caller hands over its own set, so nobody else reached these copies.
+        if (known is not null)
+            foreach (var (key, patch) in surfaces.Patches)
+                if (known.Find(patch) is { } value) PatchDigests.Carry(Surfaces.Patches[key], value);
         var surfaceIndex = Surfaces.Refs.ToDictionary(s => s.Id, StringComparer.Ordinal);
         _surfaces = new ReadOnlyDictionary<string, MapSurfaceRef>(surfaceIndex);
         _transformValues = new(transforms, StringComparer.Ordinal);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using KhaozEngine.MapDoc.Interiors;
@@ -25,16 +26,44 @@ internal sealed class MapMembershipProductCache
         try { Caches.Add(admission, cache); return cache; }
         catch { cache._control.Dispose(); throw; }
     }
+    internal sealed record ResidentFootprint(MapMembershipFootprintIdentity Identity, MapMembershipPolygonRange Geometry,
+        MapRoofPreparationCounts Counts, MapPreparationInventory Inventory) : IDisposable
+    {
+        public void Dispose() => Inventory.Dispose();
+    }
+    internal static ResidentFootprint? Borrow(MapSceneAdmission source, in MapMembershipFootprintIdentity.Inputs inputs, IReadOnlyList<int> slots)
+    {
+        if (!Caches.TryGetValue(source, out var cache)) return null;
+        foreach (var entry in cache.Entries())
+            if (entry.ResidentRoot is { } root && entry.Identity.Matches(inputs, slots))
+                return new(entry.Identity, entry.Geometry, entry.Counts, root.Retain());
+        return null;
+    }
+    internal static void FundRoots(MapSceneAdmission admission, Func<long, IDisposable> split)
+    {
+        if (!Caches.TryGetValue(admission, out var cache)) return;
+        foreach (var entry in cache.Entries())
+        {
+            if (!entry.CanFund || entry.ResidentRoot is not null) continue;
+            entry.Root.TransferResidentOwnership(split);
+            entry.ResidentRoot = entry.Root;
+        }
+    }
     internal static (MapMembershipPolygonRange Geometry, long SharedBytes) Acquire(MapMembershipBuild build, MapSpaceFootprint footprint)
     {
         var cache = For(build.Admission);
         Entry? entry = null;
         try
         {
+            var inputs = MapMembershipFootprintIdentity.Read(build.Scene!, footprint);
             for (var candidate = cache._head; candidate is not null; candidate = candidate.Next)
-                if (candidate.Identity.Matches(build.Scene!, footprint)) { entry = candidate; break; }
+                if (candidate.Identity.Matches(inputs, footprint.SlotCells)) { entry = candidate; break; }
+            if (entry is null && build.Admission.BorrowMembership?.Invoke(inputs, footprint.SlotCells) is { } resident)
+            {
+                using (resident) entry = cache.Import(resident, build.Product);
+            }
             bool hit = entry is not null;
-            entry ??= cache.Create(build.Scene!, footprint);
+            entry ??= cache.Create(build.Scene!, footprint, inputs);
             long bytes = build.Product.DependOnProduct(entry);
             AddCounts(build.Counts, entry.Counts);
             if (hit) build.Counts.FootprintCacheHits++;
@@ -42,14 +71,14 @@ internal sealed class MapMembershipProductCache
         }
         catch { entry?.AbandonIfUnused(); cache.EndIfEmpty(); throw; }
     }
-    Entry Create(MapScopedScene scene, MapSpaceFootprint footprint)
+    Entry Create(MapScopedScene scene, MapSpaceFootprint footprint, in MapMembershipFootprintIdentity.Inputs inputs)
     {
         using var preparation = _admission.BeginPreparation();
         long baseBytes = checked(4096L + ((24L + 4L * footprint.SlotCells.Count + 7) & ~7L));
         preparation.Reserve(baseBytes);
         var counts = new MapRoofPreparationCounts();
         using var build = new MapMembershipBuild(_admission, preparation, counts, scene);
-        var identity = MapMembershipFootprintIdentity.Capture(scene, footprint);
+        var identity = new MapMembershipFootprintIdentity(inputs, footprint.SlotCells);
         MapMembershipGeometryArena arena;
         using (var building = new MapMembershipArenaBuilder.Scope(MapMembershipGeometryArena.Create()))
         {
@@ -64,7 +93,7 @@ internal sealed class MapMembershipProductCache
         long metadata = checked(baseBytes + 512L * identities);
         preparation.Reserve(metadata - baseBytes);
         var entry = new Entry(this, identity, new(arena, 0, footprint.SlotCells.Count), counts,
-            preparation.WorkspaceOwner.WindowIdentity);
+            preparation.WorkspaceOwner.WindowIdentity) { CanFund = true };
         var parts = arena.Inventory().Append(((object)entry, metadata)).ToArray();
         entry.Root = MapPreparationInventory.AcquireIsolated(_admission, parts, preparation.WorkspaceOwner);
         entry.Next = _head; _head = entry;
@@ -83,6 +112,20 @@ internal sealed class MapMembershipProductCache
         entry.Next = _head; _head = entry;
         return entry;
     }
+    Entry Import(ResidentFootprint source, MapPreparationReservation destination)
+    {
+        using var workspace = _admission.Workspace();
+        // The charge equals a footprint built here. The new entry's 256 of it are a fresh resident allocation.
+        workspace.Reserve(checked(source.Inventory.Bytes - 256), alreadyResident: true);
+        workspace.Reserve(256);
+        var logical = workspace.Transfer(source.Inventory.Bytes);
+        var shared = source.Inventory.Retain();
+        var entry = new Entry(this, source.Identity, source.Geometry, source.Counts, destination.WindowIdentity) { ResidentRoot = shared };
+        entry.Root = MapPreparationInventory.Own(logical.Bytes,
+            (seen, excludeResident) => checked(shared.RootInventoryBytes(seen, excludeResident) + (seen.Add(entry) ? 256 : 0)), shared, logical);
+        entry.Next = _head; _head = entry;
+        return entry;
+    }
     System.Collections.Generic.IEnumerable<Entry> Entries()
     { for (var entry = _head; entry is not null; entry = entry.Next) yield return entry; }
     void Remove(Entry entry)
@@ -91,6 +134,7 @@ internal sealed class MapMembershipProductCache
         else
             for (var prior = _head; prior is not null; prior = prior.Next)
                 if (ReferenceEquals(prior.Next, entry)) { prior.Next = entry.Next; break; }
+        entry.Next = null;
         entry.Root.Dispose();
         EndIfEmpty();
     }
@@ -103,6 +147,8 @@ internal sealed class MapMembershipProductCache
         internal readonly MapMembershipPolygonRange Geometry = geometry;
         internal readonly MapRoofPreparationCounts Counts = counts;
         internal MapPreparationInventory Root = null!;
+        internal bool CanFund;
+        internal MapPreparationInventory? ResidentRoot;
         internal Entry? Next;
         Group? _groups;
         readonly MapPreparationWindowAttribution _attribution = new(origin);
@@ -142,8 +188,9 @@ internal sealed class MapMembershipProductCache
                     var groupControl = control = workspace.Transfer(512);
                     pages = Root.Retain();
                     var inventory = MapPreparationInventory.Own(checked(Root.Bytes + 512),
-                        seen => checked(Root.RootInventoryBytes(seen) + groupControl.RootInventoryBytes(seen) +
-                            cache._control.RootInventoryBytes(seen)), pages, control, reference);
+                        (seen, excludeResident) => checked(Root.RootInventoryBytes(seen, excludeResident) +
+                            groupControl.RootInventoryBytes(seen, excludeResident) + cache._control.RootInventoryBytes(seen, excludeResident)),
+                        pages, control, reference);
                     group = new(destination.WindowIdentity, inventory) { Next = _groups };
                     _groups = group;
                 }

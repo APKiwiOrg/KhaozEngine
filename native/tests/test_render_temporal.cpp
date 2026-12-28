@@ -218,7 +218,7 @@ class history_user final : public recording_pass {
         if (context.frame.temporal.resolve())
             visibility = context.history->visibility();
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         if (context.frame.temporal.resolve())
             context.history->store_visibility(lit, jitter);
         if (refuse)
@@ -332,7 +332,7 @@ class resolved_scene final : public recording_pass {
         for (std::size_t i = 0; i < images.size(); ++i)
             targets_[i] = context.targets.framebuffer(std::array{context.targets.texture(images[i])});
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         for (const auto target : targets_) {
             context.commands.set_framebuffer(target);
             context.commands.clear_color(0, {});

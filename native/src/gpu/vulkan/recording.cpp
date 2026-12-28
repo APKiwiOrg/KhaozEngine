@@ -21,7 +21,7 @@ void order_shaders_before_copy(const VolkDeviceTable& api, VkCommandBuffer comma
 
 } // namespace
 
-recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
+recording::recording(device& owner) : owner_(owner), layouts_(owner.api), front_(owner) {
     auto desc = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
     desc.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     desc.queueFamilyIndex = owner.physical.queue_family;
@@ -46,7 +46,7 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     pool_ = pool;
 }
 
-recording::recording(device& owner, dropped) : owner_(owner), layouts_(owner.api) {}
+recording::recording(device& owner, dropped) : owner_(owner), layouts_(owner.api), front_(owner) {}
 
 recording::~recording() {
     if (has_host_completion())
@@ -116,12 +116,17 @@ void recording::prepare_end() {
 }
 
 void recording::seal() {
+    front_.seal();
     check(owner_.api.vkEndCommandBuffer(commands), {"vkEndCommandBuffer", "Could not seal a transfer recording"});
 }
 
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
     copy_region(source, target, {source_offset, target_offset, length});
+    if (source->uniform_stride != 0)
+        front_.note_use(*source, source_offset, length);
+    if (target->uniform_stride != 0)
+        front_.note_use(*target, target_offset, length);
     if (source->uniform_stride != 0 || target->uniform_stride != 0)
         note_uniform_segment(0);
 }
@@ -137,18 +142,7 @@ void recording::copy_region(const std::shared_ptr<buffer>& source, const std::sh
     transfer_barrier();
 }
 
-void recording::transfer_barrier() {
-    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
-    access.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    access.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_HOST_BIT | shader_stages;
-    access.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT |
-                           shader_access | geometry_reads;
-    auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-    dependency.memoryBarrierCount = 1;
-    dependency.pMemoryBarriers = &access;
-    owner_.api.vkCmdPipelineBarrier2(commands, &dependency);
-}
+void recording::transfer_barrier() { order_after_copies(owner_.api, commands); }
 
 namespace {
 
@@ -204,11 +198,23 @@ uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
 void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length) {
     // MoltenVK can return inline-update allocations after the timeline signals.
     const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
-    const auto frame = target->uniform_stride == 0 ? 0u : owner_.uniforms.before_write();
-    const auto base = target->frame_base(frame);
-    copy_region(upload_chunks_.back(), target, {start, base + offset, length});
-    if (target->uniform_stride != 0)
-        note_uniform_segment(frame);
+    const auto& source = upload_chunks_.back();
+    if (target->uniform_stride == 0) {
+        copy_region(source, target, {start, offset, length});
+        return;
+    }
+    const auto frame = owner_.uniforms.before_write();
+    const auto first = static_cast<uint32_t>(target->frame_base(frame)) + offset;
+    const VkBufferCopy write{start, first, length};
+    if (front_.admits(*target, write)) {
+        list_buffer(source);
+        list_buffer(target);
+        front_.copy(pool_, *source, *target, write);
+    } else {
+        copy_region(source, target, write);
+        front_.note_use(*target, first, length);
+    }
+    note_uniform_segment(frame);
 }
 
 void recording::upload_all_uniform_frames(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data,

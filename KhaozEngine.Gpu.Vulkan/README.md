@@ -139,9 +139,9 @@ The M4 lease publishes a new sequence on restore, expose and pixel size changes,
 An `AppWindow` on the SDL host passes its platform window token, and the C++ backend leases that window through
 the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation
 generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
-destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
-inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
-close result. On a driver without KHR or EXT swapchain maintenance the C++ backend opens on the
+destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close stays
+inconclusive for the time `AppWindow.Dispose` repeats it, the window and GPU context stay alive and the Vulkan
+close result propagates. On a driver without KHR or EXT swapchain maintenance the C++ backend opens on the
 [present queue idle fallback](../native/README.md#gpu-domain) and logs the managed provider's warning. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 
 ## The spec
@@ -1258,6 +1258,9 @@ are all defensive:
 - **A cache that cannot be saved says so in one warning** with the step, the reason and the file, and never fails the
   close. A lost device and a cache nothing was compiled into stay quiet. A driver may write fewer bytes than the size
   it named before, and exactly the written ones are saved when they start with a header of this device.
+- **A missing `<local-app-data>` folder is created by the first save.** An account without a usable home folder, such
+  as a missing one or a relative `HOME`, has no place for the cache. It compiles every start, and one warning per
+  process names the variables that give it a folder.
 - **A driver that refuses an accepted blob gets ONE retry with no seed, and the file it refused is deleted.** The
   retry rescues the run, because without it a single file a driver dislikes would leave the process with no cache
   at all for its whole life. The delete rescues the launches after it: the entry is otherwise only replaced by a
@@ -1966,6 +1969,11 @@ KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)   (its subject matter)
 KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted two ways)
 ```
+
+`Internal/Cpp` is the C# side of the C++ backend. It uses only itself, `Internal/Shared` and the public types of
+the package, so the managed backend can go without touching it. The other files under `Internal` are the managed
+backend. When both backends use a type, its shared half sits in `Internal/Shared` and the rest in a `.Managed.cs`
+file.
 
 The C++ backend uses the native GPU domain for buffer and texture transfers,
 samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height

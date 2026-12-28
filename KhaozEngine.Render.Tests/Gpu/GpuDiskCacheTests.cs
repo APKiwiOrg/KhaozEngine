@@ -34,13 +34,14 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void ABlankValue_MeansTheDefaultLocationWithTheVersionAsASegment()
         {
-            string fallback = GpuDiskCache.DefaultDirectory(Subfolder, Version);
-            if (fallback.Length == 0) return;   // a platform with no local app data runs without a cache
+            string data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (data.Length == 0 && OperatingSystem.IsLinux()) return;   // GpuCacheHomeTests covers a missing folder
 
-            Assert.Contains(Subfolder, fallback, StringComparison.Ordinal);
-            Assert.Contains(Version, fallback, StringComparison.Ordinal);
-            Assert.Equal(fallback, GpuDiskCache.ResolveDirectory(null, Subfolder, Version));
-            Assert.Equal(fallback, GpuDiskCache.ResolveDirectory("   ", Subfolder, Version));
+            Assert.NotEmpty(data);
+            string expected = Path.Combine(data, "KhaozEngine", Subfolder, Version);
+            Assert.Equal(expected, GpuDiskCache.DefaultDirectory(Subfolder, Version));
+            Assert.Equal(expected, GpuDiskCache.ResolveDirectory(null, Subfolder, Version));
+            Assert.Equal(expected, GpuDiskCache.ResolveDirectory("   ", Subfolder, Version));
         }
 
         [Fact]
@@ -224,11 +225,11 @@ namespace KhaozEngine.Tests.Gpu
             string configured = MakeVersionFolder(temp.Path, Version);
             string neighbour = MakeVersionFolder(temp.Path, "something-else-the-caller-keeps");
 
-            Assert.Equal(configured, GpuDiskCache.OpenDirectory(configured, Subfolder, Version));
+            Assert.Equal(configured, Open(configured, Subfolder));
 
             Assert.True(Directory.Exists(neighbour));
             Assert.True(File.Exists(Path.Combine(neighbour, "entry.bin")));
-            Assert.Null(GpuDiskCache.OpenDirectory("off", Subfolder, Version));
+            Assert.Null(Open("off", Subfolder));
         }
 
         /// <summary>The default location is opened AND swept, which is the whole point, and the answer is still
@@ -246,7 +247,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 string stale = MakeVersionFolder(parent!, "0.0.1");
 
-                Assert.Equal(expected, GpuDiskCache.OpenDirectory(null, OpenSubfolder, Version));
+                Assert.Equal(expected, Open(null, OpenSubfolder));
                 Assert.False(Directory.Exists(stale));
             }
             finally
@@ -259,6 +260,9 @@ namespace KhaozEngine.Tests.Gpu
         /// made. Sharing <see cref="Subfolder"/> with the pure resolution cases would be a test that deletes
         /// whatever another one left behind.</summary>
         const string OpenSubfolder = "test-disk-cache-open";
+
+        static string? Open(string? value, string subfolder)
+            => GpuDiskCache.OpenDirectory(value, subfolder, Version, "test cache", "KE_TEST_CACHE");
 
         static string MakeVersionFolder(string parent, string name)
         {

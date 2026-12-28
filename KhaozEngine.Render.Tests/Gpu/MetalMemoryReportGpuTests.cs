@@ -1,5 +1,6 @@
+using System;
+using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -8,15 +9,14 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalMemoryReportGpuTests
 {
     [MetalCandidateFact]
-    public void MemoryTotalsFollowEachResourceLikeTheControl()
+    [SupportedOSPlatform("macos")]
+    public void MemoryTotalsFollowEachResource()
     {
-        using IGpuDevice candidate = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
-        Assert.Equal(GpuMemoryTotals.Follow(control), GpuMemoryTotals.Follow(candidate));
-        var native = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(candidate).ReadMemorySnapshot();
-        var expected = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(control).ReadMemorySnapshot();
-        Assert.Equal(expected.UnifiedMemory, native.UnifiedMemory);
-        Assert.Equal(expected.CommittedBytes.Source, native.CommittedBytes.Source);
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        // The packed upload layout of D32FloatS8UInt keeps the stencil byte beside the depth.
+        Assert.Equal(GpuMemoryTotals.Expected(depthTexelBytes: 5), GpuMemoryTotals.Follow(device));
+        var snapshot = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device).ReadMemorySnapshot();
+        Assert.StartsWith("MTLDevice.currentAllocatedSize,", snapshot.CommittedBytes.Source, StringComparison.Ordinal);
+        Assert.Equal(PinnedMetalAdapter.SharesMemoryWithTheCpu(), snapshot.UnifiedMemory);
     }
 }

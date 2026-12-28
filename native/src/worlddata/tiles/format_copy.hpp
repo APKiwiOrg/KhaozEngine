@@ -1,6 +1,6 @@
 #pragma once
 
-#include "patch.hpp"
+#include "../store/document.hpp"
 #include "region_read.hpp"
 
 namespace khaoz::worlddata::tiles {

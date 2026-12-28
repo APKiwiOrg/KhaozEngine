@@ -27,7 +27,7 @@ void skin_pass::prepare(pass_context& context) {
     framebuffer_ = opaque_framebuffer(context);
 }
 
-void skin_pass::record(pass_context& context) {
+void skin_pass::record(record_context& context) {
     const auto& commands = context.commands;
     auto& result = context.result;
     commands.set_framebuffer(framebuffer_);

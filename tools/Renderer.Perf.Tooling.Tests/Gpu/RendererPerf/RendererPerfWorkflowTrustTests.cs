@@ -77,7 +77,7 @@ public sealed class RendererPerfWorkflowTrustTests
         workspace.Fixture.Environment["RENDERER_PERF_UNIT"] = "";
         if (coverage) workspace.Fixture.Environment["COVERAGE_PERF_UNIT"] = "coverage-unit";
         var result = workspace.Select();
-        Assert.NotEqual(0, result.Code);
+        RendererPerfWorkflowContractTests.WorkflowFixture.AssertRefused(result);
         Assert.False(File.Exists(workspace.Output) && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal));
     }
 

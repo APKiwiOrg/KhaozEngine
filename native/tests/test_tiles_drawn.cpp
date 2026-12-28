@@ -68,7 +68,7 @@ using test::tile_index;
 constexpr std::size_t tile_count = 4096;
 
 /// Soil everywhere and a height of 25 cm on the first corners.
-region_block level_soil(std::size_t corners = tile_count) {
+test::region_draft level_soil(std::size_t corners = tile_count) {
     auto body = test::empty_region({0, 0});
     body.planes.front().underlay.emplace(tile_count, std::uint16_t{9});
     body.planes.front().heights.emplace(corners, std::int16_t{25});
@@ -137,7 +137,7 @@ TEST_SUITE("tiles_drawn") {
         auto& plane = input.residents.emplace_back(level_soil(tile_index(2, 1))).planes.front();
         test::set_tile(plane.underlay, tile_index(0, 1), 0);
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         khaoz_tiles_height_result height{};

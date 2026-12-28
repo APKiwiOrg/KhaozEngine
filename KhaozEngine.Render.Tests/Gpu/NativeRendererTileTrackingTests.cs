@@ -30,7 +30,7 @@ public sealed class NativeRendererTileTrackingTests
             [new TileFoliageArchetype("bush", 1f)], [TileRenderTestData.Grass], true, true, 1f, .5f));
         TileWorldFile.Save(authored, folder.Path);
         var world = TileWorldFile.Load(folder.Path);
-        Assert.Null(world.TileTracking);
+        Assert.Null(world.Native);
 
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
@@ -58,7 +58,7 @@ public sealed class NativeRendererTileTrackingTests
         view.LoadRegion(TileRenderTestData.Region);
         view.Flush(int.MaxValue);
         byte[] before = Capture();
-        Assert.Null(world.TileTracking);
+        Assert.Null(world.Native);
 
         const int rim = TileRenderTestData.RiverMinX;
         world.SetCornerHeightCm(rim, 24, 0, 200);
@@ -74,7 +74,7 @@ public sealed class NativeRendererTileTrackingTests
         var features = MemoryMarshal.Read<khaoz_render_required_features>(packet.Slice((int)block.offset, (int)block.size)).bits;
         foreach (var feature in new[] { NativeRendererFeature.TileGround, NativeRendererFeature.Water, NativeRendererFeature.Foliage })
             Assert.True((features & (1ul << ((int)feature - 1))) != 0, feature.ToString());
-        Assert.Null(world.TileTracking);
+        Assert.Null(world.Native);
         CheckValidation(device);
 
         byte[] Capture()

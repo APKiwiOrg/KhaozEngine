@@ -1,4 +1,85 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+# Issue 2209, place 1. Home rejoins last. The East obstacle stops the save before Home is rewritten.
+stopped/behind a region that was removed and added again/stopped/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/behind a region that was removed and added again/what a load says	refused TileWorldException ActualHash=11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	refused TileWorldException Reason=RegionReadFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system
+# Issue 2209, place 2. East is now first among the two regions with the same invalid duplicate marker name.
+edits/a marker name in two regions, the first one added again/loaded	loads 306244c71e4829415965ff70b9f3efcaaefbfa68d9af00eb4127047d10ba16e3, saved again the same	loads a0b2c777d805f538f950b843b60b8e25edc3750c81ba1ec0d1baf1568c8fa398, saved again the same
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_0_0.json	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	new 99 fa088761c656c87fd36ae4498e74107280fdd6ab1a2d486d6aecd35b48b4c699
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_1_0.json	new 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name in two regions, the first one added again/loaded/saved again/world.json	new 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512	new 2722 7d2161a6ee35ba3458aba1ac6d706e29225619c9e54aefd0835a731bf7f8a568
+edits/a marker name in two regions, the first one added again/removed/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 99 fa088761c656c87fd36ae4498e74107280fdd6ab1a2d486d6aecd35b48b4c699
+edits/a marker name in two regions, the first one added again/removed/regions/r_1_0.json	left 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name in two regions, the first one added again/removed/world.json	written 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512	written 2722 7d2161a6ee35ba3458aba1ac6d706e29225619c9e54aefd0835a731bf7f8a568
+# Null objects and markers are refused by the list. Subsequent saves carry only the legal edit.
+refused/an object that is null/spoiled/edit	no answer	refused ArgumentNullException ParamName=item
+refused/an object that is null/into a new folder/	no folder	no answer
+refused/an object that is null/into a new folder	refused NullReferenceException	saved
+refused/an object that is null/over the last save	refused NullReferenceException	saved
+refused/an object that is null/over the last save, all	refused NullReferenceException	saved
+refused/an object that is null/into a new folder/regions/r_-1_0.json	no answer	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/an object that is null/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350	written 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/an object that is null/into a new folder/regions/r_0_0.json	no answer	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/still loads/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/into a new folder/regions/r_0_1.json	no answer	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/an object that is null/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3	written 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/an object that is null/into a new folder/regions/r_1_0.json	no answer	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/an object that is null/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/an object that is null/into a new folder/world.json	no answer	new 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/an object that is null/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/an object that is null/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/an object that is null/still loads/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	new 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/an object that is null/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/a marker that is null/spoiled/edit	no answer	refused ArgumentNullException ParamName=item
+refused/a marker that is null/into a new folder/	no folder	no answer
+refused/a marker that is null/into a new folder	refused NullReferenceException	saved
+refused/a marker that is null/over the last save	refused NullReferenceException	saved
+refused/a marker that is null/over the last save, all	refused NullReferenceException	saved
+refused/a marker that is null/into a new folder/regions/r_-1_0.json	no answer	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a marker that is null/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350	written 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a marker that is null/into a new folder/regions/r_0_0.json	no answer	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/still loads/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/into a new folder/regions/r_0_1.json	no answer	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a marker that is null/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3	written 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a marker that is null/into a new folder/regions/r_1_0.json	no answer	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a marker that is null/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a marker that is null/into a new folder/world.json	no answer	new 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/a marker that is null/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/a marker that is null/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/a marker that is null/still loads/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	new 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/a marker that is null/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+# Malformed plane and layer inputs are refused by the assignment. The following saves see the previous content.
+refused/a plane that is null/assign plane/edit	no answer	refused ArgumentNullException ParamName=value
+refused/a plane that is null/saved	refused NullReferenceException	saved
+refused/a plane that is null/saved/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/a plane that is null/saved/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+rare/layers/0 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/1 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/1 values/loaded	refused TileWorldException ActualByteCount=2 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/1 values/loaded/saved again	no answer	saved
+rare/layers/1 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/1 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/1 values/saved/regions/r_0_0.json	new 112 e88460650e277180cbe3352d09d061d22818883c553194a8e1abfafec4478721	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/1 values/saved/world.json	new 398 fd70451727f5153c7349a77905474c30cd102863d35d24457053deeaad6075e8	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4095 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/4095 values/loaded	refused TileWorldException ActualByteCount=8190 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/4095 values/loaded/saved again	no answer	saved
+rare/layers/4095 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4095 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4095 values/saved/regions/r_0_0.json	new 27400 3bb1744ffc43eb0efcbf2355055305c8ac5aa59686b8132d0d28bd948c587d4a	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4095 values/saved/world.json	new 398 3f8591c60093361cfa6ca48a73e4168833d03de76997b035e67f48d340e2b9e1	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4097 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/4097 values/loaded	refused TileWorldException ActualByteCount=8194 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/4097 values/loaded/saved again	no answer	saved
+rare/layers/4097 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4097 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4097 values/saved/regions/r_0_0.json	new 27420 af095b12e67b0a280b8bf814602feab90ab2640a5a613ab583f705f4c4b3b8ad	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4097 values/saved/world.json	new 398 c31a08f02777cec861fff7253499937ee95ed0b0c719e53717b75dd0d9c09ae0	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
 # An undo that throws keeps its step, and the next undo goes on where it stopped. The frozen engine lost the step and
 # took back the one before it.
 editing/an undo that fails/done again/regions/r_0_0.json	written 46091 f868e699d3900bf5da38af5808b686459eaef2c30f50d51f3c8497cb91363bf6	written 46091 31a684e69408107805c8e01d936a7a65633218366fb2f42635ebefe4b4c46830

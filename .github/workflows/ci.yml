@@ -184,6 +184,8 @@ jobs:
           sh scripts/check-agent-instructions.sh --tree
           sh scripts/check-scratch.sh --tree
           sh scripts/tests/check-scratch.test.sh
+          sh scripts/tests/tree-guards.test.sh
+          sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/check-fp-control-tests.sh --tree
           sh scripts/tests/check-fp-control-tests.test.sh

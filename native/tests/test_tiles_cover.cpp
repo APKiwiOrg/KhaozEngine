@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 
@@ -32,16 +33,6 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-struct cover_world {
-    std::shared_ptr<const version> snapshot;
-    foliage_rows layers;
-};
-
-cover_world read_cover_world(row_reader& input, test::product_document& document) {
-    auto [world, layers] = read_cover_scene(input);
-    return {document.publish(world).snapshot, std::move(layers)};
-}
-
 template <class Visit> void sample_fields(const cover_sample& sample, const Visit& visit) {
     visit(1, field_type::f32, "height", sample.height);
     visit(2, field_type::f32, "normal.x", sample.normal.x);
@@ -58,29 +49,37 @@ void replay_cover(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 1);
     REQUIRE(inventory_member(step.entry, "operation").string() == "sample-cover");
-    test::product_document document;
-    std::vector<cover_world> worlds(input.count(ground_world_bytes));
-    for (auto& world : worlds)
-        world = read_cover_world(input, document);
-    manifest_frame rows;
-    text_table table(step.input.step, "samples");
-    std::uint32_t answer = 0;
-    for (const auto& [snapshot, layers] : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer) {
-            const auto rx = integer(queries), rz = integer(queries);
-            const auto& layer = required_row(layers.at(queries.word()));
-            const bool smooth = queries.word() != 0;
-            const auto x = single(queries), z = single(queries);
-            const auto view = product_view_of(*snapshot, product_need::catalog);
-            product_outcome outcome;
-            const auto objects = collect_cover_objects(step.scope, view, layers, {rx, rz}, view.order, outcome);
-            REQUIRE_FALSE(outcome.failed());
-            const auto sample =
-                sample_cover(step.scope, view, {layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
-            if (!add_failure(rows, outcome))
-                answer_rows(rows, answer).add(table, [&](const auto& visit) { sample_fields(sample, visit); });
-        }
-    sink.append(step, rows.encode(step.input.step));
+    std::vector<foliage_rows> foliage;
+    const auto read = [&](row_reader& source) {
+        auto [world, layers] = read_cover_scene(source);
+        foliage.push_back(std::move(layers));
+        return world;
+    };
+    replay_handover_versions(
+        step, input, ground_world_bytes, read,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            text_table table(step.input.step, "samples");
+            std::uint32_t answer = 0;
+            for (std::size_t i = 0; i < worlds.size(); ++i)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer) {
+                    const auto& layers = foliage.at(i);
+                    const auto rx = integer(queries), rz = integer(queries);
+                    const auto& layer = required_row(layers.at(queries.word()));
+                    const bool smooth = queries.word() != 0;
+                    const auto x = single(queries), z = single(queries);
+                    const auto view = product_view_of(*worlds.at(i), product_need::catalog);
+                    product_outcome outcome;
+                    const auto objects = collect_cover_objects(step.scope, view, layers, {rx, rz}, view.order, outcome);
+                    REQUIRE_FALSE(outcome.failed());
+                    const auto sample =
+                        sample_cover(step.scope, view, {layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
+                    if (!add_failure(rows, outcome))
+                        answer_rows(rows, answer).add(table, [&](const auto& visit) { sample_fields(sample, visit); });
+                }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -95,7 +94,7 @@ constexpr auto last_tile = std::numeric_limits<std::int32_t>::max(),
 constexpr region_coord home{0, 0}, last_region{last_tile / 64, last_tile / 64},
     first_region{first_tile / 64, first_tile / 64};
 
-region_block holding(region_coord coord, std::vector<std::optional<region_object>> objects) {
+test::region_draft holding(region_coord coord, std::vector<region_object> objects) {
     auto body = test::empty_region(coord);
     body.objects = std::move(objects);
     return body;
@@ -245,7 +244,7 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     test::product_document document;
     const auto world = document.publish(test::catalog_world(
         {holding(home, {test::stored_object("block", {3, 4, 0}), door, test::stored_object("gone", {5, 5, 0}), beyond}),
-         holding(east, {test::stored_object("block", {64, 4, 0}), std::nullopt})},
+         holding(east, {test::stored_object("block", {64, 4, 0})})},
         {test::cover::cover_archetype("block", {1, 1}), test::cover::cover_archetype("pair", {2, 1})}));
     product_outcome outcome;
     const auto none = collect(world, home, {}, outcome), found = collect(world, home, {absent, home}, outcome);
@@ -260,12 +259,6 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     CHECK(found.on(0).doors.front().x == 6.5F);
     CHECK(found.on(0).doors.front().z == -5.5F);
     CHECK((none.on(0).doors.empty() && found.on(1).doors.empty()));
-
-    const auto failed = collect(world, home, {home, east}, outcome);
-    CHECK(failed.planes.empty());
-    CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-    CHECK((outcome.region == east));
-    CHECK((outcome.index == 1U));
 }
 
 TEST_CASE("AnAnchorCountsUpToTheReachAroundTheWorld" * doctest::test_suite("tiles_cover")) {

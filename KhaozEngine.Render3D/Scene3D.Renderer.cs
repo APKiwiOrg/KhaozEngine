@@ -109,14 +109,15 @@ public sealed partial class Scene3D
             return;
         }
 
-        if (!TryRecordNativeFrame(commands, width, height, target, out var failure))
-            throw failure.ToException();
+        if (_deviceLost) SkipNativeView(_nativeRenderer, commands, width, height, target);
+        else RecordNativeView(commands, width, height, target);
         _profiling?.ThrowIfFailed();
     }
 
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
+        if (_deviceLost) native.RequireLiveDevice();
         if (_viewRecordedThisFrame)
         {
             native.NoteViewport(width, height);
@@ -129,19 +130,28 @@ public sealed partial class Scene3D
         }
 
         RequireClosedForPreparation();
-        var saved = new NativeViewState(this, ActiveCamera);
-        try
+        if (!_deviceLost)
         {
-            CaptureNativeView(native, width, height, in saved, first: true);
-            HarvestNativeTemporalCounts(native);
+            var saved = new NativeViewState(this, ActiveCamera);
+            try
+            {
+                CaptureNativeView(native, width, height, in saved, first: true);
+                HarvestNativeTemporalCounts(native);
+            }
+            catch (Exception error)
+            {
+                _cameraCutRequested |= _pendingNativeCut;
+                _pendingNativeCut = false;
+                saved.Restore(this);
+                native.Assets.ReportFailures();
+                if (!TakeDeviceLoss(error)) throw;
+            }
         }
-        catch
+        if (_deviceLost)
         {
-            _cameraCutRequested |= _pendingNativeCut;
-            _pendingNativeCut = false;
-            saved.Restore(this);
-            native.Assets.ReportFailures();
-            throw;
+            // Game code projects through this camera whether or not the scene draws.
+            Camera.AspectRatio = (float)width / height;
+            native.NoteViewport(width, height);
         }
         _framePrepared = true;
     }

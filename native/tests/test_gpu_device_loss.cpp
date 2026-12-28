@@ -106,6 +106,9 @@ TEST_SUITE("GpuWait") {
         CHECK(read_loss(device).driver_call == nullptr);
 
         const auto commands = device.recording();
+        const auto uniform = device.buffer(KHAOZ_GPU_BUFFER_UNIFORM);
+        const uint32_t value = 7;
+        ok(khaoz_gpu_commands_update_buffer(device.id, commands, uniform, 0, &value, sizeof(value), nullptr));
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
         control.invoke(gpu_fixture_command::lose_next_submit);
         khaoz_gpu_refusal refusal{};

@@ -96,24 +96,6 @@ internal static class TileOracleProvenance
         },
     };
 
-    internal static object Live => new
-    {
-        sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
-            pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
-            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-        substitutions = new[]
-        {
-            "TileWorldDocument -> empty header (1), cleared metadata with raw unloaded hashes (10)",
-            "TileWorldCatalogs -> label, original keys and edited entries (2)",
-            "TileRegion -> tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
-            "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
-        },
-    };
-
     internal static object Identity => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
@@ -749,13 +731,12 @@ internal static class TileOracleProvenance
         {
             "Command payload of build-cover -> u32 operation, then counted worlds: a world of coverOracle, the seed, spacing, scales, root offset and counted models of each layer, and whether the captured build gives other rows. Queries of region x and z, smooth normals and a quality follow, which every world answers",
             "Command payload of lay-lattice -> u32 operation, then counted rows of region x and z, tile size and spacing",
-            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that .NET 10 made of them on macOS with ARM64",
+            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that the managed evaluator made of them",
             "TileCoverBuildInput.Generate -> each layer over the frozen sample of coverOracle, GroundCoverBatch -> the rows of its instances with their layer, model, normal, scale and yaw instead of the matrix",
             "TileCoverBuildInput.Capture -> the objects cut to one tile outside the region, and the doors that reach it",
             "GroundCoverDistribution.Run -> copies of its area, lattice, limit and scan. The observer is left out",
-            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
+            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied, which turns with portable math and fuses its sums on every processor",
             "ArgumentException of an area, an address or the limit -> state 2, an area without a width or a depth -> state 1",
-            "A turned element of a matrix -> whether it is within three steps of the scale of the held one, and natively within one",
         },
     };
 
@@ -773,23 +754,6 @@ internal static class TileOracleProvenance
             "TileWorldIssue -> code, tile, and the object id and archetype from the start of the message",
             "TileInteriorFill.Rebuild -> a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",
             "Exceptions of GetSettings -> the reason and the region of the native refusal",
-        },
-    };
-
-    internal static object PublicationContract => new
-    {
-        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
-            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-        substitutions = new[]
-        {
-            "TileWorldDocument -> frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
-            "TileWorldCatalogs -> two distinct empty selections, then explicit none",
-            "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
-            "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
-            "Unchanged after failure, heights only, refused region and identity, held after destruction",
         },
     };
 }

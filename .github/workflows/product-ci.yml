@@ -335,6 +335,8 @@ jobs:
         run: |
           sh scripts/tests/check-home-paths.test.sh
           sh scripts/tests/check-scratch.test.sh
+          sh scripts/tests/tree-guards.test.sh
+          sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/tests/check-fp-control-tests.test.sh
           python3 -B scripts/tests/check-managed-renderer-tests.test.py
@@ -351,6 +353,7 @@ jobs:
           sh scripts/tests/pack-local-feed.test.sh
           python3 -B scripts/tests/packed-gpu-cell.test.py
           python3 -B scripts/tests/packed-gpu-window.test.py
+          python3 -B scripts/tests/packed-gpu-stock-window.test.py
           python3 -B scripts/tests/packed-gpu-goldens.test.py
           python3 -B scripts/tests/packed-gpu-showcase.test.py
           python3 -B scripts/tests/packed-gpu-sizes.test.py
@@ -362,11 +365,26 @@ jobs:
           python3 -B scripts/tests/packed-gpu-gate.test.py
           python3 -B scripts/tests/vulkan-hardware.test.py
           python3 -B scripts/tests/vulkan-crash-stack.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
+          python3 -B scripts/tests/native-break-csharp.test.py
+          python3 -B scripts/tests/native-break-csharp-changes.test.py
+          python3 -B scripts/tests/native-break-csharp-refusals.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh
           sh scripts/tests/version-push-guard.test.sh
           python3 -B scripts/tests/resolve-native-host.test.py
+          python3 -B scripts/tests/native-gate.test.py
+          python3 -B scripts/tests/native-gate-verdicts.test.py
+          python3 -B scripts/tests/native-gate-failures.test.py
+          python3 -B scripts/tests/native-gate-selection.test.py
+          python3 -B scripts/tests/native-gate-receipts.test.py
+          python3 -B scripts/tests/native-gate-builds.test.py
+          python3 -B scripts/tests/native-gate-driver.test.py
+          python3 -B scripts/tests/native-gate-final.test.py
+          python3 -B scripts/tests/native-gate-managed.test.py
+          python3 -B scripts/tests/ci-product-trx.test.py
           python3 -B scripts/tests/tests-without-a-run.test.py
           python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
       - name: Install spirv-val
@@ -1224,7 +1242,7 @@ jobs:
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           scene='FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage'
-          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl'
+          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLoss'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
             "/TestCaseFilter:$scene|$boundary" \
@@ -1252,7 +1270,7 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
 
-      - name: 'Test: textured Vulkan golden on the control and candidate'
+      - name: 'Test: textured Vulkan golden'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
@@ -1263,15 +1281,13 @@ jobs:
           python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
-          for provider in control candidate; do
-            KE_VULKAN_TEXTURED_GOLDEN_PROVIDER="$provider" KE_GOLDEN_EVIDENCE_DIR="$results/$provider" \
-              dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-              '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
-              "/ResultsDirectory:$results" \
-              "/Logger:trx;LogFileName=textured-$provider.trx" '/Logger:console;verbosity=detailed'
-            python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
-              --suite "vulkan-textured-$provider"
-          done
+          KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate KE_GOLDEN_EVIDENCE_DIR="$results/candidate" \
+            dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=textured-candidate.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/textured-candidate.trx" \
+            --suite vulkan-textured-candidate
       - name: 'Keep test results: vulkan-textured-results'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1655,6 +1671,7 @@ jobs:
           python3 -B scripts/test_floor_audit.py
           python3 -B scripts/test_native_pose_object.py
           python3 -B scripts/test_stage_qualification.py
+          python3 -B scripts/test_native_dev_sources.py
           python3 -B scripts/test_native_ci.py
           python3 -B scripts/test_native_build_tools.py
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then

@@ -165,7 +165,7 @@ public sealed class NativeFoliageInventoryTightnessLayoutTests
     {
         (Type Type, long Bytes)[] layouts =
         [
-            (typeof(MapFoliageRenderCache), 64), (typeof(MapFoliageColumnOwner), 80),
+            (typeof(MapFoliageRenderCache), 72), (typeof(MapFoliageColumnOwner), 80),
             (typeof(MapFoliageColumnOwner.Reader), 24), (typeof(MapFoliageSharedMetadata), 56),
             (typeof(MapFoliageRetainedInventory), 48), (typeof(GroundCoverBatch), 64),
             (typeof(MapFoliageResource), 88),
@@ -204,7 +204,7 @@ public sealed partial class NativeMapFoliageTests
     {
         var owners = cache.OwnersForTests;
         // Cache/gate/inventory/CPU-list/dictionary controls and their actual index capacity.
-        long bytes = 248 + 48 + 36L * cache.OwnerIndexCapacityForTests;
+        long bytes = 256 + 48 + 36L * cache.OwnerIndexCapacityForTests;
         var metadata = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach (var owner in owners.Values.Concat(held ?? []).Distinct())
         {

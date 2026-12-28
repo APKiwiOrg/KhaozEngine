@@ -10,9 +10,8 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-// Not the multiply of placement.cpp, whose matrices equal the managed ones without a fused sum. .NET adds the terms
-// with MultiplyAdd, which fuses on ARM64 and on x64 with FMA:
-// https://github.com/dotnet/runtime/blob/v10.0.16/src/libraries/System.Private.CoreLib/src/System/Numerics/Vector4.cs
+// Not the multiply of placement.cpp, whose matrices equal the managed ones without a fused sum. A plant's sums are
+// fused on every processor, as FusedProduct of GroundCoverCandidateEvaluator.cs does.
 world_matrix multiply(const world_matrix& left, const world_matrix& right) noexcept {
     world_matrix product{};
     for (std::size_t row = 0; row < 4; ++row)

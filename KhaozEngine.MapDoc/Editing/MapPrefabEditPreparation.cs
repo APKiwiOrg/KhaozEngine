@@ -153,7 +153,7 @@ internal static class MapPrefabEditPreparation
     {
         if (origin == world) return Identity;
         MapEffectiveTransform.Valid(origin); MapEffectiveTransform.Valid(world);
-        var (s, c) = Math.SinCos(origin.YawRadians);
+        var (s, c) = MapYawMath.SinCos(origin.YawRadians);
         double x = world.X - origin.X, z = world.Z - origin.Z;
         return MapEffectiveTransform.Valid(new((c * x - s * z) / origin.Scale, (world.Y - origin.Y) / origin.Scale,
             (s * x + c * z) / origin.Scale, world.YawRadians - origin.YawRadians, world.Scale / origin.Scale));

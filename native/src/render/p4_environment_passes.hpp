@@ -15,7 +15,7 @@ class atmosphere_pass final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void publish() noexcept override;
     void abandon() noexcept override;
 
@@ -63,7 +63,7 @@ class sky_background_pass final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override { uniform_.abandon(); }
 
   private:

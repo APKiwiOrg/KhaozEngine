@@ -118,6 +118,7 @@ add_library(khaoz_render_objects OBJECT
     program_layouts.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
+    recording_meshes.cpp
     renderer_abi.cpp
     resource_registry.cpp
     rigid_binding_table.cpp
@@ -289,7 +290,7 @@ if(BUILD_TESTING)
             render.Device.StagedAssets render.Device.StagedFoliage render.Device.StagedGround PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 22 ${portable} --test-suite=RenderPacket)
-        khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
+        khaoz_add_doctest(render.Device.FrameStorage 7 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 10 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
@@ -308,6 +309,10 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
+            target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_recording_meshes.cpp")
+            khaoz_add_doctest(render.Metal.RecordingMeshes 4 --test-suite=RenderRecordingMeshesMetal)
+            set_tests_properties(render.Metal.RecordingMeshes PROPERTIES ENVIRONMENT
+                "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
             khaoz_add_doctest(render.Metal.Assets 6 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")

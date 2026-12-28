@@ -15,7 +15,7 @@ namespace khaoz::worlddata::tiles {
 struct planned_object {
     region_coord region;
     std::size_t slot;
-    const region_object* object;
+    object_handle object;
     /// Its place in the pieces.
     std::size_t piece;
 };
@@ -58,8 +58,8 @@ struct clearance_plan {
     std::vector<clearance_resource> resources;
 };
 
-/// Reads no height and places nothing. Without a plan, either the outcome holds a failure, or the scan reached an
-/// archetype with a null id, for which the managed check throws an exception that no outcome can name.
+/// Reads no height and places nothing. Without a plan the scan reached an archetype with a null id, for which the
+/// managed check throws an exception that no outcome can name.
 [[nodiscard]] std::optional<clearance_plan>
 plan_clearance(const fp::FpScope& scope, std::shared_ptr<const version> owner, product_outcome& outcome);
 

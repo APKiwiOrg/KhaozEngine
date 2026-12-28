@@ -93,12 +93,7 @@
       "runs": "Gate 3 with legs=all, in the step that prepares the evidence."
     },
     {
-      "test": "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame",
-      "reason": "Tests the Objective-C backend. The window step runs only the C++ one, with the same check in CandidateCopiesThePresentedFrame.",
-      "runs": "By hand on a Mac, with the window fixture."
-    },
-    {
-      "test": "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
+      "test": "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners",
       "reason": "The GPU of the hosted Mac has no timestamp counters.",
       "runs": "By hand on a physical Mac."
     },

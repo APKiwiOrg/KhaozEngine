@@ -76,7 +76,7 @@ internal sealed record TileCollisionBatch(TileCollisionChange[] Changes, int Pea
 internal static unsafe class TileBakeAdapter
 {
     /// <summary>The native answer to <see cref="TileCollisionBaker.Bake(TileWorldDocument, TileWorldCatalogs)"/> for a world with this many planes.</summary>
-    internal static TileCollisionMap Bake(in TileNativeRead world, int planes)
+    internal static TileCollisionMap Bake(in TileVersionHold world, int planes)
     {
         ulong lease = world.ProductLease(out var context);
         var baked = Run(lease, context, Request(KHAOZ_TILES_COLLISION_FULL));
@@ -87,13 +87,13 @@ internal static unsafe class TileBakeAdapter
     }
 
     /// <summary>The native answer to <see cref="TileCollisionBaker.Rebake"/>, except that a failure leaves the map as it was.</summary>
-    internal static void Rebake(in TileNativeRead world, TileCollisionMap map, TileRect dirty, int plane)
+    internal static void Rebake(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
     {
         if (Prepare(world, map, dirty, plane) is { } batch) map.Install(batch);
     }
 
     /// <summary>Everything of a rebake before its first change to the map. Null for an empty rectangle, on any plane.</summary>
-    internal static TileCollisionBatch? Prepare(in TileNativeRead world, TileCollisionMap map, TileRect dirty, int plane)
+    internal static TileCollisionBatch? Prepare(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
     {
         ulong lease = world.ProductLease(out var context);
         if (dirty.IsEmpty) return null;

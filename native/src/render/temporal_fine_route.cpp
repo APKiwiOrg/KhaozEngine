@@ -111,7 +111,7 @@ pass_access temporal_fine_update::access(const pass_context& context) const {
     return {reads, writes, resolves_fine(context)};
 }
 
-void temporal_fine_update::record(pass_context& context) {
+void temporal_fine_update::record(record_context& context) {
     resolve_.fine().update().record(context);
     ++context.result.scene_draw_count;
 }

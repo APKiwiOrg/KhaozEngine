@@ -126,7 +126,7 @@ using test::all_zero;
 constexpr std::int32_t least = std::numeric_limits<std::int32_t>::min();
 constexpr std::int32_t first_region = least / 64, last_region = std::numeric_limits<std::int32_t>::max() / 64;
 
-region_block flat_region(region_coord coord, std::int16_t height_cm) {
+test::region_draft flat_region(region_coord coord, std::int16_t height_cm) {
     auto body = test::empty_region(coord);
     body.planes.front().heights.emplace(4096, height_cm);
     return body;
@@ -288,7 +288,7 @@ TEST_SUITE("tiles_lattice") {
 
     TEST_CASE("LatticeExportsKeepMissFailureRefusalAndTransportApart") {
         test::product_document document;
-        auto world = document.publish(test::short_layer_world());
+        auto world = document.publish_drafted(test::short_layer_world());
         auto context = world.context;
         khaoz_tiles_corner_result corner{};
         khaoz_tiles_height_result height{};

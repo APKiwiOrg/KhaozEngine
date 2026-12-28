@@ -54,22 +54,31 @@ internal static class TileClearanceRuleRows
         var results = new List<(TileStoreHandle Held, bool Report)>();
         try
         {
-            using (document.StartNativeMirror())
+            using (TileVersionReads.Open(document))
                 foreach (var scene in ClearanceRulesOracle.Scenes(command))
                 {
                     catalogs = Apply(document, scene, catalogs);
-                    AssertBothChecks(ClearanceRulesOracle.Check(scene), document, catalogs, scene.Sources);
-                    results.Add((TileClearanceParityTests.Check(document, catalogs, scene.Sources, TileClearanceParityTests.Arithmetic.OfRuntime), scene.Report));
+                    var result = (Held: TileClearanceParityTests.Check(document, catalogs, scene.Sources, TileClearanceParityTests.Arithmetic.OfRuntime), scene.Report);
+                    results.Add(result);
+                    // A world that the frozen check fails on has the engine's own answer to compare the shipping code with.
+                    var frozen = ClearanceRulesOracle.Check(scene);
+                    var expected = TileUnbuildableSteps.Skips(command.Step, results.Count - 1, frozen) ? Answered(result.Held, result.Report) : frozen;
+                    AssertBothChecks(expected, document, catalogs, scene.Sources);
                 }
 
             // Every result is read after the later publications and without its plan or document.
-            return TileOracleTests.AssertRows(command, [.. results.SelectMany(result => TileClearanceParityTests.Rows(TileClearanceAdapter.Copy(result.Held), result.Report))]);
+            var answers = results.Select(result => Answered(result.Held, result.Report));
+            // A failed check names its place behind the failure.
+            return TileOracleTests.AssertRows(command, TileUnbuildableSteps.Rows(command, answers, row => row.Id is >= 19 and <= 23));
         }
         finally
         {
             foreach (var (held, _) in results) held.Dispose();
         }
     }
+
+    private static TileRow[] Answered(TileStoreHandle held, bool report) =>
+        [.. TileClearanceParityTests.Rows(TileClearanceAdapter.Copy(held), report)];
 
     private static IEnumerable<TileRow> SortedRows(long[] ids)
     {

@@ -98,7 +98,7 @@ pass_access ambient_occlusion_pass::access(const pass_context& context) const {
     return {ao_reads, ao_writes, context.frame.images.ambient_occlusion.draws};
 }
 
-void ambient_occlusion_pass::record(pass_context& context) {
+void ambient_occlusion_pass::record(record_context& context) {
     upload(context.commands, uniform_.buffer(), context.frame.images.ambient_occlusion.frame);
     for (const auto& draw : {horizon_, composite_}) {
         context.commands.set_framebuffer(draw.framebuffer);

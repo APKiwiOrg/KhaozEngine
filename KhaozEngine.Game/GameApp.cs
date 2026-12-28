@@ -278,7 +278,7 @@ namespace KhaozEngine.Game
 
         /// <summary>The window, which owns the GPU device and the frame loop.</summary>
         protected AppWindow Window => _window;
-        /// <summary>The game clock (pause / time-scale over the raw frame delta). Updated each frame before <see cref="OnUpdate"/>.</summary>
+        /// <summary>The game clock (pause / time-scale over the frame delta, at most 0.1). Updated each frame before <see cref="OnUpdate"/>.</summary>
         protected GameClock Clock => _clock;
         /// <summary>The design-space viewport. Updated each frame from the window size before <see cref="OnUpdate"/>.</summary>
         protected IDesignViewport Viewport => _viewport;
@@ -356,8 +356,7 @@ namespace KhaozEngine.Game
         /// </summary>
         public bool PlacementOverridden => _window.PlacementOverridden;
 
-        /// <summary>How the window presents frames; forwards to <see cref="AppWindow.PresentMode"/> (reconfigures the
-        /// live swapchain's vsync in place). On Metal, pair vsync with <see cref="FrameCapHz"/> for a real cap.</summary>
+        /// <summary>How the window presents frames; forwards to <see cref="AppWindow.PresentMode"/>.</summary>
         public PresentMode PresentMode
         {
             get => _window.PresentMode;
@@ -374,9 +373,7 @@ namespace KhaozEngine.Game
             set => _window.FrameCapHz = value;
         }
 
-        /// <summary>The frame-cap intent (auto / uncapped / fixed), forwarding to <see cref="AppWindow.FrameCap"/>. The
-        /// default <see cref="Windowing.FrameCap.Auto"/> is backend-aware (a real cap on Metal + vsync, uncapped where
-        /// vsync throttles). A consumer-set value always wins.</summary>
+        /// <summary>The frame cap asked for, forwarding to <see cref="AppWindow.FrameCap"/>.</summary>
         public FrameCap FrameCap
         {
             get => _window.FrameCap;
@@ -617,8 +614,7 @@ namespace KhaozEngine.Game
 
             OnUpdate(_dt);
 
-            // Advance the diagnostics HUD (sample FPS from the RAW frame delta, process the F1 toggle + fade)
-            // BEFORE the world pass, so a 3D subclass can gate this frame's pass timing on its visibility.
+            // Before the world pass, so a 3D subclass can gate this frame's pass timing on the HUD's visibility.
             _hud?.Update(_input, frame.Dt);
 
             // The world's queues, filled with this frame's state and with no command list open.

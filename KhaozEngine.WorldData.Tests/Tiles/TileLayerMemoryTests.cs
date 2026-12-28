@@ -41,7 +41,7 @@ public sealed class TileLayerMemoryTests
         AssertGrown(start, 3, (2 + 1 + 2) * Count);
 
         // A published copy adds none, and a region that goes takes its own along.
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         Publish(document, null);
         AssertGrown(start, 3, (2 + 1 + 2) * Count);
         Assert.True(document.DeleteRegion(new(2, 0)));
@@ -88,8 +88,8 @@ public sealed class TileLayerMemoryTests
     {
         var snapshot = new TileWorldDocument { PlaneCount = 1 };
         TilePlaneData from = document.GetRegion(default)!.Planes[0], to = snapshot.GetOrCreateRegion(default).Planes[0];
-        to.Heights = from.Heights!.Share();
-        to.Underlay = from.Underlay!.Share();
+        to.Heights = from.Heights!.Copy();
+        to.Underlay = from.Underlay!.Copy();
         held[at] = snapshot;
         document.SetCornerHeightCm(0, 0, 0, (short)at);
     }
@@ -113,15 +113,16 @@ public sealed class TileLayerMemoryTests
     {
         var document = TileProductFixture.Complete();
         var catalogs = TileProductFixture.Catalogs();
-        using var mirror = document.StartNativeMirror();
-        Assert.True(mirror.TryAcquireRendererLease(catalogs, out var lease, out _));
+        using var owner = TileVersionReads.Open(document);
+        var world = TileNativeWorld.Of(document);
+        Assert.True(world.TryPublishForRenderer(catalogs, out var lease));
         using var held = lease;
         var loaded = Settle();
         // A hundred edits, each with a publication, that go around three layers of two regions.
         for (int i = 1; i <= 100; i++)
         {
             Edit(document, i);
-            Publish(document, catalogs);
+            world.Publish(catalogs);
             if (i % 20 == 0) AssertGrown(loaded, 3, (2 + 2 + 1) * Count);
         }
         CheckFirstVersion(lease!.Token);
@@ -143,7 +144,7 @@ public sealed class TileLayerMemoryTests
     private static void CheckFirstVersion(ulong lease)
     {
         int at = TilePlaneData.Index(3, 3);
-        TilePlaneData ground = TilePatchTests.ReadRows(lease, default).Region.Planes[0], west = TilePatchTests.ReadRows(lease, new(-1, 0)).Region.Planes[0];
+        TilePlaneData ground = TileVersionReads.ReadRows(lease, default).Region.Planes[0], west = TileVersionReads.ReadRows(lease, new(-1, 0)).Region.Planes[0];
         Assert.Equal((25, 9, 0), (ground.Heights![at], ground.Underlay![at], west.Settings![at]));
     }
 }

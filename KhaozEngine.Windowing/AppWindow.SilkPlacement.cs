@@ -68,15 +68,17 @@ public sealed partial class AppWindow
         FollowSilkWindow();
     }
 
-    void ApplySilkMode(WindowMode mode)
+    void ApplySilkMode(WindowMode mode, IMonitor? target = null)
     {
         FollowSilkWindow();
         // Exclusive fullscreen puts a maximized window back itself.
         bool restored = _windowMode == WindowMode.Windowed && mode != WindowMode.ExclusiveFullscreen && RestoreSilkWindow();
         if (mode == WindowMode.Windowed && _windowMode != WindowMode.Windowed) _bounds.KeepVisible(Monitors);
-        var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
+        var plan = ComputeWindowModePlan(mode, target is null ? CurrentMonitorBounds() : WorkArea(target));
         if (mode == WindowMode.ExclusiveFullscreen) SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
         RealizePlan(plan, restored);
+        // Silk's WindowState setter enters on the primary monitor, so the entry comes first.
+        if (mode == WindowMode.ExclusiveFullscreen && target is { Index: > 0 }) SilkWindow.Monitor = target;
         _windowMode = mode;
         if (mode == WindowMode.Windowed) _bounds.Told(WindowClock());
         FollowSilkWindow();
@@ -123,9 +125,10 @@ public sealed partial class AppWindow
         var read = WindowedDisplayBounds();
         var before = _windowMode;
         List<(int X, int Y, int Width, int Height)> covered = [];
-        if (before != WindowMode.Windowed) covered.AddRange([(WindowX, WindowY, WindowWidth, WindowHeight), .. CoveredSilkMonitor()]);
-        if (settings.WindowMode != WindowMode) ApplyWindowMode(settings.WindowMode);
-        if (_windowMode != WindowMode.Windowed) covered.AddRange(CoveredSilkMonitor());
+        // Read before the mode change, which can take the window to another monitor.
+        if (before != WindowMode.Windowed || settings.WindowMode != WindowMode.Windowed) covered.AddRange(CoveredSilkMonitor());
+        if (before != WindowMode.Windowed) covered.Add((WindowX, WindowY, WindowWidth, WindowHeight));
+        if (settings.WindowMode != WindowMode) ApplySilkMode(settings.WindowMode, SilkSnapshotMonitor(settings));
 
         var asked = SnapshotBounds.Asked(settings, before, covered, SilkFullscreenBounds(SilkMonitors));
         // A maximized window's own size is not the windowed one.
@@ -134,6 +137,19 @@ public sealed partial class AppWindow
         Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
         var position = PlaceFrom(settings, asked, moves);
         if (size.HasValue || position.HasValue) RequestSilkBounds(size, position);
+    }
+
+    /// <summary>The monitor a snapshot takes the window to before it goes fullscreen, or null when it stays.</summary>
+    IMonitor? SilkSnapshotMonitor(in DisplaySettings settings)
+    {
+        int index = FullscreenMonitorFor(settings, Monitors);
+        return index < 0 ? null : SilkMonitors().ElementAt(index);
+    }
+
+    static (int X, int Y, int W, int H) WorkArea(IMonitor monitor)
+    {
+        var bounds = monitor.Bounds;
+        return (bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y);
     }
 
     IEnumerable<IMonitor> SilkMonitors() =>

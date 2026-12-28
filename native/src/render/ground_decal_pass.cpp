@@ -104,7 +104,7 @@ void ground_decal_upload::prepare(pass_context& context) {
     pending_ = std::make_unique<p1_vertex_buffer>(std::move(grown));
 }
 
-void ground_decal_upload::record(pass_context& context) {
+void ground_decal_upload::record(record_context& context) {
     const auto& decals = context.frame.images.decals;
     upload(context.commands, frame_.buffer(), decals.frame);
     uint32_t offset = 0;
@@ -168,7 +168,7 @@ void ground_decal_pass::prepare(pass_context& context) {
                                            binding{atmosphere.sky_view.id()}, binding{atmosphere.sampler.id()}});
 }
 
-void ground_decal_pass::record(pass_context& context) {
+void ground_decal_pass::record(record_context& context) {
     const auto& commands = context.commands;
     const auto& decals = context.frame.images.decals;
     const bool ground = stage_ == decal_stage::ground_decals;

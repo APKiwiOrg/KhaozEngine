@@ -102,21 +102,39 @@ internal static class MapEffectiveGeometry
     }
     internal static MapCellRect CellRange(MapEffectiveContext context, string id, MapExactXz min, MapExactXz max) =>
         CellRange(context.Surface(id).Frame, context.Transform(MapPrefabChildKind.Surface, id), min, max);
-    internal static IReadOnlyList<(long X, long Z)> CellCandidates(MapScopedSurfaces view, string surfaceId, MapExactXz world)
+    /// <summary>The cells of a surface that hold a world point. <paramref name="skipUnread"/> drops never-read patches.</summary>
+    internal static IReadOnlyList<(long X, long Z)> CellCandidates(MapScopedSurfaces view, string surfaceId, MapExactXz world,
+        bool skipUnread = false)
     {
         var surface = MapSpaceGeometry.Surface(view, surfaceId);
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, surfaceId);
         if (kernel is null) return new[] { MapSpaceGeometry.Cell(surface.Frame, world) };
-        var (x, z) = InverseCell(surface.Frame, kernel.Transform, world.X.ToDouble(), world.Z.ToDouble());
+        return TurnedCellCandidates(surface.Frame, kernel, surfaceId, world, skipUnread ? view : null);
+    }
+    internal static IReadOnlyList<(long X, long Z)> TurnedCellCandidates(MapLatticeFrame frame, MapResourceTransform kernel,
+        string surfaceId, MapExactXz world, MapScopedSurfaces? reads)
+    {
+        var (turnedX, turnedZ) = TurnBack(frame, kernel.Transform, world.X.ToDouble(), world.Z.ToDouble());
+        var (x, z) = (checked((long)Math.Floor(turnedX)), checked((long)Math.Floor(turnedZ)));
         var result = new List<(long, long)>();
+        if (MapTurnedCellProof.Holds(frame, kernel.Transform, turnedX, turnedZ))
+        {
+            var key = MapPatchKey.ForCell(surfaceId, x, z);
+            if (Wanted(key) && Contains(CellPolygon(frame, kernel, key, MapLowerCellClassifier.SlotCell(x, z)), world, halfOpen: true))
+                result.Add((x, z));
+            return result.AsReadOnly();
+        }
         for (long row = checked(z - 1); row <= checked(z + 1); row++)
             for (long column = checked(x - 1); column <= checked(x + 1); column++)
             {
                 var key = MapPatchKey.ForCell(surfaceId, column, row);
-                var polygon = CellPolygon(surface.Frame, kernel, key, MapLowerCellClassifier.SlotCell(column, row));
-                if (Contains(polygon, world, halfOpen: true)) result.Add((column, row));
+                // Corners first, even for an unwanted cell: one that cannot be represented refuses the point.
+                var polygon = CellPolygon(frame, kernel, key, MapLowerCellClassifier.SlotCell(column, row));
+                if (Wanted(key) && Contains(polygon, world, halfOpen: true)) result.Add((column, row));
             }
         return result.AsReadOnly();
+
+        bool Wanted(MapPatchKey key) => reads is null || reads.HasRead(key);
     }
     internal static MapCellRect CellRange(MapScopedSurfaces view, string id, MapExactXz min, MapExactXz max)
     {
@@ -134,12 +152,18 @@ internal static class MapEffectiveGeometry
     }
     static (long X, long Z) InverseCell(MapLatticeFrame frame, MapEffectiveTransform pose, double worldX, double worldZ)
     {
-        var (s, c) = Math.SinCos(pose.YawRadians);
+        var (x, z) = TurnBack(frame, pose, worldX, worldZ);
+        return (checked((long)Math.Floor(x)), checked((long)Math.Floor(z)));
+    }
+    /// <summary>A world point in the cell units of a turned lattice, rounded in binary64.</summary>
+    internal static (double X, double Z) TurnBack(MapLatticeFrame frame, MapEffectiveTransform pose, double worldX, double worldZ)
+    {
+        var (s, c) = MapYawMath.SinCos(pose.YawRadians);
         double dx = worldX - pose.X, dz = worldZ - pose.Z;
         double x = (c * dx - s * dz) / pose.Scale / frame.CellUnitMetres.Exact().ToDouble();
         double z = (s * dx + c * dz) / pose.Scale / frame.CellUnitMetres.Exact().ToDouble();
         if (frame.RowDirection == MapRowDirection.NegativeZ) z = -z;
-        return (checked((long)Math.Floor(x)), checked((long)Math.Floor(z)));
+        return (x, z);
     }
     internal static bool Contains(IReadOnlyList<MapExactXz> polygon, MapExactXz point, bool halfOpen = false)
     {

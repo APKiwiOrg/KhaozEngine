@@ -20,7 +20,7 @@ public sealed unsafe class TileDrawnParityTests
     public void DrawnHeightDoesNotInterpolateAcrossTheSplit()
     {
         var document = new TileWorldDocument();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var plane = document.GetOrCreateRegion(default).Planes[0];
         plane.UnderlayOrAlloc().Fill((ushort)9);
         plane.HeightsOrAlloc().Fill((short)25);
@@ -39,7 +39,7 @@ public sealed unsafe class TileDrawnParityTests
     public void SamplesFollowTheLiveSurfaceAcrossCutsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -75,7 +75,7 @@ public sealed unsafe class TileDrawnParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live)
     {
         bool both = command.Word(0) switch
         {
@@ -83,15 +83,15 @@ public sealed unsafe class TileDrawnParityTests
             DrawnOracle.BothOperation => true,
             var unknown => throw new InvalidDataException($"Unknown drawn operation {unknown}."),
         };
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var point = ReadPoint(command, ref at);
             float? drawn = Sample(read, live, point, out var outcome);
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
             if (!both) continue;
             float? bilinear = TileLatticeParityTests.Compare(read, live, point.X, point.Z, point.Plane, out outcome);
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? [TileRow.Float(3, bilinear.GetValueOrDefault())]);
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? [TileRow.Float(3, bilinear.GetValueOrDefault())]);
         }
         return rows;
     }
@@ -109,7 +109,7 @@ public sealed unsafe class TileDrawnParityTests
     };
 
     /// <summary>The native height or null for a miss, compared with the live sample unless there is no document.</summary>
-    internal static float? Sample(in TileNativeRead read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
+    internal static float? Sample(in TileVersionHold read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(point);

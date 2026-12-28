@@ -7,7 +7,7 @@
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
 #include "worlddata/tiles/format_copy.hpp"
-#include "worlddata/tiles/patch.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -43,6 +43,44 @@ class filed_world {
         const auto body = body_text(region);
         const fp::FpScope scope;
         REQUIRE(tiles::stage_region(owner, scope, lineage, {body, "body", region}, info, refusal) == KHAOZ_OK);
+        CHECK(tiles::state_of(*owner.lease_current(), region) == KHAOZ_TILES_RESIDENT);
+        if (std::ranges::find(loaded_, region) == loaded_.end())
+            loaded_.push_back(region);
+    }
+
+    [[nodiscard]] product_input content() const {
+        const auto read = owner.lease_current();
+        const auto* metadata = tiles::tile_part<tiles::manifest>(*read, tiles::manifest_kind);
+        const auto* geometry = tiles::tile_part<tiles::manifest>(*read, tiles::geometry_kind);
+        REQUIRE((metadata && geometry));
+        product_input input;
+        input.header = *metadata;
+        input.header.source_name = std::string{};
+        input.header.plane_count = geometry->plane_count;
+        input.header.tile_size = geometry->tile_size;
+        input.header.plane_height = geometry->plane_height;
+        if (const auto* foliage = tiles::tile_part<tiles::manifest>(*read, tiles::foliage_kind)) {
+            input.header.foliage_layers = foliage->foliage_layers;
+            input.header.foliage_action = foliage->foliage_action;
+        }
+        if (const auto* clearance = tiles::tile_part<tiles::manifest>(*read, tiles::clearance_kind)) {
+            input.header.clearance = clearance->clearance;
+            input.header.clearance_action = clearance->clearance_action;
+        }
+        auto& sources = input.header.regions.emplace();
+        for (const auto entry : tiles::known_regions(*read)) {
+            const auto* source = tiles::tile_part<tiles::source_hash>(*read, tiles::source_kind, entry.coord());
+            REQUIRE(source);
+            sources.emplace_back(tiles::manifest_region{entry.key.x, entry.key.z, source->text});
+        }
+        for (const auto coord : loaded_) {
+            const auto* body = tiles::find_region(*read, coord);
+            REQUIRE(body);
+            input.residents.push_back(copy_region(*body));
+        }
+        if (const auto* selected = tiles::catalog(*read))
+            input.catalog = selected->rows();
+        return input;
     }
 
     [[nodiscard]] tiles::catalog_request catalog(bool active = true) { return {owner, lineage, info, refusal, active}; }
@@ -77,69 +115,7 @@ class filed_world {
 
     khaoz_tiles_publication_info info{};
     tiles::refusal_detail refusal;
+    std::vector<tiles::region_coord> loaded_;
 };
-
-struct region_change {
-    tiles::region_coord region;
-    khaoz_tiles_action action;
-    std::optional<tiles::region_block> body;
-    khaoz_worldstore_change_cause cause = KHAOZ_WORLDSTORE_EDIT;
-};
-
-/// A part says nothing about the rest of the world. A whole world has one plane and only the residents it lists.
-enum class patch_scope : std::uint8_t { part, whole };
-
-/// A live patch of the listed regions that keeps the catalog.
-inline worlddata::version_lease patch_regions(worlddata::document& owner, const std::vector<region_change>& changes,
-                                              patch_scope scope = patch_scope::part) {
-    const auto bytes_of = [](const std::string& text) {
-        const void* bytes = text.data();
-        return static_cast<const std::uint8_t*>(bytes);
-    };
-    const bool whole = scope == patch_scope::whole;
-    const auto base = owner.lease_current();
-    const auto& state = *tiles::admission_of(*base);
-    std::vector<std::string> bodies;
-    bodies.reserve(changes.size());
-    std::vector<khaoz_tiles_patch_region> rows;
-    std::uint32_t ordinal = 0;
-    for (const auto& change : changes) {
-        auto& row = rows.emplace_back();
-        row.rx = change.region.rx;
-        row.rz = change.region.rz;
-        row.action = static_cast<std::uint8_t>(change.action);
-        row.cause = static_cast<std::uint8_t>(change.cause);
-        if (whole && base->find(tiles::tile_key(tiles::source_kind, change.region)))
-            row.source_action = static_cast<std::uint8_t>(KHAOZ_TILES_REMOVE);
-        if (!change.body)
-            continue;
-        const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(*change.body));
-        row.rows = bytes_of(encoded);
-        row.row_bytes = static_cast<std::uint32_t>(encoded.size());
-        row.ordinal = ordinal++;
-    }
-    khaoz_tiles_patch_desc desc{};
-    desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    desc.lineage = state.lineage;
-    desc.expected_base = base->generation();
-    desc.prior_binding = state.binding;
-    desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    desc.regions = rows.data();
-    desc.region_count = static_cast<std::uint32_t>(rows.size());
-    const auto header = tiles::encode_manifest_rows(empty_world().header);
-    if (whole) {
-        desc.all_residents = desc.has_order_cause = desc.catalog_covered = 1;
-        desc.order_cause = KHAOZ_WORLDSTORE_EDIT;
-        desc.header = bytes_of(header);
-        desc.header_bytes = static_cast<std::uint32_t>(header.size());
-    }
-    khaoz_tiles_publication_info info{};
-    tiles::refusal_detail refusal;
-    const fp::FpScope fp_scope;
-    REQUIRE(tiles::apply_patch(owner, fp_scope, {state.lineage, desc, info}, refusal) == KHAOZ_OK);
-    REQUIRE_FALSE(refusal.admission_reason);
-    return owner.lease_current();
-}
 
 } // namespace khaoz::test

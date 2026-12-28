@@ -834,8 +834,8 @@ mixes ground, foliage, water, an interior cut, highlights and effects while its 
 changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
 clock runs the sea at the frame's own time.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
-`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
-without starting a native tile read or its edit journal.
+`TileWorldDocument.Native` stays null. Drawing through `TileWorldView` uses the document data without
+handing the world to its native copy.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
@@ -1850,7 +1850,7 @@ way. The gap ends when the Direct3D 11 backend is removed.
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.
 The packed window cells request synchronization validation. Product CI requests `Sync`
-on the textured pair and sanitized textured draw, and `Strict` on the paired sanitizer renderer.
+on the textured draw and its sanitized repeat, and `Strict` on the paired sanitizer renderer.
 The Linux native package smoke has separate headless SDK JIT and hosted NativeAOT steps.
 Both must run on each Linux RID.
 
@@ -2016,6 +2016,32 @@ opened window as in the [Showcase](#packed-windows-showcase). The cell fails whe
 the requested host and that host's C++ route. The checker refuses a missing or different host with
 `WINDOW_HOST` and a missing or different route with `WINDOW_ROUTE`.
 
+The `window` scenario above names the host and the backend by `KE_WINDOW_PROVIDER` and
+`KE_GRAPHICS_BACKEND`. The four Linux cells and the Cocoa cell then run `stock-window`, which starts the same
+published player in a new process with neither variable, as a game starts. The run draws, resizes and closes
+like the first one, and `stock-window.json` has the same fields. The host, the route, the provider, the device
+and the source of the choice come from the opened window. `environment` lists the `KE_*` and `VK_*` variables
+that the player found. The cell fails with one of these reasons, or with a reason of the `window` checks:
+
+| Reason | Cause |
+| --- | --- |
+| `WINDOW_HOST` | The engine opened another host than SDL, and the run passed there. `actual` names it. |
+| `PLAYER_EXIT` | The player refused the start or its run failed. The refusal names what the player wrote. |
+| `PLAYER_RECEIPT` | The player ended before it wrote its receipt. |
+| `STOCK_VARIABLE` | One of the two variables was set. A blank value counts. |
+
+`PLAYER_EXIT` carries the `refusal` of the player when no window stayed open. Its family is `StockDefault`, with the
+provider and the device, when the engine opened a managed device. When the run failed after the window opened,
+`host`, `route`, `provider` and `device` say on what, and `failure` or `closeFailure` names the exception. An SDL
+window whose backend took another route ends this way too. The checker also has the reasons `WINDOW_ROUTE`, `STOCK_DEFAULT` and `STOCK_ENVIRONMENT`. No
+receipt of today's player reaches them, because the player fails first or lists its own variables.
+
+The two Win32 cells skip `stock-window`, because the [Showcase](#packed-windows-showcase) starts the stock host
+on Windows. `cell.json` and the job summary give that reason. `SKIPPED` in
+[`packed_gpu_stock_window.py`](../scripts/packed_gpu_stock_window.py) names the two, and no other cell can skip.
+The last test step of every window job works out from `PROFILES` which cells the system has to have. It fails
+when one of them has no record of the start, and checks each receipt again. Gate 3 does not replay this receipt.
+
 The packed launcher accepts explicit driver and layer paths only. POSIX paths are
 absolute or contain a slash relative to the manifest directory. Windows accepts
 drive-qualified absolute paths with either separator and UNC paths. A Windows
@@ -2031,10 +2057,11 @@ directories.
 The `gpu-packed-window-<rid>` artifacts retain each profile's
 restore, publish, player, loader witness and checker evidence.
 
-The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witness`.
-It qualifies window creation, rendering, public resize, screenshot pixels,
-VSync configuration and definitive close under API validation. Displayed presentation
-timing requires the separate physical Cocoa check on an owner-visible Mac.
+Both hosted Cocoa receipts keep `displayedPresentation` at `pending-physical-witness`, and the checker refuses
+any other value. Nobody saw a frame on a screen. The captures are read back from the drawable.
+They qualify window creation, rendering, public resize, screenshot pixels,
+VSync configuration and definitive close under API validation. A visible frame and its
+timing require the separate physical Cocoa check on an owner-visible Mac.
 
 #### Packed Windows Showcase
 
@@ -2174,7 +2201,7 @@ and presentation outcomes, then checks the digest without loading a Windows deco
 Gate 3 covers presentation and distribution. The API pin and the implementation selection
 are separate. The headless cells start once on the engine's own registration, which has to give the C++
 Vulkan backend on Windows and Linux and the C++ Metal backend on macOS, and once with that API pinned.
-The window cells pin it. Windows
+The window cells pin the API in the start that Gate 3 reads. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Gate 3 qualifies one window host, the stock one that `AppWindow` opens when `KE_WINDOW_PROVIDER` is
@@ -3120,7 +3147,7 @@ first attempt. Merge groups use their head SHA. Reruns and pushes to main each u
 | `cross-platform-gpu.yml` | 18:00 | Full GPU suites on Metal, Direct3D 11 and Vulkan, including Vulkan sync validation |
 | `foliage-conformance.yml` | 18:17 | One Release build of the MapDoc and Render test roots per OS. Both conformance filters must execute and pass every test on Linux, macOS and Windows |
 | `terrain-format.yml` | 18:34 | One Release build per OS followed by the committed terrain certificate fixture on Linux, macOS and Windows |
-| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows |
+| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows. Then the tests of the output streams, the console, the crash file, the window code and the start of a game, which have Windows code of their own that the Linux product suite never runs. Each must execute and pass |
 
 ## Authoring shaders that pass on all three backends
 

@@ -35,6 +35,8 @@ internal sealed class MapSurfaceSessionState
     internal string SnapshotId { get; }
     internal string RootSha256 { get; }
     internal MapPageBudget Budget { get; }
+    /// <summary>The digests of the copies this session made and has not yet vouched for.</summary>
+    internal MapPatchDigests Handed { get; } = new();
 
     internal void BeginFind()
     {

@@ -6,6 +6,7 @@ using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
@@ -23,7 +24,7 @@ public sealed class PipelineCacheFileOff : IDisposable
 }
 
 [Collection("Vulkan candidate")]
-public sealed partial class CandidateTests
+public sealed partial class CandidateTests(ITestOutputHelper output)
 {
     const uint BufferSize = 16;
     const uint Data = 0x1fe2d3c4;

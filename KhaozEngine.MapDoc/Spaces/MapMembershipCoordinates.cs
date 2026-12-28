@@ -27,7 +27,7 @@ internal static class MapMembershipCoordinates
     {
         point = local;
         if (pose is not { } p) return true;
-        var (s, c) = Math.SinCos(p.YawRadians);
+        var (s, c) = MapYawMath.SinCos(p.YawRadians);
         double x = local.X.ToDouble() * p.Scale, z = local.Z.ToDouble() * p.Scale;
         if (!Freeze(p.X + c * x + s * z, out var wx) || !Freeze(p.Z - s * x + c * z, out var wz)) return false;
         point = new(wx, wz); return true;

@@ -76,6 +76,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/PointShadowZeroNdlGpuTests.cs lit visibility targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/RendererInitializationGpuTests.cs the recorded framebuffer binds and clears
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/RetireFenceGpuTests.cs retire fences seen by a wrapped device
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/Scene3DConstructionCostGpuTests.cs programs and pipelines of a managed scene
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShaderCutPixelIdentityGpuTests.cs lit visibility targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShadowReconfigureGpuTests.cs shadow atlases seen by a wrapped device
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFftPingPongPerfGpuTests.cs managed ocean stall counters

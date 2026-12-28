@@ -42,11 +42,12 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     const gfx::recorder commands{renderer.gpu.borrow(), list};
     commands.require_recording();
     const asset_store::packet_hold hold{renderer.assets, prepared.newest_asset};
+    meshes_.resolve(prepared.images.rigid, renderer.assets);
     auto candidate = targets_;
     auto& targets = candidate.ensure(renderer.gpu, prepared.target_key());
     recorded_frame_diagnostics pending{keeps_uploads_};
     const auto open = [&](const prepared_frame& source) {
-        return pass_context{renderer, source, commands, target, outputs_, targets, pipelines_, pending};
+        return pass_context{renderer, source, commands, target, outputs_, targets, pipelines_, pending, meshes_};
     };
     // The refusal changes the history validity, its uploads and the attachments, so it is settled before any of them.
     std::optional<prepared_frame> fallback;
@@ -64,7 +65,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     history.prepare(renderer.gpu, frame.temporal, temporal);
     const auto replaced = targets_.replaced_by(targets);
     history.release_sets_naming(replaced);
-    auto context = open(frame);
+    record_context context{open(frame), mesh_sets_};
     context.history = &history;
     context.temporal = &temporal;
     // Follows the occlusion refusal, whose outcome the detail of this frame then lowers.
@@ -101,6 +102,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
             [&] {
                 timing.enter(timing_group::none);
                 renderer.assets.ensure_material_sets();
+                mesh_sets_.resolve(meshes_);
                 for (size_t index = 0; index < passes_.size(); ++index) {
                     if (!steps[index].access.active)
                         continue;

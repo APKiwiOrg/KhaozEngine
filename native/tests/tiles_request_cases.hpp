@@ -63,7 +63,7 @@ inline constexpr auto geometry_block = tiles::tile_key(tiles::geometry_kind),
 /// Two planes, five residents and one unloaded region. Every footprint is small, so the lists stay local.
 inline product_input asked_world() {
     constexpr std::size_t region_tiles = 4096;
-    std::vector<tiles::region_block> residents;
+    std::vector<region_draft> residents;
     for (const auto region : {home, west, east, south, far_east}) {
         auto& body = residents.emplace_back(empty_region(region, 2));
         body.planes.front().heights.emplace(region_tiles, std::int16_t{25});
@@ -80,7 +80,7 @@ inline product_input asked_world() {
 /// Residents of asked_world by their place in it.
 enum class place : std::uint8_t { home, west, east, south, far_east };
 
-inline tiles::region_block& body_at(product_input& world, place at) {
+inline region_draft& body_at(product_input& world, place at) {
     return world.residents.at(static_cast<std::size_t>(at));
 }
 
@@ -101,16 +101,22 @@ template <class Change> product_input changed(Change change) {
     return world;
 }
 
+inline void move_first_object(region_draft& draft, std::int32_t x) {
+    auto& first = draft.objects.front();
+    first.x = x;
+}
+
 /// The worlds without foliage.
 [[nodiscard]] inline std::vector<request_world> bare_worlds() {
     using namespace tiles::tile_channel;
     constexpr std::uint32_t every = channels::every_channel, catalog_only = channels::catalog_channels;
     const auto move_by_hand = [](worlddata::document& owner) {
         auto& body = owner.draft<tiles::region_block>(body_of(far_east), worlddata::change_cause::edit);
-        body.objects.front()->x = 10;
+        auto changed = copy_region(body);
+        move_first_object(changed, 10);
+        body = store_region(std::move(changed));
     };
     const auto two_bad = [](product_input& world) {
-        body_at(world, place::west).objects.emplace_back();
         body_at(world, place::east).planes.front().heights.emplace(4095);
         body_at(world, place::far_east).planes.front().heights.emplace(7);
     };
@@ -144,22 +150,15 @@ template <class Change> product_input changed(Change change) {
          {{0, refused::InvalidMask}, {every, refused::WrongFamily}, {Height, refused::WrongFamily, {}, home, 0, true}},
          {{refused::WrongFamily}, {refused::WrongFamily, {}, true}},
          [](worlddata::document& owner) { state_of(owner).family = tiles::family::map; }});
-    worlds.push_back({"a part of the residents",
-                      changed([](auto& world) { world.all_residents = false; }),
-                      {{every, refused::IncompleteCoverage},
+    worlds.push_back({"missing geometry",
+                      asked_world(),
+                      {{every, refused::IncompleteCoverage, {}},
                        {Height, refused::WrongLineage, {}, home, 0, true},
                        {Height, refused::IncompleteCoverage, {}, home, 0, false, true}},
-                      {{refused::IncompleteCoverage},
+                      {{refused::IncompleteCoverage, {}},
                        {refused::WrongLineage, {}, true},
-                       {refused::IncompleteCoverage, {}, false, true}}});
-    worlds.push_back({"an uncovered layer beside a moved object",
-                      asked_world(),
-                      {{Materials, refused::IncompleteCoverage, body_of(east)}},
-                      {{refused::IncompleteCoverage, body_of(east)}},
-                      [=](worlddata::document& owner) {
-                          state_of(owner).regions.at(body_of(east)).planes.at(1) = 1;
-                          move_by_hand(owner);
-                      }});
+                       {refused::IncompleteCoverage, {}, false, true}},
+                      [](worlddata::document& owner) { owner.remove(geometry_block, worlddata::change_cause::edit); }});
     worlds.push_back(
         {"an object that moved in its body alone",
          asked_world(),
@@ -187,24 +186,10 @@ template <class Change> product_input changed(Change change) {
                       {{refused::IncompleteCoverage, body_of(home)}},
                       [](worlddata::document& owner) {
                           auto& body = owner.draft<tiles::region_block>(body_of(home), worlddata::change_cause::edit);
-                          body.coord = far_east;
-                          body.objects.front()->x = far_east.rx * 64 + 10;
-                      }});
-    worlds.push_back({"an unloaded region without its entry",
-                      asked_world(),
-                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
-                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
-                      [](worlddata::document& owner) { state_of(owner).regions.erase(body_of(unloaded)); }});
-    worlds.push_back({"an unloaded region with a second entry",
-                      asked_world(),
-                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)},
-                       {Cover, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
-                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)}},
-                      [](worlddata::document& owner) {
-                          auto& entries = state_of(owner).regions;
-                          auto second = body_of(unloaded);
-                          second.index = 1;
-                          entries.emplace(second, entries.at(body_of(unloaded)));
+                          auto changed = copy_region(body);
+                          changed.coord = far_east;
+                          move_first_object(changed, far_east.rx * 64 + 10);
+                          body = store_region(std::move(changed));
                       }});
     worlds.push_back({"no catalog",
                       changed([](auto& world) { world.catalog.reset(); }),
@@ -262,25 +247,15 @@ template <class Change> product_input changed(Change change) {
                        {Reach | catalog_only, refused::None, {}, wrapped},
                        {every}},
                       {{refused::ManagedOnlyInputs, body_of(wrapped)}}});
-    worlds.push_back({"a null slot",
-                      changed([](auto& world) { body_at(world, place::home).objects.emplace_back(); }),
-                      {{Walk, refused::ManagedOnlyInputs, body_of(home)},
-                       {Objects, refused::ManagedOnlyInputs, body_of(home)},
-                       {Reach, refused::ManagedOnlyInputs, body_of(home), home, 1},
-                       {Height | Ground | Water | catalog_only},
-                       {Walk | Objects, refused::None, {}, east},
-                       {Reach, refused::ManagedOnlyInputs, body_of(home), east},
-                       {every, refused::None, {}, far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(home)}}});
     worlds.push_back({"two bad neighbours",
                       changed(two_bad),
                       {{Height, refused::ManagedOnlyInputs, body_of(east)},
-                       {Reach, refused::ManagedOnlyInputs, body_of(west)},
-                       {Height | Reach, refused::ManagedOnlyInputs, body_of(west)},
+                       {Reach},
+                       {Height | Reach, refused::ManagedOnlyInputs, body_of(east)},
                        {Walk, refused::ManagedOnlyInputs, body_of(east)},
                        {Walk, refused::ManagedOnlyInputs, body_of(far_east), far_east},
                        {Reach, refused::None, {}, far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(west)}}});
+                      {{refused::ManagedOnlyInputs, body_of(east)}}});
     worlds.push_back({"two bad neighbours in a wide world",
                       changed([=](auto& world) {
                           two_bad(world);
@@ -291,9 +266,9 @@ template <class Change> product_input changed(Change change) {
                       {{Height, refused::ManagedOnlyInputs, body_of(far_east), far_east},
                        {Walk, refused::ManagedOnlyInputs, body_of(east), far_east},
                        {Objects, refused::ManagedOnlyInputs, body_of(east), far_east},
-                       {Reach, refused::ManagedOnlyInputs, body_of(west), far_east},
-                       {every, refused::ManagedOnlyInputs, body_of(west), far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(west)}}});
+                       {Reach, refused::None, {}, far_east},
+                       {every, refused::ManagedOnlyInputs, body_of(east), far_east}},
+                      {{refused::ManagedOnlyInputs, body_of(east)}}});
     worlds.push_back({"a plane that no region holds",
                       changed([](auto& world) { world.header.plane_count = 3; }),
                       {{every, refused::None, {}, home, 1},
@@ -328,21 +303,6 @@ template <class Change> product_input changed(Change change) {
     };
 
     std::vector<request_world> worlds;
-    worlds.push_back({"foliage left out",
-                      changed([](auto& world) { world.header.foliage_action = tiles::block_action::keep; }),
-                      {{Cover, refused::IncompleteCoverage, foliage_block},
-                       {CoverFlat, refused::IncompleteCoverage, foliage_block},
-                       {channels::every_channel, refused::IncompleteCoverage, foliage_block},
-                       {others},
-                       {Cover, refused::WrongLineage, {}, home, 0, true},
-                       {Cover, refused::IncompleteCoverage, foliage_block, nowhere, 9, false, true}}});
-    worlds.push_back({"foliage and residents left out",
-                      changed([](auto& world) {
-                          world.header.foliage_action = tiles::block_action::keep;
-                          world.all_residents = false;
-                      }),
-                      {{Cover, refused::IncompleteCoverage}},
-                      {{refused::IncompleteCoverage}}});
     worlds.push_back({"a layer that no constructor accepts, over short ground",
                       planted([=](auto& world) {
                           cover::layer_of(world).spacing = 0.0F;
@@ -399,10 +359,6 @@ template <class Change> product_input changed(Change change) {
                       }),
                       {{Cover, refused::ManagedOnlyInputs, body_of(home)}, {others}},
                       {{refused::ManagedOnlyInputs, body_of(home)}}});
-    worlds.push_back({"a null object that only the foliage meets",
-                      planted([](auto& world) { body_at(world, place::far_east).objects.emplace_back(); }),
-                      {{both, refused::ManagedOnlyInputs, body_of(far_east)}, {others}},
-                      {{refused::ManagedOnlyInputs, body_of(far_east)}}});
     worlds.push_back({"a far region that only a wide world meets",
                       planted([=](auto& world) {
                           cover::layer_of(world).door_clearance = 100.0F;

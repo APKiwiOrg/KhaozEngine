@@ -59,7 +59,7 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 `WaterPlane` surfaces draw natively in every output the renderer admits, with procedural waves or as the FFT ocean, each
 with its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone.
+never drawn and a refused draw leave it alone. A native scene on a lost device empties it.
 `WaterSurfaceMesh` surfaces draw natively after every `WaterPlane` and are never culled, as on the managed renderer. A
 queued surface whose mesh was unloaded raises the managed renderer's `InvalidOperationException` when the frame is
 prepared, while a managed scene raises it at the draw. A mesh unloaded between the native preparation and the draw
@@ -86,7 +86,7 @@ inside such a body take the refracted and attenuated key light with its wider sh
 that column light composites. The native renderer sizes the caustic atlases while it draws and the managed one in
 `PrepareFrame`, so a view that is prepared and never drawn enlarges only the managed ones.
 `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and `WaterCausticDiagnostics` report what the managed renderer
-reports, and a refused draw leaves them at the last recorded view.
+reports, and a refused draw leaves them at the last recorded view. A native scene on a lost device empties them.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
@@ -130,7 +130,8 @@ A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, t
 camera did when its matrices were read, such as a follow camera's boom response, which a managed
 draw of that view causes too. If the camera's origin setter throws during that restore, the scene
 still restores its own state, logs the second failure and reports the first. Calling
-`PrepareFrame()` without a size does nothing for a native scene.
+`PrepareFrame()` without a size does nothing for a native scene. On a lost device a native scene
+draws nothing and its frame results read empty.
 
 `SceneDebugView.MotionVectors` displays the motion of rigid and skinned draws after the final blit and before display lines.
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
@@ -521,7 +522,8 @@ golden bake requires the managed renderer.
   `Render3DSurface.Render`'s own
   call is a safety net rather than the effective one - the frame's list is already open by then - so queue and
   prepare the scene in `AppWindow.Run`'s `onPrepare` callback instead (`GameApp3D` does, in `OnPrepareWorld`, see
-  issue #429). A host that does neither no longer gets a silently corrupt frame on one backend: every scene path
+  issue #429). A native scene refuses the draw of a host that does neither with `FrameNotPrepared`. On the managed
+  renderer such a host no longer gets a silently corrupt frame on one backend: every scene path
   that opens a list of its own goes through the seam's open-recording register, so the nesting is a
   `GpuNestedRecordingException` naming both sides on every backend (issue #424). That refusal is the whole of the
   residual since 18.0.0, and the pre-record phase it points at was KEPT rather than retired with the Veldrid leg
@@ -1102,7 +1104,8 @@ golden bake requires the managed renderer.
   and post processing. Native timings cover each pass's preparation and command recording. Managed timings
   follow the recorder's brackets. Both put blob shadows and their depth resolve in the model group.
   `PassTimingsMs` describes the last successful timed view. Refused or untimed
-  views retain it. Timing is off by default and adds no clock read or allocation when off.
+  views retain it, except on a lost device, where a native scene reads zero. Timing is off by
+  default and adds no clock read or allocation when off.
   A timed view that draws water reports the ocean stall from `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
   A dry view reports zero. The native renderer has no ocean sync wait and reports zero.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.

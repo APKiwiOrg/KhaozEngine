@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 
@@ -274,23 +275,25 @@ void replay_ground_channels(const tile_command& step, row_sink& sink) {
     REQUIRE((operation == 1 || operation == 2));
     REQUIRE(inventory_member(step.entry, "operation").string() == (operation == 1 ? "build-height" : "build-ground"));
 
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(20));
-    for (auto& world : worlds)
-        world = document.publish(read_channel_world(input)).snapshot;
-    manifest_frame rows;
-    channel_step out{step.input.step,
-                     rows,
-                     {step.input.step, "corners"},
-                     {step.input.step, "cells"},
-                     {step.input.step, "triangles"}};
-    std::uint32_t answer = 0;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer) {
-            const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
-            (operation == 1 ? height_answer : ground_answer)(step.scope, *world, {answer, {rx, rz}, plane}, out);
-        }
-    sink.append(step, rows.encode(step.input.step));
+    replay_handover_versions(
+        step, input, 20, read_channel_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            channel_step out{step.input.step,
+                             rows,
+                             {step.input.step, "corners"},
+                             {step.input.step, "cells"},
+                             {step.input.step, "triangles"}};
+            std::uint32_t answer = 0;
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer) {
+                    const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
+                    (operation == 1 ? height_answer : ground_answer)(step.scope, *world, {answer, {rx, rz}, plane},
+                                                                     out);
+                }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -329,7 +332,7 @@ ground_triangle from_centre(ground_triangle triangle, region_coord region) {
 }
 
 /// Every cut and turn, with some void and some undrawn cells, over uneven ground.
-region_block mixed_region(region_coord coord) {
+test::region_draft mixed_region(region_coord coord) {
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
     std::vector<std::int16_t> heights(tile_count);
@@ -455,7 +458,7 @@ TEST_SUITE("tiles_ground_channels") {
         input.residents[0].planes.front().overlay.emplace(1, std::uint16_t{0});
         input.residents[1].planes.front().heights.emplace(1, std::int16_t{0});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         const auto absent = read_channels(*world.snapshot, {0, 0}, 1);
         CHECK_FALSE(absent.height);

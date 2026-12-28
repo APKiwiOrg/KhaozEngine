@@ -19,7 +19,7 @@ class temporal_uniform_upload final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override;
 
     pass_uniform<sizeof(temporal_resolve_images::resolve)> resolve;
@@ -34,7 +34,7 @@ class temporal_opaque_copy final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
@@ -50,7 +50,7 @@ class temporal_outline_inputs final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
@@ -108,7 +108,7 @@ class temporal_resolve_pass final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override { clamp_.abandon(); }
 
     [[nodiscard]] const temporal_fine_route& fine() const noexcept { return fine_; }

@@ -65,6 +65,11 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
+    internal void RequireLiveDevice() => _renderer.RequireLiveDevice();
+
+    internal void RequireHostObjects(IGpuCommandList commands, IGpuFramebuffer target) =>
+        _renderer.RequireHostObjects(commands, target);
+
     internal bool ConfigureShadowLayout(int resolution, int cascadeCount) =>
         _renderer.ConfigureShadowLayout(resolution, cascadeCount);
 

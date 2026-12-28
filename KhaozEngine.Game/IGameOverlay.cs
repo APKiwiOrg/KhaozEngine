@@ -25,10 +25,7 @@ namespace KhaozEngine.Game
         /// <summary>Called once, inside <see cref="GameApp.AddOverlay"/>. A throw here propagates to the caller.</summary>
         void Attach(GameOverlayContext context);
 
-        /// <summary>
-        /// Read this frame's raw input. Return true to hold it from the game for this frame. Every overlay updates
-        /// with the raw input even after an earlier one holds. <paramref name="realDt"/> is the unscaled frame delta.
-        /// </summary>
+        /// <summary>Reads the raw input, even when an earlier overlay holds it, and returns true to hold it. <paramref name="realDt"/> is unscaled, at most 0.1.</summary>
         bool Update(InputState input, float realDt);
 
         /// <summary>Draw above the game's UI. <paramref name="batch"/> is already begun in the UI viewport.</summary>

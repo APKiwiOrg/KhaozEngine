@@ -22,11 +22,12 @@ struct write_refused final : std::exception {};
 
 void name_region(refusal_detail& error, region_coord region);
 
-/// The admission of a version that covers what the operation needs, or a refusal that names what is missing.
-[[nodiscard]] const admission& require_covered(const version& snapshot, khaoz_tiles_operation operation,
-                                               refusal_detail& error, region_coord key = {});
+/// Refuses a version that does not cover what the operation needs, and names what is missing.
+void require_covered(const version& snapshot, khaoz_tiles_operation operation, refusal_detail& error,
+                     region_coord key = {});
 
 /// A text in the spelling of a file, where half a surrogate pair is U+FFFD.
+[[nodiscard]] std::string spelled_text(const text_ref& text);
 [[nodiscard]] std::string spelled_text(const manifest_text& text);
 
 template <class T> void write_member(json::writer& out, std::string_view name, const T& value) {
@@ -41,6 +42,9 @@ void write_place(json::writer& out, const auto& item) {
 }
 
 /// A null text leaves its member out.
+void write_member(json::writer& out, std::string_view name, const text_ref& text);
+/// Null tags leave their member out, and a null tag is null.
+void write_member(json::writer& out, std::string_view name, const tags_ref& tags);
 void write_member(json::writer& out, std::string_view name, const nullable_manifest_text& text);
 /// Null rows leave their member out, and a null row is null.
 void write_member(json::writer& out, std::string_view name, const std::optional<manifest_text_rows>& rows);

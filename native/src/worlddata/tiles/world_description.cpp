@@ -27,10 +27,8 @@ void sort_by_z_then_x(std::vector<region_coord>& regions) {
 std::shared_ptr<const world_description> build_world_description(const product_view& view, std::uint64_t generation) {
     const auto built = std::make_shared<description_rows>();
     built->resident.assign(view.order.begin(), view.order.end());
-    // A resident that came from a file keeps its source block, so only the membership tells who is unloaded.
-    for (const auto& [key, fields] : view.state->regions)
-        if (fields.membership == KHAOZ_TILES_UNLOADED)
-            built->unloaded.push_back({key.x, key.z});
+    for (const auto entry : known_regions(*view.snapshot))
+        built->unloaded.push_back(entry.coord());
     sort_by_z_then_x(built->resident);
     sort_by_z_then_x(built->unloaded);
     built->description = {generation, view.geometry.plane_count, view.geometry.tile_size, built->resident,

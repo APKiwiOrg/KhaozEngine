@@ -17,7 +17,7 @@ class skin_motion_upload final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void publish() noexcept override;
     void discard() noexcept override;
     void abandon() noexcept override;

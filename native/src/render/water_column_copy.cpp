@@ -40,7 +40,7 @@ void water_column_copy::prepare(pass_context& context) {
         {.width = key.width, .height = key.height, .format = key.output.color, .usage = gfx::texture_usage::sampled});
 }
 
-void water_column_copy::record(pass_context& context) {
+void water_column_copy::record(record_context& context) {
     if (!wanted(context))
         return;
     const auto& targets = context.targets;

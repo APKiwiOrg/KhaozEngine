@@ -59,7 +59,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     `sin`. Without the library, or with a build without the domain, the C# code keeps its present numbers, so the
     two can differ in the last bits.
   - The key arrays of a track that the loader made count as fixed after their first use. A replaced channel, track
-    or list is noticed, a write of single values can go unnoticed. Arrays a caller built are compared on every use.
+    or list is noticed, a write of single values can go unnoticed.
+  - Unblended caller-built poses with one key per channel and a finite playback clock play without clip uploads,
+    while crossfades and clips with several keys still compare caller-owned keys on use.
   - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and

@@ -7569,9 +7569,10 @@ direction holds the final frame. `JointPose` is the TRS unit clips
 interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its value keys).
 
 The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
-otherwise. The two can differ in the last bits of a blended rotation. Do not edit single keys of a track that
-`GltfLoader` made after it was first used: build a track of your own, or replace the channel. Arrays of tracks and
-skeletons you built are read again on every use.
+otherwise. With a finite playback clock, unblended caller-built single-key poses read the keys directly in C#
+with the same pose bits. The two evaluators can differ in the last bits of a blended rotation. Build your own
+track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and skeleton arrays are read
+again on every use.
 [Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A

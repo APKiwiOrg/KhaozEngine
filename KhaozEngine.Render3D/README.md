@@ -2191,10 +2191,15 @@ golden bake requires the managed renderer.
     - The native code takes `acos` and `sin` from the portable math library. A blended rotation can differ in its
       last bits from the C# code, which keeps the runtime's `Quaternion.Slerp`. `JointPose.Lerp`, `PoseBlend` and
       the blend step of `SampleBlendInto` are value helpers and always use the runtime's.
-    - `Update` advances and poses in one crossing. It poses what was read since the update before it, and a read of
-      an unchanged pose costs no crossing.
-    - `Skeleton` arrays and the key arrays of tracks a caller built are public and writable, so every use compares
-      them in full. A write is seen by the next read.
+    - Native evaluation advances and poses in one `Update` call. It poses what was read since the previous update,
+      and a read of an unchanged pose costs no crossing.
+    - For unblended playback, a caller-built clip whose channels each hold one key can be sampled and composed in
+      C# with the same pose bits. Its playhead advances in `Update` and the read uses the current keys directly.
+      A nonfinite scaled step, playhead or duration uses the native path to preserve the playhead's exact bits.
+      A clip that has ever been observed with a different key count stays on the general path. Crossfades, loaded
+      clips, and clips containing loader-created channels use native evaluation when available.
+    - Native evaluation compares writable `Skeleton` arrays and caller-built keys on use. A write to either is seen
+      by the next read.
     - A track that `GltfLoader` made counts as fixed after its first use. Replacing a channel, a track or the list
       of tracks is still seen. A write of single values into its `Times` or `Values` can go unnoticed, so build a
       track of your own to edit keys.

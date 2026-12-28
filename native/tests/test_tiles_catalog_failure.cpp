@@ -31,12 +31,22 @@ void* operator new(std::size_t size) {
     throw std::bad_alloc{};
 }
 
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(size);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+
 void operator delete(void* memory) noexcept {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this executable's scalar allocation.
     std::free(memory);
 }
 
 void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
+
+void operator delete(void* memory, const std::nothrow_t&) noexcept { ::operator delete(memory); }
 
 namespace {
 const uint8_t* catalog_bytes(const void* text) { return static_cast<const uint8_t*>(text); }

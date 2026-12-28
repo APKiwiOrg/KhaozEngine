@@ -119,7 +119,8 @@ bool membership_cell_product::contains(exact_xz point) const noexcept {
 
 std::variant<membership_cells, membership_prepare_failure>
 membership_cells::build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
-                        const membership_demands& demands, membership_prepare_limits limits) {
+                        const membership_demands& demands, membership_prepare_limits limits,
+                        membership_face_allowance* face_allowance) {
     membership_cells result;
     if (!charge(demands.cells, sizeof(membership_cell_product), limits.bytes) ||
         !charge(demands.patches.size(), sizeof(membership_patch_product), limits.bytes))
@@ -136,6 +137,9 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         if (surface->pose)
             return membership_prepare_failure{pose_not_built, {}};
         const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
+        if (face_allowance != nullptr)
+            if (const auto failure = face_allowance->reserve(count))
+                return *failure;
         const auto charges = surface->indoor ? 3 * count : count;
         if (charges > remaining_faces ||
             !charge(count,

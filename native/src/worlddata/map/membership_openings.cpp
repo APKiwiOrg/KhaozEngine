@@ -40,6 +40,7 @@ struct opening_demand {
     const topology_record* record;
     std::size_t read;
     cell_mask slots;
+    std::size_t count;
 };
 
 } // namespace
@@ -47,7 +48,8 @@ struct opening_demand {
 membership_opening_result prepare_openings(const fp::FpScope& scope, const map_effective_view& view,
                                            std::span<const topology_record* const> records,
                                            const membership_inventory& inventory, const membership_demands& demands,
-                                           const membership_cells& cells, membership_prepare_limits& limits) {
+                                           const membership_cells& cells, membership_prepare_limits& limits,
+                                           membership_face_allowance* faces) {
     const auto total = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* row) { return std::holds_alternative<horizontal_opening>(row->value); }));
     if (total > limits.bytes / sizeof(opening_demand))
@@ -70,9 +72,11 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
             if (!allowed.add(slot))
                 return bad;
         const auto mask = opening_demands(view, demands, *row, read, allowed);
+        std::size_t count = 0;
         for (const auto bits : mask.rows)
-            sets += static_cast<std::size_t>(std::popcount(bits));
-        selected.push_back({row, read, mask});
+            count += static_cast<std::size_t>(std::popcount(bits));
+        sets += count;
+        selected.push_back({row, read, mask, count});
     }
     if (sets > (limits.bytes - total * sizeof(opening_demand)) / sizeof(membership_opening) || sets > limits.faces / 4)
         return capacity;
@@ -81,6 +85,9 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
     std::vector<membership_opening> result;
     result.reserve(sets);
     for (const auto& plane : selected) {
+        if (faces != nullptr && plane.count != 0)
+            if (const auto failure = faces->reserve(4 * plane.count))
+                return *failure;
         const auto& validated = filled(inventory.patches[plane.read]);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);

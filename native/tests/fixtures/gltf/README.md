@@ -56,7 +56,7 @@ reason has several rows, the loader entry, the model, what `GltfLoader` answers 
 edits. An edit exchanges a part of the JSON that stands there once (`json`), overwrites bytes of the binary chunk
 (`bin`) or of the whole file (`file`), shortens it (`cut`) or appends to it (`grow`). `~N..M*text~` in an edit stands
 for the text once for each number from N to M, with `^` as the number and `&` as the next one. An answer is the
-exception type with its reason and identifiers, never a message. A part after `>` is what the loader on the native
+exception type with its reason and identifiers, never a message. A part after `=>` is what the loader on the native
 reader will answer in its place. No model is stored damaged: `render.Cpu.GltfRefusalFiles` and
 `GltfLoaderRefusalTests` each make the edits themselves, the first to check the reason and the second the exception.
 Limits that take a very large file have no row, nor has a rule that no file can break. `IncompatibleSkin` needs a

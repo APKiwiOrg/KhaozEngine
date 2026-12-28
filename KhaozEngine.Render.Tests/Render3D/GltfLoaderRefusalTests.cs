@@ -15,14 +15,14 @@ namespace KhaozEngine.Tests.Render3D
             return names;
         }
 
-        // A column may go on with ">" and what the loader on the native reader will answer instead.
+        // A column may go on with "=>" and what the loader on the native reader will answer instead.
         [Theory]
         [MemberData(nameof(Damaged))]
         public void EachDamagedFixtureIsAnsweredAsTheListSays(string name)
         {
             var row = RefusedModels.Read(Fixtures).Single(each => each.Name == name);
-            Assert.Equal(row.Bytes.Split('>')[0], RefusedModels.FromBytes(Fixtures, row));
-            Assert.Equal(row.Path.Split('>')[0], RefusedModels.FromPath(Fixtures, row));
+            Assert.Equal(row.Bytes.Split("=>")[0], RefusedModels.FromBytes(Fixtures, row));
+            Assert.Equal(row.Path.Split("=>")[0], RefusedModels.FromPath(Fixtures, row));
         }
     }
 }

@@ -336,7 +336,7 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_DISK_CHANGED_REGIONS = 106,    /* region coord rows */
     KHAOZ_TILES_FIELD_DISK_OTHER_MANIFEST = 107,     /* bool */
     KHAOZ_TILES_FIELD_DISK_REGION_COMPARABLE = 108,  /* bool */
-    KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR = 109 /* i64 */,
+    KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR = 109,       /* i64 */
 };
 
 /* Collision-map patches take REMOVE and UPSERT. */
@@ -569,7 +569,8 @@ enum khaoz_tiles_input_failure {
     KHAOZ_TILES_UNICODE_DECODE = 3,
     KHAOZ_TILES_ARGUMENT_NULL = 4,
     KHAOZ_TILES_NULL_REFERENCE = 5,
-    KHAOZ_TILES_INVALID_OPERATION = 6
+    KHAOZ_TILES_INVALID_OPERATION = 6,
+    KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE = 7
 };
 
 typedef struct khaoz_tiles_region_coord {
@@ -1927,6 +1928,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token o
                                                         uint8_t* destination, uint32_t capacity, uint32_t* required);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,
+                                                               khaoz_tiles_region_coord key,
+                                                               const khaoz_tiles_text_view* expected_hash,
+                                                               int32_t live_plane_count, khaoz_worldstore_token* region,
+                                                               uint32_t* used_staged, khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region_file(const khaoz_tiles_file_path* directory,
+                                                               khaoz_tiles_region_coord key,
+                                                               const khaoz_tiles_text_view* expected_hash,
+                                                               khaoz_worldstore_token* bytes, uint32_t* used_staged,
+                                                               khaoz_tiles_refusal* refusal);
+
+/* Each returned block is an independent share released with khaoz_tiles_block_release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_token region,
+                                                           khaoz_tiles_shared_plane* planes, uint32_t plane_capacity,
+                                                           khaoz_tiles_shared_region* shared,
+                                                           khaoz_tiles_refusal* refusal);
 
 #ifdef __cplusplus
 }

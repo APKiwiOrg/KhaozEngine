@@ -20,6 +20,7 @@ worlddata.TilesWire
 worlddata.TilesLayout
 worlddata.TilesManifest
 worlddata.TilesWorldFile
+worlddata.TilesRegionFile
 worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema

@@ -193,4 +193,9 @@ native_block::native_block(const sent_rows& sent)
         check_rows<khaoz_tiles_marker_slot>(memory_, count_, copied);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): These sizes follow the shared block layout.
+native_block::native_block(const block_share& storage, khaoz_tiles_block_kind kind, std::uint32_t count,
+                           std::uint32_t text_units) noexcept
+    : kind_(kind), count_(count), text_units_(text_units), bytes_(0), memory_(nullptr), share_(storage) {}
+
 } // namespace khaoz::worlddata::tiles

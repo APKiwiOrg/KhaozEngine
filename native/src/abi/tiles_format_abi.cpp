@@ -89,6 +89,11 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     detail.add(KHAOZ_TILES_FIELD_SOURCE, error.source_name);
     detail.add(KHAOZ_TILES_FIELD_FIELD, error.field);
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_HASH, error.expected_hash);
+    if (error.expected_hash_units) {
+        const auto& units = *error.expected_hash_units;
+        detail.bytes(KHAOZ_TILES_FIELD_EXPECTED_HASH, KHAOZ_TILES_WIRE_RAW_UTF16_LE, units.data(),
+                     units.size() * sizeof(char16_t));
+    }
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_HASH, error.actual_hash);
     detail.add(KHAOZ_TILES_FIELD_FORMAT_VERSION, error.format_version);
     detail.add(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION, error.supported_format_version);

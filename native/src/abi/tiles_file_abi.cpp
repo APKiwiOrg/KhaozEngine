@@ -2,6 +2,10 @@
 #include "common/fp_scope.hpp"
 #include "tiles_file_io.hpp"
 #include "tiles_product_io.hpp"
+#include "tiles_region_shares.hpp"
+#include "worlddata/tiles/file_limits.hpp"
+#include "worlddata/tiles/region_file.hpp"
+#include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/world_file.hpp"
 #include "worldstore_tokens.hpp"
 
@@ -15,7 +19,7 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
 using capture_owner = std::shared_ptr<const world_capture>;
-using file_token = std::variant<capture_owner, opened_world>;
+using file_token = std::variant<capture_owner, opened_world, verified_region_file, region_block>;
 token_table<const file_token, token_kind::tile_file> owners;
 
 khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view& bytes) noexcept {
@@ -23,6 +27,8 @@ khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view&
     const auto* world = std::get_if<opened_world>(&owner);
     switch (kind) {
     case KHAOZ_TILES_FILE_MANIFEST_BYTES:
+        if (!capture && !world)
+            return KHAOZ_ERROR_WRONG_KIND;
         bytes = file_byte_text(capture ? (*capture)->bytes : world->capture->bytes);
         return KHAOZ_OK;
     case KHAOZ_TILES_FILE_MANIFEST_ROWS:
@@ -30,7 +36,13 @@ khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view&
             return KHAOZ_ERROR_WRONG_KIND;
         bytes = world->rows;
         return KHAOZ_OK;
-    case KHAOZ_TILES_FILE_REGION_BYTES:
+    case KHAOZ_TILES_FILE_REGION_BYTES: {
+        const auto* region_file = std::get_if<verified_region_file>(&owner);
+        if (!region_file)
+            return KHAOZ_ERROR_WRONG_KIND;
+        bytes = file_byte_text(region_file->bytes);
+        return KHAOZ_OK;
+    }
     case KHAOZ_TILES_FILE_PREFAB_ROWS:
     case KHAOZ_TILES_FILE_CATALOG_ROWS:
     case KHAOZ_TILES_FILE_SAVE_RECEIPT:
@@ -38,6 +50,49 @@ khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view&
     default:
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
+}
+
+struct region_file_request {
+    const khaoz_tiles_file_path* directory;
+    khaoz_tiles_region_coord key;
+    const khaoz_tiles_text_view* hash;
+};
+
+template <class Deliver>
+khaoz_status open_region_file(const region_file_request& request, khaoz_worldstore_token* token, uint32_t* used_staged,
+                              khaoz_tiles_refusal* refusal, Deliver deliver) {
+    const auto ranges = path_ranges(request.directory);
+    const std::array inputs{ranges[0], ranges[1], output_range(request.hash),
+                            valid_span(request.hash, 1) ? text_buffer(*request.hash) : output_range{}};
+    if (!clear_product_records(inputs, {}, token, used_staged, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check_descriptor(request.directory); status != KHAOZ_OK)
+        return status;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto path = read_file_path(*request.directory);
+        if (!path)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        std::optional<std::u16string> hash;
+        if (request.hash->present == 0) {
+            if (request.hash->count != 0 ||
+                !std::ranges::all_of(request.hash->reserved, [](uint8_t byte) { return byte == 0; }))
+                return KHAOZ_ERROR_INVALID_ARGUMENT;
+        } else {
+            hash = read_file_text(*request.hash);
+            if (!hash)
+                return KHAOZ_ERROR_INVALID_ARGUMENT;
+        }
+        verified_region_file bytes;
+        refusal_detail failure;
+        const region_coord coord{request.key.rx, request.key.rz};
+        if (const auto status = read_region_file(*path, coord, hash, bytes, failure); status != KHAOZ_OK)
+            return input_result(status, failure, *refusal);
+        const auto staged = bytes.staged;
+        const auto status = deliver(coord, std::move(bytes), *token, *refusal);
+        if (status == KHAOZ_OK && !refusal->present)
+            *used_staged = staged ? 1U : 0U;
+        return status;
+    });
 }
 
 } // namespace
@@ -124,4 +179,62 @@ khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token owner, uint
 
 khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token) {
     return khaoz::abi::guard([&] { return owners.erase(token); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_read_region_file(const khaoz_tiles_file_path* directory,
+                                                     khaoz_tiles_region_coord key,
+                                                     const khaoz_tiles_text_view* expected_hash,
+                                                     khaoz_worldstore_token* bytes, uint32_t* used_staged,
+                                                     khaoz_tiles_refusal* refusal) {
+    return open_region_file(
+        {directory, key, expected_hash}, bytes, used_staged, refusal,
+        [](region_coord, verified_region_file&& verified, khaoz_worldstore_token& token, khaoz_tiles_refusal&) {
+            return owners.insert(std::make_shared<const file_token>(std::move(verified)), token);
+        });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,
+                                                     khaoz_tiles_region_coord key,
+                                                     const khaoz_tiles_text_view* expected_hash,
+                                                     int32_t live_plane_count, khaoz_worldstore_token* region,
+                                                     uint32_t* used_staged, khaoz_tiles_refusal* refusal) {
+    return open_region_file({directory, key, expected_hash}, region, used_staged, refusal,
+                            [&](region_coord coord, verified_region_file&& verified, khaoz_worldstore_token& token,
+                                khaoz_tiles_refusal& rejected) -> khaoz_status {
+                                const auto text = file_byte_text(verified.bytes);
+                                refusal_detail failure;
+                                if (text.size() > file_limits::mib) {
+                                    if (const auto budget = check_json_budget(
+                                            {manifest_input_tag::original, text, verified.source}, failure);
+                                        budget != KHAOZ_OK) {
+                                        failure.rx = coord.rx;
+                                        failure.rz = coord.rz;
+                                        return input_result(budget, failure, rejected);
+                                    }
+                                }
+                                const khaoz::fp::FpScope fp;
+                                region_block body;
+                                if (const auto status = decode_region_body(fp, {text, verified.source, coord, true},
+                                                                           live_plane_count, body, failure);
+                                    status != KHAOZ_OK)
+                                    return input_result(status, failure, rejected);
+                                return owners.insert(std::make_shared<const file_token>(std::move(body)), token);
+                            });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_token region, khaoz_tiles_shared_plane* planes,
+                                                 uint32_t plane_capacity, khaoz_tiles_shared_region* shared,
+                                                 khaoz_tiles_refusal* refusal) {
+    const std::array outputs{output_range(planes, plane_capacity)};
+    if (!clear_product_records({}, outputs, shared, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<const file_token> owner;
+        if (const auto status = owners.acquire(region, owner); status != KHAOZ_OK)
+            return status;
+        const auto* body = std::get_if<region_block>(owner.get());
+        if (!body)
+            return KHAOZ_ERROR_WRONG_KIND;
+        return share_file_region(*body, {planes, plane_capacity}, *shared);
+    });
 }

@@ -1,8 +1,12 @@
 #include "khaoz/khaoz_tiles.h"
+#include "tiles_file_fixture.hpp"
+#include "worlddata/json/json_reader.hpp"
+#include "worlddata/tiles/file_limits.hpp"
 #include "worlddata/tiles/manifest_text.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <string>
 #include <string_view>
@@ -10,6 +14,7 @@
 
 namespace {
 thread_local bool reject_catalog_allocations = false;
+thread_local std::size_t largest_allocation = std::numeric_limits<std::size_t>::max();
 
 struct fail_catalog_allocations {
     fail_catalog_allocations() { reject_catalog_allocations = true; }
@@ -18,7 +23,7 @@ struct fail_catalog_allocations {
 } // namespace
 
 void* operator new(std::size_t size) {
-    if (reject_catalog_allocations)
+    if (reject_catalog_allocations || size > largest_allocation)
         throw std::bad_alloc{};
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): This executable isolates allocation failure during append.
     if (auto* memory = std::malloc(size ? size : 1))
@@ -122,5 +127,37 @@ TEST_CASE("AFailedCopyOfATextLeavesBothTexts" * doctest::test_suite("tiles_catal
         target = from;
         CHECK(target == from);
     }
+}
+
+TEST_CASE("The JSON tree allocator reports exhaustion distinctly from syntax" *
+          doctest::test_suite("tiles_catalog_failure")) {
+    using khaoz::worlddata::json::reader;
+    constexpr auto visit = [](const khaoz::fp::FpScope&, khaoz::worlddata::json::node) {};
+    const auto parse = [&] { return reader::read("{}", visit); };
+    CHECK(runs_out_of_memory(parse));
+    CHECK(parse());
+}
+
+TEST_CASE("An oversized manifest is refused without allocating its payload" *
+          doctest::test_suite("tiles_catalog_failure")) {
+    using khaoz::test::file_fixture;
+    using khaoz::test::file_token_owner;
+    using khaoz::worlddata::tiles::file_limits;
+    file_fixture fixture;
+    file_token_owner capture;
+    fixture.write_manifest("{}");
+    std::filesystem::resize_file(fixture.folder.path / "world.json", file_limits::manifest_bytes + 1);
+    struct allocation_limit {
+        allocation_limit() { largest_allocation = file_limits::mib; }
+        ~allocation_limit() { largest_allocation = std::numeric_limits<std::size_t>::max(); }
+    };
+    const auto capture_with_bound = [&] {
+        const allocation_limit bounded;
+        return khaoz_tiles_capture_world(&fixture.path, &capture.token, &fixture.refusal);
+    };
+    REQUIRE(capture_with_bound() == KHAOZ_OK);
+    CHECK(capture.token == 0);
+    REQUIRE(fixture.refusal.present == 1);
+    CHECK(fixture.refusal.reason == static_cast<uint32_t>(KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED));
 }
 } // namespace

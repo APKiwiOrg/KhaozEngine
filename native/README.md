@@ -2741,6 +2741,14 @@ up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON value
 before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
 and the observed value.
 
+`khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
+decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The
+decoded file uses the same JSON value limit as a manifest. Each read tries the normal region filename,
+then the lowercase digest-qualified `.new` name, then the normal name again. If none match,
+the refusal describes the first normal attempt. Non-hex digests cannot generate a staged name.
+`khaoz_tiles_share_region` gives the caller independent shares of the decoded layers and row blocks.
+The shares stay valid after the region token is released.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

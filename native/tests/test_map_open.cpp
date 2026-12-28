@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -229,6 +230,57 @@ TEST_CASE("a tile is read once, stays as long as somebody holds it and is refuse
     const auto& error = std::get_if<map_tile_failure>(&gone)->first;
     CHECK(error.reason == refusal_reason::pinned_content_unavailable);
     CHECK(error.has(refusal_field::tile_x));
+}
+
+TEST_CASE("a file that is exchanged after the map was opened is damaged and never new content") {
+    scratch_folder folder;
+    fs::copy(public_map("cave") / "tiled", folder.path, fs::copy_options::recursive);
+    const auto map = opened(open_map::from_folder(text_of(folder.path)));
+    const auto opened_files = generation_files::open(map->lease());
+    REQUIRE(std::holds_alternative<generation_files>(opened_files));
+    const auto& files = *std::get_if<generation_files>(&opened_files);
+
+    SUBCASE("a tile") {
+        const auto path = map_tile_path(text_of(folder.path), {0, 0}, map->lease().picture().root->tiles()[0].hash);
+        REQUIRE(std::holds_alternative<fs::path>(path));
+        const auto& file = *std::get_if<fs::path>(&path);
+        const auto written = bytes_of(file);
+        write_bytes(file, with(written, "4.5", "5.5"));
+        const auto exchanged = files.tile({0, 0});
+        REQUIRE(std::holds_alternative<map_tile_failure>(exchanged));
+        CHECK(std::get_if<map_tile_failure>(&exchanged)->first.reason == refusal_reason::digest_mismatch);
+        write_bytes(file, written);
+        CHECK(std::holds_alternative<tile_cell::content>(files.tile({0, 0})));
+    }
+    SUBCASE("a patch") {
+        page_account account;
+        const auto directory = files.directory(0, account);
+        REQUIRE(std::holds_alternative<directory_cell::content>(directory));
+        const auto& pages = **std::get_if<directory_cell::content>(&directory);
+        const auto index = files.page(files.index().directory()[0].surface_id, pages, 0, account);
+        REQUIRE(std::holds_alternative<index_cell::content>(index));
+        const auto& entries = **std::get_if<index_cell::content>(&index);
+        const auto& entry = entries.entries.rows()[0];
+        std::vector<fs::path> payloads;
+        for (const auto& found : fs::recursive_directory_iterator(folder.path / "tiles/surfaces/p"))
+            if (found.is_regular_file())
+                payloads.push_back(found.path());
+        const auto own =
+            std::ranges::find(payloads, entry.payload_sha256, [](const auto& p) { return p.stem().string(); });
+        REQUIRE(own != payloads.end());
+        const auto other = std::ranges::find_if(payloads, [&](const auto& p) { return p != *own; });
+        REQUIRE(other != payloads.end());
+        const auto written = bytes_of(*own);
+        write_bytes(*own, bytes_of(*other));
+        const auto exchanged = files.patch(entry, entries.patches[0]);
+        REQUIRE(std::holds_alternative<surface_storage_failure>(exchanged));
+        const auto& failure = *std::get_if<surface_storage_failure>(&exchanged);
+        CHECK(failure.status == surface_patch_status::corrupt);
+        REQUIRE(failure.detail.has_value());
+        CHECK(failure.detail->reason == refusal_reason::digest_mismatch);
+        write_bytes(*own, written);
+        CHECK(std::holds_alternative<patch_content_cell::content>(files.patch(entry, entries.patches[0])));
+    }
 }
 
 TEST_CASE("a refused reload keeps the generation, and the next one works") {

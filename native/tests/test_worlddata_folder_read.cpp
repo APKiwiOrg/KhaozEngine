@@ -174,7 +174,24 @@ TEST_CASE("a walk through more than sixty-four folders is refused" * doctest::te
     const auto folder = open(fixture.path);
     check_payload(folder.read(std::array{name_of(u"at-the-limit")}, {2}), "ok");
     check_reason(folder.read(std::array{name_of(u"beyond")}, {2}), io_reason::unsafe_path);
+
+    std::filesystem::create_directory(fixture.path / deep / "d" / "below");
+    put_file(fixture.path / deep / "d" / "below" / "payload", "ok");
+    const auto from_deep_start = resolve_content_path(fixture.path, fixture.path / deep / "d", u"below/payload");
+    CHECK(std::holds_alternative<std::filesystem::path>(from_deep_start));
 }
+
+#ifdef _WIN32
+TEST_CASE("the root of a volume opens under both of its long names" * doctest::test_suite("folder_read")) {
+    std::array<wchar_t, 50> name{};
+    const auto root = std::filesystem::temp_directory_path().root_path();
+    REQUIRE(GetVolumeNameForVolumeMountPointW(root.c_str(), name.data(), static_cast<DWORD>(name.size())) != 0);
+    const std::wstring volume(name.data());
+    const auto expected = open(root).identity();
+    CHECK(open(volume).identity() == expected);
+    CHECK(open(LR"(\??\)" + volume.substr(4)).identity() == expected);
+}
+#endif
 
 TEST_CASE("a dangling leaf link preserves the original requested parent diagnosis" *
           doctest::test_suite("folder_read")) {

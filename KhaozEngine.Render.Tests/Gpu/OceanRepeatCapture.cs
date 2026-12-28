@@ -17,7 +17,17 @@ internal sealed class OceanRepeatCapture(bool hasOcean) : OceanSnapshotDiagnosti
     readonly List<ulong> _digests = [];
     int _frame;
 
-    internal IReadOnlyList<OceanRepeatStage> Stages => [.. _inputs, .. _images];
+    internal byte[]? LeadingSea { private get; set; }
+
+    internal IReadOnlyList<OceanRepeatStage> Stages
+    {
+        get
+        {
+            if (LeadingSea is not { } sea) return [.. _inputs, .. _images];
+            int width = PerPlaneWaterLookGpuTests.W, height = PerPlaneWaterLookGpuTests.H;
+            return [new("sea-only-final", width, height, 4, OceanScalar.Byte, sea), .. _inputs, .. _images];
+        }
+    }
     internal IReadOnlyList<ulong> Digests => _digests;
     internal string Adapter { get; private set; } = "";
 

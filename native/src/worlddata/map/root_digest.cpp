@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "prefab_value_codec.hpp"
 #include "refusal_error.hpp"
 #include "root_table.hpp"
 
@@ -21,8 +22,9 @@ std::size_t member_at(std::span<const table_member> members, std::string_view na
 /// The writing of one digest. Every member stands in the order of C#'s writer, and the writer sorts.
 class root_members {
   public:
-    root_members(const digest_source& source, form_writer& out, value_reading& reading) noexcept
-        : source_(source), out_(out), reading_(reading), table_(members_of(type_named("MapDocument"))) {}
+    root_members(const digest_source& source, form_writer& out, value_reading& reading,
+                 const map_root* root = nullptr) noexcept
+        : source_(source), out_(out), reading_(reading), table_(members_of(type_named("MapDocument"))), root_(root) {}
 
     // A serializer call of C# writes its value, null or not. A missing member has the value of a new document.
     void value(std::string_view name) {
@@ -30,8 +32,10 @@ class root_members {
         add(name, [this, at] {
             if (const auto& found = source_.found[at])
                 write_value(table_[at].value, *found, out_, reading_);
-            else
+            else if (!table_[at].fallback.empty())
                 out_.copy(json_value::document(table_[at].fallback));
+            else
+                out_.null();
         });
     }
 
@@ -44,8 +48,11 @@ class root_members {
 
     void block(std::string_view name) {
         const auto found = source_.blocks.find(name);
-        if (found != source_.blocks.end())
-            add(name, [this, block = found->second.get()] { block->write(out_); });
+        const auto* typed = root_                           ? root_->converter_block(name)
+                            : found == source_.blocks.end() ? nullptr
+                                                            : found->second.get();
+        if (typed)
+            add(name, [this, typed] { typed->write(out_); });
     }
 
     void add(std::string_view name, std::function<void()> write) { members_.push_back({name, std::move(write)}); }
@@ -78,6 +85,7 @@ class root_members {
     form_writer& out_;
     value_reading& reading_;
     std::span<const table_member> table_;
+    const map_root* root_;
     std::vector<form_writer::member> members_;
 };
 
@@ -257,6 +265,71 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
 
 root_digest native_digest_of(const digest_source& source, value_reading& reading) {
     return or_refusal(hash_native_root, source, reading);
+}
+
+std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
+                               std::span<const patch_digest> patches, value_reading& reading) {
+    digest_source source;
+    const auto table = members_of(type_named("MapDocument"));
+    source.found.reserve(table.size());
+    for (const auto& member : table)
+        source.found.push_back(root.member(member.name));
+    source.sculpt_cell_size = root.sculpt_cell_size();
+    std::string buffer;
+    sha256_stream hash;
+    form_writer out(reading.document_fp, buffer, member_order::written, hash);
+    root_members members(source, out, reading, &root);
+    members.globals();
+    members.add("tiles", [&] {
+        out.array([&] {
+            for (const auto& tile : tiles)
+                out.array([&] {
+                    out.integer(tile.x);
+                    out.integer(tile.z);
+                    out.text(tile.hash);
+                });
+        });
+    });
+    members.block("supportRecipe");
+    members.add("surfaces", [&] {
+        out.array([&] {
+            const auto type = type_named("MapSurfaceRef");
+            if (const auto values = root_value(source, "surfaces"); values && values->kind() == json_kind::array)
+                values->for_each_element([&](std::size_t, const json_value& row) {
+                    const auto fields = table_members(type, row);
+                    std::vector<form_writer::member> values_to_write;
+                    write_members(type, fields, out, reading, values_to_write);
+                    const auto digest =
+                        std::ranges::find(values_to_write, "semanticSha256", &form_writer::member::name);
+                    if (digest == values_to_write.end())
+                        values_to_write.push_back({"semanticSha256", [&] { out.text(""); }});
+                    else
+                        digest->value = [&] { out.text(""); };
+                    out.object(std::move(values_to_write));
+                });
+        });
+    });
+    members.value("playableBounds");
+    members.value("nativeAssets");
+    members.add("numericIdHighWaterMark", [&] {
+        const auto value = root_value(source, "numericIdHighWaterMark");
+        value ? write_numeric_id(*value, out) : out.text("0");
+    });
+    members.value("resolverIdentity");
+    members.add("patches", [&] {
+        out.array([&] {
+            for (const auto& patch : patches)
+                out.array([&] {
+                    prefab_wire::converter<patch_key_view>::write(out, patch.key);
+                    out.text(hex_text(patch.sha256));
+                });
+        });
+    });
+    members.write();
+    if (!out.finite())
+        refuse_unreadable();
+    out.flush();
+    return hex_text(hash.digest());
 }
 
 } // namespace khaoz::worlddata::map

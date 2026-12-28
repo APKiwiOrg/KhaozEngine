@@ -38,4 +38,8 @@ struct digest_refusal_error final : std::exception {
 [[nodiscard]] root_digest manifest_digest_of(const digest_source& source, value_reading& reading);
 [[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
 
+/// The complete document fingerprint with foliage, stored surface digests and display metadata omitted.
+[[nodiscard]] std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
+                                             std::span<const patch_digest> patches, value_reading& reading);
+
 } // namespace khaoz::worlddata::map

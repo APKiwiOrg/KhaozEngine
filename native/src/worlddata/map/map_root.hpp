@@ -124,6 +124,7 @@ class map_root {
     [[nodiscard]] const resource_transforms_block* resource_transforms() const noexcept;
     [[nodiscard]] const building_intent_block* building_intent() const noexcept;
     [[nodiscard]] const prefab_set_block* prefabs() const noexcept;
+    [[nodiscard]] const root_block* converter_block(std::string_view name) const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.

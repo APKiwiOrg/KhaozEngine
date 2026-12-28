@@ -175,3 +175,4 @@ worlddata.MapEffectiveAnnotations
 worlddata.MapEffectiveProduct
 worlddata.MapEffectiveProductSeeds
 worlddata.MapEffectiveProductAllocations
+worlddata.MapExpansion

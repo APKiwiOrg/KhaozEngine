@@ -1,10 +1,12 @@
 #pragma once
 
+#include "ground_legacy.hpp"
 #include "plant_normals.hpp"
 #include "plant_paint.hpp"
 #include "plant_space.hpp"
 
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,9 +37,7 @@ class plant_ground {
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
     [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z,
                                              plant_worker& worker) const noexcept;
-    [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const {
-        return space_->indoor(space);
-    }
+    [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const { return space_.indoor(space); }
 
   private:
     friend class plant_clearance;
@@ -70,7 +70,7 @@ class plant_ground {
         std::vector<cell> rows;
         std::vector<patch> patches;
 
-        [[nodiscard]] located locate(float x, float z) const noexcept;
+        [[nodiscard]] located locate(float_xz world) const noexcept;
         /// The place in the index of a cell that stands, empty without one.
         [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;
         /// The world centre of a cell, empty where it has no exact value.
@@ -79,14 +79,14 @@ class plant_ground {
     };
     struct builder;
 
-    explicit plant_ground(const plant_chunk_view& chunk) noexcept : chunk_(&chunk) {}
-    [[nodiscard]] plant_surface_point decide(const fp::FpScope& scope, float x, float z, float density,
+    plant_ground(const plant_chunk_view& chunk, std::vector<grid> grids, plant_space space) noexcept
+        : chunk_(&chunk), grids_(std::move(grids)), space_(std::move(space)) {}
+    [[nodiscard]] plant_surface_point decide(const fp::FpScope& scope, float_xz world, float density,
                                              plant_worker& worker) const;
 
     const plant_chunk_view* chunk_;
     std::vector<grid> grids_;
-    /// Set in every prepared chunk.
-    std::optional<plant_space> space_;
+    plant_space space_;
 };
 
 } // namespace khaoz::worlddata::map

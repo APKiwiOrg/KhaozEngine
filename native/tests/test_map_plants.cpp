@@ -140,6 +140,13 @@ void batch(map_ground_tests::words& into, const map::plant_batch& of) {
     }
 }
 
+std::variant<map::plant_clearance, map::plant_status>
+prepare_clearing(const khaoz::fp::FpScope& scope, const std::variant<map::plant_ground, map::plant_status>& prepared) {
+    if (const auto* ground = std::get_if<map::plant_ground>(&prepared))
+        return map::plant_clearance::prepare(scope, *ground);
+    return std::get<map::plant_status>(prepared);
+}
+
 /// Every differing row can be found by comparing this file with the one of the managed driver.
 std::ofstream details(std::string_view name) {
     std::ofstream file;
@@ -301,15 +308,9 @@ TEST_SUITE("map_plants") {
                 const auto& view = made.ground.view;
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, view);
-                auto status = std::holds_alternative<map::plant_status>(prepared)
-                                  ? static_cast<int>(std::get<map::plant_status>(prepared))
-                                  : 0;
-                std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
-                if (status == 0) {
-                    cleared.emplace(map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared)));
-                    if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
-                        status = static_cast<int>(*refused);
-                }
+                const auto cleared = prepare_clearing(scope, prepared);
+                const auto* refusal = std::get_if<map::plant_status>(&cleared);
+                const auto status = refusal ? static_cast<int>(*refusal) : 0;
                 map_ground_tests::words words;
                 words.add(status);
                 long long asked = 0;
@@ -317,7 +318,7 @@ TEST_SUITE("map_plants") {
                     group.tally(100 + status);
                 } else {
                     const auto& ground = std::get<map::plant_ground>(prepared);
-                    const auto& clearing = std::get<map::plant_clearance>(*cleared);
+                    const auto& clearing = std::get<map::plant_clearance>(cleared);
                     map::plant_worker worker;
                     auto begun = map::plant_scan::of(scope, view);
                     REQUIRE(std::holds_alternative<map::plant_scan>(begun));
@@ -396,7 +397,8 @@ TEST_SUITE("map_plants") {
                     ++asked;
                     if (dump.is_open())
                         dump << name << '\t' << index << '\t' << of.x << '\t' << of.z << '\t'
-                             << static_cast<int>(of.reason) << '\t' << of.distribution.kind << '\n';
+                             << static_cast<int>(of.reason) << '\t' << static_cast<unsigned>(of.distribution.kind)
+                             << '\n';
                 });
                 batch(words, plants);
                 if (plants.status != map::plant_status::complete)
@@ -476,21 +478,15 @@ TEST_SUITE("map_plants") {
         for (const auto name : map_plant_tests::reviewed_scenes) {
             const map_plant_tests::reviewed_case made(name);
             const auto prepared = map::plant_ground::prepare(scope, made.view);
-            auto status = std::holds_alternative<map::plant_status>(prepared)
-                              ? static_cast<int>(std::get<map::plant_status>(prepared))
-                              : 0;
-            std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
-            if (status == 0) {
-                cleared.emplace(map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared)));
-                if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
-                    status = static_cast<int>(*refused);
-            }
+            const auto cleared = prepare_clearing(scope, prepared);
+            const auto* refusal = std::get_if<map::plant_status>(&cleared);
+            const auto status = refusal ? static_cast<int>(*refusal) : 0;
             map_ground_tests::words words;
             words.add(status);
             std::map<std::tuple<int, int, int>, int> tally;
             if (status == 0) {
                 const auto& ground = std::get<map::plant_ground>(prepared);
-                const auto& clearing = std::get<map::plant_clearance>(*cleared);
+                const auto& clearing = std::get<map::plant_clearance>(cleared);
                 map::plant_worker worker;
                 for (const auto& [x, z] : made.points) {
                     const auto answer = clearing.evaluate(scope, ground.sample(scope, x, z, worker), x, z, worker);

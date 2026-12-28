@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 
@@ -203,7 +204,11 @@ struct plant_clearance::builder {
         const auto& layer = *chunk.layer;
         if (chunk.masks_inspected > chunk.limits.mask_candidates)
             return plant_status::capacity_exceeded;
-        std::vector<std::size_t> near;
+        struct owned_mask {
+            const foliage::mask* mask;
+            const plant_owner* owner;
+        };
+        std::vector<owned_mask> near;
         for (std::size_t i = 0; i < layer.masks.size(); ++i) {
             const auto& owner = chunk.mask_owners[i];
             if (!owner)
@@ -216,14 +221,13 @@ struct plant_clearance::builder {
                 return plant_status::not_representable;
             if (found->min_x <= read.max_x && found->max_x >= read.min_x && found->min_z <= read.max_z &&
                 found->max_z >= read.min_z)
-                near.push_back(i);
+                near.push_back({&mask, &*owner});
         }
-        std::ranges::stable_sort(near, ordinal_less{}, [&](std::size_t i) { return layer.masks[i].id; });
-        for (const auto i : near) {
-            const auto& mask = layer.masks[i];
-            if (!enabled(layer, mask.kind))
+        std::ranges::stable_sort(near, ordinal_less{}, [](const owned_mask& entry) { return entry.mask->id; });
+        for (const auto& [mask, owner] : near) {
+            if (!enabled(layer, mask->kind))
                 continue;
-            if (const auto status = add(*chunk.mask_owners[i], mask.kind, mask.footprint, &mask.support);
+            if (const auto status = add(*owner, mask->kind, mask->footprint, &mask->support);
                 status != plant_status::complete)
                 return status;
         }
@@ -272,6 +276,8 @@ std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::F
     return made;
 } catch (const std::bad_alloc&) {
     return plant_status::capacity_exceeded;
+} catch (const std::length_error&) {
+    return plant_status::capacity_exceeded;
 }
 
 std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& scope, const entry& of,
@@ -291,7 +297,7 @@ std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& sco
     exact_xz at;
     if (exact_value::from_single(x, at.x) != exact_status::ok || exact_value::from_single(z, at.z) != exact_status::ok)
         return plant_status::not_representable;
-    const auto target = ground_->space_->target(scope, *of.target, at);
+    const auto target = ground_->space_.target(scope, *of.target, at);
     if (target.status != plant_status::complete)
         return target.status;
     return target.surface == point.owner;
@@ -307,7 +313,7 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
         const auto room = ground_->indoor(*point.space);
         if (const auto* status = std::get_if<plant_status>(&room))
             return *status;
-        if (std::get<bool>(room))
+        if (*std::get_if<bool>(&room))
             return plant_reason::indoor;
     }
     const auto grid = point.face
@@ -317,7 +323,7 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
                           : ground_->grids_.end();
     if (grid == ground_->grids_.end())
         return plant_reason::outside_domain;
-    const auto at = grid->locate(x, z);
+    const auto at = grid->locate({x, z});
     const auto centre = grid->centre(at.column, at.row);
     if (!centre)
         return plant_status::not_representable;
@@ -329,7 +335,7 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
         const auto applied = applies(scope, of, point, centre_x, centre_z);
         if (const auto* status = std::get_if<plant_status>(&applied))
             return *status;
-        if (!std::get<bool>(applied))
+        if (!*std::get_if<bool>(&applied))
             continue;
         exact_xz p;
         if (exact_value::from_single(centre_x, p.x) != exact_status::ok ||
@@ -366,7 +372,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
     if (grid == ground_->grids_.end())
         return 1.0F;
     auto& words = cardinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
-    const auto at = grid->locate(x, z);
+    const auto at = grid->locate({x, z});
     const float cell = grid->cell_size;
     const float fx = at.tx - static_cast<float>(at.column), fz = at.tz - static_cast<float>(at.row);
     const std::array<std::tuple<std::int64_t, std::int64_t, float>, 4> around{
@@ -393,7 +399,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
             tile found = plant_status::not_representable;
             if (centre) {
                 const auto [centre_x, centre_z] = *centre;
-                const auto neighbour = ground_->decide(scope, centre_x, centre_z, 1.0F, worker);
+                const auto neighbour = ground_->decide(scope, {centre_x, centre_z}, 1.0F, worker);
                 found = tile_reason(scope, neighbour, centre_x, centre_z);
             }
             if (const auto* status = std::get_if<plant_status>(&found)) {
@@ -402,7 +408,8 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
                     return *status;
                 outcome = refused_outcome + static_cast<std::uint32_t>(*status);
             } else
-                outcome = std::get<plant_reason>(found) == plant_reason::accepted ? clear_outcome : blocked_outcome;
+                outcome =
+                    *std::get_if<plant_reason>(&found) == plant_reason::accepted ? clear_outcome : blocked_outcome;
             if (word != nullptr)
                 word->fetch_or(outcome << shift, std::memory_order_relaxed);
         }
@@ -429,8 +436,9 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
     const auto reason = tile_reason(scope, point, x, z);
     if (const auto* status = std::get_if<plant_status>(&reason))
         return plant_refused(*status);
-    if (std::get<plant_reason>(reason) != plant_reason::accepted)
-        return reject(std::get<plant_reason>(reason));
+    const auto clearance_reason = *std::get_if<plant_reason>(&reason);
+    if (clearance_reason != plant_reason::accepted)
+        return reject(clearance_reason);
     for (const auto& of : entries_) {
         if (of.kind != clearance_kind::door || !in_bounds(x, z, of.min_x, of.min_z, of.max_x, of.max_z))
             continue;
@@ -438,17 +446,19 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
         if (const auto* status = std::get_if<plant_status>(&applied))
             return plant_refused(*status);
         const float dx = x - of.centre_x, dz = z - of.centre_z;
-        if (std::get<bool>(applied) && std::sqrt(dx * dx + dz * dz) < of.door_radius)
+        if (*std::get_if<bool>(&applied) && std::sqrt(dx * dx + dz * dz) < of.door_radius)
             return reject(plant_reason::door);
     }
     const auto factor = edge(scope, point, x, z, worker);
     if (const auto* status = std::get_if<plant_status>(&factor))
         return plant_refused(*status);
-    const float faded = std::get<float>(factor);
+    const float faded = *std::get_if<float>(&factor);
     result.reason = faded <= 0 ? plant_reason::edge_zero : plant_reason::accepted;
     result.density = std::clamp(point.density * faded, 0.0F, 1.0F);
     return result;
 } catch (const std::bad_alloc&) {
+    return plant_refused(plant_status::capacity_exceeded);
+} catch (const std::length_error&) {
     return plant_refused(plant_status::capacity_exceeded);
 }
 

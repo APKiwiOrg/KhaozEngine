@@ -26,7 +26,7 @@ class ground_case {
     ground_case(const ground_case&) = delete;
 
     map::map_effective_view effective{};
-    map::plant_chunk_view view{0, 0};
+    map::plant_chunk_view view{{.blockers = 0, .masks = 0}};
     /// The layer the view borrows, which the clearance scenes add to.
     [[nodiscard]] map::foliage::layer& layer() noexcept { return layer_; }
     /// Every resident density sample at its highest.

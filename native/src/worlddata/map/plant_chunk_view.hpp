@@ -79,10 +79,15 @@ struct plant_paint_region {
     std::span<const exact_xz> polygon;
 };
 
+struct plant_candidate_counts {
+    std::int64_t blockers;
+    std::int64_t masks;
+};
+
 /// Borrows what one chunk of plants needs beside the effective view. The layer passed its validation.
 struct plant_chunk_view {
-    plant_chunk_view(std::int64_t blocker_count, std::int64_t mask_count) noexcept
-        : blocker_candidates(blocker_count), masks_inspected(mask_count) {}
+    explicit plant_chunk_view(plant_candidate_counts counts) noexcept
+        : blocker_candidates(counts.blockers), masks_inspected(counts.masks) {}
 
     const map_effective_view* effective = nullptr;
     const foliage::layer* layer = nullptr;

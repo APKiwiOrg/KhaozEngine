@@ -15,15 +15,17 @@ class preparation {
         auto ground = plant_ground::prepare(scope, chunk);
         if (const auto* refused = std::get_if<plant_status>(&ground))
             return *refused;
-        ground_.emplace(std::move(std::get<plant_ground>(ground)));
+        ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
         auto clearance = plant_clearance::prepare(scope, *ground_);
         if (const auto* refused = std::get_if<plant_status>(&clearance))
             return *refused;
-        clearance_.emplace(std::move(std::get<plant_clearance>(clearance)));
+        clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));
         return plant_status::complete;
     }
 
     [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, float x, float z, plant_worker& worker) const {
+        if (!clearance_ || !ground_)
+            return plant_refused(plant_status::invalid);
         return clearance_->evaluate(scope, ground_->sample(scope, x, z, worker), x, z, worker);
     }
 

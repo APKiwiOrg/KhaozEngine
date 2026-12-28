@@ -119,8 +119,7 @@ bool unsigned_cross(wide_cross& cross, const exact_point& a, const exact_point& 
 
 bool half(exact_value value, exact_value& out) noexcept { return value.divide_by_positive(2, out) == exact_status::ok; }
 
-bool intersection_area(wide_cross& cross, const triangle& subject, const triangle& by, exact_value& out) noexcept {
-    polygon kept{{subject[0], subject[1], subject[2]}, 3};
+bool intersection_area(wide_cross& cross, polygon kept, const triangle& by, exact_value& out) noexcept {
     exact_value winding;
     if (!cross(by[0], by[1], by[2], winding))
         return false;
@@ -217,7 +216,8 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
                 const auto cell = static_cast<std::size_t>(z * regions.rectangle.width + x);
                 for (auto other = regions.first_face[cell]; other < regions.first_face[cell + 1]; ++other) {
                     exact_value area;
-                    if (!intersection_area(cross, face, corners_of(regions, regions.faces[other]), area))
+                    if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3},
+                                           corners_of(regions, regions.faces[other]), area))
                         return plant_status::not_representable;
                     if (area.sign() == 0)
                         continue;

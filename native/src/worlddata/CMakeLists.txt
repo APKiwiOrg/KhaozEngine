@@ -369,7 +369,6 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
-    "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")

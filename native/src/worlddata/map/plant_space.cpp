@@ -88,7 +88,7 @@ struct demand_list {
     }
 
     [[nodiscard]] static bool addressable(patch_key_view key) noexcept {
-        constexpr auto limit = std::int64_t{1} << 55;
+        constexpr auto limit = static_cast<std::int64_t>(std::uint64_t{1} << 55U);
         return std::abs(key.slot_x) < limit && std::abs(key.slot_z) < limit;
     }
 
@@ -172,7 +172,7 @@ struct plant_space::state {
     explicit state(const map_effective_view& effective) : view(effective) {}
 
     membership_cold_view view;
-    std::optional<membership_bound_context> context;
+    membership_bound_context context;
     std::string binding;
     std::string_view owner;
     struct room {
@@ -267,7 +267,7 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
     }
     if (demands.stopped)
         return *demands.stopped;
-    made->context.emplace(std::get<membership_bound_context>(std::move(prepared)));
+    made->context = std::move(*std::get_if<membership_bound_context>(&prepared));
     if (bound_space)
         made->owner = support_owner(input, *anchor);
     return plant_space(std::move(made));
@@ -290,7 +290,7 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
     request.space = state_->binding;
     request.step_up = state_->search_above;
     request.drop_down = state_->search_below;
-    const auto selected = select_support(input, request, false, world, &*state_->context);
+    const auto selected = select_support(input, request, false, world, &state_->context);
     const auto& result = selected.result;
     if (result.status == support_status::supported && result.face) {
         choice.patch = result.face->patch;
@@ -311,7 +311,7 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
         return choice;
     }
     // Inside the bound space's column there is no support, outside it there is no sample.
-    query_cold_membership(input, request.point, world, {}, &*state_->context, true, false, worker.scratch,
+    query_cold_membership(input, request.point, world, {}, &state_->context, true, false, worker.scratch,
                           worker.result);
     const auto found = worker.result.observation.status;
     if (found != membership_status::resolved && found != membership_status::outside) {
@@ -330,14 +330,14 @@ plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz po
     support_request request;
     request.point = cold_presentation(scope, input.source().scope, world);
     request.surface = state_->binding;
-    const auto selected = select_support(input, request, true, world, &*state_->context);
+    const auto selected = select_support(input, request, true, world, &state_->context);
     if (selected.result.status == support_status::supported)
         return {plant_status::complete, selected.result.space};
     if (selected.result.status != support_status::no_support)
         return {status_of(selected.result.status), {}};
     if (exact_value::from_single(height, world.y) != exact_status::ok)
         return {plant_status::not_representable, {}};
-    query_cold_membership(input, cold_presentation(scope, input.source().scope, world), world, {}, &*state_->context,
+    query_cold_membership(input, cold_presentation(scope, input.source().scope, world), world, {}, &state_->context,
                           false, false, worker.scratch, worker.result);
     const auto& seen = worker.result.observation;
     if (seen.status == membership_status::resolved)
@@ -363,7 +363,7 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
         request.step_up = of.search_above;
         request.drop_down = of.search_below;
     }
-    const auto selected = select_support(input, request, named, world, &*state_->context);
+    const auto selected = select_support(input, request, named, world, &state_->context);
     const auto& result = selected.result;
     if (result.status == support_status::supported && result.face)
         return {plant_status::complete, result.face->owner};

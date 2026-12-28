@@ -72,7 +72,8 @@ struct ground_case::maker {
     placing at{};
 
     /// The columns or rows of a patch in the slot beside, below or at the chunk's.
-    span_of_cells cells(std::int32_t beside, std::int32_t start) {
+    span_of_cells cells(std::pair<std::int32_t, std::int32_t> slot) {
+        const auto [beside, start] = slot;
         if (beside < 0) {
             const auto count = 1 + dice.below(12);
             return {64 - count, count};
@@ -88,8 +89,8 @@ struct ground_case::maker {
     std::unique_ptr<map::patch_storage> ground(map::patch_key_view key, span_of_cells x, span_of_cells z,
                                                std::array<std::int32_t, 3> slope, bool legacy, bool painted) {
         auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 8192);
-        const auto corners = static_cast<std::size_t>((x.count + 1) * (z.count + 1));
-        const auto count = static_cast<std::size_t>(x.count * z.count);
+        const auto corners = (static_cast<std::size_t>(x.count) + 1) * (static_cast<std::size_t>(z.count) + 1);
+        const auto count = static_cast<std::size_t>(x.count) * static_cast<std::size_t>(z.count);
         auto* heights = storage->allocate<std::int32_t>(corners);
         const auto noise = dice.chance(3) ? 1 : 1 + dice.below(40);
         std::size_t next = 0;
@@ -115,7 +116,7 @@ struct ground_case::maker {
             const bool indoor = dice.chance(6);
             const bool no_draw = legacy && dice.chance(6);
             const bool feathered = dice.chance(10);
-            cell.flags = static_cast<std::uint8_t>((indoor ? 2 : 0) | (no_draw ? 8 : 0) | (feathered ? 16 : 0));
+            cell.flags = static_cast<std::uint8_t>((indoor ? 2U : 0U) | (no_draw ? 8U : 0U) | (feathered ? 16U : 0U));
             if (uniform) {
                 cell.underlay = one;
                 cell.overlay = 0;
@@ -151,7 +152,7 @@ struct ground_case::maker {
                 if (dx == 0 && dz == 0 ? dice.chance(20) : wanted ? dice.chance(4) : !dice.chance(10))
                     continue;
                 const map::patch_key_view key{id, at.slot_x + dx, at.slot_z + dz};
-                const auto x = cells(dx, at.column), z = cells(dz, at.row);
+                const auto x = cells({dx, at.column}), z = cells({dz, at.row});
                 auto storage = ground(key, x, z, slope, legacy, false);
                 if ((dx != 0 || dz != 0) && dice.chance(8)) {
                     of.reads_.push_back({key, map::surface_patch_status::missing, nullptr, {}});
@@ -173,7 +174,7 @@ struct ground_case::maker {
         // A limits case also paints beside its own slot, so that a paint refusal can come before a budget.
         const auto dx = theme == ground_theme::limits ? -dice.below(2) : 0;
         const auto dz = theme == ground_theme::limits ? -dice.below(2) : 0;
-        auto x = cells(dx, at.column), z = cells(dz, at.row);
+        auto x = cells({dx, at.column}), z = cells({dz, at.row});
         auto slot_x = at.slot_x + dx, slot_z = at.slot_z + dz;
         if (finer) {
             const auto halve = [](std::int64_t& slot, span_of_cells& run) {
@@ -239,7 +240,13 @@ struct ground_case::maker {
                                of.polygons_.back()});
     }
 
-    void layer(float cell_size, std::int32_t across_side) {
+    struct distribution_shape {
+        float cell_size;
+        std::int32_t across_side;
+    };
+
+    void layer(distribution_shape shape) {
+        const auto [cell_size, across_side] = shape;
         at.across_side = across_side;
         auto& layer = of.layer_;
         const float side = 32.0F * cell_size;
@@ -292,7 +299,7 @@ struct ground_case::maker {
         of.layer_.origin_z =
             corner.z.to_single() + (flipped ? -1.5F : 0.5F) + static_cast<float>(dice.below(4)) * 0.0625F;
         // The chunk and its read reach have to fit the scope, which often ends at the small patch of the scene.
-        layer(0.03125F, 10 + dice.below(8));
+        layer({0.03125F, 10 + dice.below(8)});
         // The scope of these scenes ends close to their patches, so a fade mostly refuses the whole chunk.
         of.layer_.edge_fade = dice.chance(8) ? 1.5F : 0.0F;
         auto bound = (number + number / space_faults.size()) % space_bindings.size();
@@ -349,7 +356,7 @@ struct ground_case::maker {
         const float south = metres(at.slot_z * 64 + at.row);
         of.layer_.origin_x = west + static_cast<float>(dice.below(8)) * 0.125F;
         of.layer_.origin_z = (flipped ? -(south + side) : south) + static_cast<float>(dice.below(8)) * 0.125F;
-        layer(cell_size, 4 + dice.below(8));
+        layer({cell_size, 4 + dice.below(8)});
 
         of.patches_.reserve(32);
         of.polygons_.reserve(40);

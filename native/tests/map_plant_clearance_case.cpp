@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <numbers>
+#include <stdexcept>
 
 namespace map_plant_tests {
 namespace {
@@ -42,9 +43,11 @@ clearance_case::clearance_case(int theme, int index)
     auto& layer = ground.layer();
     auto& view = ground.view;
     const khaoz::fp::FpScope scope;
-    const auto chunk = map::plant_chunk_rectangle(scope, view);
-    REQUIRE(chunk.has_value());
-    const double side = chunk->max_x - chunk->min_x;
+    const auto rectangle = map::plant_chunk_rectangle(scope, view);
+    if (!rectangle)
+        throw std::logic_error("clearance fixture has an unrepresentable chunk");
+    const auto& chunk = *rectangle;
+    const double side = chunk.max_x - chunk.min_x;
 
     layer.exclude_indoors = !dice.chance(3);
     layer.exclude_solid_objects = !dice.chance(6);
@@ -76,8 +79,8 @@ clearance_case::clearance_case(int theme, int index)
             blocker.tags = one_tag;
         else if (dice.chance(4))
             blocker.tags = two_tags;
-        const double x = chunk->min_x + dice.below(64) / 64.0 * side;
-        const double z = chunk->min_z + dice.below(64) / 64.0 * side;
+        const double x = chunk.min_x + dice.below(64) / 64.0 * side;
+        const double z = chunk.min_z + dice.below(64) / 64.0 * side;
         const double yaw = dice.chance(2)   ? 0
                            : dice.chance(2) ? dice.below(4) * (std::numbers::pi / 2)
                                             : dice.below(628) / 100.0;
@@ -92,8 +95,8 @@ clearance_case::clearance_case(int theme, int index)
     // Owners of masks alone, so that two masks can refuse their seats in different ways.
     std::array<map::plant_owner, 2> guests{};
     for (auto& guest : guests) {
-        const double x = chunk->min_x + dice.below(64) / 64.0 * side;
-        const double z = chunk->min_z + dice.below(64) / 64.0 * side;
+        const double x = chunk.min_x + dice.below(64) / 64.0 * side;
+        const double z = chunk.min_z + dice.below(64) / 64.0 * side;
         guest.pose = {x, 0, z, 0, 1};
         if (dice.chance(2))
             guest.refused = dice.chance(2) ? map::plant_status::missing_support : map::plant_status::unavailable;
@@ -141,7 +144,7 @@ clearance_case::clearance_case(int theme, int index)
                                    map::foliage::clearance_kind::solid,
                                    {-8.0F, -8.0F, 8.0F, 8.0F}});
             auto guest = guests[i];
-            guest.pose = {chunk->min_x, 0, chunk->min_z, 0, 1};
+            guest.pose = {chunk.min_x, 0, chunk.min_z, 0, 1};
             guest.refused = i == 0 ? map::plant_status::missing_support : map::plant_status::unavailable;
             mask_owners_.push_back(guest);
         }

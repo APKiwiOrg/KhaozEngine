@@ -36,7 +36,7 @@ class reviewed_case {
     reviewed_case(const reviewed_case&) = delete;
 
     khaoz::worlddata::map::map_effective_view effective{};
-    khaoz::worlddata::map::plant_chunk_view view{1, 0};
+    khaoz::worlddata::map::plant_chunk_view view{{.blockers = 1, .masks = 0}};
     std::vector<std::pair<float, float>> points;
 
   private:

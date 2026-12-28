@@ -66,10 +66,14 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             MapPresencePolicy.Native, null, null, new string('a', 64)));
         surfaces.Refs.Add(new(bridge.SurfaceId, frame, MapSurfaceRole.Ceiling,
             MapPresencePolicy.Native, null, null, new string('b', 64)));
+        // One cell of the bridge covers four slots of this ceiling, which has no patch.
+        const string fine = "incident-fine";
+        surfaces.Refs.Add(new(fine, frame with { CellUnitMetres = new(1, 128) }, MapSurfaceRole.Ceiling,
+            MapPresencePolicy.Native, null, null, new string('c', 64)));
         surfaces.Patches.Add(floor, Patch(floor));
         var incident = Patch(bridge);
         incident.Records.Add(new MapSpaceFootprint("incident-footprint", parent, bridge, [0],
-            new(MapBoundKind.SupportFloor, floor.SurfaceId, null), new(MapBoundKind.OpenTop, null, null)));
+            new(MapBoundKind.SupportFloor, floor.SurfaceId, null), new(MapBoundKind.Ceiling, fine, null)));
         surfaces.Patches.Add(bridge, incident);
         scenes.Add("incidence", new(source.Map, source.Document,
             new MapEffectiveContext(surfaces, source.Context.Transforms, new string('d', 64), source.Context.Storeys)));

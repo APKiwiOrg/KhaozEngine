@@ -86,6 +86,8 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         }
         yield return new("collapsed", false, false, [-4, -4, 4, 4], [256, 32, 128, 8]);
         yield return new("incidence", true, true, [64, 0, 65, 1], [256, 32, 128, 8]);
+        for (int patches = 1; patches <= 10; patches++)
+            yield return new("incidence", true, true, [64, 0, 65, 1], [patches, 32, 128, 8]);
         foreach (string damage in new[] { "md0", "bi0~18", "mp0" })
             yield return new("turned-2", true, true, [0, -4, 12, 8], [256, 32, 128, 8], damage);
     }

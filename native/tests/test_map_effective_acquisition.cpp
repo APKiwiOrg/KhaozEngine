@@ -318,7 +318,7 @@ void compare(std::string_view fixture, std::size_t expected) {
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
-    compare("effective-windows.tsv", 49);
+    compare("effective-windows.tsv", 59);
 }
 
 TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {

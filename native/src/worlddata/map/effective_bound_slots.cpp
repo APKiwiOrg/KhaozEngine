@@ -38,7 +38,7 @@ class effective_slots {
     effective_slots(const fp::FpScope& fp, const space_scope& scope, const acquisition_facts& facts,
                     const acquisition_keys& reserved, const bound_surface_lookup& surface)
         : fp_(fp), source_(surface), facts_(facts), limit_(scope.limits.candidate_patches),
-          metadata_(scope.limits.page_reads), inventory_(reserved, limit_) {
+          metadata_(scope.limits.page_reads), inventory_(reserved, limit_, slot_excess::first_slot) {
         require(scope_rectangle(scope, window_));
     }
 

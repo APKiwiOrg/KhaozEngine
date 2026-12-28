@@ -135,8 +135,8 @@ void append_uncovered(const bound_slot_index& index, const space_empty_range& ra
 
 class bound_slot_state {
   public:
-    explicit bound_slot_state(const acquisition_keys& reserved, std::int32_t allowance)
-        : limit_(static_cast<std::uint64_t>(allowance)), used_(reserved.size()) {
+    bound_slot_state(const acquisition_keys& reserved, std::int32_t allowance, slot_excess excess)
+        : limit_(static_cast<std::uint64_t>(allowance)), used_(reserved.size()), excess_(excess) {
         for (const auto key : reserved)
             indexes_[key.surface_id].add(point(key));
     }
@@ -149,7 +149,9 @@ class bound_slot_state {
         if (requested > limit_) {
             refusal error(reason::work_capacity_exceeded);
             error.budget("MaxCandidatePatches").limit(static_cast<std::int64_t>(limit_));
-            if (requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            if (excess_ == slot_excess::first_slot)
+                error.actual_count(static_cast<std::int64_t>(limit_) + 1);
+            else if (requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
                 error.actual_count(static_cast<std::int64_t>(requested));
             else
                 error.actual_text(std::string_view(std::to_string(requested)));
@@ -170,17 +172,19 @@ class bound_slot_state {
     slot_indexes indexes_;
     std::uint64_t limit_;
     std::uint64_t used_;
+    slot_excess excess_;
 };
 
 } // namespace
 
 struct bound_slot_inventory::state {
-    state(const acquisition_keys& reserved, std::int32_t limit) : inventory(reserved, limit) {}
+    state(const acquisition_keys& reserved, std::int32_t limit, slot_excess excess)
+        : inventory(reserved, limit, excess) {}
     bound_slot_state inventory;
 };
 
-bound_slot_inventory::bound_slot_inventory(const acquisition_keys& reserved, std::int32_t limit)
-    : state_(std::make_unique<state>(reserved, limit)) {}
+bound_slot_inventory::bound_slot_inventory(const acquisition_keys& reserved, std::int32_t limit, slot_excess excess)
+    : state_(std::make_unique<state>(reserved, limit, excess)) {}
 bound_slot_inventory::~bound_slot_inventory() = default;
 
 void bound_slot_inventory::add(const space_empty_range& range) { state_->inventory.add(range); }

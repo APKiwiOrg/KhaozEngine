@@ -350,6 +350,18 @@ void require_completed(VkDevice device, const void* resource) {
     report_validation_error(owner->instance, {43, "KE-fixture-early-release", text.data()});
 }
 
+bool report_held_fence(const device_state& owner, std::span<const VkFence> fences, const char* message) {
+    if (owner.lost || owner.invalidated)
+        return false;
+    const auto uses_fence = [fences](const auto& work) {
+        return work.fence() != VK_NULL_HANDLE && std::ranges::find(fences, work.fence()) != fences.end();
+    };
+    if (std::ranges::none_of(owner.held, uses_fence))
+        return false;
+    report_validation_error(owner.instance, {44, "KE-fixture-held-fence", message});
+    return true;
+}
+
 VkResult release(device_state& owner, uint64_t cutoff) {
     if (owner.lost || owner.invalidated)
         return lose_device(owner.device);
@@ -407,6 +419,9 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     const auto owner = lookup_queue(queue);
     if (owner == live_devices.end())
         return VK_ERROR_INITIALIZATION_FAILED;
+    if (fence != VK_NULL_HANDLE &&
+        report_held_fence(*owner, {&fence, 1}, "The library resubmitted a fence used by a held submission."))
+        return VK_ERROR_VALIDATION_FAILED_EXT;
     if (std::exchange(report_during_submit, false))
         report_validation_error(owner->instance);
     if (count != 1 || !khaoz::gpu::test::held_submission::supports(*submits))
@@ -554,6 +569,28 @@ VKAPI_ATTR VkResult VKAPI_CALL wait_fences(VkDevice device, uint32_t count, cons
             return result;
     }
     return find<PFN_vkWaitForFences>(device, "vkWaitForFences")(device, count, fences, all, timeout);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL reset_fences(VkDevice device, uint32_t count, const VkFence* fences) {
+    {
+        const std::lock_guard lock(control);
+        const auto owner = lookup_device(device);
+        if (owner != live_devices.end() &&
+            report_held_fence(*owner, {fences, count}, "The library reset a fence used by a held submission."))
+            return VK_ERROR_VALIDATION_FAILED_EXT;
+    }
+    return find<PFN_vkResetFences>(device, "vkResetFences")(device, count, fences);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_fence(VkDevice device, VkFence fence, const VkAllocationCallbacks* allocator) {
+    {
+        const std::lock_guard lock(control);
+        const auto owner = lookup_device(device);
+        if (owner != live_devices.end() &&
+            report_held_fence(*owner, {&fence, 1}, "The library destroyed a fence used by a held submission."))
+            owner->invalidated = true;
+    }
+    find<PFN_vkDestroyFence>(device, "vkDestroyFence")(device, fence, allocator);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL idle_queue(VkQueue queue) {
@@ -1740,6 +1777,10 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkWaitForFences")
         return entry_point<PFN_vkVoidFunction>(wait_fences);
+    if (symbol == "vkResetFences")
+        return entry_point<PFN_vkVoidFunction>(reset_fences);
+    if (symbol == "vkDestroyFence")
+        return entry_point<PFN_vkVoidFunction>(destroy_fence);
     if (symbol == "vkGetSemaphoreCounterValue")
         return entry_point<PFN_vkVoidFunction>(counter);
     if (symbol == "vkDestroySampler")

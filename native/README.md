@@ -1239,6 +1239,7 @@ keep the failure messages. The wait fixture holds submissions on the CPU until a
 an idle call or an explicit test release. A poll sees held work as incomplete regardless of driver
 speed. The fixture raises `KE-fixture-early-release` if the library releases a buffer, image, command
 pool, command buffer or descriptor set before observing completion of its last submission.
+It raises `KE-fixture-held-fence` if the library resets a fence, destroys it or submits more work with it while its submission is held.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 on the C++ backend with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate`.

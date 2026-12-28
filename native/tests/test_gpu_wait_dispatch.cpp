@@ -172,13 +172,13 @@ class queue_device {
 
     ~queue_device() {
         if (submitted_)
-            proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get());
+            idle();
         if (pool_ != VK_NULL_HANDLE)
             proc<PFN_vkDestroyCommandPool>("vkDestroyCommandPool")(device_.get(), pool_, nullptr);
         if (completion_ != VK_NULL_HANDLE)
             proc<PFN_vkDestroySemaphore>("vkDestroySemaphore")(device_.get(), completion_, nullptr);
         if (fence_ != VK_NULL_HANDLE)
-            proc<PFN_vkDestroyFence>("vkDestroyFence")(device_.get(), fence_, nullptr);
+            destroy_fence();
     }
 
     queue_device(const queue_device&) = delete;
@@ -217,12 +217,34 @@ class queue_device {
         wait.pSemaphores = &completion_;
         wait.pValues = &expected;
         REQUIRE(proc<PFN_vkWaitSemaphores>("vkWaitSemaphores")(device_.get(), &wait, forever) == VK_SUCCESS);
-        REQUIRE(proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get()) == VK_SUCCESS);
+        REQUIRE(idle() == VK_SUCCESS);
         submitted_ = false;
     }
 
     VkResult wait_fence(uint64_t timeout) const {
         return proc<PFN_vkWaitForFences>("vkWaitForFences")(device_.get(), 1, &fence_, VK_TRUE, timeout);
+    }
+
+    VkResult reset_fence() const { return proc<PFN_vkResetFences>("vkResetFences")(device_.get(), 1, &fence_); }
+
+    void destroy_fence() {
+        proc<PFN_vkDestroyFence>("vkDestroyFence")(device_.get(), fence_, nullptr);
+        fence_ = VK_NULL_HANDLE;
+    }
+
+    VkResult submit_empty() const {
+        VkSubmitInfo2 work{};
+        work.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        return proc<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue_, 1, &work, fence_);
+    }
+
+    VkResult idle() const { return proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get()); }
+
+    void lose(const wait_control& fixture) const {
+        uint64_t value{};
+        fixture.invoke(gpu_fixture_command::lose_next_counter_read);
+        REQUIRE(proc<PFN_vkGetSemaphoreCounterValue>("vkGetSemaphoreCounterValue")(device_.get(), completion_,
+                                                                                   &value) == VK_ERROR_DEVICE_LOST);
     }
 
     void complete_by_queue() {
@@ -314,6 +336,47 @@ TEST_SUITE("GpuWait") {
             REQUIRE(end(commands) == VK_SUCCESS);
         }
         CHECK(survivor.errors.load() == 0);
+    }
+
+    TEST_CASE("FenceRemainsInUseWhileItsSubmissionIsHeld") {
+        const wait_control fixture;
+        const validated_instance instance(fixture.instance_resolver());
+        {
+            queue_device device(instance);
+            device.submit();
+            REQUIRE(device.wait_fence(0) == VK_TIMEOUT);
+            REQUIRE(instance.errors.load() == 0);
+
+            SUBCASE("reset a held fence") {
+                CHECK(device.reset_fence() == VK_ERROR_VALIDATION_FAILED_EXT);
+                CHECK(instance.errors.load() == 1);
+                device.complete();
+            }
+            SUBCASE("destroy a held fence") {
+                device.destroy_fence();
+                // The unfixed loader would dispatch with the destroyed fence.
+                if (instance.errors.load() == 0)
+                    device.lose(fixture);
+                CHECK(instance.errors.load() == 1);
+                CHECK(device.idle() == VK_ERROR_DEVICE_LOST);
+            }
+            SUBCASE("submit twice with a held fence") {
+                const auto result = device.submit_empty();
+                if (result == VK_SUCCESS)
+                    device.lose(fixture);
+                CHECK(result == VK_ERROR_VALIDATION_FAILED_EXT);
+                CHECK(instance.errors.load() == 1);
+            }
+            SUBCASE("reset, reuse and destroy after completion") {
+                device.complete();
+                REQUIRE(device.reset_fence() == VK_SUCCESS);
+                CHECK(device.wait_fence(0) == VK_TIMEOUT);
+                REQUIRE(device.submit_empty() == VK_SUCCESS);
+                REQUIRE(device.wait_fence(forever) == VK_SUCCESS);
+                device.destroy_fence();
+                CHECK(instance.errors.load() == 0);
+            }
+        }
     }
 }
 

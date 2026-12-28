@@ -24,6 +24,7 @@ public sealed partial class AppWindowReplayTests
     [InlineData("answer-moved-beside")]
     [InlineData("answer-moved-beside-untold")]
     [InlineData("answer-cut-at-once")]
+    [InlineData("answer-zoomed-by-its-frame")]
     [InlineData("answer-fitted")]
     public Task Native_window_system_gets_time_to_answer(string scenario) => Run(scenario);
 }
@@ -37,6 +38,7 @@ public sealed partial class AppWindowDisposalTests
             case "answer-moved-beside": ReplayMoveBesideItsPlace(tellsFrame: true); break;
             case "answer-moved-beside-untold": ReplayMoveBesideItsPlace(tellsFrame: false); break;
             case "answer-cut-at-once": ReplayCutSize(); break;
+            case "answer-zoomed-by-its-frame": ReplayZoomedByItsFrame(); break;
             case "answer-fitted": ReplayFittedSize(); break;
             default: ReplayFrameOnTheWayBack(scenario); break;
         }
@@ -169,6 +171,28 @@ public sealed partial class AppWindowDisposalTests
         RestoreCompositorBounds(id, 10, 40, 980, room - 20);
         window.ServiceWindow();
         AssertReports(WindowMode.Windowed, (10, 40, 980, room - 20), window);
+    }
+
+    // AppKit calls a window zoomed when it gets its frame back at the size of its display, and SDL then drops the bounds.
+    static void ReplayZoomedByItsFrame()
+    {
+        using var window = CreateWindow("zoomed replay", kind: GpuWindowKind.Cocoa);
+        Open(window, "zoomed replay", WindowManagerReply.Answers);
+        ZoomWhenFramed();
+        window.Resize(400, 300);
+        window.MoveTo(60, 40);
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        AssertCovers(window.Monitors[0], window);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds((60, 40, 400, 300), window);
+        Assert.Equal(HostWindowState.Normal, window.HostState.State);
+        // Bounds asked for during borderless are the ones it returns to.
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.Resize(500, 350);
+        window.MoveTo(90, 70);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds((90, 70, 500, 350), window);
+        AssertReports(WindowMode.Windowed, (90, 70, 500, 350), window);
     }
 
     // The size of a fitted window is asked for while it is being created, and X11 answers that later too.

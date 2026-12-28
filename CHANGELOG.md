@@ -568,6 +568,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
   SDL's wait and lands later. Before, it covered the monitor the window was on.
   [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
+- On macOS with the SDL host, a window returns from borderless fullscreen to its size and place. Before, it stayed
+  maximized over the work area. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2396)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

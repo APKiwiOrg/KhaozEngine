@@ -692,6 +692,10 @@ happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
 can move a window, so a new position or monitor leaves a maximized window alone.
 
+On macOS the size and position go to the window before its frame comes back from borderless, and once more after it.
+AppKit counts a window as zoomed when it gets its frame while it fills the display, and SDL drops the bounds of a zoomed
+window.
+
 Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
 reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized
 window as it is, so a refused entry leaves it maximized, unless a snapshot had to move the window first, which restores

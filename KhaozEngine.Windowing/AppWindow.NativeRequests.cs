@@ -85,22 +85,24 @@ public sealed partial class AppWindow
     /// <summary>Asks the window for the bounds it is owed.</summary>
     void SendNativeBounds()
     {
-        if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
-        var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
-        try
-        {
-            if (size is { } s && _windowMode == WindowMode.Windowed) SetNativeWindowSize(s.X, s.Y);
-            if (position is { } p && _windowMode == WindowMode.Windowed) SetNativeWindowPosition(p.X, p.Y);
-            // Windows rescales a window that moves to a display of another scale.
-            if (position.HasValue && size is { } kept && kept != NativeSize && _windowMode == WindowMode.Windowed)
-                SetNativeWindowSize(kept.X, kept.Y);
-        }
+        try { AskNativeBounds(); }
         finally
         {
             // Interrupted by fullscreen, the bounds stay owed for its exit.
             if (_windowMode == WindowMode.Windowed) _bounds.Told(WindowClock());
             FollowNativeWindow();
         }
+    }
+
+    void AskNativeBounds()
+    {
+        if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
+        var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
+        if (size is { } s && _windowMode == WindowMode.Windowed) SetNativeWindowSize(s.X, s.Y);
+        if (position is { } p && _windowMode == WindowMode.Windowed) SetNativeWindowPosition(p.X, p.Y);
+        // Windows rescales a window that moves to a display of another scale.
+        if (position.HasValue && size is { } kept && kept != NativeSize && _windowMode == WindowMode.Windowed)
+            SetNativeWindowSize(kept.X, kept.Y);
     }
 
     // CurrentDisplay gives a maximized or minimized window's own bounds, which are not the windowed ones.
@@ -207,6 +209,10 @@ public sealed partial class AppWindow
         ApplyNativePlan(() =>
         {
             ulong interval = _nativeFullscreenInterval;
+            // AppKit counts a window as zoomed when it gets its frame back while it fills the display, and SDL drops the
+            // bounds of a zoomed window.
+            if (windowed && WindowHandleKind == GpuWindowKind.Cocoa) AskNativeBounds();
+            if (interval != _nativeFullscreenInterval) return;
             SetNativeWindowBorder(windowed);
             if (interval != _nativeFullscreenInterval) return;
             if (windowed) SendNativeBounds();

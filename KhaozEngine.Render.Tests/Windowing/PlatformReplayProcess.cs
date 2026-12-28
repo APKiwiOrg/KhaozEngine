@@ -358,6 +358,9 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_cut_height", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void CutHeight(int height);
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_zoom_when_framed", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void ZoomWhenFramed();
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_next", CallingConvention = CallingConvention.Cdecl)]
     static extern int AnswerNextRequest(uint window);
 

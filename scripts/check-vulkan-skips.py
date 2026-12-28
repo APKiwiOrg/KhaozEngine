@@ -21,7 +21,7 @@ NOT_SELECTED = {("Category", "Diagnostic"), ("Category", "LiveSocket"), ("Native
 
 # Any other data attribute can skip its own row.
 DATA = {"InlineData", "MemberData", "ClassData", "JournalTestData", "TemporalHistoryModeData", "TilePlaneData", "TileRenderTestData"}
-# These skip under one provider or one compiler, for a reason that stands in the file of the attribute.
+# These skip under one provider or one compiler, for the reason their constant Reason holds.
 # Any other attribute needs a row without a condition.
 PROVIDER_SKIPS = {"UploadBlocksData": "control"}
 COMPILER_SKIPS = {"LavapipeEntryRuleData"}
@@ -30,8 +30,10 @@ PROJECT = re.compile(r'<Project Path="(?:[^"]*/)?([^"/]+)/[^"/]+\.csproj"')
 # A file without any of these has only tests that run.
 NAMES = re.compile(r"\b(\w*(?:Fact|Theory|Data))(?:Attribute)?\b|\b(Trait)\b|\b(Skip)\b(?!\s*\()")
 # The check finds test attributes by their names, so a name that hides one is refused.
-ALIAS = re.compile(r"\busing\s+\w+\s*=\s*[\w.:]*(?:Fact|Theory|Data)Attribute\s*;")
-DERIVED = re.compile(r"\bclass\s+(\w+?)(?:Attribute)?\b[^{};]*?:\s*[\w.:]*(Fact|Theory|Data)Attribute\b")
+BASE = re.compile(r"(Fact|Theory|Data)Attribute\b")
+ALIAS = re.compile(r"\busing\s+\w+\s*=[\w.:\s]*" + BASE.pattern + r"\s*;")
+DERIVED = re.compile(r"\bclass\s+(\w+?)(?:Attribute)?\b[^{};]*?:[\w.:\s]*?" + BASE.pattern)
+REASON = re.compile(r'\bconst\s+string\s+Reason\s*=\s*((?:"(?:\\.|[^"\\\n])*"[\s+]*)+);')
 STRING = r'"(?:\\.|[^"\\\n])*"'
 HOLE = r'\{(?:[^{}"]|' + STRING + r")*\}"
 OPAQUE = re.compile(r"//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*" + r"""|\$*(?P<raw>"{3,}).*?(?P=raw)"""
@@ -175,11 +177,10 @@ def skipping(sources, projects):
     found, traits = [], defaultdict(set)
     for path, text in sources:
         folder, project = path.split("/")[0], next((name for name in path.split("/")[:-1] if name.endswith(".Tests")), None)
-        if "Attribute" in text:
-            hidden = [match.group() for match in ALIAS.finditer(text)]
-            hidden += [match.group() for match in DERIVED.finditer(text) if not match.group(1).endswith(match.group(2))]
-            for name in hidden:
-                yield project or folder, f"{path}: {name}", None, None
+        if BASE.search(text):
+            code = OPAQUE.sub(hide, text)
+            for match in [*ALIAS.finditer(code), *(each for each in DERIVED.finditer(code) if not each.group(1).endswith(each.group(2)))]:
+                yield project or folder, f"{path}: {' '.join(text[match.start():match.end()].split())}", None, None
         if project not in projects or {name for names in NAMES.findall(text) for name in names if name} <= RUNS | DATA:
             continue
         try:
@@ -196,14 +197,14 @@ def skipping(sources, projects):
 
 
 def approvals(rows, compiler, sources):
-    """What the receipt accepts for a skip by one attribute, as a lookup that gives (assembly, method or case) pairs."""
+    """What the receipt accepts for a skip by one attribute, as a lookup that gives (assembly, method) pairs, or cases for a compiler."""
     assemblies = {row["assembly"] for row in rows}
     pinned = [{"assembly": name, "device": {"Adapter": f"llvmpipe ({compiler}, 256 bits)"}} for name in assemblies]
     conditional = {attribute: skip_approvals(rows, {provider}) for attribute, provider in PROVIDER_SKIPS.items()}
     conditional |= {attribute: compiler_skip_approvals(rows, pinned) for attribute in COMPILER_SKIPS}
-    reasons = {attribute: "".join(re.sub(r'"\s*\+\s*"', "", text) for text in sources.values() if f"class {attribute}Attribute" in text)
-               for attribute in conditional}
-    accepted = {attribute: {(assembly, name) for assembly, name, reason in approved if f'"{reason}"' in reasons[attribute]}
+    reasons = {attribute: {"".join(re.findall(r'"([^"]*)"', found.group(1))) for text in sources.values()
+                           if f"class {attribute}Attribute" in text for found in REASON.finditer(text)} for attribute in conditional}
+    accepted = {attribute: {(assembly, name) for assembly, name, reason in approved if reason in reasons[attribute]}
                 for attribute, approved in conditional.items()}
     always = {(assembly, name) for assembly, name, _ in skip_approvals(rows, {None})}
     return lambda attribute: accepted.get(attribute, always)
@@ -215,7 +216,7 @@ def check(roster, solution, compiler, sources):
     accepted = approvals(roster["skips"], compiler, sources)
     approved, missing = 0, []
     for project, name, method, attribute in skipping(sources.items(), set(PROJECT.findall(solution))):
-        if attribute and accepted(attribute) & {(project, name), (project, method)}:
+        if attribute and (project, name if attribute in COMPILER_SKIPS else method) in accepted(attribute):
             approved += 1
         else:
             missing.append((project, name, attribute))

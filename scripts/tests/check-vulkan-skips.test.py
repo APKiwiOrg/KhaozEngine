@@ -71,7 +71,7 @@ class CheckVulkanSkipsTests(unittest.TestCase):
 
     def test_a_row_of_data_needs_the_approval_the_receipt_accepts_for_it(self):
         def attribute(name):
-            return {f"Engine.Tests/Gpu/{name}Attribute.cs": f'class {name}Attribute : DataAttribute {{ string r = "Runs "\n    + "on Linux."; }}'}
+            return {f"Engine.Tests/Gpu/{name}Attribute.cs": f'class {name}Attribute : DataAttribute {{ const string Reason = "Runs "\n    + "on Linux."; bool on = name == "llvmpipe"; }}'}
 
         compiler = source("[GpuTheory]\n    [LavapipeEntryRuleData(Upscale.Native)]\n    [LavapipeEntryRuleData(Upscale.Quality)]\n    [InlineData(Upscale.Performance)]",
                           method="public void StartsWarm(Upscale preset)")
@@ -81,14 +81,15 @@ class CheckVulkanSkipsTests(unittest.TestCase):
         for expected, text, approval in (([], compiler, row), (cases[1:], compiler, {**row, "cases": cases[:1]}),
                                          (renamed, compiler.replace("StartsWarm", "StartsCold"), row),
                                          (cases, compiler, {**row, "windows_compiler": "LLVM 22.1.8"}),
-                                         (cases, compiler, {**row, "reason": "Runs on Windows."}), (cases, compiler, ROW)):
+                                         (cases, compiler, {**row, "reason": "Runs on Windows."}), (cases, compiler, {**row, "reason": "llvmpipe"}),
+                                         (cases, compiler, {**row, "cases": [TEST]}), (cases, compiler, ROW)):
             with self.subTest(approval=approval):
                 self.assertEqual(expected, self.missing(text, rows=(approval,), extra=attribute("LavapipeEntryRuleData")))
 
         provider, case = source("[Theory]\n    [UploadBlocksData(1)]", method="public void StartsWarm(int count)"), f"{TEST}(count: 1)"
         for expected, approval in (([], {**ROW, "provider": "control"}), ([case], {**ROW, "provider": "candidate"}), ([case], ROW),
                                    ([case], {**ROW, "provider": "control", "reason": "Runs on Windows."}),
-                                   ([case], {**row, "cases": [case]})):
+                                   ([case], {**ROW, "provider": "control", "methods": [case]}), ([case], {**row, "cases": [case]})):
             with self.subTest(approval=approval):
                 self.assertEqual(expected, self.missing(provider, rows=(approval,), extra=attribute("UploadBlocksData")))
         self.assertEqual([TEST], self.missing(source("[LinuxTheory]"), rows=({**ROW, "provider": "control"},)))
@@ -103,13 +104,19 @@ class CheckVulkanSkipsTests(unittest.TestCase):
 
     def test_a_file_the_check_cannot_follow_is_reported(self):
         self.assertEqual([f"{SOURCE}: a bracket has no partner"], self.missing(source("[LinuxTheory]").rstrip().removesuffix("}")))
-        for alias in ("using Paused = Xunit.FactAttribute;", "global using Fact = Engine.LinuxFactAttribute;"):
+        for alias in ("using Paused = Xunit.FactAttribute;", "global using Fact = Engine.LinuxFactAttribute;", "using Paused = Xunit . FactAttribute ;"):
             with self.subTest(alias=alias):
                 self.assertEqual([f"{SOURCE}: {alias.removeprefix('global ')}"], self.missing(f"{alias}\n{source('[Paused]')}"))
         for declared in ("class RowsAttribute(int count) : DataAttribute", "class Paused : Xunit.FactAttribute"):
             with self.subTest(declared=declared):
                 self.assertEqual([f"Engine.TestKit/Rows.cs: {declared}"],
                                  self.missing(source("[Fact]"), extra={"Engine.TestKit/Rows.cs": f"public sealed {declared}\n{{\n}}\n"}))
+
+        self.assertEqual([f"{SOURCE}: using Paused = Xunit /* unit */ . FactAttribute;"],
+                         self.missing("using Paused = Xunit /* unit */ . FactAttribute;\n" + source("[Paused]")))
+        for inert in ("// using Paused = Xunit.FactAttribute;", 'class Text { string text = "class RowsAttribute : DataAttribute"; }'):
+            with self.subTest(inert=inert):
+                self.assertEqual([], self.missing(source("[Fact]"), extra={"Engine.TestKit/Rows.cs": inert}))
 
     def test_a_bracket_inside_a_string_hides_no_test(self):
         for text in ('$"{string.Join("[", items)}"', '$@"{string.Join("[", items)}"', '""""three """ [ """"', '$$"""{ [ {{x}} """', '@"""["', '"\\"["'):

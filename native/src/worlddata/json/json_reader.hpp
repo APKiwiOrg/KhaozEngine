@@ -43,6 +43,8 @@ class node {
     [[nodiscard]] bool document_has_invalid_text() const noexcept { return marks_ != nullptr; }
     [[nodiscard]] text_fault fault() const noexcept;
     [[nodiscard]] std::string_view string() const;
+    /// The raw bytes of a string with a fault, else empty. They are unchecked, so never give them to unescaped().
+    [[nodiscard]] std::string_view faulty_raw_text() const noexcept;
     [[nodiscard]] std::string_view number_text() const noexcept;
     [[nodiscard]] std::optional<bool> boolean() const noexcept;
 
@@ -61,7 +63,9 @@ struct lookup_result {
 
 class reader {
   public:
-    [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit);
+    /// False for input that is not JSON, and std::bad_alloc when memory runs out.
+    [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit,
+                                   read_options options = {});
 
   private:
     reader() = default;

@@ -133,6 +133,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,
+  surface pages and patches. It answers as `KhaozEngine.MapDoc` does, digests and refusals included. Nothing calls it
+  yet and it adds no export, so the public MapDoc methods stay managed.
 - **Breaking.** The layers of a tile region are `TileLayer<T>` instead of arrays. `TilePlaneData.Heights`, `Underlay`,
   `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings` keep their values in native memory. Compile a game again,
   because an assembly built against the arrays does not load. Reading and writing by index, `foreach` and LINQ stay.

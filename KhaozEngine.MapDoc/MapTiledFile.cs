@@ -39,6 +39,28 @@ internal static partial class MapTiledFile
             throw new MapDocumentException(MapDocumentRefusal.DocumentManifestReadFailed, $"{path}: cannot read map manifest. {ex.Message}", ex)
             { SourceName = path, Path = path };
         }
+        ManifestContents contents = ReadManifestContents(manifestBytes, options, path);
+        var (doc, schemeVersion, entries, surfaces, foliageIndex) = contents;
+        IReadOnlyList<MapDocumentFinding> findings = MapDocumentValidator.ValidateFindings(doc, options.Registry);
+        if (findings.Count > 0)
+            throw MapDocumentRefusalFactory.FromFinding(findings[0] with { SourceName = path, Path = path }, $"{path}: invalid map manifest:\n  " + string.Join("\n  ", findings.Select(f => f.Message)), findings: findings);
+
+        foliageIndex = foliageIndex?.WithResidency(directory, doc.Foliage);
+        index = new MapTileIndex(doc.TileSize, schemeVersion, Normalize(directory), entries, HashManifest(manifestBytes),
+            new MapSurfaceStorageIndex(surfaces, doc.Surfaces.Refs))
+        { Foliage = foliageIndex };
+        doc.Tiles = index;
+        if (foliageIndex is not null) MapFoliageStorage.ValidateLayout(doc, foliageIndex);
+        return doc;
+    }
+
+    internal readonly record struct ManifestContents(MapDocument Document, int SchemeVersion, List<MapTileEntry> Entries,
+        IReadOnlyList<MapDirectoryPageRef> Surfaces, MapFoliageStorageIndex? Foliage);
+
+    /// <summary>Reads the manifest through deserialization before checking the document and tile layout.</summary>
+    internal static ManifestContents ReadManifestContents(byte[] manifestBytes, MapDocumentLoadOptions options, string path,
+        JsonSerializerOptions? serializer = null)
+    {
         string json = DecodeManifest(manifestBytes);
 
         JsonObject root;
@@ -82,7 +104,7 @@ internal static partial class MapTiledFile
         MapDocument doc;
         try
         {
-            doc = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapDocument>(MapDocumentFile.CreateOptions(options.Registry, write: false)),
+            doc = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapDocument>(serializer ?? MapDocumentFile.CreateOptions(options.Registry, write: false)),
                 $"{path}: manifest deserialized to null.", path);
         }
         catch (JsonException ex)
@@ -102,17 +124,7 @@ internal static partial class MapTiledFile
             { SourceName = path, Path = path, FieldPath = "$.sculptCellSize", ActualNumber = sculptCellSize };
         }
 
-        IReadOnlyList<MapDocumentFinding> findings = MapDocumentValidator.ValidateFindings(doc, options.Registry);
-        if (findings.Count > 0)
-            throw MapDocumentRefusalFactory.FromFinding(findings[0] with { SourceName = path, Path = path }, $"{path}: invalid map manifest:\n  " + string.Join("\n  ", findings.Select(f => f.Message)), findings: findings);
-
-        foliageIndex = foliageIndex?.WithResidency(directory, foliage);
-        index = new MapTileIndex(doc.TileSize, schemeVersion, Normalize(directory), entries, HashManifest(manifestBytes),
-            new MapSurfaceStorageIndex(surfaces, doc.Surfaces.Refs))
-        { Foliage = foliageIndex };
-        doc.Tiles = index;
-        if (foliageIndex is not null) MapFoliageStorage.ValidateLayout(doc, foliageIndex);
-        return doc;
+        return new(doc, schemeVersion, entries, surfaces, foliageIndex);
     }
 
     static string HashManifest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));

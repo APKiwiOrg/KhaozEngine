@@ -420,6 +420,8 @@ The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes
 save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
 and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
 directory or a region file. Copy the world to a separate folder using regular files before saving it there.
+If the previous manifest cannot be read after recovery, the writer checks every unloaded region against its
+carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
 Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
 Close older writers before a save and leave the empty lock file out of version control.
 `Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
@@ -448,7 +450,7 @@ It only returns bytes matching the requested hash. Reads leave staging files and
 `UsedStagedRegion` becomes true once the source attaches a region from staging or the raw view returns staged
 bytes. It stays true for that instance, and a server can log the signal.
 
-`TileWorldFiles.FinishSave(directory)` takes the writer lock, promotes recoverable staged files and verifies every
+`TileWorldFiles.FinishSave(directory)` takes the writer lock, promotes recoverable staged files with exact names and verifies every
 region against the manifest under its normal file name. Its result reports the promotion and removal counts.
 It also reports writer scratch files that remain. FinishSave leaves unlisted normal region files in place.
 Finish a staged save before copying or committing the world.
@@ -736,8 +738,8 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 populate membership, and edit an entry through its properties.
 
 For catalog paths from a saved world, call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`.
-It returns up to 4,096 absolute paths in manifest order. Relative paths can use `..` and links that resolve
-within `contentRoot`. Rooted references, devices and paths that escape the root are refused.
+It returns up to 4,096 absolute paths in manifest order. Relative paths use forward slashes and can include `..`
+and links that resolve within `contentRoot`. Rooted references, backslashes, devices and paths that escape the root are refused.
 `Load(paths)` continues to take paths chosen directly by the caller.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.

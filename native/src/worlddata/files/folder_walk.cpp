@@ -247,12 +247,11 @@ result<std::filesystem::path> folder_walk::resolved_path(const walked_entry& ent
 }
 
 result<path_components> content_components(std::u16string_view reference) {
-    constexpr std::u16string_view separators = u"/\\";
-    if (reference.empty() || separators.find(reference.front()) != std::u16string_view::npos)
+    if (reference.empty() || reference.front() == u'/' || reference.find(u'\\') != std::u16string_view::npos)
         return path_error(operation::open_file);
     path_components parts;
     while (!reference.empty()) {
-        const auto until = reference.find_first_of(separators);
+        const auto until = reference.find(u'/');
         const auto part = reference.substr(0, until);
         if (!part.empty() && part != u"." && part != u"..") {
             if (!valid_name(part))

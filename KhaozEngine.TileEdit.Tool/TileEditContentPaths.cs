@@ -27,7 +27,7 @@ internal static class TileEditContentPaths
 
     private static TileWorldException WithOption(TileWorldException cause) =>
         new(TileWorldRefusal.WorldFilePathUnsafe,
-            $"{cause.SourceName}: use a relative content path within the root. For sibling content, start ke-tileedit with --content-root <directory>.",
+            $"{cause.SourceName}: use a relative content path with forward slashes within the root. For sibling content, start ke-tileedit with --content-root <directory>.",
             cause)
         { SourceName = cause.SourceName, Field = cause.Field };
 }

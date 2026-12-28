@@ -2766,14 +2766,14 @@ UTF replacement fallback. It validates the schema before binding catalog entries
 `KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
 the caller already owns the source name for the file.
 
-`khaoz_tiles_resolve_content_path` resolves a relative reference against a base directory inside
-a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
+`khaoz_tiles_resolve_content_path` resolves a relative reference with forward slashes against a base
+directory inside a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
 code units without a terminator. A short buffer gets the required count and no path prefix.
 
 `khaoz_tiles_lock_world` takes the save lock of a world folder without waiting and can create the folder. `exclusive`
 is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`. `khaoz_tiles_finish_save`
-completes a stopped save under that lock. `REPAIR` promotes each staged region that matches the manifest and removes the
-staged files that no manifest names, and leaves alone what it cannot prove. `VERIFY` also needs a readable manifest and
+completes a stopped save under that lock. `REPAIR` promotes staged regions whose exact names and bytes match the
+manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
 checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
 files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
 counts promoted, removed and leftover scratch files.

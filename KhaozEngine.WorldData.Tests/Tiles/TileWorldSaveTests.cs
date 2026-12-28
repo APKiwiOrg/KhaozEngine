@@ -185,10 +185,13 @@ public sealed class TileWorldSaveTests
     }
 
     [NativeTheory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Save_rechecks_a_carried_region_when_another_source_published_a_different_hash(bool staged, bool retainedOldBytes)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, true, true)]
+    public void Save_rechecks_a_carried_region_when_another_source_published_a_different_hash(
+        bool staged, bool retainedOldBytes, bool unreadableManifest, bool afterRefusal)
     {
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         string directory = fixture.Directory;
@@ -226,7 +229,15 @@ public sealed class TileWorldSaveTests
             return;
         }
 
-        var failure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(earlier.Document, directory));
+        if (afterRefusal)
+        {
+            var firstFailure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(earlier.Document, directory));
+            Assert.Equal(TileWorldRefusal.RegionHashMismatch, firstFailure.Reason);
+            Assert.False(File.Exists(stagingFile));
+        }
+        var readFault = unreadableManifest ? new TileSaveFault(TileSaveStep.PreviousManifest) : default;
+        var failure = Assert.Throws<TileWorldException>(() =>
+            TileWorldFile.SaveWithLock(earlier.Document, directory, force: false, readFault));
 
         Assert.Equal(TileWorldRefusal.RegionHashMismatch, failure.Reason);
         Assert.Equal(First, failure.Region);
@@ -284,10 +295,10 @@ public sealed class TileWorldSaveTests
         Assert.Equal(TileWriteBudget.Planes, TileWorldFile.Load(fixture.Directory).PlaneCount);
     }
 
-    [NativeFact]
+    [WritableWorldFact]
+    [Trait("Category", "Native")]
     public void Opening_a_read_only_world_works_after_the_save_lock_is_refused()
     {
-        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess) return;
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         var doc = new TileWorldDocument { Id = "original" };
         TileWorldFile.Save(doc, fixture.Directory);
@@ -299,6 +310,15 @@ public sealed class TileWorldSaveTests
             Assert.Equal(TileWorldRefusal.WorldSaveLockUnavailable, refusal.Reason);
             Assert.Equal("original", TileWorldFile.Load(fixture.Directory).Id);
         });
+    }
+
+    [Xunit.Sdk.XunitTestCaseDiscoverer("KhaozEngine.Tests.Native.NativeFactDiscoverer", "KhaozEngine.TestSupport.Native")]
+    sealed class WritableWorldFactAttribute : FactAttribute
+    {
+        public WritableWorldFactAttribute() =>
+            Skip = !OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess
+                ? "A privileged POSIX process can write through the test's read-only permissions."
+                : new NativeFactAttribute().Skip;
     }
 
     [NativeFact]

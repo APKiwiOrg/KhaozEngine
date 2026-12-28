@@ -11,6 +11,7 @@
 
 #include <array>
 #include <charconv>
+#include <unordered_map>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -205,7 +206,8 @@ class recovery {
   private:
     bool preflight();
     bool admit(manifest& world);
-    bool settle(const manifest_region& row);
+    bool settle_stages(const manifest& world);
+    bool settle(const manifest_region& row, const entry_name& staged);
     bool verify_normal(const manifest_region& row);
     bool clean(const manifest& world);
     bool barrier();
@@ -340,13 +342,35 @@ bool recovery::barrier() {
     return barred_;
 }
 
-bool recovery::settle(const manifest_region& row) {
-    const auto expected = expected_hash(row);
-    if (expected.empty())
+bool recovery::settle_stages(const manifest& world) {
+    std::unordered_map<const manifest_region*, entry_name> stages;
+    const auto listed = fs_.visit(folder_part::regions, [&](std::u16string_view name, entry_kind kind) {
+        if (kind != entry_kind::file)
+            return true;
+        const auto own = owned_region(name);
+        if (!own || !own->exact || own->staged_hash.empty())
+            return true;
+        const auto* row = world.find_region(own->key.rx, own->key.rz);
+        if (row && expected_hash(*row) == hash_text(own->staged_hash))
+            stages.try_emplace(row, name_of(name));
         return true;
+    });
+    if (const auto* failure = std::get_if<files::error>(&listed))
+        return fail(*failure, folder_part::root, name_of(regions_name), KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+    if (stages.empty())
+        return true;
+    for (const auto& entry : required_row(world.regions)) {
+        const auto& row = required_row(entry);
+        const auto found = stages.find(&row);
+        if (found != stages.end() && !settle(row, found->second))
+            return false;
+    }
+    return true;
+}
+
+bool recovery::settle(const manifest_region& row, const entry_name& staged) {
+    const auto expected = expected_hash(row);
     const region_coord key{row.rx, row.rz};
-    const auto normal = normal_name(key);
-    const auto staged = ascii_name(normal + "." + expected + ".new");
     const auto read = fs_.read(folder_part::regions, staged, {file_limits::region_bytes});
     if (const auto* error = std::get_if<files::error>(&read)) {
         return damaged(*error) ||
@@ -354,7 +378,7 @@ bool recovery::settle(const manifest_region& row) {
     }
     if (!matches(read, expected))
         return true;
-    const auto file = ascii_name(normal);
+    const auto file = ascii_name(normal_name(key));
     const auto current = fs_.read(folder_part::regions, file, {file_limits::region_bytes});
     if (const auto* error = std::get_if<files::error>(&current); error && !damaged(*error))
         return fail(*error, folder_part::regions, file, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED, key);
@@ -434,11 +458,8 @@ khaoz_tiles_save_reply recovery::run() {
         return reply_;
     }
     const auto& rows = required_row(world.regions);
-    if (staged_) {
-        for (const auto& row : rows)
-            if (!settle(required_row(row)))
-                return reply_;
-    }
+    if (staged_ && !settle_stages(world))
+        return reply_;
     if (verify_) {
         for (const auto& row : rows)
             if (!verify_normal(required_row(row)))

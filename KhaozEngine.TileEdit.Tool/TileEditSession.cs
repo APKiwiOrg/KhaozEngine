@@ -34,9 +34,11 @@ public sealed class TileEditSession
         lock (_lock)
         {
             TileWorldDocument doc;
+            string absolutePath;
             try
             {
-                doc = TileWorldFile.Load(path);
+                absolutePath = Path.GetFullPath(path);
+                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath);
             }
             catch (Exception ex) when (ex is not TileWorldException)
             {
@@ -44,12 +46,12 @@ public sealed class TileEditSession
                     $"{path}: cannot open world. {ex.Message}", ex)
                 { SourceName = path };
             }
-            string root = ContentRoot(path, contentRoot);
-            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(path, root, doc.CatalogPaths);
-            OpenLocked(doc, TileWorldCatalogs.Load(resolved), path, root, resolved);
+            string root = ContentRoot(absolutePath, contentRoot);
+            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(absolutePath, root, doc.CatalogPaths);
+            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, root, resolved);
             if (doc.Source?.UsedStagedRegion == true)
-                Console.Error.WriteLine($"{path}: loaded staged region data. Run world_finish_save before copying or committing the world.");
-            return new OpenResult(_path!, doc.Id, doc.DisplayName, BuildSummaryLocked());
+                Warn($"{path}: loaded staged region data. Run world_finish_save before copying or committing the world.");
+            return opened;
         }
     }
 
@@ -93,8 +95,7 @@ public sealed class TileEditSession
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
             TileWorldFile.SaveLocked(doc, lease, force: true);
 
-            OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
-            return new OpenResult(_path!, doc.Id, doc.DisplayName, BuildSummaryLocked());
+            return OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
         }
     }
 
@@ -103,7 +104,10 @@ public sealed class TileEditSession
     /// written, so the directory never holds a world this engine would refuse to load. A clearance failure throws
     /// with <see cref="TileWorldRefusal.SessionClearanceFailed"/>, the world id, total issue count, all issues,
     /// both mesh-root forms and an owned read-only overlap snapshot. The message lists every issue, one per line.</summary>
-    public SaveResult Save()
+    public SaveResult Save() =>
+        Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
+
+    internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
     {
         lock (_lock)
         {
@@ -122,16 +126,20 @@ public sealed class TileEditSession
                     ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, e.Document.Clearance),
                     Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
                 };
-            WarnIfUnlocked(_path!, TileWorldFile.SaveWithLock(e.Document, _path!, force: false));
+            bool exclusive = write(e.Document, _path!);
             e.MarkSaved();
+            WarnIfUnlocked(_path!, exclusive);
             return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
         }
     }
 
     /// <summary>Verifies and finishes a save without opening an editing session.</summary>
-    public TileWorldFinishSaveResult FinishSave(string path)
+    public TileWorldFinishSaveResult FinishSave(string path) => FinishSave(path, TileWorldFiles.FinishSaveWithLock);
+
+    internal TileWorldFinishSaveResult FinishSave(string path,
+        Func<string, (TileWorldFinishSaveResult Result, bool Exclusive)> finish)
     {
-        var (result, exclusive) = TileWorldFiles.FinishSaveWithLock(path);
+        var (result, exclusive) = finish(path);
         WarnIfUnlocked(path, exclusive);
         return result;
     }
@@ -139,7 +147,13 @@ public sealed class TileEditSession
     static void WarnIfUnlocked(string path, bool exclusive)
     {
         if (!exclusive)
-            Console.Error.WriteLine($"{path}: this drive does not support save locks. Save with one writer at a time.");
+            Warn($"{path}: this drive does not support save locks. Save with one writer at a time.");
+    }
+
+    static void Warn(string message)
+    {
+        try { Console.Error.WriteLine(message); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
 
     /// <summary>A flat summary of the open world: identity, geometry, counts, hash and editing state.</summary>
@@ -148,7 +162,7 @@ public sealed class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return BuildSummaryLocked();
+            return BuildSummary(_editing!, _path!);
         }
     }
 
@@ -413,8 +427,8 @@ public sealed class TileEditSession
     /// that need the document's own types: everything that MUTATES still goes through <see cref="Execute"/>.</summary>
     public TileEditingDocument? Editing { get { lock (_lock) return _editing; } }
 
-    string ContentRoot(string worldDirectory, string? supplied) =>
-        supplied is null ? _defaultContentRoot ?? Path.GetFullPath(worldDirectory) : Path.GetFullPath(supplied);
+    string ContentRoot(string absoluteWorldDirectory, string? supplied) =>
+        supplied is null ? _defaultContentRoot ?? absoluteWorldDirectory : Path.GetFullPath(supplied);
 
     static bool ManifestEntryExists(string path)
     {
@@ -423,17 +437,18 @@ public sealed class TileEditSession
         return true;
     }
 
-    // The world directory is stored NORMALISED, so OpenResult.Path, SaveResult.Path and WorldSummary.Path echo
-    // the same absolute form every other path this tool hands back goes through ResolvePath to get. A client
-    // that opened "worlds/../worlds/grimhollow" gets told where the world actually is.
-    void OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string path, string contentRoot, IReadOnlyList<string> resolved)
+    OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
+        string contentRoot, IReadOnlyList<string> resolved)
     {
-        _editing = new TileEditingDocument(doc, catalogs);
-        _path = Path.GetFullPath(path);
+        var editing = new TileEditingDocument(doc, catalogs);
+        var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
+        _editing = editing;
+        _path = absolutePath;
         _contentRoot = contentRoot;
         _catalogPaths = resolved;
         _clearanceMeshes = null;
         _clearanceMeshRoot = null;
+        return opened;
     }
 
     // The rects accumulated since the last acknowledgement, handed to the caller and cleared. Every mutation
@@ -453,11 +468,10 @@ public sealed class TileEditSession
             e.History.UndoLabel, e.History.RedoLabel, TileWorldHash.OfWorld(e.Document));
     }
 
-    WorldSummary BuildSummaryLocked()
+    static WorldSummary BuildSummary(TileEditingDocument e, string path)
     {
-        TileEditingDocument e = _editing!;
         TileWorldDocument d = e.Document;
-        return new WorldSummary(d.Id, d.DisplayName, _path!,
+        return new WorldSummary(d.Id, d.DisplayName, path,
             d.PlaneCount, d.TileSize, d.Regions.Count, d.AllObjects().Count(), d.AllMarkers().Count(),
             TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
             e.History.UndoLabel, e.History.RedoLabel, d.CatalogPaths.ToArray());

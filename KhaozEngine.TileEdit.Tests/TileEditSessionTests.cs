@@ -128,6 +128,40 @@ public class TileEditSessionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Catalog_references_with_backslashes_are_refused_even_when_the_nested_file_exists(bool create)
+    {
+        using var tmp = new TempDir();
+        string world = tmp.Sub("world");
+        Directory.CreateDirectory(world);
+        const string reference = @"kit\props.json";
+        string nested = Path.Combine(world, "kit", "props.json");
+        TileEditTestWorld.WriteCatalog(nested);
+        if (!OperatingSystem.IsWindows())
+            File.WriteAllText(Path.Combine(world, reference), """{"archetypes":[]}""");
+
+        var session = new TileEditSession();
+        TileWorldException refusal;
+        if (create)
+        {
+            refusal = Assert.Throws<TileWorldException>(() => session.Create(world, "new", "New", 1, 1, [reference]));
+            Assert.False(TileWorldFile.Exists(world));
+        }
+        else
+        {
+            var document = new TileWorldDocument { Id = "saved" };
+            document.CatalogPaths.Add(reference);
+            TileWorldFile.Save(document, world);
+            refusal = Assert.Throws<TileWorldException>(() => session.Open(world));
+        }
+        Assert.Equal(TileWorldRefusal.WorldFilePathUnsafe, refusal.Reason);
+        Assert.Equal("contentRoot", refusal.Field);
+        Assert.Equal(reference, refusal.SourceName);
+        Assert.False(session.HasDocument);
+    }
+
+    [Theory]
     [InlineData(false, TileWorldRefusal.ManifestReadFailed)]
     [InlineData(true, TileWorldRefusal.SessionOpenFailed)]
     public void Open_KeepsKnownRefusalsAndWrapsOtherCauses(bool invalidPath, TileWorldRefusal reason)

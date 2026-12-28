@@ -72,13 +72,14 @@ started reaches the running tool through its cancellation token.
 **World content.** `world_open` reads the catalogs listed in `world.json`. Catalog references and clearance
 model paths must stay within the selected content root. Use `contentRoot` on `world_open` or `world_create`,
 or start the server with `--content-root <directory>` for a default shared by all worlds. Without either
-setting, the world directory is the root. References use relative paths, such as `../shared/catalog.json`
+setting, the world directory is the root. References use relative paths with forward slashes, such as `../shared/catalog.json`
 when the selected root contains both directories. `world_create` stores catalog references as supplied.
 `world_open` replaces the open world, and `world_summary` reports unsaved changes.
 
 World directories supplied to `world_open`, `world_create` and `world_finish_save` resolve from the process
-working directory when relative. Other caller-supplied paths resolve from the open world directory.
-After an open uses staged regions, the server prints one line on stderr. Run `world_finish_save` before
+working directory when relative, as does a relative `contentRoot`. Other caller-supplied paths resolve from
+the open world directory. After an open uses staged regions, the server warns on stderr if it is writable.
+Run `world_finish_save` before
 copying or committing that world. Saving works on drives without locks, where simultaneous writers can still
 leave an unreadable world. The server warns on stderr when it saves without an exclusive lock.
 
@@ -380,7 +381,8 @@ than a verdict on the world. Widen `maxRadius` before concluding a place is cut 
 
 A physics consumer needs a height on every `Wall` and `WallCorner` archetype and on every `Solid` and `Diagonal`
 one that lists no `collisionBoxes` (each box carries its own top), and these two
-fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist. Measuring
+fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist.
+Choose a `kitRoot` that contains the models and give each model a `meshRef` relative to it with forward slashes. Measuring
 uses the transformed geometry of each material part and preserves its weld boundaries. It needs no native image
 library. A missing or unreadable glb is an error entry, and so is a model top
 at or below 0, which the catalog loader would refuse. Those archetypes take a hand-set height. The good rows of
@@ -440,7 +442,7 @@ a precise error rather than hanging.
 
 ```text
 world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere",
-             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"])
+             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"], contentRoot: "/abs/path/assets")
 catalog_list("materials")                      # learn the legal ids before painting
 tiles_fill(0, 0, 64, 64, 0, underlay: 2)       # grass over the whole starter region
 height_raise(20, 20, 13, 13, 0, 220, 0.8)      # a hill, faded out at its edge ring

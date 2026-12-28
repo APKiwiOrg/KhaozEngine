@@ -114,6 +114,18 @@ public class ArchetypeHeightToolsTests
         Assert.Equal(2.75f, result.Archetypes.Single(a => a.Id == "wall").Height);
     }
 
+    [Fact]
+    public void Measure_refuses_a_backslash_mesh_reference_when_the_nested_glb_exists()
+    {
+        using var f = new Fixture(("props.json", Props.Replace("kit/pit.glb", @"kit\\wall.glb", StringComparison.Ordinal)));
+        WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: 2.75f);
+
+        MeasureHeightsResult result = f.Tools.MeasureHeights(f.Kit);
+
+        Assert.Null(result.Archetypes.Single(a => a.Id == "pit").Height);
+        Assert.Equal(2.75f, result.Archetypes.Single(a => a.Id == "wall").Height);
+    }
+
     // The resolver reports a broken glb once per path, so two archetypes sharing one must both get the real reason.
     [Fact]
     public void MeasureGivesEveryArchetypeSharingABrokenMeshTheSameReason()

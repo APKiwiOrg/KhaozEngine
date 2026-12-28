@@ -18,7 +18,7 @@ internal sealed class ArchetypeMeshHeights(string root)
         try { path = TileContentPath.Resolve(root, root, meshRef); }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
         {
-            return (null, $"mesh '{meshRef}' does not name a usable path: {ex.Message}");
+            return (null, $"mesh '{meshRef}': use a kitRoot that contains the model and a meshRef relative to it with forward slashes.");
         }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.CatalogReadFailed)
         {

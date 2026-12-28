@@ -41,6 +41,7 @@ struct fault {
     std::size_t at = 0;
     bool after = false;
     bool manifest_flush = false;
+    bool directory_flush_after_change = false;
 };
 
 class injected_files final : public save_file_ops {
@@ -49,11 +50,14 @@ class injected_files final : public save_file_ops {
 
     save_step_result execute(const save_step& step, std::span<const std::byte> bytes) noexcept override {
         const bool hit = ++seen == fault_.at;
-        if ((hit && !fault_.after) || (fault_.manifest_flush && step.kind == save_file_step::flush_file))
+        if ((hit && !fault_.after) || (fault_.manifest_flush && step.kind == save_file_step::flush_file) ||
+            (fault_.directory_flush_after_change && changed_ && step.kind == save_file_step::flush_directory))
             return {files::rename_effect::unchanged, failure(files::operation::write)};
         auto local = step;
         local.guarantee = files::durability::process_exit;
         auto result = storage_.execute(local, bytes);
+        if (!result.failure && (step.kind == save_file_step::promote_region || step.kind == save_file_step::remove))
+            changed_ = true;
         if (hit && !result.failure)
             result.failure = failure(files::operation::write);
         return result;
@@ -82,6 +86,7 @@ class injected_files final : public save_file_ops {
 
     locked_save_file_ops storage_;
     fault fault_;
+    bool changed_ = false;
 };
 
 class recovery_disk {
@@ -128,8 +133,8 @@ recovery_disk::recovery_disk(start_state state) {
         normal_data = new_bytes;
         break;
     case start_state::foreign:
-        normal_data = new_bytes;
-        stage_data = {};
+        normal_data[0] = new_bytes[0];
+        stage_data[0] = {};
         files::test::put_file(regions_ / (normal_spelling(0) + "." + digest(new_bytes[0]) + ".NEW"), new_bytes[0]);
         break;
     case start_state::damaged:
@@ -247,6 +252,35 @@ TEST_CASE("A refused manifest barrier leaves selected staging files in place" *
     CHECK(std::filesystem::exists(disk.staged(1, new_bytes[1])));
     CHECK(disk.selected(0) == new_bytes[0]);
     CHECK(disk.selected(1) == new_bytes[1]);
+    CHECK(disk.finish(KHAOZ_TILES_FINISH_VERIFY));
+}
+
+TEST_CASE("Repair retains stages when the barrier before removal fails" * doctest::test_suite("tiles_save_recovery")) {
+    recovery_disk duplicates(start_state::duplicates);
+    recovery_disk leftovers(start_state::leftovers);
+    const auto duplicate = duplicates.staged(0, new_bytes[0]);
+    const auto obsolete = leftovers.staged(0, old_bytes[0]);
+
+    CHECK_FALSE(duplicates.finish(KHAOZ_TILES_FINISH_REPAIR, {.manifest_flush = true}));
+    CHECK(std::filesystem::exists(duplicate));
+    CHECK(duplicates.finish(KHAOZ_TILES_FINISH_REPAIR));
+    CHECK_FALSE(std::filesystem::exists(duplicate));
+
+    CHECK_FALSE(leftovers.finish(KHAOZ_TILES_FINISH_REPAIR, {.manifest_flush = true}));
+    CHECK(std::filesystem::exists(obsolete));
+    CHECK(leftovers.finish(KHAOZ_TILES_FINISH_REPAIR));
+    CHECK_FALSE(std::filesystem::exists(obsolete));
+}
+
+TEST_CASE("Recovery reports a failed final flush and verify still flushes on a retry without stages" *
+          doctest::test_suite("tiles_save_recovery")) {
+    recovery_disk disk(start_state::staged);
+    CHECK_FALSE(disk.finish(KHAOZ_TILES_FINISH_REPAIR, {.directory_flush_after_change = true}));
+    CHECK_FALSE(std::filesystem::exists(disk.staged(0, new_bytes[0])));
+    CHECK_FALSE(std::filesystem::exists(disk.staged(1, new_bytes[1])));
+    CHECK(disk.selected(0) == new_bytes[0]);
+    CHECK(disk.selected(1) == new_bytes[1]);
+    CHECK_FALSE(disk.finish(KHAOZ_TILES_FINISH_VERIFY, {.manifest_flush = true}));
     CHECK(disk.finish(KHAOZ_TILES_FINISH_VERIFY));
 }
 

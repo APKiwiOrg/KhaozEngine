@@ -342,7 +342,7 @@ internal sealed class TileRefusalDetails
             TileWorldRefusal.WorldFileLimitExceeded =>
                 $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
             TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>
-                "use a relative path within the supplied contentRoot. Pass a wider contentRoot to include sibling assets.",
+                "use a relative path with forward slashes within the supplied contentRoot. Pass a wider contentRoot to include sibling assets.",
             TileWorldRefusal.WorldFilePathUnsafe =>
                 "the file path cannot be traversed safely within the world directory. Save to a separate folder with regular files.",
             TileWorldRefusal.WorldSaveLockBusy => "another writer holds the save lock. Close it or retry after it finishes.",

@@ -15480,7 +15480,7 @@ before load with the same values, and code that opens its own worlds with its ow
 | A `catch` of `ArgumentException`, `NullReferenceException` or `InvalidOperationException` around a load | Catch `TileWorldException` and look at `Reason`. The old exception is in `InnerException`. A missing library is still an `InvalidOperationException`, and so is a region too far out for 32-bit coordinates |
 | Catalog names in a world from somebody else | Call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)` and give its result to `TileWorldCatalogs.Load`. The content folder has to hold the world and the shared catalogs. `Load` itself opens whatever path it gets |
 | `ke-tileedit` with catalogs or models beside the world folder | Start it with `--content-root <directory>`, the folder that holds both, or give `contentRoot` to `world_open` and `world_create` |
-| An absolute catalog path in `world.json` | `ke-tileedit` refuses it. Write a path relative to the world folder |
+| An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
 | Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
 | Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
 | Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
@@ -16338,7 +16338,7 @@ rebaked over each edit's dirty rects before the next query reads it.
 **Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use
 `contentRoot` on `world_open` or `world_create`, or set the startup default with `--content-root <directory>`.
 The world directory is the fallback root. Relative directory arguments to `world_open`, `world_create` and
-`world_finish_save` use the process working directory.
+`world_finish_save` use the process working directory, as does a relative `contentRoot`.
 
 **Verb families (56 tools).** World lifecycle, catalogs, regions and history (`world_open`, `world_create`,
 `world_save`, `world_finish_save`, `world_summary`, `world_validate`, `catalog_list`, `region_create`, `region_delete`,
@@ -16423,7 +16423,8 @@ undoable height command and north-first row orientation.
 A short authoring run:
 
 ```text
-world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere", ["../../catalogs/ground.json"])
+world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere",
+             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"], contentRoot: "/abs/path/assets")
 tiles_fill(0, 0, 64, 64, 0, underlay: 2)       # grass over the starter region
 height_raise(20, 20, 13, 13, 0, 220, 0.8)      # a hill, faded out at its edge ring
 height_flatten(8, 8, 7, 7, 0)                  # flat ground for a building

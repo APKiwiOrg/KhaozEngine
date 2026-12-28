@@ -34,6 +34,7 @@ READINGS = {
     "control_green": "Control green. The failure did not recur on this host, so the second start is inconclusive.",
     "incomplete": "Inconclusive. The same water test did not fail in the control or a start did not complete.",
     "cpu_unconfirmed": "Inconclusive. The Mesa dump did not confirm the intended CPU feature change.",
+    "without_avx512": "Red on a machine where Mesa uses no AVX-512. The failure does not need it, whatever the second start says.",
     "avx512_implicated": "Red then green. The AVX-512-enabled path is very likely involved on this host.",
     "avx512_not_required": "Red then red. The same test fails with AVX-512 off, so the failure does not require it.",
     "different_failure": "Inconclusive. A different water test failed with AVX-512 off.",
@@ -177,9 +178,11 @@ def interpret(original, control, masked):
     if control["outcome"] == "green":
         return "control_green"
     reproduced = original.intersection(control["failures"])
+    baseline_caps, masked_caps = control["mesa_cpu_flags"], masked["mesa_cpu_flags"]
+    if reproduced and baseline_caps.get("avx512f") == 0:
+        return "without_avx512"
     if not reproduced or masked["outcome"] == "incomplete":
         return "incomplete"
-    baseline_caps, masked_caps = control["mesa_cpu_flags"], masked["mesa_cpu_flags"]
     if baseline_caps.get("avx512f") != 1 or any(masked_caps.get(key) != 0 for key in CAPS[2:]) or any(
             key not in baseline_caps or baseline_caps[key] != masked_caps.get(key) for key in CAPS[:2]):
         return "cpu_unconfirmed"

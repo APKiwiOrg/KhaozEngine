@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,10 +46,12 @@ def fake_host(plan, args):
         write_trx(folder / "water.trx", dict.fromkeys(comparison.METHODS, "Failed"), "Aborted")
         return 1
     override = os.environ.get("GALLIUM_OVERRIDE_CPU_CAPS") == "avx" and state != "override ignored"
+    if state == "red without avx512":
+        override = True
     for feature in comparison.CAPS:
         print(f"util_cpu_caps.has_{feature} = {int(not override or feature in ('avx2', 'f16c'))}")
     outcomes = dict.fromkeys(comparison.METHODS, "Passed")
-    if state in ("red", "other red"):
+    if state in ("red", "other red", "red without avx512"):
         failed_method = comparison.METHODS[1] if state == "other red" else comparison.METHODS[0]
         outcomes[failed_method] = "Failed"
     red = "Failed" in outcomes.values()
@@ -148,6 +151,14 @@ class WindowsWaterComparisonTests(unittest.TestCase):
             self.assertEqual("1", host["env"]["KE_NATIVE_TESTS"])
             self.assertIsNone(host["env"]["KE_VULKAN_SUITE_EVIDENCE"])
             self.assertNotIn("xUnit.ParallelizeTestCollections=false", host["args"])
+
+    def test_a_red_control_without_avx512_answers_by_itself(self):
+        for masked in ("green", "crash"):
+            with self.subTest(masked=masked):
+                shutil.rmtree(self.evidence)
+                self.original.mkdir(parents=True)
+                _, result = self.run_trials("red without avx512", masked)
+                self.assertEqual("without_avx512", result["reading"])
 
     def test_control_green_leaves_comparison_inconclusive(self):
         _, result = self.run_trials("green", "red")

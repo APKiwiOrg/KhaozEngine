@@ -70,7 +70,7 @@ void skin_motion_upload::prepare(pass_context& context) {
     }
 }
 
-void skin_motion_upload::record(pass_context& context) {
+void skin_motion_upload::record(record_context& context) {
     const auto& images = context.frame.images;
     if (!images.has_motion)
         return;

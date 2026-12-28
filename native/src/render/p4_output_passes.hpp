@@ -20,7 +20,7 @@ class p4_scene_resolve final : public recording_pass {
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context&) override {}
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
@@ -32,7 +32,7 @@ class motion_vectors_view final : public recording_pass {
     motion_vectors_view() : recording_pass(recording_slot::after_blit, timing_group::post) {}
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
@@ -46,7 +46,7 @@ class p4_downsample final : public recording_pass {
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context&) override {}
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 };
 

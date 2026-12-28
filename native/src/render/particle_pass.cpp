@@ -145,7 +145,7 @@ void particle_pass::bind_shared_rows(pass_context& context) {
     }
 }
 
-void particle_pass::record(pass_context& context) {
+void particle_pass::record(record_context& context) {
     const auto& particles = context.frame.images.particles;
     if (particles.runs.empty())
         return;

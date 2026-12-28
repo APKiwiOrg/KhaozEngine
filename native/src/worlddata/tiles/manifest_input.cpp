@@ -74,6 +74,12 @@ bool admit_manifest_root(manifest_input input, json::node root, refusal_detail& 
         refusal.supported_format_version = supported_version;
         return false;
     }
+    if (parsed < supported_version && input.disk_limits) {
+        refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_MIGRATION_MISSING);
+        refusal.format_version = parsed;
+        refusal.migration_from = parsed;
+        refusal.migration_to = parsed + 1;
+    }
     return parsed == supported_version;
 }
 

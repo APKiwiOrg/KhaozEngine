@@ -201,6 +201,13 @@ enum khaoz_tiles_refusal_reason {
     KHAOZ_TILES_REASON_MARKER_ALREADY_PLACED = 147,
     KHAOZ_TILES_REASON_PLANE_ALREADY_PLACED = 148,
     KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED = 149,
+    KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED = 150,
+    KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE = 151,
+    KHAOZ_TILES_REASON_PREFAB_FOOTPRINT_TOO_LARGE = 152,
+    KHAOZ_TILES_REASON_WORLD_SAVE_LOCK_BUSY = 153,
+    KHAOZ_TILES_REASON_WORLD_SAVE_LOCK_UNAVAILABLE = 154,
+    KHAOZ_TILES_REASON_WORLD_SAVE_REGION_UNAVAILABLE = 155,
+    KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED = 156,
 };
 
 /* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
@@ -322,6 +329,14 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_TOTAL_WEIGHT = 99,             /* f32 */
     KHAOZ_TILES_FIELD_PARAM_NAME = 100,              /* text */
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
+    KHAOZ_TILES_FIELD_LIMIT = 102,                   /* i64 */
+    KHAOZ_TILES_FIELD_ACTUAL = 103,                  /* i64 */
+    KHAOZ_TILES_FIELD_DISK_ADDED_REGIONS = 104,      /* region coord rows */
+    KHAOZ_TILES_FIELD_DISK_REMOVED_REGIONS = 105,    /* region coord rows */
+    KHAOZ_TILES_FIELD_DISK_CHANGED_REGIONS = 106,    /* region coord rows */
+    KHAOZ_TILES_FIELD_DISK_OTHER_MANIFEST = 107,     /* bool */
+    KHAOZ_TILES_FIELD_DISK_REGION_COMPARABLE = 108,  /* bool */
+    KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR = 109 /* i64 */,
 };
 
 /* Collision-map patches take REMOVE and UPSERT. */
@@ -1811,6 +1826,107 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_refusal(khaoz_worldstore_token detail, uint8_t* dst,
                                                            uint32_t capacity, uint32_t* required);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_refusal(khaoz_worldstore_token detail);
+
+typedef struct khaoz_tiles_file_path {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_text_view path;
+} khaoz_tiles_file_path;
+
+enum khaoz_tiles_file_inner_cause {
+    KHAOZ_TILES_INNER_FILE_NOT_FOUND = 7,
+    KHAOZ_TILES_INNER_DIRECTORY_NOT_FOUND = 8,
+    KHAOZ_TILES_INNER_ACCESS_DENIED = 9,
+    KHAOZ_TILES_INNER_IO = 10,
+    KHAOZ_TILES_INNER_END_OF_STREAM = 11
+};
+
+typedef struct khaoz_tiles_folder_id {
+    uint64_t volume;
+    uint64_t file_id_low;
+    uint64_t file_id_high;
+} khaoz_tiles_folder_id;
+
+typedef struct khaoz_tiles_file_revision {
+    khaoz_tiles_digest256 digest;
+    uint32_t state;
+    uint32_t reserved;
+} khaoz_tiles_file_revision;
+
+enum khaoz_tiles_file_revision_state {
+    KHAOZ_TILES_REVISION_ABSENT = 0,
+    KHAOZ_TILES_REVISION_PRESENT = 1,
+    KHAOZ_TILES_REVISION_UNREADABLE = 2
+};
+
+typedef struct khaoz_tiles_file_world_info {
+    khaoz_tiles_folder_id folder;
+    khaoz_tiles_file_revision revision;
+    uint32_t region_count;
+    int32_t plane_count;
+} khaoz_tiles_file_world_info;
+
+enum khaoz_tiles_file_data_kind {
+    KHAOZ_TILES_FILE_MANIFEST_BYTES = 1,
+    KHAOZ_TILES_FILE_MANIFEST_ROWS = 2,
+    KHAOZ_TILES_FILE_REGION_BYTES = 3,
+    KHAOZ_TILES_FILE_PREFAB_ROWS = 4,
+    KHAOZ_TILES_FILE_CATALOG_ROWS = 5,
+    KHAOZ_TILES_FILE_SAVE_RECEIPT = 6
+};
+
+typedef struct khaoz_tiles_shared_block {
+    khaoz_worldstore_token block;
+    const void* address;
+    uint32_t kind;
+    uint32_t slots;
+    uint32_t text_units;
+    uint32_t reserved;
+} khaoz_tiles_shared_block;
+
+typedef struct khaoz_tiles_shared_plane {
+    khaoz_tiles_shared_block layers[6];
+} khaoz_tiles_shared_plane;
+
+typedef struct khaoz_tiles_shared_region {
+    uint32_t plane_count;
+    uint32_t reserved;
+    khaoz_tiles_shared_block objects;
+    khaoz_tiles_shared_block markers;
+} khaoz_tiles_shared_region;
+
+enum khaoz_tiles_save_outcome {
+    KHAOZ_TILES_SAVE_REFUSED = 0,
+    KHAOZ_TILES_SAVE_SAVED = 1,
+    KHAOZ_TILES_SAVE_SAVED_WITH_LEFTOVERS = 2,
+    KHAOZ_TILES_SAVE_UNCERTAIN = 3
+};
+
+typedef struct khaoz_tiles_save_reply {
+    uint32_t outcome;
+    uint32_t promoted;
+    uint32_t removed;
+    uint32_t reserved;
+    khaoz_tiles_refusal refusal;
+} khaoz_tiles_save_reply;
+
+enum khaoz_tiles_finish_mode { KHAOZ_TILES_FINISH_REPAIR = 0, KHAOZ_TILES_FINISH_VERIFY = 1 };
+
+/* Captures original bytes. A migration or a retry always uses a captured file token. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_capture_world(const khaoz_tiles_file_path* directory,
+                                                            khaoz_worldstore_token* capture,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_open_world(khaoz_worldstore_token capture,
+                                                         const khaoz_tiles_byte_view* migrated_utf8,
+                                                         khaoz_worldstore_token* world,
+                                                         khaoz_tiles_file_world_info* info,
+                                                         khaoz_tiles_refusal* refusal);
+
+/* An immutable token supplies complete data or the required count. No file is read by this call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token owner, uint32_t kind,
+                                                        uint8_t* destination, uint32_t capacity, uint32_t* required);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token);
 
 #ifdef __cplusplus
 }

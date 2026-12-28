@@ -20,9 +20,22 @@ struct manifest_input {
     manifest_input_tag tag;
     std::string_view utf8;
     std::string_view source_name;
+    bool disk_limits = false;
 };
 
-enum class manifest_cause : std::uint8_t { none, json, foliage, clearance, argument_null, format };
+enum class manifest_cause : std::uint8_t {
+    none,
+    json,
+    foliage,
+    clearance,
+    argument_null,
+    format,
+    file_not_found = KHAOZ_TILES_INNER_FILE_NOT_FOUND,
+    directory_not_found = KHAOZ_TILES_INNER_DIRECTORY_NOT_FOUND,
+    access_denied = KHAOZ_TILES_INNER_ACCESS_DENIED,
+    io = KHAOZ_TILES_INNER_IO,
+    end_of_stream = KHAOZ_TILES_INNER_END_OF_STREAM
+};
 
 struct schema_finding {
     std::string instance_location;
@@ -47,6 +60,8 @@ struct refusal_detail {
     std::optional<std::string> field;
     std::optional<std::int32_t> format_version;
     std::optional<std::int32_t> supported_format_version;
+    std::optional<std::int32_t> migration_from, migration_to;
+    std::optional<std::int64_t> limit, actual, file_system_error;
     std::optional<std::int32_t> plane_count;
     std::optional<float> tile_size;
     untyped_failure untyped = untyped_failure::none;

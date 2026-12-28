@@ -2746,6 +2746,7 @@ manifest rows and the original bytes even after the capture is released. The rea
 up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON values and names
 before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
 and the observed value.
+The source in a refusal is display text, and callers can retain the exact path spelling they supplied.
 
 `khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
 decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The

@@ -16,7 +16,7 @@ std::string_view file_byte_text(std::span<const std::byte> bytes) noexcept {
 }
 
 khaoz_status capture_world(std::u16string_view directory, world_capture& capture, refusal_detail& refusal) {
-    const std::array name{std::get<files::entry_name>(files::entry_name::parse(u"world.json"))};
+    const std::array name{engine_file_name(u"world.json")};
     auto source = file_source(directory, name);
     auto folder = files::read_folder::open(native_file_path(directory));
     const auto read_failed = [&](const files::error& error) {

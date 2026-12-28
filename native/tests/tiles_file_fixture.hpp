@@ -3,7 +3,11 @@
 #include "khaoz/khaoz_tiles.h"
 #include "worlddata_file_fixture.hpp"
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -68,8 +72,7 @@ inline std::vector<uint8_t> file_refusal_detail(const khaoz_tiles_refusal& refus
     return storage;
 }
 
-inline std::vector<uint8_t> file_refusal_field(const khaoz_tiles_refusal& refusal, uint16_t tag) {
-    const auto detail = file_refusal_detail(refusal);
+inline std::optional<std::span<const uint8_t>> find_file_refusal_field(std::span<const uint8_t> detail, uint16_t tag) {
     std::size_t offset = 4;
     while (offset + 8 <= detail.size()) {
         const auto actual_tag =
@@ -80,17 +83,53 @@ inline std::vector<uint8_t> file_refusal_field(const khaoz_tiles_refusal& refusa
         offset += 8;
         REQUIRE(length <= detail.size() - offset);
         if (actual_tag == tag) {
-            const auto field = std::span(detail).subspan(offset, length);
-            return {field.begin(), field.end()};
+            return detail.subspan(offset, length);
         }
         offset += length;
     }
-    return {};
+    return std::nullopt;
+}
+
+inline std::vector<uint8_t> file_refusal_field(const khaoz_tiles_refusal& refusal, uint16_t tag) {
+    const auto detail = file_refusal_detail(refusal);
+    const auto field = find_file_refusal_field(detail, tag);
+    return field ? std::vector<uint8_t>(field->begin(), field->end()) : std::vector<uint8_t>{};
 }
 
 inline std::string file_refusal_text(const khaoz_tiles_refusal& refusal, uint16_t tag) {
     const auto content = file_refusal_field(refusal, tag);
     return {content.begin(), content.end()};
+}
+
+template <typename Number> Number file_refusal_number(const khaoz_tiles_refusal& refusal, uint16_t tag) {
+    const auto field = file_refusal_field(refusal, tag);
+    std::array<uint8_t, sizeof(Number)> bytes{};
+    REQUIRE(field.size() == bytes.size());
+    std::ranges::copy(field, bytes.begin());
+    return std::bit_cast<Number>(bytes);
+}
+
+inline uint8_t file_refusal_cause(const khaoz_tiles_refusal& refusal) {
+    const auto inner = file_refusal_field(refusal, KHAOZ_TILES_FIELD_INNER_CAUSE);
+    REQUIRE(inner.size() == 13);
+    return inner[8];
+}
+
+inline void check_file_bound(const khaoz_tiles_refusal& refusal, std::string_view field, int64_t limit) {
+    REQUIRE(refusal.present == 1);
+    CHECK(refusal.reason == static_cast<uint32_t>(KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED));
+    CHECK(file_refusal_text(refusal, KHAOZ_TILES_FIELD_FIELD) == field);
+    CHECK(file_refusal_number<int64_t>(refusal, KHAOZ_TILES_FIELD_LIMIT) == limit);
+    CHECK(file_refusal_number<int64_t>(refusal, KHAOZ_TILES_FIELD_ACTUAL) == limit + 1);
+}
+
+inline std::string json_number_array(std::string_view prefix, std::size_t count) {
+    std::string fixture(prefix);
+    fixture.resize(prefix.size() + (2 * count) - 1, '0');
+    for (std::size_t index = prefix.size() + 1; index < fixture.size(); index += 2)
+        fixture[index] = ',';
+    fixture += "]}";
+    return fixture;
 }
 
 } // namespace khaoz::test

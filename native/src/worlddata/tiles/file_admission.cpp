@@ -4,6 +4,10 @@
 #include "../json/utf16_text.hpp"
 #include "file_limits.hpp"
 
+#include <new>
+#include <stdexcept>
+#include <utility>
+
 namespace khaoz::worlddata::tiles {
 namespace {
 
@@ -41,6 +45,15 @@ std::filesystem::path native_file_path(std::u16string_view path) {
     json::append_utf8(utf8, path);
     return std::filesystem::path(std::move(utf8));
 #endif
+}
+
+files::entry_name engine_file_name(std::u16string_view spelling) {
+    auto parsed = files::entry_name::parse(spelling);
+    if (auto* name = std::get_if<files::entry_name>(&parsed))
+        return std::move(*name);
+    if (std::get<files::error>(parsed).reason == files::io_reason::out_of_memory)
+        throw std::bad_alloc{};
+    throw std::logic_error("Invalid engine file name");
 }
 
 std::string file_source(std::u16string_view directory, std::span<const files::entry_name> relative) {

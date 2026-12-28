@@ -69,7 +69,6 @@ khaoz_status export_plane(const region_plane& plane, khaoz_tiles_shared_plane& r
 khaoz_status share_file_region(const region_block& region, std::span<khaoz_tiles_shared_plane> planes,
                                khaoz_tiles_shared_region& shared) {
     const auto count = region.planes.size();
-    std::ranges::fill(planes.first(std::min(count, planes.size())), khaoz_tiles_shared_plane{});
     if (planes.size() < count) {
         shared.plane_count = block_count(count);
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;

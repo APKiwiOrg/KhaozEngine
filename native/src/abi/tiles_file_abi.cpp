@@ -225,8 +225,13 @@ khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path
 khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_token region, khaoz_tiles_shared_plane* planes,
                                                  uint32_t plane_capacity, khaoz_tiles_shared_region* shared,
                                                  khaoz_tiles_refusal* refusal) {
-    const std::array outputs{output_range(planes, plane_capacity)};
-    if (!clear_product_records({}, outputs, shared, refusal))
+    const output_range slots(planes, plane_capacity);
+    const std::array outputs{slots};
+    const bool valid = clear_product_records({}, outputs, shared, refusal);
+    if (slots.valid && plane_capacity != 0 && !slots.intersects(output_range(shared)) &&
+        !slots.intersects(output_range(refusal)))
+        std::ranges::fill(std::span(planes, plane_capacity), khaoz_tiles_shared_plane{});
+    if (!valid)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         std::shared_ptr<const file_token> owner;

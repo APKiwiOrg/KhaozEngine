@@ -3735,6 +3735,32 @@ record snapshot, tile and world hash, content digest and identity. The 12-tile m
 runs through whole, fully loaded and pinned storage at the same grid size. The
 directed tests cover signed shard names, binary32 ownership and wrong hashes.
 
+**Open map**
+
+`open_map` in [open_map.hpp](src/worlddata/map/open_map.hpp) opens a tiled folder, a one-file map or the bytes of
+one, and shows it as generations. A generation is one picture of the map that never changes. `lease` gives the
+current one to any thread, and a lease answers the same for as long as it is held.
+
+- The [store](#the-block-store) holds names, no contents: one block for the root, one for each tile and each
+  directory page that `map.json` names, one for each embedded patch. A version copies its list of blocks, so a
+  window that reads a thousand files must not make a thousand versions.
+- The content of a file hangs in the block's [content_cell](src/worlddata/map/content_cell.hpp). The name of the
+  file holds its hash, so the content cannot change. A cell reads once at a time, and the second thread takes what
+  the first one read. A directory page stays in memory, a tile only as long as somebody uses it. A refusal is not
+  kept, the next question reads the file again.
+- `reload` reads the file again. The same bytes keep the generation. Other bytes build the next one beside it,
+  with the cells of every tile and page whose hash is the same, and show it at the end. A refusal or a lack of
+  memory leaves the old one.
+- A number from `name_numbers` stands for each tile, page and patch in the store, whose keys are smaller than the
+  names of a map. No number is given twice while the map is open.
+
+The snapshot ID is C#'s: `manifest:` and the SHA-256 of `map.json` as it was read, or `doc:` and the SHA-256 over
+the root digest and the digests of the patches in the order of their keys. `open-maps.tsv` holds both and the root
+digest for the public maps, written by `MapRootTests` with `KE_MAP_ROOT_OUTPUT`.
+
+An open map was read, not checked: the checks of the whole document are still C#'s, and `map_lease::checked` says
+so. A number of the root that is not finite cannot be hashed and is refused as `ValueNonfinite` at `$`.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

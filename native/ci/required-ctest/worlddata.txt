@@ -24,6 +24,8 @@ worlddata.MapPrefabAllocations
 worlddata.MapWaterAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations
+worlddata.MapOpen
+worlddata.MapOpenAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.MapPatchSeeds

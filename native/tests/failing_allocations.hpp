@@ -9,10 +9,11 @@
 namespace khaoz::test {
 
 /// Makes each allocation of the call fail in turn. The call answers true when it reported that memory ran out.
-template <class Prepare, class Call> void fail_each_allocation(Prepare prepare, Call call) {
+/// The first ones can stay out when another test makes them fail.
+template <class Prepare, class Call> void fail_each_allocation(Prepare prepare, Call call, std::size_t first = 0) {
     constexpr std::size_t allocation_limit = 20'000;
-    for (std::size_t allowed = 0;; ++allowed) {
-        REQUIRE(allowed < allocation_limit);
+    for (std::size_t allowed = first;; ++allowed) {
+        REQUIRE(allowed < first + allocation_limit);
         CAPTURE(allowed);
         prepare();
         fail_allocation_after(allowed);

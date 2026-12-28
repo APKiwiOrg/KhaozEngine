@@ -1,8 +1,22 @@
 #include "folder_write_state.hpp"
 
+#include <random>
 #include <utility>
 
 namespace khaoz::worlddata::files {
+
+std::string scratch_suffix() {
+    std::random_device random;
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string suffix(32, '0');
+    for (std::size_t index = 0; index < suffix.size(); index += 8) {
+        const auto word = static_cast<std::uint32_t>(random());
+        for (unsigned digit = 0; digit < 8; ++digit)
+            suffix[index + digit] = digits[(word >> (digit * 4U)) & 0xfU];
+    }
+    return '.' + suffix + ".tmp";
+}
+
 namespace {
 
 constexpr std::string_view regions_name = "regions";

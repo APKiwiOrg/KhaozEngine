@@ -1,11 +1,13 @@
 #pragma once
 
+#include "../common/sha256.hpp"
 #include "file_write.hpp"
 
 namespace khaoz::worlddata::tiles {
 
 /// Canonical region bytes before save-specific validation.
 [[nodiscard]] std::string write_region_text(const region_block& body);
+[[nodiscard]] digest256 hash_region_text(const region_block& body);
 
 /// Checks the rules of a resident region without writing its file.
 void check_region_write(const version& snapshot, region_coord key, refusal_detail& error);

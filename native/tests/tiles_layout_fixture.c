@@ -129,6 +129,16 @@ CHECK_OFFSET(khaoz_tiles_manifest_buffers, loaded_capacity, 20);
 CHECK_LAYOUT(khaoz_tiles_manifest_counts, 24, 8);
 CHECK_LAYOUT(khaoz_tiles_file_path, 24, 8);
 CHECK_OFFSET(khaoz_tiles_file_path, path, 8);
+_Static_assert(_Generic(&khaoz_tiles_save_prefab,
+                   khaoz_status(KHAOZ_CALL*)(const khaoz_tiles_file_path*, const khaoz_tiles_byte_view*,
+                                             khaoz_tiles_save_reply*): 1,
+                   default: 0),
+               "prefab save signature");
+_Static_assert(_Generic(&khaoz_tiles_hash_region_blocks,
+                   khaoz_status(KHAOZ_CALL*)(const khaoz_tiles_region_blocks*, khaoz_tiles_digest256*,
+                                             khaoz_tiles_refusal*): 1,
+                   default: 0),
+               "region hash signature");
 CHECK_LAYOUT(khaoz_tiles_folder_id, 24, 8);
 CHECK_LAYOUT(khaoz_tiles_file_revision, 40, 4);
 CHECK_OFFSET(khaoz_tiles_file_revision, state, 32);

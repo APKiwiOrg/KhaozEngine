@@ -176,42 +176,52 @@ bool same_tags(const tags_ref& authored, const tags_ref& read) {
            });
 }
 
+void write_region(json::writer& out, const region_block& body) {
+    out.begin_object();
+    write_member(out, "rx", body.coord.rx);
+    write_member(out, "rz", body.coord.rz);
+    out.name("planes");
+    out.begin_array();
+    for (std::size_t i = 0; i < body.planes.size(); ++i)
+        write_plane(out, authored_layers(body.planes[i], i == 0));
+    out.end_array();
+    out.name("objects");
+    out.begin_array();
+    for (const auto& object : in_file_order(object_count(body), object_slots(body))) {
+        out.begin_object();
+        write_member(out, "id", object.id);
+        write_member(out, "archetypeId", object.archetype_id);
+        write_place(out, object);
+        write_member(out, "rotation", static_cast<std::int32_t>(static_cast<std::uint32_t>(object.rotation) & 3U));
+        write_tags(out, object.tags);
+        out.end_object();
+    }
+    out.end_array();
+    out.name("markers");
+    out.begin_array();
+    for (const auto& marker : in_file_order(marker_count(body), marker_slots(body))) {
+        out.begin_object();
+        write_member(out, "name", marker.name);
+        write_place(out, marker);
+        write_tags(out, marker.tags);
+        out.end_object();
+    }
+    out.end_array();
+    out.end_object();
+}
+
 } // namespace
 
 std::string write_region_text(const region_block& body) {
-    return json::writer::write({}, [&](json::writer& out) {
-        out.begin_object();
-        write_member(out, "rx", body.coord.rx);
-        write_member(out, "rz", body.coord.rz);
-        out.name("planes");
-        out.begin_array();
-        for (std::size_t i = 0; i < body.planes.size(); ++i)
-            write_plane(out, authored_layers(body.planes[i], i == 0));
-        out.end_array();
-        out.name("objects");
-        out.begin_array();
-        for (const auto& object : in_file_order(object_count(body), object_slots(body))) {
-            out.begin_object();
-            write_member(out, "id", object.id);
-            write_member(out, "archetypeId", object.archetype_id);
-            write_place(out, object);
-            write_member(out, "rotation", static_cast<std::int32_t>(static_cast<std::uint32_t>(object.rotation) & 3U));
-            write_tags(out, object.tags);
-            out.end_object();
-        }
-        out.end_array();
-        out.name("markers");
-        out.begin_array();
-        for (const auto& marker : in_file_order(marker_count(body), marker_slots(body))) {
-            out.begin_object();
-            write_member(out, "name", marker.name);
-            write_place(out, marker);
-            write_tags(out, marker.tags);
-            out.end_object();
-        }
-        out.end_array();
-        out.end_object();
-    });
+    return json::writer::write({}, [&](json::writer& out) { write_region(out, body); });
+}
+
+digest256 hash_region_text(const region_block& body) {
+    sha256_stream hash;
+    json::writer::write_to(
+        {}, [&](json::writer& out) { write_region(out, body); },
+        [&](std::string_view chunk) { hash.append(std::as_bytes(std::span(chunk))); });
+    return hash.digest();
 }
 
 namespace {

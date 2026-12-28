@@ -2766,6 +2766,15 @@ The shares stay valid after the region token is released.
 until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
 placements and dense-layer lengths before handing over any rows.
 
+`khaoz_tiles_save_prefab` encodes the same canonical bytes as `khaoz_tiles_write_prefab`
+and reads them back under the file limits before writing. It follows the caller's parent
+path and publishes a flushed, closed sibling file by replacing the destination. A folder
+barrier records the replacement. A refused write removes its own scratch file, and a
+publication whose durability could not be established reports `Uncertain`.
+
+`khaoz_tiles_hash_region_blocks` borrows the immutable layer and row blocks. It streams
+canonical region JSON into the digest in the same order and spelling as the region writer.
+
 `khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
 UTF replacement fallback. It validates the schema before binding catalog entries and returns
 `KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because

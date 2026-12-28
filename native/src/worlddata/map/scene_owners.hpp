@@ -27,6 +27,12 @@ struct scene_resource {
     std::optional<std::string_view> owner;
 };
 
+struct scene_marker_seat {
+    std::string_view id;
+    prefab_vector position;
+    std::optional<effective_transform> pose;
+};
+
 struct scene_owner {
     map_tile_coord storage;
     std::optional<prefab_placement> placement;
@@ -41,7 +47,8 @@ struct scene_owner {
     std::span<const water_medium> media;
     std::vector<scene_dependency_key> resources;
     std::vector<std::string_view> owner_edges;
-    std::vector<std::pair<double, double>> seats;
+    std::vector<std::pair<double, double>> placement_seats;
+    std::vector<scene_marker_seat> marker_seats;
 
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };

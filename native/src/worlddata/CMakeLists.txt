@@ -105,6 +105,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/roof_intent_index.cpp
     map/membership_prism.cpp
     map/membership_record_index.cpp
+    map/membership_ring.cpp
     map/membership_space_index.cpp
     map/membership_triangle.cpp
     map/space_effective_view.cpp
@@ -410,6 +411,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
@@ -501,6 +503,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_posed_surface.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
@@ -606,7 +609,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 10 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaces 11 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlants 8 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
@@ -662,7 +665,7 @@ if(BUILD_TESTING)
             root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv resource-pose-groups.tsv posed-surface-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
-            space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv
+            space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv

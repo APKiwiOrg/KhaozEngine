@@ -55,7 +55,7 @@ TEST_CASE("complete map expansion matches managed identities in each storage for
         auto assets = verify_scene_assets(*lease.picture().root, row[0]);
         complete_map_expansion_options request;
         request.partial = row[1] == "tiled";
-        const auto expanded = expand_map_document(std::move(lease), std::move(assets), request);
+        const auto expanded = expand_map_document(std::move(lease), assets, request);
         if (const auto* error = std::get_if<refusal>(&expanded)) {
             CHECK(row[2] == "E");
             CHECK(std::to_string(static_cast<unsigned>(error->reason)) == row[3]);
@@ -111,7 +111,7 @@ TEST_CASE("the first failed complete expansion stage preserves the managed refus
         complete_map_expansion_options request;
         if (row[0] == "preflight-before-ownership")
             request.prefab_limits.maximum.payload_bytes = 0;
-        const auto expanded = expand_map_document(std::move(lease), std::move(assets), request);
+        const auto expanded = expand_map_document(std::move(lease), assets, request);
         const auto* error = first(expanded);
         REQUIRE(error != nullptr);
         CHECK(std::to_string(static_cast<unsigned>(error->reason)) == row[3]);
@@ -160,13 +160,15 @@ TEST_CASE("the source fingerprint omits indexed empty tiles and follows live til
         const auto map = map_trace::opened(open_map::from_folder(folder.path.string()));
         auto lease = map->lease();
         auto assets = verify_scene_assets(*lease.picture().root, "shore");
-        const auto expanded = expand_map_document(std::move(lease), std::move(assets));
+        const auto expanded = expand_map_document(std::move(lease), assets);
         REQUIRE(std::holds_alternative<complete_map_expansion>(expanded));
         const auto& result = std::get<complete_map_expansion>(expanded);
         REQUIRE(result.source_fingerprint.has_value());
         return result.source_fingerprint.value_or("");
     };
-    const auto ordered = fingerprint(extra_tile + "," + base_tile);
-    CHECK(fingerprint(base_tile + "," + extra_tile) == ordered);
-    CHECK(fingerprint(extra_tile + "," + base_tile + "," + empty_tile) == ordered);
+    auto entries = extra_tile;
+    entries.append(",").append(base_tile);
+    const auto ordered = fingerprint(entries);
+    CHECK(fingerprint(std::string(base_tile).append(",").append(extra_tile)) == ordered);
+    CHECK(fingerprint(entries.append(",").append(empty_tile)) == ordered);
 }

@@ -26,15 +26,14 @@ class ring_stab_index {
     ring_stab_index(std::size_t points, std::pmr::memory_resource& memory, std::size_t places = 0)
         : size_(std::bit_ceil(points)), nodes_(2 * size_, &memory), places_(places, &memory), live_(&memory) {}
 
-    [[nodiscard]] static edge_span layout(std::size_t width, std::size_t low, std::size_t high, std::size_t& places) {
-        const edge_span span{low, high, places};
+    static void layout(std::size_t width, const edge_span& span, std::size_t& places) {
         for_each_node(width, span, [&](std::size_t) { ++places; });
-        return span;
     }
 
     [[nodiscard]] edge_span span_of(std::size_t low, std::size_t high) {
         auto count = places_.size();
-        const auto span = layout(size_, low, high, count);
+        const edge_span span{low, high, count};
+        layout(size_, span, count);
         places_.resize(count);
         return span;
     }

@@ -56,9 +56,10 @@ template <typename Visit> void visit_tile_hashes(const map_root& root, const map
     map_tile_buckets buckets(lists, {root.tile_size(), root.sculpt_cell_size()});
     for (auto& [coord, selected] : buckets.tiles) {
         auto hashed = hash_map_tile(lists, std::move(selected));
-        if (const auto* error = std::get_if<refusal>(&hashed))
-            reject(*error);
-        visit(coord, std::move(std::get<std::string>(hashed)));
+        auto* text = std::get_if<std::string>(&hashed);
+        if (text == nullptr)
+            reject(*std::get_if<refusal>(&hashed));
+        visit(coord, std::move(*text));
     }
 }
 

@@ -16,7 +16,7 @@ using pinned_entries = std::map<patch_key_view, pinned_entry, surface_detail::ke
 
 [[nodiscard]] std::optional<map_tile_failure> read_generation_entries(const generation_files& files,
                                                                       pinned_entries& entries);
-[[nodiscard]] map_tile_failure unavailable_generation_file(surface_patch_status status, std::string_view kind,
+[[nodiscard]] map_tile_failure unavailable_generation_file(surface_patch_status status, surface_file_kind kind,
                                                            std::string_view sha256, const surface_page_key* patch,
                                                            std::optional<refusal> detail = {});
 

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -23,7 +24,10 @@ namespace {
 using reason = refusal_reason;
 using status = scoped_scene_status;
 
-struct failed_scene {
+struct failed_scene final : std::exception {
+    failed_scene(status result, std::optional<refusal> cause = {}, std::optional<refusal> exceeded = {}) noexcept
+        : state(result), detail(std::move(cause)), capacity(std::move(exceeded)) {}
+
     status state;
     std::optional<refusal> detail{};
     std::optional<refusal> capacity{};
@@ -69,6 +73,12 @@ status scoped_status(scene_native_status source) noexcept {
     return status::invalid;
 }
 
+failed_scene classify_refusal(const refusal& detail) noexcept {
+    const auto state = scene_classify(detail);
+    const auto capacity = state == scene_status::capacity_exceeded ? std::optional(detail) : std::nullopt;
+    return {scoped_status(state), detail, capacity};
+}
+
 void demand_limit(std::string_view budget, std::uint64_t count, std::int64_t maximum) {
     if (maximum >= 0 && count <= static_cast<std::uint64_t>(maximum))
         return;
@@ -79,7 +89,7 @@ void demand_limit(std::string_view budget, std::uint64_t count, std::int64_t max
 }
 
 std::shared_ptr<const effective_product>
-resolve_product(const scene_generation& source, scene_effective_input input, bool compose,
+resolve_product(const scene_generation& source, const scene_effective_input& input, bool compose,
                 const space_query_limits& query, std::uint64_t input_bytes, const scene_acquisition_limits& limits,
                 scene_acquisition_work& work, scene_surface_admission& admission) {
     const auto& lease = source.lease();
@@ -119,7 +129,9 @@ resolve_product(const scene_generation& source, scene_effective_input input, boo
         total_bytes_refusal(error->capacity);
         throw failed_scene{status::capacity_exceeded, error->first, error->capacity};
     }
-    return std::move(std::get<std::shared_ptr<const effective_product>>(product));
+    if (auto* result = std::get_if<std::shared_ptr<const effective_product>>(&product))
+        return std::move(*result);
+    reject(refusal(reason::prefab_state_unreadable));
 }
 
 void observe_view(scene_witness_inventory& witness, const scoped_acquisition& acquired) {
@@ -273,7 +285,9 @@ class acquisition {
             throw failed_scene{scoped_status(error->status), error->capacity, error->capacity};
         if (const auto* error = std::get_if<refusal>(&native))
             reject(*error);
-        return std::move(std::get<scene_native_input>(native));
+        if (auto* result = std::get_if<scene_native_input>(&native))
+            return std::move(*result);
+        reject(refusal(reason::prefab_state_unreadable));
     }
 
     void check_paint_targets(const scene_native_input& native, scene_surface_admission& admission) const {
@@ -312,10 +326,11 @@ scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<cons
             const auto capacity = failure.status == scene_status::capacity_exceeded ? failure.detail : std::nullopt;
             run.refuse({scoped_status(failure.status), failure.detail, capacity});
         } catch (const refusal_error& failure) {
-            const auto state = scene_classify(failure.detail);
-            const auto capacity =
-                state == scene_status::capacity_exceeded ? std::optional(failure.detail) : std::nullopt;
-            run.refuse({scoped_status(state), failure.detail, capacity});
+            run.refuse(classify_refusal(failure.detail));
+        } catch (const limit_reached& failure) {
+            run.refuse(classify_refusal(failure.detail));
+        } catch (const std::bad_variant_access&) {
+            run.refuse({status::corrupt, refusal(reason::prefab_state_unreadable)});
         } catch (const not_exact&) {
             run.refuse({status::not_representable});
         } catch (const std::filesystem::filesystem_error&) {

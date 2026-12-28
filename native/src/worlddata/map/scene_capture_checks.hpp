@@ -3,9 +3,15 @@
 #include "refusal_error.hpp"
 #include "scene_generation.hpp"
 
+#include <exception>
+#include <utility>
+
 namespace khaoz::worlddata::map {
 
-struct scene_refused {
+struct scene_refused final : std::exception {
+    scene_refused(scene_status state, std::optional<refusal> cause) noexcept
+        : status(state), detail(std::move(cause)) {}
+
     scene_status status;
     std::optional<refusal> detail;
 };
@@ -28,7 +34,9 @@ template <typename T, typename... Other> T scene_value(std::variant<T, refusal, 
                 scene_status::not_representable,
                 refusal(refusal_reason::value_outside_range).actual_integer(static_cast<std::uint8_t>(*exact))};
     }
-    return std::get<T>(std::move(value));
+    if (auto* result = std::get_if<T>(&value))
+        return std::move(*result);
+    reject(refusal(refusal_reason::prefab_state_unreadable));
 }
 
 } // namespace khaoz::worlddata::map

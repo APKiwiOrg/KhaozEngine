@@ -141,13 +141,13 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
         const auto local = take(compile_ground(checked, {.cells = row.cells}, memory));
         const auto& unposed = local.data();
         const auto inventory = preparation_bytes::compiled(unposed);
-        bytes.complete(start, inventory);
+        bytes.complete({.start = start, .retained = inventory});
         const auto transform_start = bytes.current();
         if (pose && !unposed.exact.empty())
             bytes.reserve(2U * inventory);
         const auto posed = take(transform_patch(scope, unposed, pose ? &*pose : nullptr, memory));
         if (posed)
-            bytes.complete(transform_start, inventory);
+            bytes.complete({.start = transform_start, .retained = inventory});
         const auto& shape = posed ? posed->data() : unposed;
         bytes.reserve(shape.faces.size(), 512);
         for (const auto& face : shape.faces) {
@@ -159,7 +159,7 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
             const auto box = polygon_bounds(math, parent);
             output.push_back({shape.key, face, triangle, std::move(parent), box});
         }
-        bytes.complete(start, 512U * shape.faces.size());
+        bytes.complete({.start = start, .retained = 512U * shape.faces.size()});
     }
     return output;
 }
@@ -242,7 +242,7 @@ std::optional<std::pmr::vector<face_pair>> candidate_pairs(arithmetic& math, std
     }
     std::ranges::sort(pairs);
     const auto capacity = pairs.empty() ? 0U : std::bit_ceil(std::max(std::size_t{4}, pairs.size()));
-    bytes.complete(start, 8U * capacity);
+    bytes.complete({.start = start, .retained = 8U * capacity});
     return pairs;
 }
 

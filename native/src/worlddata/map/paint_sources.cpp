@@ -266,7 +266,7 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
         const auto start = bytes.current();
         bytes.before_compile(check, cell_mask::all(), preparation_bytes::subdivisions(*input.patch));
         auto shape = take(compile_ground(check, {}, memory));
-        bytes.complete(start, preparation_bytes::compiled(shape.data()));
+        bytes.complete({.start = start, .retained = preparation_bytes::compiled(shape.data())});
         compiled.push_back({input.surface, std::move(shape)});
     }
     std::pmr::vector<source> result(&memory);
@@ -294,7 +294,7 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
     std::size_t retained = 0;
     for (const auto& row : ordered)
         retained += preparation_bytes::source_polygon(row.points.size());
-    bytes.complete(prior, retained);
+    bytes.complete({.start = prior, .retained = retained});
     return ordered;
 }
 

@@ -42,7 +42,7 @@ std::uint64_t scoped_scene::retained_bytes() const noexcept {
     const auto context = product_->context().source();
     std::uint64_t bytes =
         sizeof(*this) + sizeof(effective_product) + sizeof(effective_context) + sizeof(scoped_acquisition) +
-        surfaces_.capacity() * sizeof(surfaces_.front()) + patches_.capacity() * sizeof(patches_.front()) +
+        surfaces_.capacity() * sizeof(const effective_surface*) + patches_.capacity() * sizeof(effective_patch_input) +
         context.surfaces.size_bytes() + context.patches.size_bytes() + view.surfaces.size_bytes() +
         view.reads.size_bytes() + view.records.size_bytes() + view.known_empty.size_bytes() +
         product_->transforms().size_bytes() + product_->building_intent().storeys.size() * sizeof(prefab_storey);

@@ -186,7 +186,7 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
 
 } // namespace
 
-complete_map_expansion_result expand_map_document(map_lease lease, std::shared_ptr<const verified_assets> assets,
+complete_map_expansion_result expand_map_document(map_lease lease, const std::shared_ptr<const verified_assets>& assets,
                                                   const complete_map_expansion_options& request) noexcept {
     try {
         return expand(std::move(lease), assets, request);
@@ -196,6 +196,8 @@ complete_map_expansion_result expand_map_document(map_lease lease, std::shared_p
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(reason::prefab_state_unreadable);
     }
 }
 

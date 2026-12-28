@@ -20,10 +20,13 @@ using reason = refusal_reason;
 } // namespace
 
 /// MapStoredSurfaceSource.RequireIdentityStorage. What the refusal of the file names already stays.
-map_tile_failure unavailable_generation_file(surface_patch_status status, std::string_view kind,
+map_tile_failure unavailable_generation_file(surface_patch_status status, surface_file_kind kind,
                                              std::string_view sha256, const surface_page_key* patch,
                                              std::optional<refusal> detail) {
-    auto error = detail ? std::move(*detail) : refusal(reason::pinned_content_unavailable).subject_kind(kind);
+    const std::string_view subject = kind == surface_file_kind::directory ? "directory"
+                                     : kind == surface_file_kind::index   ? "index"
+                                                                          : "payload";
+    auto error = detail ? std::move(*detail) : refusal(reason::pinned_content_unavailable).subject_kind(subject);
     if (!error.has(refusal_field::patch_status))
         error.patch_status(static_cast<std::uint8_t>(status));
     if (!error.has(refusal_field::expected_hash))
@@ -39,12 +42,13 @@ std::optional<map_tile_failure> read_generation_entries(const generation_files& 
     for (std::size_t at = 0; at < directory.size(); ++at) {
         const auto pages = files.directory(at, account);
         if (const auto* status = std::get_if<surface_patch_status>(&pages))
-            return unavailable_generation_file(*status, "directory", directory[at].sha256, nullptr);
+            return unavailable_generation_file(*status, surface_file_kind::directory, directory[at].sha256, nullptr);
         const auto& content = **std::get_if<std::shared_ptr<const directory_content>>(&pages);
         for (std::size_t row = 0; row < content.pages.size(); ++row) {
             const auto page = files.page(directory[at].surface_id, content, row, account);
             if (const auto* status = std::get_if<surface_patch_status>(&page))
-                return unavailable_generation_file(*status, "index", content.pages.rows()[row].sha256, nullptr);
+                return unavailable_generation_file(*status, surface_file_kind::index, content.pages.rows()[row].sha256,
+                                                   nullptr);
             // The lease keeps every page that was read, so the rows stay where they are.
             const auto& index = **std::get_if<std::shared_ptr<const index_content>>(&page);
             for (std::size_t i = 0; i < index.entries.size(); ++i) {
@@ -91,7 +95,7 @@ pinned_authored_identity_result pinned_identity(const generation_files& files, s
     for (const auto& [key, pinned] : entries) {
         const auto read = files.patch(*pinned.entry, *pinned.cell);
         if (const auto* failure = std::get_if<surface_storage_failure>(&read))
-            return unavailable_generation_file(failure->status, "payload", pinned.entry->payload_sha256,
+            return unavailable_generation_file(failure->status, surface_file_kind::patch, pinned.entry->payload_sha256,
                                                &pinned.entry->key, failure->detail);
         facts.push_back({key, pinned.entry->semantic_sha256});
     }

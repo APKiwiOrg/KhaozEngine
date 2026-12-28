@@ -19,9 +19,9 @@ class preparation_bytes {
     static constexpr std::size_t target_copies = 464;
     static constexpr std::size_t source_polygon_workspace = 384;
 
-    explicit preparation_bytes(std::size_t limit, std::size_t previous, paint_face_work* scene_faces)
-        : limit_(limit), remaining_(limit), scene_faces_(scene_faces) {
-        reserve(previous);
+    explicit preparation_bytes(const paint_allowance& allowance)
+        : limit_(allowance.prepared_bytes), remaining_(allowance.prepared_bytes), scene_faces_(allowance.scene_faces) {
+        reserve(allowance.previously_retained);
     }
 
     void reserve(std::size_t count, std::size_t stride = 1) {
@@ -29,8 +29,8 @@ class preparation_bytes {
         if (!reserve_membership_bytes(count, stride, remaining_, &capacity)) {
             const auto maximum = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
             const auto used = current();
-            const auto actual =
-                capacity->asked > maximum - std::min<std::uint64_t>(used, maximum) ? maximum : used + capacity->asked;
+            const auto asked = capacity ? capacity->asked : maximum;
+            const auto actual = asked > maximum - std::min<std::uint64_t>(used, maximum) ? maximum : used + asked;
             reject(refusal(refusal_reason::work_capacity_exceeded)
                        .budget("MaxPreparedBytes")
                        .actual_count(static_cast<std::int64_t>(actual))
@@ -41,12 +41,17 @@ class preparation_bytes {
 
     void release(std::size_t bytes) noexcept { remaining_ += bytes; }
 
-    void complete(std::size_t start, std::size_t retained) {
-        const auto workspace = current() - start;
-        if (retained > workspace)
-            reserve(retained - workspace);
+    struct retained_workspace {
+        std::size_t start;
+        std::size_t retained;
+    };
+
+    void complete(retained_workspace allocation) {
+        const auto workspace = current() - allocation.start;
+        if (allocation.retained > workspace)
+            reserve(allocation.retained - workspace);
         else
-            release(workspace - retained);
+            release(workspace - allocation.retained);
     }
 
     [[nodiscard]] std::size_t current() const noexcept { return limit_ - remaining_; }
@@ -81,11 +86,11 @@ class preparation_bytes {
     [[nodiscard]] static std::size_t source_polygon(std::size_t vertices) noexcept { return 128U + 64U * vertices; }
     [[nodiscard]] static std::size_t region(std::size_t vertices) noexcept { return 128U + 48U * vertices; }
 
-    [[nodiscard]] static std::size_t face_workspace(std::size_t candidates, std::uint64_t edges,
-                                                    const space_refinement_limits& limits) noexcept {
+    [[nodiscard]] static std::size_t face_workspace(std::size_t candidates, const space_refinement_limits& limits,
+                                                    std::uint64_t edges) noexcept {
         if (candidates <= 1)
             return static_cast<std::size_t>(512U + 1024U * edges);
-        const auto e = std::min(edges, std::uint64_t{1} << 30);
+        const auto e = std::min(edges, std::uint64_t{1} << 30U);
         const auto cells = std::min(static_cast<std::uint64_t>(limits.faces) + 1, e * e + e + 1);
         const auto vertices = std::min(static_cast<std::uint64_t>(limits.vertices) + edges + 3, 4 * e * e + 4 * e + 3);
         return static_cast<std::size_t>(512U + 4U * (128U * cells + 64U * vertices) + 256U * edges);

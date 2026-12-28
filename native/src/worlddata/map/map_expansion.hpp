@@ -22,7 +22,7 @@ using complete_map_expansion_result =
 
 /// Expands one pinned document and retains its authored content with the effective product.
 [[nodiscard]] complete_map_expansion_result
-expand_map_document(map_lease lease, std::shared_ptr<const verified_assets> assets,
+expand_map_document(map_lease lease, const std::shared_ptr<const verified_assets>& assets,
                     const complete_map_expansion_options& request = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

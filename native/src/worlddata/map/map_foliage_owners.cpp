@@ -89,12 +89,13 @@ struct owner_inventory {
                                .subject_kind("foliage owner"));
     }
 
-    template <typename Row> void owner_rows(std::span<const Row> rows, std::string_view layer, std::string_view field) {
+    template <typename Row>
+    void owner_rows(std::span<const Row> rows, const foliage::layer& layer, std::string_view field) {
         for (std::size_t at = 0; at < rows.size(); ++at) {
             const auto& row = rows[at];
             const auto prefix = std::string(field).append("[").append(std::to_string(at)).append("]");
-            owner(row.owner, layer, prefix + ".Owner");
-            binding(row.support, layer, prefix + ".Support");
+            owner(row.owner, layer.id, prefix + ".Owner");
+            binding(row.support, layer.id, prefix + ".Support");
         }
     }
 
@@ -115,8 +116,8 @@ std::optional<findings_refusal> effective_foliage_findings(const foliage::block&
         for (std::size_t at = 0; at < layer.ordinals.size(); ++at)
             inventory.surface(layer.ordinals[at].surface_id, layer.id,
                               "CompatibilityOrdinals[" + std::to_string(at) + "].SurfaceId");
-        inventory.owner_rows(std::span(layer.masks), layer.id, "ExceptionMasks");
-        inventory.owner_rows(std::span(layer.owners), layer.id, "OwnerSupports");
+        inventory.owner_rows(std::span(layer.masks), layer, "ExceptionMasks");
+        inventory.owner_rows(std::span(layer.owners), layer, "OwnerSupports");
     }
     if (inventory.findings.empty())
         return std::nullopt;

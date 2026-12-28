@@ -26,8 +26,8 @@ void load_patches(map_expansion_input& input, const generation_files& files) {
     for (const auto& [key, row] : entries) {
         auto read = files.patch(*row.entry, *row.cell);
         if (const auto* failed = std::get_if<surface_storage_failure>(&read))
-            reject(unavailable_generation_file(failed->status, "payload", row.entry->payload_sha256, &row.entry->key,
-                                               failed->detail)
+            reject(unavailable_generation_file(failed->status, surface_file_kind::patch, row.entry->payload_sha256,
+                                               &row.entry->key, failed->detail)
                        .first);
         auto payload = std::move(std::get<patch_content_cell::content>(read));
         input.patches.push_back({payload.get(), foliage::parse_digest(row.entry->semantic_sha256)});

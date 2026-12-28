@@ -112,7 +112,7 @@ void partition(paint_region_set& result, const target_face& face, std::span<cons
     std::uint64_t edges = 3;
     for (const auto& pair : pairs)
         edges += sources[pair.second].points.size();
-    const auto workspace = preparation_bytes::face_workspace(pairs.size(), edges, charges.limits);
+    const auto workspace = preparation_bytes::face_workspace(pairs.size(), charges.limits, edges);
     bytes.reserve(workspace);
     arithmetic math(memory);
     std::pmr::vector<candidate> candidates(&memory);
@@ -288,7 +288,7 @@ void compile(const fp::FpScope& scope, const map_effective_view& view, const eff
     result.retained_bytes = 128;
     for (const auto& region : result.regions)
         result.retained_bytes += preparation_bytes::region(region.polygon.size());
-    bytes.complete(prior, result.retained_bytes);
+    bytes.complete({.start = prior, .retained = result.retained_bytes});
     result.peak_bytes = bytes.peak();
 }
 
@@ -322,7 +322,7 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
         select_paints(view, target_id, refs);
         paint_region_set result{std::string(target_id), {}, {}};
         if (!refs.empty()) {
-            preparation_bytes bytes(allowance.prepared_bytes, allowance.previously_retained, allowance.scene_faces);
+            preparation_bytes bytes(allowance);
             work charges(limits);
             const auto present =
                 std::ranges::count(view.reads, surface_patch_status::present, &space_patch_read::status);

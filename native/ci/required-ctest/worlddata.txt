@@ -171,3 +171,7 @@ worlddata.MapEffectiveChildrenSeeds
 worlddata.MapEffectiveChildrenAllocations
 worlddata.MapSceneNative
 worlddata.MapSceneNativeAllocations
+worlddata.MapEffectiveAnnotations
+worlddata.MapEffectiveProduct
+worlddata.MapEffectiveProductSeeds
+worlddata.MapEffectiveProductAllocations

@@ -1260,3 +1260,36 @@ if(BUILD_TESTING)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-children.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-children.tsv" COPYONLY)
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_annotations.cpp)
+set_property(SOURCE map/effective_annotations.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_roofs.cpp map/effective_markers.cpp)
+set_property(SOURCE map/effective_roofs.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_annotation_digest.cpp)
+set_property(SOURCE map/effective_annotation_digest.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_annotations.cpp")
+    khaoz_add_doctest(worlddata.MapEffectiveAnnotations 3 --test-suite=map_effective_annotations)
+    set_tests_properties(worlddata.MapEffectiveAnnotations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_seat_support.cpp map/effective_seats.cpp)
+set_property(SOURCE map/effective_seats.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_marker_resolution.cpp
+    map/effective_product.cpp map/effective_product_paint.cpp map/effective_product_views.cpp)
+set_property(SOURCE map/effective_marker_resolution.cpp map/effective_product_paint.cpp
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product_memory.cpp")
+    khaoz_add_doctest(worlddata.MapEffectiveProduct 3 --test-suite=map_effective_product)
+    khaoz_add_doctest(worlddata.MapEffectiveProductSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_effective_product_seeds)
+    khaoz_add_doctest(worlddata.MapEffectiveProductAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_effective_product_allocations)
+    set_tests_properties(worlddata.MapEffectiveProduct worlddata.MapEffectiveProductSeeds worlddata.MapEffectiveProductAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-products.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)
+endif()

@@ -1,0 +1,114 @@
+#include "effective_product.hpp"
+
+#include "effective_annotation_geometry.hpp"
+#include "effective_product_paint.hpp"
+#include "map_text.hpp"
+#include "verified_assets.hpp"
+
+#include <stdexcept>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using reason = refusal_reason;
+
+template <typename T> T require(std::variant<T, refusal> input) {
+    if (const auto* error = std::get_if<refusal>(&input))
+        reject(*error);
+    if (auto* result = std::get_if<T>(&input))
+        return std::move(*result);
+    reject(refusal(reason::prefab_state_unreadable));
+}
+
+effective_product_source make_source(const std::shared_ptr<const effective_context>& context,
+                                     const std::shared_ptr<const map_lease>& native) {
+    if (native)
+        return annotation_geometry(composed_source::build(map_lease::of(native), context->source(), context));
+    return annotation_geometry(effective_source::build(context->source(), context));
+}
+
+std::vector<std::string_view> live_ids(const effective_seats& seats) {
+    std::vector<std::string_view> result;
+    result.reserve(seats.placements.size());
+    for (const auto& row : seats.placements)
+        result.push_back(row.id);
+    return result;
+}
+
+template <typename T> std::span<const T> selected(const std::optional<std::span<const T>>& rows) noexcept {
+    return rows.value_or(std::span<const T>{});
+}
+
+std::optional<effective_authored_water> selected_water(const effective_authored_rows& rows, bool empty_set) {
+    const auto media = selected(rows.water_media);
+    const auto bodies = selected(rows.water_bodies);
+    if (media.empty() && bodies.empty() && !empty_set)
+        return std::nullopt;
+    return effective_authored_water{media, bodies};
+}
+
+} // namespace
+
+effective_product_result build_effective_product(std::shared_ptr<const effective_context> initial,
+                                                 const effective_product_request& request) noexcept {
+    try {
+        if (!initial)
+            return refusal(reason::prefab_state_unreadable);
+        const auto& enumeration = initial->enumeration();
+        auto source = make_source(initial, request.native);
+        std::vector<std::string_view> hashes;
+        for (const auto* root : enumeration.assets->graph().roots())
+            hashes.push_back(root->sha256);
+        auto seating = require(resolve_effective_seats(enumeration, source, hashes, request.limits));
+        std::span<const standalone_transform> transforms = enumeration.transforms;
+        auto context = std::move(initial);
+        if (!seating.supports.empty()) {
+            transforms = seating.seated_transforms;
+            context = require(rebuild_effective_context(context, transforms));
+            source = make_source(context, request.native);
+        }
+        auto product = std::unique_ptr<effective_product>(new effective_product(context, std::move(source)));
+        auto& output = *product;
+        const auto& authored = enumeration.authored;
+        output.annotations_ =
+            require(build_effective_annotation_geometry({selected_water(authored, request.authored_water_present),
+                                                         selected(authored.lights), enumeration.children, transforms}));
+        const auto candidates =
+            require(capture_effective_markers(selected(authored.markers), selected(authored.transforms),
+                                              selected(authored.transfers), enumeration.children));
+        output.markers_ = require(resolve_effective_markers(candidates, output.source_, hashes, request.limits));
+        const auto live = live_ids(seating);
+        output.roof_ = require(build_effective_roof_intent(
+            {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
+             selected(authored.instances), selected(authored.transfers), live, enumeration.children, transforms}));
+        std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
+        auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
+                                                      output.markers_.intent, live, context->source().patches);
+        if (auto* error = std::get_if<findings_refusal>(&checked))
+            return std::move(*error);
+        if (auto* error = std::get_if<refusal>(&checked))
+            return std::move(*error);
+        output.annotation_digest_ = require(
+            effective_annotations_digest(output.roof_.view(), output.annotations_.lights, output.markers_.markers));
+        auto paint = compile_effective_paint(output.context(), output.source_, request.limits);
+        if (auto* error = std::get_if<paint_capacity_refusal>(&paint))
+            return std::move(*error);
+        if (auto* error = std::get_if<refusal>(&paint))
+            return std::move(*error);
+        auto* paint_rows = std::get_if<std::vector<paint_region_set>>(&paint);
+        if (!paint_rows)
+            return refusal(reason::prefab_state_unreadable);
+        output.paint_ = std::move(*paint_rows);
+        output.seating_ = std::move(seating);
+        output.prepare_membership_and_plants();
+        return std::shared_ptr<const effective_product>(std::move(product));
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
+} // namespace khaoz::worlddata::map

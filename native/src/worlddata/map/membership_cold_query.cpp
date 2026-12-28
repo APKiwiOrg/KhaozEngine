@@ -23,6 +23,30 @@ const membership_cold_failure precision{not_representable, {}};
 const membership_cold_failure capacity{capacity_exceeded, {}};
 const membership_cold_failure posed{pose_not_built, {}};
 
+space_refusal incomplete_acquisition(const map_effective_view& view) noexcept {
+    space_refusal reason{refusal_reason::acquisition_incomplete};
+    const auto unavailable = std::ranges::find(view.unavailable, "patch", &space_unavailable::what);
+    if (unavailable != view.unavailable.end()) {
+        reason.detail.patch(unavailable->key);
+        reason.patch_status = unavailable->status;
+    } else {
+        const auto read = std::ranges::find_if(view.reads, [](const auto& row) {
+            return row.status != surface_patch_status::present && row.status != surface_patch_status::known_empty;
+        });
+        if (read != view.reads.end()) {
+            reason.detail.patch(read->key);
+            reason.patch_status = read->status;
+        }
+    }
+    return reason;
+}
+
+membership_cold_failure missing_bound(std::string_view id) noexcept {
+    space_refusal reason{refusal_reason::space_coverage_missing_bound};
+    reason.detail.record_id(id);
+    return {missing_geometry, reason};
+}
+
 bool beyond(std::size_t value, std::int32_t limit) noexcept {
     return limit < 0 || value > static_cast<std::size_t>(limit);
 }
@@ -111,7 +135,7 @@ class cold_kernel_input {
         const auto lower = cold_bound_height(fp_, context_, candidate.bounds[0], point_);
         const auto upper = cold_bound_height(fp_, context_, candidate.bounds[1], point_);
         if (!lower || (record.upper.kind != bound_kind::open_top && !upper))
-            throw missing;
+            throw missing_bound(candidate.footprint->id);
         if (prism_count() != 0 || !y_) {
             if (upper && *upper <= *lower)
                 return std::nullopt;
@@ -381,7 +405,7 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
         const auto acquired = view.patch(key);
         if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
             space_refusal reason{refusal_reason::patch_unavailable};
-            reason.detail.patch(key).surface_id(surface->ground.id).slot_cell(slot_cell(cell.x, cell.z));
+            reason.detail.patch(key).surface_id(surface->ground.id).slot_cell(slot_cell(cell.x, cell.z)).record_id(indoor.id);
             reason.patch_status = acquired.status;
             throw membership_cold_failure{missing_geometry, reason};
         }
@@ -401,7 +425,7 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
         const membership_context_bound bound{membership_bound_request{{read, slot}, {}}, {}};
         const auto y = cold_bound_height(fp, context, bound, xz);
         if (!y)
-            throw missing;
+            throw missing_bound(indoor.id);
         const auto raised = [&](std::int32_t steps) {
             exact_value units, offset, result;
             exact_value::make(steps, 1, units);
@@ -485,7 +509,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     }
     out.column.resize(count);
     if (view.source().status == space_acquire_status::incomplete)
-        throw missing;
+        throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};
     for (const auto s : targets)
         resolve(fp, view, context, adapter, s, world, scratch.discarded);
     out.observation.status = out.column.empty() ? outside : resolved;
@@ -564,14 +588,16 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         if (view.status == space_acquire_status::not_representable)
             throw precision;
         const auto incomplete = view.status == space_acquire_status::incomplete;
-        if ((view.has_effective_context && incomplete) || input.room_failure() != membership_room_failure::none)
+        if (view.has_effective_context && incomplete)
+            throw membership_cold_failure{missing_geometry, incomplete_acquisition(view)};
+        if (input.room_failure() != membership_room_failure::none)
             throw missing;
         const auto& budgets = view.scope.limits;
         if (beyond(input.prisms().size(), budgets.record_reads) ||
             beyond(input.prism_vertices(), budgets.inspected_faces))
-            throw capacity;
+            throw membership_cold_failure{capacity_exceeded, space_refusal{refusal_reason::work_capacity_exceeded}};
         if (!input.prisms().empty() && incomplete)
-            throw missing;
+            throw membership_cold_failure{missing_geometry, incomplete_acquisition(view)};
         auto& plan = scratch.plan;
         if (const auto failure = plan_cold_membership(fp, input, horizontal(query_point), extra, shared, plan))
             throw *failure;
@@ -603,6 +629,12 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         const auto selected = kernel.query(query_point.y);
         if (!selected.part) {
             out.status = selected.status == outside && incomplete ? missing_geometry : selected.status;
+            if (const auto& stopped = kernel.stopped(); stopped)
+                out.refusal = adapter.prism_stop(*stopped, selected.status);
+            else if (selected.status == ambiguous)
+                out.refusal.emplace(refusal_reason::space_occupied_overlap);
+            else if (selected.status == outside && incomplete)
+                out.refusal = incomplete_acquisition(view);
             out.selected.reset();
             return;
         }

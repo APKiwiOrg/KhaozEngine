@@ -3578,7 +3578,8 @@ reachable spaces through incident apertures, and applies the height, normal, sea
 `space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
 managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
 height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupport`
-replays the trace. Refresh it with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
+replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
+text, with their native reasons and identifiers. Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
 
 
 

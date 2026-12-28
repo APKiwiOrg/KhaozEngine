@@ -14,7 +14,6 @@ namespace {
 
 using enum membership_status;
 using enum refusal_reason;
-const membership_cold_failure missing{missing_geometry, {}};
 const membership_cold_failure precision{not_representable, {}};
 const membership_cold_failure posed{pose_not_built, {}};
 
@@ -29,6 +28,13 @@ membership_cold_failure bound_field(const topology_record& row, const space_foot
     error.detail.record_id(row.id).field_path(field);
     error.space_id = footprint.space.id;
     return {missing_geometry, error};
+}
+
+space_refusal bound_cell_refusal(const topology_record& row, patch_key_view patch, std::int32_t slot,
+                                refusal_reason reason = space_coverage_missing_bound) noexcept {
+    space_refusal error{reason};
+    error.detail.record_id(row.id).patch(patch).slot_cell(slot);
+    return error;
 }
 
 membership_cold_failure bad_span(const topology_record& record, std::optional<patch_key_view> patch) noexcept {
@@ -88,22 +94,21 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         if (classified.kind == lower_cell_kind::invalid_recipe)
             return membership_cold_failure{invalid, classified.failure};
         if (classified.kind != lower_cell_kind::physical && classified.kind != lower_cell_kind::legacy_non_capture)
-            return membership_cold_failure{missing_geometry, classified.failure};
+            return membership_cold_failure{missing_geometry, classified.failure.value_or(bound_cell_refusal(row, key, slot))};
         legacy = classified.tag;
     } else if (opening == nullptr && (lower || bound.kind != bound_kind::ceiling)) {
         return membership_cold_failure{invalid, {}};
     }
     const auto acquired = view.patch(key);
     if (acquired.status != surface_patch_status::present || acquired.payload == nullptr) {
-        space_refusal error{patch_unavailable};
-        error.detail.patch(key).slot_cell(slot);
+        auto error = bound_cell_refusal(row, key, slot, patch_unavailable);
         error.patch_status = acquired.status;
         return membership_cold_failure{missing_geometry, error};
     }
     const auto& patch = acquired.payload->data();
     const auto local = patch_coordinates(patch, slot);
     if (!patch_has_cell(patch, local))
-        return missing;
+        return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
     const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
     if (shared == nullptr) {
         const auto& limits = view.scope.limits;
@@ -118,15 +123,18 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         return unprepared_membership(view, {read, slot}, "ValidatedPatch");
     }
     if (opening != nullptr) {
-        if (opening->patch != key || std::ranges::find(opening->slot_cells, slot) == opening->slot_cells.end())
-            return missing;
+        if (opening->patch != key || std::ranges::find(opening->slot_cells, slot) == opening->slot_cells.end()) {
+            auto error = bound_cell_refusal(row, key, slot, space_opening_ownership_invalid);
+            error.related_record_id = filled(bound.opening).id;
+            return membership_cold_failure{missing_geometry, error};
+        }
         if (patch_present(patch, local)) {
             space_refusal error{space_opening_cells_invalid};
             error.detail.patch(key).slot_cell(slot).field_path("SlotCells");
             return membership_cold_failure{missing_geometry, error};
         }
     } else if (!patch_present(patch, local)) {
-        return missing;
+        return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
     }
     return membership_context_bound{membership_bound_request{{read, slot}, bound.opening}, legacy};
 }

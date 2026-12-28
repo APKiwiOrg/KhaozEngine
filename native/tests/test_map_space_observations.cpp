@@ -272,7 +272,34 @@ std::string support_text(const map::support_outcome& outcome) {
     return result;
 }
 
-// Where C# has only a text for a refusal, the native identifiers are its own.
+std::string_view take_refusal_field(std::string_view& row) {
+    const auto split = row.find('|');
+    const auto field = row.substr(0, split);
+    row.remove_prefix(split == std::string_view::npos ? row.size() : split + 1);
+    return field;
+}
+
+void compare_text_refusal(std::string_view expected, std::string_view actual) {
+    const auto category = take_refusal_field(expected);
+    INFO(category);
+    const auto reason = take_refusal_field(expected);
+    if (reason == "-") {
+        CHECK(actual == "-");
+        return;
+    }
+    REQUIRE(take_refusal_field(actual) == "refused");
+    CHECK(take_refusal_field(actual) == reason);
+    while (!expected.empty()) {
+        const auto field = take_refusal_field(expected);
+        auto fields = actual;
+        bool found = false;
+        while (!fields.empty() && !found)
+            found = take_refusal_field(fields) == field;
+        INFO(field);
+        CHECK(found);
+    }
+}
+
 void compare_reasons(std::string_view file, const std::vector<std::string>& rows) {
     std::ifstream from("fixtures/map/" + std::string(file), std::ios::binary);
     REQUIRE(from.is_open());
@@ -281,10 +308,16 @@ void compare_reasons(std::string_view file, const std::vector<std::string>& rows
         REQUIRE(std::getline(from, expected));
         if (expected.ends_with('\r'))
             expected.pop_back();
-        if (expected.ends_with("\ttext"))
-            CHECK(row.substr(0, row.rfind('\t')) + "\ttext" == expected);
-        else
+        const auto first = expected.rfind('\t') + 1;
+        const auto coded = std::string_view(expected).substr(first);
+        if (coded.starts_with("text/")) {
+            const auto actual = std::string_view(row);
+            const auto last = actual.rfind('\t') + 1;
+            REQUIRE(actual.substr(0, last) == std::string_view(expected).substr(0, first));
+            compare_text_refusal(coded, actual.substr(last));
+        } else {
             CHECK(row == expected);
+        }
     }
     CHECK(!std::getline(from, expected));
 }
@@ -748,6 +781,11 @@ TEST_SUITE("map_support") {
         CHECK(single_kinds.size() == 7);
         CHECK(column_kinds.size() == 6);
         CHECK(support_kinds.size() == 8);
+        if (dump) {
+            std::ofstream reason_dump(std::filesystem::path(*dump) / "cold.native-refusals.tsv");
+            for (const auto& row : reasons)
+                reason_dump << row << '\n';
+        }
         compare_reasons("space-cold-refusals.tsv", reasons);
         compare("space-cold-cases.tsv", rows);
         compare("space-cold-groups.tsv", groups);

@@ -63,7 +63,7 @@ public sealed class MapColdSpaceTraceTests
             if (detail is null) return "-";
             var match = thrown.LastOrDefault(error => detail.EndsWith(error.Message, StringComparison.Ordinal));
             thrown.Clear();
-            return match is null ? "text" : MapSpacePreparationRefusalTests.Refusal(match);
+            return match is null ? MapColdSpaceRefusalTrace.Row(detail) : MapSpacePreparationRefusalTests.Refusal(match);
         }
         for (int scenario = 0; scenario < cases; scenario++)
         {

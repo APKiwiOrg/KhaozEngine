@@ -5,6 +5,7 @@
 #include "surface_pages.hpp"
 #include "surface_patch.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -110,6 +111,8 @@ class map_root {
     [[nodiscard]] std::span<const root_surface> surfaces() const noexcept { return surfaces_; }
     /// The patches that a whole-map file embeds, in the order of the file.
     [[nodiscard]] std::span<const surface_patch> patches() const noexcept { return patches_; }
+    /// The digest of each of these patches, or why it has none.
+    [[nodiscard]] std::span<const patch_digest_result> patch_digests() const noexcept { return patch_digests_; }
     /// Only a manifest has directory pages and tiles. The tiles are in (z, x) order.
     [[nodiscard]] std::span<const directory_page_ref> directory() const noexcept { return directory_; }
     [[nodiscard]] std::span<const root_tile> tiles() const noexcept { return tiles_; }
@@ -132,6 +135,7 @@ class map_root {
     friend struct root_reader;
 
     std::string text_;
+    json_spans spans_;
     root_blocks blocks_;
     std::int32_t version_ = 0;
     std::optional<std::string> id_;
@@ -140,6 +144,7 @@ class map_root {
     float sculpt_cell_size_ = 0;
     std::vector<root_surface> surfaces_;
     std::vector<surface_patch> patches_;
+    std::vector<patch_digest_result> patch_digests_;
     std::vector<directory_page_ref> directory_;
     std::vector<root_tile> tiles_;
     std::int32_t scheme_version_ = 0;
@@ -149,6 +154,9 @@ class map_root {
 };
 
 using map_root_result = std::variant<std::shared_ptr<const map_root>, refusal>;
+
+/// The largest map.json that is read. C# has no limit of its own here.
+inline constexpr std::size_t max_map_root_bytes = std::size_t{256} * 1024 * 1024;
 
 /// Reads map.json as C# does, or returns C#'s first refusal. No exception leaves it.
 [[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options = {}) noexcept;

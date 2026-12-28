@@ -179,13 +179,29 @@ sha256_stream digest_stream(std::string_view prefix) {
     return hash;
 }
 
-std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
-                                          const fp::FpScope& document_fp) {
-    if (surface_digest_refusal(surface) || !digestible(surface) || !surface.id || !surface.frame)
-        return std::nullopt;
+std::string patch_list_text(std::vector<patch_digest> patches, const fp::FpScope& document_fp) {
     // MapPatchKey orders by slot Z before slot X.
     std::ranges::sort(patches, {},
                       [](const patch_digest& patch) { return std::pair(patch.key.slot_z, patch.key.slot_x); });
+    std::string text;
+    form_writer out(document_fp, text, member_order::written);
+    out.array([&] {
+        for (const auto& patch : patches)
+            out.object({{"key",
+                         [&] {
+                             out.object({{"surfaceId", [&] { out.text(patch.key.surface_id); }},
+                                         {"slotX", [&] { out.text(std::to_string(patch.key.slot_x)); }},
+                                         {"slotZ", [&] { out.text(std::to_string(patch.key.slot_z)); }}});
+                         }},
+                        {"semanticSha256", [&] { out.text(hex_text(patch.sha256)); }}});
+    });
+    return text;
+}
+
+std::optional<std::string> surface_digest(const root_surface& surface, std::string_view patches,
+                                          const fp::FpScope& document_fp) {
+    if (surface_digest_refusal(surface) || !digestible(surface) || !surface.id || !surface.frame)
+        return std::nullopt;
     auto hash = digest_stream({"kemap/surface/1\0", 16});
     std::string body;
     form_writer out(document_fp, body, member_order::written, hash);
@@ -216,10 +232,13 @@ std::optional<std::string> surface_digest(const root_surface& surface, std::vect
                            const auto& span = *surface.indoor_span;
                            const auto& parent = *span.parent_space;
                            const auto anchor = parent.anchor.value_or(surface_page_key{});
-                           auto tags = span.domain_tags;
+                           std::vector<const std::optional<std::string>*> tags;
+                           tags.reserve(span.domain_tags.size());
+                           for (const auto& tag : span.domain_tags)
+                               tags.push_back(&tag);
                            // A null tag sorts first, as StringComparer.Ordinal does.
-                           std::ranges::sort(tags, [](const auto& left, const auto& right) {
-                               return right && (!left || ordinal_less{}(*left, *right));
+                           std::ranges::sort(tags, [](const auto* left, const auto* right) {
+                               return *right && (!*left || ordinal_less{}(**left, **right));
                            });
                            out.object({
                                {"id", [&] { text(span.id); }},
@@ -238,25 +257,13 @@ std::optional<std::string> surface_digest(const root_surface& surface, std::vect
                                {"domainTags",
                                 [&] {
                                     out.array([&] {
-                                        for (const auto& tag : tags)
-                                            text(tag);
+                                        for (const auto* tag : tags)
+                                            text(*tag);
                                     });
                                 }},
                            });
                        }});
-    members.push_back(
-        {"patches", [&] {
-             out.array([&] {
-                 for (const auto& patch : patches)
-                     out.object({{"key",
-                                  [&] {
-                                      out.object({{"surfaceId", [&] { out.text(patch.key.surface_id); }},
-                                                  {"slotX", [&] { out.text(std::to_string(patch.key.slot_x)); }},
-                                                  {"slotZ", [&] { out.text(std::to_string(patch.key.slot_z)); }}});
-                                  }},
-                                 {"semanticSha256", [&] { out.text(hex_text(patch.sha256)); }}});
-             });
-         }});
+    members.push_back({"patches", [&] { out.encoded(patches); }});
     out.object(std::move(members));
     out.flush();
     return hex_text(hash.digest());

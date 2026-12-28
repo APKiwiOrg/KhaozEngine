@@ -55,6 +55,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/foliage_storage.cpp
     map/foliage_validate.cpp
     map/foliage_write.cpp
+    map/json_spans.cpp
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
@@ -386,6 +387,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_json_spans.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_root_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage.cpp"
@@ -504,11 +506,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
-    khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
+    khaoz_add_doctest(worlddata.MapRoot 9 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 10 --test-suite=map_prefab_blocks)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 4 --test-suite=map_foliage)
-    khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapTiles 21 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot

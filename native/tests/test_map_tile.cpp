@@ -124,6 +124,20 @@ TEST_CASE("a tile retains typed DTO values in authored order with one text buffe
     CHECK(std::bit_cast<std::uint32_t>(lists.deltas[1]) == 1U);
 }
 
+TEST_CASE("a tile above the size limit is refused before it is read") {
+    // The bytes are never written, so nothing but the size can refuse them.
+    constexpr auto size = max_map_tile_bytes + 1;
+    const auto bytes = std::make_unique_for_overwrite<char[]>(size);
+    const auto result = parse_map_tile({bytes.get(), size}, coord, "source", "path");
+    REQUIRE(std::holds_alternative<refusal>(result));
+    const auto& refused = std::get<refusal>(result);
+    CHECK(refused.reason == refusal_reason::work_capacity_exceeded);
+    CHECK(refused.budget().view() == "MaxTileBytes");
+    CHECK(refused.actual_byte_count() == static_cast<std::int64_t>(size));
+    CHECK(refused.limit() == static_cast<std::int64_t>(max_map_tile_bytes));
+    CHECK(refused.path().view() == "path");
+}
+
 TEST_CASE("a tile reports the first refusal from its syntax schema value and sculpt passes") {
     using reason = refusal_reason;
     struct sample {
@@ -135,6 +149,8 @@ TEST_CASE("a tile reports the first refusal from its syntax schema value and scu
         {R"({"x":1,])", reason::schema_malformed, ""},
         {"null", reason::schema_object_required, "$"},
         {R"({"unknown":0,"placements":[{"id":"x","ID":"y"}]})", reason::schema_member_duplicate, "$.placements[0]"},
+        {R"({"\u00c9t\u00e9":0,"A":0,"\u00e9T\u00c9":1})", reason::schema_member_duplicate, "$"},
+        {R"({"\u00c9t\u00e9":0,"A":0,"\u00e9Te":1})", reason::schema_member_unknown, "$.\xc3\x89t\xc3\xa9"},
         {R"({"placements":[{"x":true}],"bad.field":0})", reason::schema_member_unknown, "$['bad.field']"},
         {R"({"placements":[{"supportBinding":{"surfaceId":"x"}}]})", reason::schema_member_missing,
          "$.placements[0].supportBinding.kind"},

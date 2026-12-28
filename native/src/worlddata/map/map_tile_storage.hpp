@@ -10,8 +10,6 @@
 
 namespace khaoz::worlddata::map {
 
-inline constexpr std::size_t max_map_tile_bytes = std::size_t{64} * 1024 * 1024;
-
 enum class map_tile_read_mode : std::uint8_t { checked, checked_with_hash, pinned };
 
 using map_tile_storage_result = std::variant<map_tile_content, map_tile_failure>;

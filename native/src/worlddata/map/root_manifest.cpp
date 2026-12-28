@@ -139,7 +139,7 @@ manifest_index read_manifest_index(const json_value& root, const fp::FpScope& do
     return index;
 }
 
-void check_manifest_index(manifest_index& index, std::span<const root_surface> surfaces,
+void check_manifest_index(manifest_index& index, std::span<const surface_row> surfaces,
                           std::string_view source_directory) {
     if (!(index.sculpt_cell_size > 0.0F) || std::isinf(index.sculpt_cell_size)) {
         const bool finite = std::isfinite(index.sculpt_cell_size);
@@ -148,9 +148,9 @@ void check_manifest_index(manifest_index& index, std::span<const root_surface> s
                    .actual_number(static_cast<double>(index.sculpt_cell_size)));
     }
     std::vector<std::string_view> names;
-    for (const auto& surface : surfaces)
-        if (surface.id)
-            names.emplace_back(*surface.id);
+    for (const auto& row : surfaces)
+        if (row.surface && row.surface->id)
+            names.emplace_back(*row.surface->id);
     const auto made = surface_storage_index::make(std::move(index.directory), names);
     if (const auto* refused = std::get_if<refusal>(&made))
         reject(*refused);

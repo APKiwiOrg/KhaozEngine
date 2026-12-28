@@ -27,7 +27,7 @@ using namespace khaoz::worlddata::map;
 namespace counted = khaoz::test;
 
 constexpr std::size_t heap_fixed = std::size_t{128} * 1024;
-constexpr std::size_t parse_heap_multiple = 8192;
+constexpr std::size_t parse_heap_multiple = 144;
 
 static_assert(sizeof(map_tile_placement) <= 256);
 static_assert(sizeof(map_tile_spawn) <= 128);
@@ -181,6 +181,9 @@ TEST_CASE("tile decoding and findings stay within a linear live heap bound") {
     check(many_rows("0", 2048), refusal_reason::schema_malformed, parse_heap_multiple);
     check(many_rows(R"({"id":"\u0041","kind":"\u96ea","tags":["\u0000","\uD800\uDC00"]})", 2048),
           refusal_reason::identity_duplicate, parse_heap_multiple + 96);
+
+    // One row more than a doubling list holds, so a list that grows takes twice as much.
+    check(many_rows("{}", 2049), refusal_reason::schema_value_required, parse_heap_multiple);
 
     constexpr std::size_t rows = 2048;
     const auto text = many_rows("{}", rows);

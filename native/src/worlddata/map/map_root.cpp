@@ -26,6 +26,15 @@ using reason = refusal_reason;
 
 constexpr std::int32_t current_version = 9;
 
+std::optional<refusal> check_map_root_size(std::size_t size) noexcept {
+    if (size <= max_map_root_bytes)
+        return std::nullopt;
+    return refusal(reason::work_capacity_exceeded)
+        .budget("MaxRootBytes")
+        .actual_byte_count(static_cast<std::int64_t>(size))
+        .limit(static_cast<std::int64_t>(max_map_root_bytes));
+}
+
 std::int32_t read_version(const json_value& root) {
     const auto value = member_named(root, "formatVersion");
     const auto number = value && value->kind() == json_kind::number ? whole_of(*value) : std::nullopt;
@@ -122,11 +131,23 @@ std::optional<root_bounds> bounds_of(const std::optional<json_value>& value, con
 } // namespace
 
 struct root_reader {
+    // Once for the read, because any number of surfaces of the file can name one patch.
+    static void digest_patches(map_root& root) {
+        root.patch_digests_.reserve(root.patches_.size());
+        for (const auto& patch : root.patches_) {
+            const auto& digest = root.patch_digests_.emplace_back(surface_patch_digest(patch));
+            if (const auto* failed = std::get_if<refusal>(&digest); failed && failed->reason == reason::out_of_memory)
+                reject(*failed);
+        }
+    }
+
     static map_root_result read(std::string_view file, const root_options& options) {
+        if (auto refused = check_map_root_size(file.size()))
+            reject(*refused);
         const auto result = std::make_shared<map_root>();
         result->text_ = decoded_file(file);
-        check_map_json_syntax(result->text_);
-        const auto root = json_value::document(result->text_);
+        result->spans_ = check_map_json_syntax(result->text_);
+        const auto root = json_value::document(result->text_, &result->spans_);
         if (root.kind() != json_kind::object)
             reject(refusal(reason::schema_object_required).field_path("$"));
         require_unique_members(root);
@@ -142,7 +163,6 @@ struct root_reader {
             index = read_manifest_index(root, document_fp);
         } else {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
-            source.patches = result->patches_;
         }
         if (manifest)
             read_manifest_foliage(root, source);
@@ -154,15 +174,12 @@ struct root_reader {
             if (!slot.absent.empty() && !source.blocks.contains(slot.member) && !member_named(root, slot.member))
                 read_block(slot, json_value::document(slot.absent), slot.member, source);
         source.surfaces = read_surfaces(root_value(source, "surfaces"));
-        for (const auto& row : source.surfaces)
-            if (row.surface)
-                result->surfaces_.push_back(*row.surface);
-
         if (manifest) {
-            check_manifest_index(index, result->surfaces_, options.source_directory);
+            check_manifest_index(index, source.surfaces, options.source_directory);
             source.sculpt_cell_size = index.sculpt_cell_size;
             for (const auto& page : index.directory)
                 source.stored_surfaces.emplace_back(page.surface_id);
+            std::ranges::sort(source.stored_surfaces);
         }
 
         const auto id = root_value(source, "id");
@@ -177,7 +194,13 @@ struct root_reader {
         result->sculpt_cell_size_ = source.sculpt_cell_size;
         result->unknown_feature_ = reading.unknown_feature;
         result->manifest_digest_ = manifest_digest_of(source, reading);
+        digest_patches(*result);
+        source.patches = result->patches_;
+        source.patch_digests = result->patch_digests_;
         result->native_digest_ = native_digest_of(source, reading);
+        for (auto& row : source.surfaces)
+            if (row.surface)
+                result->surfaces_.push_back(*std::move(row.surface));
         result->blocks_ = std::move(source.blocks);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);
@@ -192,7 +215,7 @@ const foliage::block* map_root::foliage() const noexcept {
 }
 
 std::optional<json_value> map_root::member(std::string_view name) const {
-    return member_named(json_value::document(text_), name);
+    return member_named(json_value::document(text_, &spans_), name);
 }
 
 map_root_result read_map_root(std::string_view file, const root_options& options) noexcept {

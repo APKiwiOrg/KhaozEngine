@@ -106,6 +106,9 @@ struct map_tile_content {
 
 using map_tile_result = std::variant<map_tile_content, refusal>;
 
+/// The largest tile file that is read. C# has no limit of its own here.
+inline constexpr std::size_t max_map_tile_bytes = std::size_t{64} * 1024 * 1024;
+
 /// Reads the four DTO lists from a tile file, with the context supplied by its caller.
 [[nodiscard]] map_tile_result parse_map_tile(std::string_view bytes, map_tile_coord coord, std::string_view source,
                                              std::string_view path) noexcept;

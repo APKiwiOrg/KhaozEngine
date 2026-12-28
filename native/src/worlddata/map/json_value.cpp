@@ -157,15 +157,20 @@ std::int64_t json_value::compact_size() const {
     return size;
 }
 
-void json_value::skip(json::token_reader& reader) {
+void json_value::skip(json::token_reader& reader, json_spans::cursor& ends) {
     const auto depth = reader.depth();
-    reader.read();
-    while (reader.depth() > depth)
-        reader.read();
+    do {
+        const auto token = reader.read();
+        if (token != json::token::start_object && token != json::token::start_array)
+            continue;
+        if (const auto end = ends.end_of(reader.position() - 1); end != 0)
+            reader.leave(end);
+    } while (reader.depth() > depth);
 }
 
 json_children::json_children(const json_value& value)
-    : reader_(value.before_), object_(reader_.read() == json::token::start_object) {}
+    : reader_(value.before_), spans_(value.spans_), ends_(value.spans_),
+      object_(reader_.read() == json::token::start_object) {}
 
 std::optional<json_children::entry> json_children::next() {
     if (finished_)
@@ -181,8 +186,8 @@ std::optional<json_children::entry> json_children::next() {
     }
     if (finished_)
         return std::nullopt;
-    const json_value value(reader_);
-    json_value::skip(reader_);
+    const json_value value(reader_, spans_);
+    json_value::skip(reader_, ends_);
     return entry{name, value};
 }
 

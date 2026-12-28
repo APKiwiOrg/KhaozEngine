@@ -5,6 +5,7 @@ worlddata.MapRefusals
 worlddata.MapPatch
 worlddata.MapMemory
 worlddata.MapPages
+worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
 worlddata.MapFoliageAllocations

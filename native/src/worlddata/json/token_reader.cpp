@@ -139,6 +139,11 @@ token token_reader::close(char marker) {
     return last_ = object ? token::end_object : token::end_array;
 }
 
+void token_reader::leave(std::size_t end) {
+    pos_ = end;
+    last_ = objects_[--depth_] ? token::end_object : token::end_array;
+}
+
 bool token_reader::literal(std::string_view word) {
     if (!text_.substr(pos_).starts_with(word))
         return false;

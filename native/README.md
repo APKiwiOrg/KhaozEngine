@@ -3568,12 +3568,14 @@ comparison or an intentional fixture refresh.
 
 `read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
 the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
-no tree of the file, and no exception leaves it. It refuses in C#'s order:
+no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
+read, which C# does not do. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
 2. A root that is no object.
 3. Two member names of one object that differ only in case, outer objects first. The ordinal
-   comparison folds names only up to the first differing scalar.
+   comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
+   has each name folded once instead, before the names are sorted.
 4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
 5. The schema, for unknown, missing and null members.
 6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
@@ -3605,19 +3607,26 @@ game's class would add or reorder.
 Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
 A wrong value has no position, since C# counts it in a copy of its own.
 
+The syntax pass keeps where each larger container ends in [json_spans](src/worlddata/map/json_spans.hpp), and
+later passes step over it. Without that every pass would read a value once for each container around it, so a
+small file with deep nesting would take minutes. The digest of an embedded patch is computed once for the root
+and its identity, however many surfaces have its id.
+
 The reader keeps a copy of the file and streams each root and surface digest in 64 KiB pieces.
 For a file of F bytes of valid UTF-8 the requested heap is bounded by
 
     F + 1 + 65,536 + 6 (65,536 + 12 L + 72) + 12 L + 3 J
       + N name + 3 E + T tile + H + S surface + U tag + A asset + 4 R
-      + P patch + B patch_byte + D page + M member + 3 K
+      + P patch + B patch_byte + D page + M member + 3 K + 24 C + 5 Q
 
 L is the longest token and J the longest field path, both in bytes. N is the most members in one
 object and E the most bytes of escaped names in one object. T counts manifest tiles and H covers
 their heap-allocated hash strings. S, U, A and D count surfaces, domain tags, native assets and
 directory pages. R covers retained text such as surface identifiers, tags and asset identifiers.
 P and B count embedded patches and their payload bytes. M and K count the members and name bytes
-held along a path while writing open objects such as a game's terrain feature.
+held along a path while writing open objects such as a game's terrain feature. C counts the containers whose
+end is kept, fewer than one for each 56 bytes of the file. Q is the most bytes of names in one object that has
+a name outside of ASCII.
 
 The per-item costs and peak allocation checks are in
 [`test_map_root_memory.cpp`](tests/test_map_root_memory.cpp). A file in another encoding or with
@@ -3684,7 +3693,8 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 64 MiB budget. Like .NET, it resolves
+a file once and checks the size on that handle against the 64 MiB budget, which the parser has as well.
+C# has no such limit. Like .NET, it resolves
 the dot segments of the directory by text before it opens the file, and a refusal keeps the
 path as given.
 A checked read validates the tile and can opt into canonical digest verification.
@@ -3706,12 +3716,11 @@ reads take verified patch facts from their caller. Whole authored identity refus
 unloaded tile index before evaluating resolver or builder options. A manifest without
 tile entries is complete. The world hash uses the index when tiles are unloaded.
 
-For F encoded bytes, the tile parser's requested heap is bounded by 8,192 F + 128 KiB
-on the supported Release libraries. The decoder's temporary strings and retained text
-are linear in F. Duplicate checks hold only one object's names at a time, with bounded
-JSON depth. Each row, tag and scalar consumes at least one input byte, and vector growth
-holds at most an old and a new allocation at once. The row size limits used in this
-bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
+For F encoded bytes, the tile parser's requested heap is bounded by 144 F + 128 KiB
+on the supported Release libraries. An empty row takes three bytes of the file and up to
+264 bytes of heap, so a list is counted first and allocated once. The decoder's temporary
+strings, the retained text and the names of one object take less. The row size limits used
+in this bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
 Validation stores up to four findings in one byte per invalid row, with shared
 identifiers and a copy of the ID capped at 193 bytes. The first finding is the tile
 refusal, and the others materialize on request in managed order. The requested

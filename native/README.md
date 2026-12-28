@@ -3838,6 +3838,8 @@ window, then follows record references by depth, anchor and ordinal ID. Only an 
 charges the record depth and read allowances. It captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
+An unposed footprint skips cells outside the exact touching range when every corner of its slot is
+representable. The remaining cells still pass the exact interior overlap test.
 
 The immutable acquisition holds the bytes behind its membership view and shares patch objects with
 the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or

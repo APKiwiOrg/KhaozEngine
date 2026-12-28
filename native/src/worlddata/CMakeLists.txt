@@ -515,6 +515,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_session_folder.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_generation_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_bound_slots.cpp"
+
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
@@ -973,7 +975,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 set_property(SOURCE map/scoped_acquisition.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    khaoz_add_doctest(worlddata.MapAcquisition 1 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests

@@ -4092,6 +4092,22 @@ instance inputs. They include captured frame digests, implicit support and light
 late refusal among 48 instances of one prefab. The allocation runner checks draft cleanup with
 and without a closure.
 
+**Partial paint regions**
+
+The paint compiler reads an acquired effective surface view and one target. It cancels shared
+material edges before applying source poses. A cell filter limits unposed target patches, and an
+open bounds sweep finds the source pieces that can meet each target face. Equal-priority material
+conflicts are checked before occlusion. The owned result retains ordered material polygons on the
+original face keys and a digest over their exact coordinates.
+
+The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
+or pair producer can refuse without a measured count. Temporary polygons stay wide. Published
+points narrow only after the target plane supplies their exact height. Native prepared bytes are
+charged to the remaining allowance.
+
+The managed trace compares 35 directed and 24 seeded cases. The native allocation suite interrupts
+compilation and checks that the same view can produce a complete answer again.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

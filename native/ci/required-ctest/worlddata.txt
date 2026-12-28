@@ -157,3 +157,6 @@ worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds
 worlddata.MapSupportSeeds
 worlddata.MapRoofSeeds
+worlddata.MapPaintRegions
+worlddata.MapPaintRegionSeeds
+worlddata.MapPaintRegionAllocations

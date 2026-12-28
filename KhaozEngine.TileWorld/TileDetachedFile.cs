@@ -13,24 +13,18 @@ internal static unsafe class TileDetachedFile
     internal static byte[] Read(string path, Open open, khaoz_tiles_file_data_kind kind)
     {
         string absolutePath = Path.GetFullPath(path);
+        TileFileHandle.RequireExports();
         using var file = new TileFileHandle();
-        try
+        fixed (char* chars = absolutePath)
         {
-            fixed (char* chars = absolutePath)
-            {
-                var input = TileFileHandle.PathView(chars, absolutePath.Length);
-                ulong token;
-                khaoz_tiles_refusal refusal;
-                int status = open(&input, &token, &refusal);
-                file.Own(token);
-                TileNativeRefusal.ThrowIfDetachedFileFailed(status, refusal, path, absolutePath, kind);
-            }
-            return file.Read(kind);
+            var input = TileFileHandle.PathView(chars, absolutePath.Length);
+            ulong token;
+            khaoz_tiles_refusal refusal;
+            int status = open(&input, &token, &refusal);
+            file.Own(token);
+            TileNativeRefusal.ThrowIfDetachedFileFailed(status, refusal, path, absolutePath, kind);
         }
-        catch (EntryPointNotFoundException)
-        {
-            throw new NativeLibraryUnavailableException(NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
-        }
+        return file.Read(kind);
     }
 
     internal static JsonException? Diagnose(string path, khaoz_tiles_file_data_kind kind)

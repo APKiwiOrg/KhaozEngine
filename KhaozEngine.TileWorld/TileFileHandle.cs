@@ -26,6 +26,8 @@ internal sealed class TileFileHandle() : SafeHandle(IntPtr.Zero, ownsHandle: tru
             nameof(khaoz_tiles_file_data), nameof(khaoz_tiles_release_file),
             nameof(khaoz_tiles_load_file_region), nameof(khaoz_tiles_read_region_file),
             nameof(khaoz_tiles_share_region), nameof(khaoz_tiles_block_release),
+            nameof(khaoz_tiles_open_prefab), nameof(khaoz_tiles_open_catalog),
+            nameof(khaoz_tiles_resolve_content_path),
             nameof(khaoz_tiles_read_refusal), nameof(khaoz_tiles_release_refusal),
         ];
         foreach (string symbol in required)

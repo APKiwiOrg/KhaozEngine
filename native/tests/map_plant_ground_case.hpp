@@ -19,10 +19,15 @@ enum class ground_theme : std::uint8_t { plain, legacy, paint, layered, limits, 
 inline constexpr std::array<std::string_view, 7> ground_theme_names{"plain",  "legacy", "paint", "layered",
                                                                     "limits", "spaces", "budget"};
 
+/// Where a pose first leaves the range that it can hold.
+enum class plant_freeze : std::uint8_t { none, grid, halo, shared };
+
+inline constexpr std::array<std::string_view, 4> freeze_names{"", "freeze-y", "freeze-halo", "freeze-bound"};
+
 /// One chunk with its floors, as the managed driver makes it from the same seed.
 class ground_case {
   public:
-    ground_case(ground_theme of, int index, bool posed = false);
+    ground_case(ground_theme of, int index, bool posed = false, plant_freeze freeze = plant_freeze::none);
     ground_case(const ground_case&) = delete;
 
     map::map_effective_view effective{};

@@ -61,6 +61,8 @@ class plant_space {
     /// Whether the space is one a room belongs to.
     /// Or the status of a room that has no owner, met before one that matches.
     [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const;
+    /// The bands whose source cells the preparation worked out, by which a test tells a shared band from two.
+    [[nodiscard]] std::size_t resolved_bands() const noexcept;
 
   private:
     struct state;

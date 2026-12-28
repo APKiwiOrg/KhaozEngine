@@ -110,6 +110,7 @@ struct membership_demand_counts {
     std::size_t span_faces = 0;
     std::size_t chart_faces = 0;
     std::size_t bound_associations = 0;
+    std::size_t resolved_bands = 0;
 };
 
 [[nodiscard]] bool certified_membership_range(const fp::FpScope& scope, const effective_surface& surface) noexcept;

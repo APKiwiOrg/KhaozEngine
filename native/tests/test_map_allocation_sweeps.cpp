@@ -11,12 +11,14 @@
 
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -143,6 +145,46 @@ TEST_SUITE("map_space_allocations") {
             map_space_tests::sweep_allocations(scene.view(), point, read_membership);
             map_space_tests::sweep_allocations(scene.view(), column, read_membership);
         }
+    }
+
+    TEST_CASE("two workers meet one room slot while one of them runs out of memory") {
+        const khaoz::fp::FpScope fp;
+        const cold_scene scene(6, "pose-prism-later-record");
+        const auto frame = map::cold_presentation(fp, scene.fixture.view.scope, scene.point);
+        const auto ask = [&](const map::membership_cold_view& view) {
+            const khaoz::fp::FpScope own;
+            return read_membership(map::query_cold_membership(view, frame, scene.point));
+        };
+        const auto fresh = scene.view();
+        const auto alone = fresh();
+        const auto begin = khaoz::test::scalar_allocations();
+        const auto whole = ask(*alone);
+        const auto allocations = khaoz::test::scalar_allocations() - begin;
+        REQUIRE_FALSE(whole.out_of_memory);
+        std::size_t refused = 0;
+        for (std::size_t allowed = 0; allowed < allocations; ++allowed) {
+            CAPTURE(allowed);
+            const auto shared = fresh();
+            swept_answer poor{}, rich{};
+            std::barrier start(2);
+            {
+                const std::jthread other([&] {
+                    start.arrive_and_wait();
+                    rich = ask(*shared);
+                });
+                start.arrive_and_wait();
+                khaoz::test::fail_allocation_after(allowed);
+                const auto answer = map::query_cold_membership(*shared, frame, scene.point);
+                khaoz::test::cancel_allocation_failure();
+                poor = read_membership(answer);
+            }
+            // The failure belongs to one worker. The other one and every later question get the whole answer.
+            CHECK(rich.text == whole.text);
+            CHECK((poor.out_of_memory ? poor.full_capacity : poor.text == whole.text));
+            CHECK(ask(*shared).text == whole.text);
+            refused += poor.out_of_memory ? 1U : 0U;
+        }
+        CHECK(refused != 0);
     }
 
     TEST_CASE("a boundary that cannot be written names a failed allocation and refuses whole the next time") {

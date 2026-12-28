@@ -587,6 +587,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             surfaces_[1].pose = about({0, 0.5, 0, std::numbers::pi / 2, 1.25});
         } else if (fault == "pose-cell-limit" || fault == "pose-cell-below") {
             surfaces_[0].pose = about({0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / map::pose_quantum});
+        } else if (fault == "pose-ceiling-range") {
+            surfaces_[0].pose = map::space_pose{0, 1'001'000, 0, 0, 1};
         } else if (fault != "pose-room" && !fault.starts_with("pose-prism-")) {
             surfaces_[1].pose = about({0, 0, 0, 0.125, 1.125});
             surfaces_[0].pose =

@@ -90,6 +90,7 @@ struct demand_list {
     std::optional<plant_status> stopped;
     std::set<record_ref, record_reference_less> bands{};
     std::map<std::size_t, cell_mask> band_slots{};
+    std::size_t resolved_bands = 0;
 
     [[nodiscard]] std::optional<lattice_rect> range(const effective_surface& surface) {
         const auto pose = pose_for(surface.pose);
@@ -164,6 +165,7 @@ struct demand_list {
     void band(record_ref reference) {
         if (!bands.insert(reference).second)
             return;
+        ++resolved_bands;
         const auto found = view.record(reference);
         const auto* chain = found.record == nullptr ? nullptr : std::get_if<boundary_chain>(&found.record->value);
         if (chain == nullptr)
@@ -206,6 +208,7 @@ struct plant_space::state {
     /// The owners of the rooms by id, up to the first room whose owner is refused.
     std::set<std::string_view> rooms;
     std::optional<plant_status> refused_room;
+    std::size_t resolved_bands = 0;
     float reference_y = 0;
     float search_below = 0;
     float search_above = 0;
@@ -300,6 +303,7 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     }
     if (demands.stopped)
         return *demands.stopped;
+    made->resolved_bands = demands.resolved_bands;
     made->context = std::move(*std::get_if<membership_bound_context>(&prepared));
     if (bound_space)
         made->owner = support_owner(input, *anchor);
@@ -463,6 +467,8 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
         return {plant_status::complete, surface->ground.id};
     return {};
 }
+
+std::size_t plant_space::resolved_bands() const noexcept { return state_->resolved_bands; }
 
 std::variant<bool, plant_status> plant_space::indoor(std::string_view space) const {
     if (state_->rooms.contains(space))

@@ -315,6 +315,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             if (fault == "pose-legacy") poses.Add("Surface:floor", About(new(0, .5, 0, Math.PI / 2, 1.25)));
             else if (fault is "pose-cell-limit" or "pose-cell-below")
                 poses.Add("Surface:ceiling", About(new(0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / MapResourceTransform.Quantum)));
+            else if (fault == "pose-ceiling-range")
+                poses.Add("Surface:ceiling", new(0, 1_001_000, 0, 0, 1));
             else if (fault != "pose-room" && !fault.StartsWith("pose-prism-", StringComparison.Ordinal))
             {
                 var floorPose = About(new(0, 0, 0, .125, 1.125));

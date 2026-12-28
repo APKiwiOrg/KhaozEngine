@@ -11,7 +11,8 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPlantGroundTraceTests
 {
     private const int Cases = 160;
-    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits", "spaces", "budget", "posed-legacy", "freeze-y"];
+    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits", "spaces", "budget", "posed-legacy", "freeze-y", "freeze-halo", "freeze-bound"];
+    private const int Posed = 7;
 
     [Fact]
     public void SupportPointsOfAChunkMatchTheNativeSupport()
@@ -30,11 +31,12 @@ public sealed class MapPlantGroundTraceTests
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
-            bool freeze = theme == Themes.Length - 1;
-            bool posed = theme == Themes.Length - 2;
-            for (int index = freeze ? 1 : 0; index < (freeze ? 2 : posed ? 32 : Cases); index++)
+            bool posed = theme == Posed;
+            var freeze = theme > Posed ? (MapPlantFreeze)(theme - Posed) : MapPlantFreeze.None;
+            for (int index = freeze != 0 ? 1 : 0; index < (freeze != 0 ? 2 : posed ? 32 : Cases); index++)
             {
-                var made = MapPlantGroundCase.Make(freeze ? MapPlantGroundTheme.Plain : posed ? MapPlantGroundTheme.Legacy : (MapPlantGroundTheme)theme, index, posed, freeze);
+                var made = MapPlantGroundCase.Make(freeze == MapPlantFreeze.Shared ? MapPlantGroundTheme.Spaces : freeze != MapPlantFreeze.None ? MapPlantGroundTheme.Plain
+                    : posed ? MapPlantGroundTheme.Legacy : (MapPlantGroundTheme)theme, index, posed, freeze);
                 var scope = made.View.Scope;
                 scopes.Add(FormattableString.Invariant(
                     $"{Themes[theme]}\t{index}\t{scope.Frame.X}\t{scope.Frame.Z}\t{Bits(scope.LocalMin.X)}\t{Bits(scope.LocalMin.Y)}\t{Bits(scope.LocalMax.X)}\t{Bits(scope.LocalMax.Y)}"));

@@ -294,9 +294,10 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         plan.prisms.build(records);
         std::set<record_ref, record_reference_less> planned_bands;
         const auto once = [&](record_ref band) -> std::optional<membership_prepare_failure> {
-            if (planned_bands.insert(band).second)
-                return add_chain(view, band, plan, portal_slots);
-            return std::nullopt;
+            if (!planned_bands.insert(band).second)
+                return std::nullopt;
+            ++measured.resolved_bands;
+            return add_chain(view, band, plan, portal_slots);
         };
         for (const auto* record : records) {
             const auto* portal = std::get_if<cave_portal>(&record->value);

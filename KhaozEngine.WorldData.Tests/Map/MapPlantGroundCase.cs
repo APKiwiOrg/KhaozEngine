@@ -12,6 +12,9 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
+/// <summary>Where a pose first leaves the range that it can hold.</summary>
+internal enum MapPlantFreeze { None, Grid, Halo, Shared }
+
 internal enum MapPlantGroundTheme { Plain, Legacy, Paint, Layered, Limits, Spaces, Budget }
 
 /// <summary>One chunk with its floors, as the native driver makes it from the same seed.</summary>
@@ -59,16 +62,16 @@ internal sealed class MapPlantGroundCase
         _dice = new(0x67726f756e64UL + (ulong)theme * 0x100000001b3UL, index);
     }
 
-    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index, bool posed = false, bool freezeHeight = false)
+    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index, bool posed = false, MapPlantFreeze freeze = MapPlantFreeze.None)
     {
         var made = new MapPlantGroundCase(theme, index);
         if (theme >= MapPlantGroundTheme.Spaces)
         {
-            made.OverSpaces(index, posed);
+            made.OverSpaces(index, posed, freeze);
             return made;
         }
         made.Choose();
-        made.Publish(index, posed, freezeHeight);
+        made.Publish(index, posed, freeze);
         return made;
     }
 
@@ -130,10 +133,11 @@ internal sealed class MapPlantGroundCase
     }
 
     // A plant layer over one of the scenes of the prepared spaces.
-    private void OverSpaces(int index, bool posed)
+    private void OverSpaces(int index, bool posed, MapPlantFreeze freeze)
     {
         bool budget = _theme == MapPlantGroundTheme.Budget;
-        var fixture = MapPreparedSpaceFixture.Make(index, budget ? "" : SpaceFaults[index % SpaceFaults.Length], posed: posed);
+        var fixture = MapPreparedSpaceFixture.Make(index, freeze == MapPlantFreeze.Shared ? "pose-ceiling-range"
+            : budget ? "" : SpaceFaults[index % SpaceFaults.Length], posed: posed);
         View = fixture.View;
         _cellSize = 0.03125f;
         var corner = fixture.PortalPoints[0];
@@ -370,7 +374,27 @@ internal sealed class MapPlantGroundCase
         list.Add(new(face, "paint", 0, new(face, underlay, overlay, covers, false), corners));
     }
 
-    private void Publish(int index, bool posed, bool freezeHeight)
+    // Six flat cells that span most of the range which a pose may reach. The corner west of them is the first one past it,
+    // and only a normal asks for that corner.
+    private MapEffectiveTransform PastTheHalo()
+    {
+        const int row = 10;
+        var key = new MapPatchKey(_bound, _slotX, _slotZ);
+        _missing.Clear();
+        _set.Patches.Clear();
+        _set.Patches.Add(key, new()
+        {
+            Key = key, CellMinX = 0, CellMinZ = row, Width = 2, Depth = 3, Heights = new int[12],
+            Cells = Enumerable.Repeat(new MapSurfaceCell(1, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.Auto), 6).ToArray(),
+            Presence = [63],
+        });
+        var frame = _set.Refs.Single(surface => surface.Id == _bound).Frame;
+        double unit = (double)frame.CellUnitMetres.Numerator / frame.CellUnitMetres.Denominator, scale = 600_000 / unit;
+        double middle = (_slotZ * 64 + row + 1.5) * unit * (frame.RowDirection == MapRowDirection.NegativeZ ? -1 : 1);
+        return new(-500_000 - scale * (_slotX * 64 * unit), 0, -(scale * middle), 0, scale);
+    }
+
+    private void Publish(int index, bool posed, MapPlantFreeze freeze)
     {
         foreach (var (target, list) in _regions.OrderBy(r => r.Key, StringComparer.Ordinal))
             Paint.Add(target, new(list, new string('0', 64)));
@@ -388,12 +412,16 @@ internal sealed class MapPlantGroundCase
                     poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, surface.Id),
                         new(centreX - (cosine * x + sine * z), .25, centreZ - (-sine * x + cosine * z), yaw, scale));
         }
-        if (freezeHeight)
-            poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, _bound), new(0, 1_001_000, 0, 0, 1));
-        View = _effective || posed || freezeHeight
+        if (freeze != MapPlantFreeze.None)
+            poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, _bound),
+                freeze == MapPlantFreeze.Halo ? PastTheHalo() : new(0, 1_001_000, 0, 0, 1));
+        View = _effective || posed || freeze != MapPlantFreeze.None
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(_set, poses,
                 new string('0', 64), []))
             : MapScopedSurfaces.CompleteView(_set);
+        // The view never read the patch west of the cells, so it cannot call that slot empty and has to place its corner.
+        if (freeze == MapPlantFreeze.Halo)
+            View.EffectiveContext!.Surfaces.Patches.Add(new(_bound, _slotX - 1, _slotZ), new());
         foreach (MapPatchKey key in _missing)
             View.FactsForTests.AddRead(new(key, MapPatchStatus.Missing, null, null, null, 0));
         Layer = Build(new(MapSupportBindingKind.Surface, _bound, null, null, null, null));

@@ -244,27 +244,28 @@ TEST_SUITE("map_plants") {
         auto dump = details("ground.native.tsv");
         const bool use_cache = cache_cells();
         std::vector<std::string> cell_rows{std::string(cell_columns)};
-        for (std::size_t theme = 0; theme <= map_plant_tests::ground_theme_names.size() + 1; ++theme) {
-            const bool freeze = theme > map_plant_tests::ground_theme_names.size();
+        // Each step of the freeze follows the posed theme.
+        const auto ground_themes = map_plant_tests::ground_theme_names.size() + map_plant_tests::freeze_names.size();
+        for (std::size_t theme = 0; theme < ground_themes; ++theme) {
+            const auto step = theme <= map_plant_tests::ground_theme_names.size()
+                                  ? std::size_t{0}
+                                  : theme - map_plant_tests::ground_theme_names.size();
+            const auto frozen = static_cast<map_plant_tests::plant_freeze>(step);
+            const bool freeze = step != 0;
             const bool posed = theme == map_plant_tests::ground_theme_names.size();
-            const auto name = freeze  ? std::string_view{"freeze-y"}
+            const auto name = freeze  ? map_plant_tests::freeze_names[step]
                               : posed ? std::string_view{"posed-legacy"}
                                       : map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = freeze ? 1 : 0; index < (freeze ? 2 : posed ? 32 : ground_cases); ++index) {
-                const auto ground = freeze  ? map_plant_tests::ground_theme::plain
-                                    : posed ? map_plant_tests::ground_theme::legacy
-                                            : static_cast<map_plant_tests::ground_theme>(theme);
-                map_plant_tests::ground_case made(ground, index, posed);
-                std::vector<map::effective_surface> frozen;
-                if (freeze) {
-                    frozen.assign(made.effective.surfaces.begin(), made.effective.surfaces.end());
-                    frozen.front().pose = map::space_pose{0, 1'001'000, 0, 0, 1};
-                    made.effective.surfaces = frozen;
-                    made.effective.has_effective_context = true;
-                }
+                const auto ground = frozen == map_plant_tests::plant_freeze::shared
+                                        ? map_plant_tests::ground_theme::spaces
+                                    : freeze ? map_plant_tests::ground_theme::plain
+                                    : posed  ? map_plant_tests::ground_theme::legacy
+                                             : static_cast<map_plant_tests::ground_theme>(theme);
+                map_plant_tests::ground_case made(ground, index, posed, frozen);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, made.view, use_cache);

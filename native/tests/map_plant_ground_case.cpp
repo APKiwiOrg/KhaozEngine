@@ -285,12 +285,42 @@ struct ground_case::maker {
         layer.edge_fade = dice.chance(2) ? 1.5F : 0.0F;
     }
 
+    /// Six flat cells that span most of the range which a pose may reach. The corner west of them is the first one past
+    /// it, and only a normal asks for that corner, whose slot was never read.
+    [[nodiscard]] map::space_pose past_the_halo(const map::ground_surface& floor) {
+        constexpr int row = 10;
+        const map::patch_key_view key{floor.id, at.slot_x, at.slot_z};
+        auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 4096);
+        auto* heights = storage->allocate<std::int32_t>(12);
+        auto* cells = storage->allocate<map::surface_cell>(6);
+        auto* presence = storage->allocate<std::uint64_t>(1);
+        std::fill_n(heights, 12, 0);
+        std::fill_n(cells, 6, map::surface_cell{1, 0, 0, 0, 0, 0});
+        *presence = 63;
+        storage->view = {key, {0, row, 2, 3}, {heights, 12}, {cells, 6}, {presence, 1}, {}, {}, {}};
+        of.reads_.clear();
+        of.patches_.clear();
+        of.patches_.push_back(map::patch_storage::finish(std::move(storage)));
+        of.reads_.push_back({key, map::surface_patch_status::present, &of.patches_.back(), {}});
+        const auto& lattice = floor.frame.lattice;
+        const double unit = static_cast<double>(lattice.cell_unit_metres.numerator) /
+                            static_cast<double>(lattice.cell_unit_metres.denominator);
+        const double scale = 600'000 / unit;
+        const double middle = (static_cast<double>(at.slot_z * 64 + row) + 1.5) * unit *
+                              (lattice.rows == map::row_direction::negative_z ? -1 : 1);
+        return {-500'000 - scale * (static_cast<double>(at.slot_x * 64) * unit), 0, -(scale * middle), 0, scale};
+    }
+
     /// A plant layer over one of the scenes of the prepared spaces.
-    void make_spaces(int index, bool posed) {
+    void make_spaces(int index, bool posed, plant_freeze freeze) {
         const auto number = static_cast<std::size_t>(index);
         const bool budget = theme == ground_theme::budget;
         of.fixture_ = std::make_unique<map_space_tests::prepared_fixture>(
-            index, budget ? std::string_view{} : space_faults[number % space_faults.size()], std::nullopt, posed);
+            index,
+            freeze == plant_freeze::shared ? std::string_view{"pose-ceiling-range"}
+            : budget                       ? std::string_view{}
+                                           : space_faults[number % space_faults.size()],
+            std::nullopt, posed);
         of.effective = of.fixture_->view;
         const auto corner = of.fixture_->portal_points[0];
         const auto* floor = of.effective.surface("floor");
@@ -397,12 +427,12 @@ struct ground_case::maker {
     }
 };
 
-ground_case::ground_case(ground_theme of, int index, bool posed) {
+ground_case::ground_case(ground_theme of, int index, bool posed, plant_freeze freeze) {
     maker made{*this, {0x67726f756e64ULL + static_cast<std::uint64_t>(of) * 0x100000001b3ULL, index}, of};
     view.effective = &effective;
     view.layer = &layer_;
     if (of == ground_theme::spaces || of == ground_theme::budget) {
-        made.make_spaces(index, posed);
+        made.make_spaces(index, posed, freeze);
         view.densities = resident_;
         view.declared_floors = declared_;
         return;
@@ -423,11 +453,19 @@ ground_case::ground_case(ground_theme of, int index, bool posed) {
                                                centre_z - (-sine * x + cosine * z), yaw, scale};
         effective.has_effective_context = true;
     }
+    effective.lists_every_surface = freeze != plant_freeze::halo;
+    if (freeze != plant_freeze::none) {
+        const auto bound =
+            std::ranges::find(surfaces_, layer_.support.id, [](const auto& row) { return row.ground.id; });
+        REQUIRE(bound != surfaces_.end());
+        bound->pose =
+            freeze == plant_freeze::halo ? made.past_the_halo(bound->ground) : map::space_pose{0, 1'001'000, 0, 0, 1};
+        effective.has_effective_context = true;
+    }
     std::ranges::sort(surfaces_, [](const auto& a, const auto& b) { return a.ground.id < b.ground.id; });
     std::ranges::sort(reads_, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
     effective.surfaces = surfaces_;
     effective.reads = reads_;
-    effective.lists_every_surface = true;
     view.densities = resident_;
     view.declared_floors = declared_;
     view.paint_regions = regions_;

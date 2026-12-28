@@ -110,6 +110,8 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
         if (decision.kind == KHAOZ_TERRAIN_COVER_ACCEPTED) {
             if (static_cast<std::int64_t>(batch.instances.size()) >= retained)
                 return {plant_status::capacity_exceeded, {}, {}, {}};
+            if (!point)
+                return {plant_status::invalid, {}, {}, {}};
             const float3 position{decision.position.x, decision.position.y, decision.position.z};
             const auto support = place_of(batch.supports, point->owner.value_or(std::string_view{}));
             const auto model = place_of(batch.models, layer.models[decision.model_index].asset_id);

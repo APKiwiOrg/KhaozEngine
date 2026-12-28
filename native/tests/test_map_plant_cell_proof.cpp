@@ -416,8 +416,10 @@ TEST_SUITE("map_plants") {
             const auto warm =
                 address(rows, {example.x + 0.25F, std::floor(example.z) + (example.negative_rows ? -0.25F : 0.25F)});
             const auto adjacent = address(rows, {step(example.x, example.step_x), step(example.z, example.step_z)});
-            REQUIRE(warm);
-            REQUIRE(adjacent);
+            if (!warm || !adjacent) {
+                FAIL("the directed points must both have cell addresses");
+                return;
+            }
             CHECK((warm->x == adjacent->x && warm->z == adjacent->z) == example.belongs);
         }
     }

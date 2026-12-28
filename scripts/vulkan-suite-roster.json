@@ -1094,6 +1094,7 @@
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AnUpdateAndItsReadsCrossOnce",
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.ACrossfadeOverADeepUnevenChainMatches",
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.ATranslationLerpRoundsAsTheAskedRuntimeDoes",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.AnEditBeforeTheFirstReadReachesTheAdditiveReferenceAlike",
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheCommandTraceMatchesAndKeepsItsStoredBytes",
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheRigsFiveClipsPlayLayerAndActAlike",
         "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheSamplerMatchesOnAwkwardKeys",

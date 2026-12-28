@@ -114,6 +114,7 @@ namespace KhaozEngine.Tests.MapDoc
     internal sealed class CountingStream : Stream
     {
         public long Written { get; private set; }
+        public int Largest { get; private set; }
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
@@ -123,7 +124,11 @@ namespace KhaozEngine.Tests.MapDoc
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => Written += count;
-        public override void Write(ReadOnlySpan<byte> buffer) => Written += buffer.Length;
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Written += buffer.Length;
+            Largest = Math.Max(Largest, buffer.Length);
+        }
     }
 }

@@ -33,7 +33,7 @@ internal static partial class MapTiledFile
             { SourceName = directory, Path = path, FileName = ManifestName };
 
         byte[] manifestBytes;
-        try { manifestBytes = File.ReadAllBytes(path); }
+        try { manifestBytes = MapFileReader.Bytes(path, options.Limits.RootBytes, bytes => options.Limits.ManifestRead(bytes, path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new MapDocumentException(MapDocumentRefusal.DocumentManifestReadFailed, $"{path}: cannot read map manifest. {ex.Message}", ex)

@@ -461,7 +461,8 @@ consequences.
 `SaveTo` alone is the cheapest single fix in this spec and it lands first. It moves the monolithic ceiling off
 the .NET per-object cap and onto disk, so the 64,000-tile case that OOM'd now writes a 2.5 GB file instead of
 throwing. That is not a good outcome, it is just no longer a failure, and the tiled form is what makes it a good
-outcome.
+outcome. Since 25.0.0 a one-file map can have 256 MiB, so that case, and the 970 MB one above, are refused before the
+first byte is written and have to be saved as tiles.
 
 ### `SaveTiled` write ordering
 

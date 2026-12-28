@@ -21,6 +21,8 @@ internal readonly record struct MapTileLists(
     internal static MapTileLists Of(MapSpatialIndex index, MapTileCoord tile) => new(
         index.PlacementsIn(tile), index.SpawnsIn(tile), index.PlayerSpawnsIn(tile), index.SculptTilesIn(tile));
 
+    internal long RowCount => (long)Placements.Count + Spawns.Count + PlayerSpawns.Count + SculptTiles.Count;
+
     internal bool IsEmpty =>
         Placements.Count == 0 && Spawns.Count == 0 && PlayerSpawns.Count == 0 && SculptTiles.Count == 0;
 }
@@ -165,13 +167,16 @@ internal static class MapCanonical
     /// <summary>Streams a compact JSON body through a <see cref="Utf8JsonWriter"/> straight into a SHA-256
     /// state and returns the digest as lower hex. No intermediate string or byte array of the body exists at
     /// any point, which is the whole reason the hash replaced "serialize the document, then hash the text".</summary>
-    internal static string HashHex(Action<Utf8JsonWriter> body)
+    internal static string HashHex(Action<Utf8JsonWriter> body) => HashHex(body, out _);
+
+    internal static string HashHex(Action<Utf8JsonWriter> body, out long bytes)
     {
         using var sink = new HashingBufferWriter();
         using (var w = new Utf8JsonWriter(sink, HashWriterOptions))
         {
             body(w);
             w.Flush();
+            bytes = w.BytesCommitted;
         }
         return Convert.ToHexStringLower(sink.GetHashAndReset());
     }

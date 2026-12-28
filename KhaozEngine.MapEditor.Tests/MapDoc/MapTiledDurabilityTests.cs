@@ -246,12 +246,10 @@ namespace KhaozEngine.Tests.MapDoc
         }
 
         [Fact]
-        public void SaveTo_DoesNotBufferTheDocument()
+        public void SaveTo_WritesALargeDocumentInSmallPiecesAndKeepsNone()
         {
-            // The measured failure was a contiguous-buffer element count, not a memory wall: Serialize wrote
-            // UTF-8 into one pooled array that grew by doubling and then transcoded the whole thing to a
-            // string. This writes a document far past any sane buffer straight through the writer.
-            MapDocument doc = BigSculptDoc(tileCount: 18_000);
+            // One array for the whole text has a largest size, and a document once ran into it.
+            MapDocument doc = BigSculptDoc(tileCount: 17_000);
 
             var sink = new CountingStream();
             long before = GC.GetTotalMemory(forceFullCollection: true);
@@ -262,6 +260,7 @@ namespace KhaozEngine.Tests.MapDoc
                         $"the fixture must exceed 200 MB serialized to be a real test, wrote {sink.Written} bytes.");
             Assert.True(after - before < 32L * 1024 * 1024,
                         $"the write retained {after - before} bytes for a {sink.Written}-byte document.");
+            Assert.True(sink.Largest < 1024 * 1024, $"one piece had {sink.Largest} bytes.");
             GC.KeepAlive(doc);
         }
 

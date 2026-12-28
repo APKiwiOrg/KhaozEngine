@@ -20,12 +20,7 @@ internal sealed class TileManifestCapture : IDisposable
         {
             fixed (char* path = absoluteDirectory)
             {
-                var input = new khaoz_tiles_file_path
-                {
-                    byte_size = (uint)sizeof(khaoz_tiles_file_path),
-                    abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                    path = TextView(path, absoluteDirectory.Length),
-                };
+                var input = TileFileHandle.PathView(path, absoluteDirectory.Length);
                 ulong token;
                 khaoz_tiles_refusal refusal;
                 int status = khaoz_tiles_capture_world(&input, &token, &refusal);
@@ -91,9 +86,6 @@ internal sealed class TileManifestCapture : IDisposable
             throw new InvalidDataException("Native tiles returned inconsistent world data.");
         return new(rows, Convert.ToHexStringLower(info.revision.digest.bytes));
     }
-
-    internal static unsafe khaoz_tiles_text_view TextView(char* text, int length) =>
-        new() { units = (ushort*)text, count = (uint)length, present = 1 };
 
     public void Dispose() => _capture.Dispose();
 }

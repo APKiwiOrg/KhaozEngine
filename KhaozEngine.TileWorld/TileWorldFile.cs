@@ -4,8 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using KhaozEngine.Serialization;
 
 namespace KhaozEngine.TileWorld;
 
@@ -146,7 +144,7 @@ public static partial class TileWorldFile
     /// field refusals through <see cref="TileWorldException.Reason"/>. I/O failures keep the original cause,
     /// and <see cref="TileWorldRefusal.RegionReadFailed"/> also identifies the region coordinate.</summary>
     public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null) =>
-        LoadWithRegionReader(directory, options, TileWorldSource.ReadManagedRegion);
+        LoadWithRegionReader(directory, options, TileRegionDiskReader.Load);
 
     internal static TileWorldDocument LoadWithRegionReader(string directory, TileWorldLoadOptions? options, TileRegionReader readRegion)
     {
@@ -179,81 +177,6 @@ public static partial class TileWorldFile
     {
         try { return TileManifestCapture.Read(directory, absoluteDirectory); }
         catch (TileWorldException) { return null; }
-    }
-
-    internal static TileWorldManifest ReadManifest(string directory, TileWorldLoadOptions options)
-    {
-        string path = ManifestPath(directory);
-        string json;
-        try { json = File.ReadAllText(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestReadFailed, $"{path}: cannot read world manifest. {ex.Message}", ex)
-            { SourceName = path };
-        }
-        JsonObject root;
-        try
-        {
-            root = Jsonc.ParseNode(json) as JsonObject
-                ?? throw new TileWorldException(TileWorldRefusal.ManifestNotObject, $"{path}: manifest is not a JSON object")
-                { SourceName = path };
-        }
-        catch (JsonException ex)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestJsonMalformed, $"{path}: {ex.Message}", ex)
-            { SourceName = path, Field = ex.Path };
-        }
-
-        JsonNode? versionNode = root["formatVersion"]
-            ?? throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionMissing, $"{path}: manifest has no formatVersion")
-            { SourceName = path, Field = "formatVersion" };
-        if (versionNode is not JsonValue versionValue || !versionValue.TryGetValue(out int version))
-            throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionNotInteger, $"{path}: formatVersion must be an integer")
-            { SourceName = path, Field = "formatVersion" };
-        if (version > CurrentFormatVersion)
-            throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionUnsupported, $"{path}: formatVersion {version} is newer than this engine's {CurrentFormatVersion}")
-            { SourceName = path, FormatVersion = version, SupportedFormatVersion = CurrentFormatVersion };
-        for (int v = version; v < CurrentFormatVersion; v++)
-        {
-            if (!options.Migrations.TryGetValue(v, out Func<JsonObject, JsonObject>? step))
-                throw new TileWorldException(TileWorldRefusal.ManifestMigrationMissing, $"{path}: formatVersion {version} needs a migration from {v} to {v + 1}, and none is registered")
-                { SourceName = path, FormatVersion = version, MigrationFrom = v, MigrationTo = v + 1 };
-            root = step(root)
-                ?? throw new TileWorldException(TileWorldRefusal.ManifestMigrationReturnedNull, $"{path}: migration from formatVersion {v} returned null")
-                { SourceName = path, MigrationFrom = v, MigrationTo = v + 1 };
-            root["formatVersion"] = v + 1;
-        }
-
-        TileWorldManifest m;
-        try { m = RequireManifestResult(root.Deserialize<TileWorldManifest>(TileWorldJson.Manifest), path); }
-        catch (JsonException ex)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestJsonMalformed, $"{path}: {ex.Message}", ex)
-            { SourceName = path, Field = ex.Path };
-        }
-        if (m.PlaneCount < 1)
-            throw new TileWorldException(TileWorldRefusal.ManifestPlaneCountInvalid, $"{path}: planeCount must be at least 1")
-            { SourceName = path, Field = "planeCount", PlaneCount = m.PlaneCount };
-        if (!(m.TileSize > 0f))
-            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, $"{path}: tileSize must be positive")
-            { SourceName = path, Field = "tileSize", TileSize = m.TileSize };
-        if (string.IsNullOrWhiteSpace(m.Id))
-            throw new TileWorldException(TileWorldRefusal.ManifestIdMissing, $"{path}: id is required")
-            { SourceName = path, Field = "id" };
-        ValidateFoliageDtos(m.FoliageLayers, m.PlaneCount, path);
-        ValidateClearanceDto(m.Clearance, path);
-        return m;
-    }
-
-    internal static byte[] ReadRegionBytes(string directory, RegionCoord c, string? absoluteDirectory = null)
-    {
-        string path = RegionPath(directory, c);
-        try { return File.ReadAllBytes(absoluteDirectory is null ? path : RegionPath(absoluteDirectory, c)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new TileWorldException(TileWorldRefusal.RegionReadFailed, $"{path}: cannot read region {c}. {ex.Message}", ex)
-            { SourceName = path, Region = c };
-        }
     }
 
     /// <summary>Exercises empty-result admission without changing the serializer or its non-null JSON root.</summary>
@@ -377,4 +300,4 @@ public static partial class TileWorldFile
     }
 }
 
-internal delegate TileRegion TileRegionReader(string directory, string absoluteDirectory, RegionCoord coord, string? expectedHash, int planes);
+internal delegate TileRegionFileRead TileRegionReader(string directory, string absoluteDirectory, RegionCoord coord, string? expectedHash, int planes);

@@ -71,19 +71,22 @@ internal static class TileNativeRefusal
             var code = (khaoz_tiles_input_failure)value.reason;
             Exception cause = code switch
             {
-                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException("The manifest has a repeated root key.", "key"),
                 khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL => new ArgumentNullException(fields.Text(KHAOZ_TILES_FIELD_FIELD)),
+                khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE => new ArgumentOutOfRangeException(fields.Text(KHAOZ_TILES_FIELD_FIELD)),
                 khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE when sourceName is not null => new NullReferenceException(),
-                khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
-                khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION when sourceName is not null => new InvalidOperationException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE when sourceName is not null => new InvalidOperationException("A JSON string has invalid encoding."),
+                khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION when sourceName is not null => new InvalidOperationException("The region's exclusive edge is outside the signed 32-bit coordinate domain."),
                 khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE or
                 khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
                 khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION => new TileNativeOperationException(status, value),
                 _ => throw new InvalidDataException("Unknown tile input refusal reason."),
             };
-            if (sourceName is null || code == khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL) throw cause;
+            if (sourceName is null || code == khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE ||
+                (requestedRegion is not null && code == khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION)) throw cause;
             var reason = requestedRegion is null ? TileWorldRefusal.ManifestJsonMalformed : TileWorldRefusal.RegionJsonMalformed;
-            throw new TileWorldException(reason, $"{sourceName}: malformed tile file.", cause)
+            string location = requestedRegion is { } coord ? $"{sourceName}: region {coord}" : sourceName;
+            throw new TileWorldException(reason, $"{location}: malformed tile file. {cause.Message}", cause)
             { SourceName = sourceName, Region = requestedRegion, Field = fields.Text(KHAOZ_TILES_FIELD_FIELD) };
         }
         if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))

@@ -250,7 +250,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             foreach (var key in requested)
             {
                 if (staged.Residents.ContainsKey(key)) continue;
-                byte[] bytes = TileWorldFile.ReadRegionBytes(_root, key);
+                byte[] bytes = TileLegacyFileReader.ReadRegionBytes(_root, key);
                 staged.Append(key, RegionPath(key), bytes);
                 var (rows, hash) = staged.Lease.Borrow(token => CopyBody(token, staged.Lineage, key, shortRead));
                 staged.Residents.Add(key, new(rows, hash, bytes));

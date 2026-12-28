@@ -7,6 +7,7 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_clearance_fixture.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -297,17 +298,24 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 10);
     REQUIRE(inventory_member(step.entry, "operation").string() == "report-clearance");
-    std::array<std::vector<owned_result>, every_math.size()> results;
+    using math_results = std::array<std::vector<owned_result>, every_math.size()>;
+    std::array<math_results, 2> results;
     {
         test::product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
-            const test::owned_plan plan(document.publish(read_rule_world(input)));
+            const auto authored = read_rule_world(input);
             std::vector<mesh_source> sources;
             for (auto count = input.count(8); count > 0; --count)
                 sources.push_back(read_source(input));
-            const auto meshes = acquired(sources, plan.token);
-            for (std::size_t form = 0; form < every_math.size(); ++form)
-                results.at(form).emplace_back(plan.token, every_math.at(form).math, meshes);
+            const auto collect = [&](const test::product_publication& read, math_results& held) {
+                const test::owned_plan plan(read);
+                const auto meshes = acquired(sources, plan.token);
+                for (std::size_t form = 0; form < every_math.size(); ++form)
+                    held.at(form).emplace_back(plan.token, every_math.at(form).math, meshes);
+            };
+            const auto worlds = publish_trace_pair(step, authored, document);
+            for (std::size_t form = 0; form < worlds.size(); ++form)
+                collect(worlds.at(form), results.at(form));
         }
     }
     input.end();
@@ -315,11 +323,13 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
     std::string answer;
     for (std::size_t form = 0; form < every_math.size(); ++form) {
         CAPTURE(every_math.at(form).name);
-        manifest_frame rows;
-        for (const auto& result : results.at(form))
-            report_rows(rows, read_report(result.token)).add();
-        answer = rows.encode(step.input.step);
-        compare_frame(step.expected, answer);
+        for (const auto& mode : results) {
+            manifest_frame rows;
+            for (const auto& result : mode.at(form))
+                report_rows(rows, read_report(result.token)).add();
+            answer = rows.encode(step.input.step);
+            compare_frame(step.expected, answer);
+        }
     }
     sink.append(step, answer);
 }
@@ -348,23 +358,29 @@ std::vector<given_mesh> reported_meshes() {
     return {acquisition_fault::missing, slab(2.0F), mesh_input{{{0.0F, 0.5F, 0.0F}}, {0, 0, 0}}};
 }
 
-/// The authored rows behind a plan. A test can change them in place, because the plan only points at them.
+/// The authored rows behind a plan.
 struct live_rows {
     manifest_clearance settings;
     std::vector<catalog_archetype> archetypes;
-    std::vector<region_object> objects;
+    khaoz::test::region_draft body;
 
-    [[nodiscard]] clearance_plan plan() const {
+    [[nodiscard]] clearance_plan plan(const region_block& stored) const {
         clearance_plan plan;
         plan.settings = &settings;
         for (std::size_t i = 0; i < archetypes.size(); ++i) {
             plan.pieces.push_back({&archetypes[i], 1, i});
-            plan.objects.push_back({{4, -5}, i + 6, &objects.at(i), i});
+            plan.objects.push_back({{4, -5}, i + 6, object_in(stored, i), i});
             plan.resources.push_back({u"unused", 1});
         }
         return plan;
     }
 };
+
+template <class Value> Value& writable(std::optional<Value>& held) {
+    if (!held)
+        throw std::runtime_error("The source has no value here");
+    return *held;
+}
 
 live_rows two_objects() {
     live_rows rows;
@@ -375,17 +391,11 @@ live_rows two_objects() {
         auto& archetype = rows.archetypes.emplace_back();
         archetype.id = u"piece of " + name;
         archetype.mesh_ref = u"mesh of " + name;
-        auto& object = rows.objects.emplace_back(object_on("", static_cast<std::int64_t>(name.size()), 3));
+        auto& object = rows.body.objects.emplace_back(object_on("", static_cast<std::int64_t>(name.size()), 3));
         object.archetype_id = u"key of " + name;
     }
-    rows.objects.back().x = 65;
+    rows.body.objects.back().x = 65;
     return rows;
-}
-
-template <class Value> Value& writable(std::optional<Value>& held) {
-    if (!held)
-        throw std::runtime_error("The source has no value here");
-    return *held;
 }
 
 void overwrite(nullable_manifest_text& text) { std::ranges::fill(std::get<std::u16string>(writable(text)), u'#'); }
@@ -401,12 +411,14 @@ khaoz_tiles_clearance_issue without_texts(khaoz_tiles_clearance_issue row) {
 TEST_SUITE("tiles_clearance") {
     TEST_CASE("ResultOutlivesItsPlanAndOwnsEveryIdentifier") {
         auto source = two_objects();
+        auto stored = khaoz::test::store_region(source.body);
         const clearance_result found{{rule_issue{0, rule_side::obstacle},
                                       mesh_issue{1, acquisition_fault::null_success},
                                       overlap_issue{0, 0, 1, {7, 8}, 0.25F}},
                                      {}};
-        const auto owned = materialize_clearance_result(source.plan(), found);
-        CHECK((measure_clearance_result(source.plan(), found) == clearance_sizes{3, 2, owned.text_utf16le.size()}));
+        const auto owned = materialize_clearance_result(source.plan(stored), found);
+        CHECK(
+            (measure_clearance_result(source.plan(stored), found) == clearance_sizes{3, 2, owned.text_utf16le.size()}));
         auto& rule = writable(writable(source.settings.rules).front());
         overwrite(rule.name);
         for (auto* tags : {&rule.subject_tags, &rule.obstacle_tags})
@@ -415,10 +427,11 @@ TEST_SUITE("tiles_clearance") {
             overwrite(archetype.id);
             overwrite(archetype.mesh_ref);
         }
-        for (auto& object : source.objects) {
+        for (auto& object : source.body.objects) {
             overwrite(object.archetype_id);
             object.id = object.x = object.z = object.plane = 0;
         }
+        stored = khaoz::test::store_region(std::move(source.body));
 
         REQUIRE((owned.issues.size() == 3 && owned.tags.size() == 2));
         const auto text = [&](const khaoz_tiles_text_range& range) { return units_at(owned.text_utf16le, range); };
@@ -456,7 +469,8 @@ TEST_SUITE("tiles_clearance") {
 
     TEST_CASE("AFatalResultNamesItsObjectOrItsMeshAndHoldsNoIssue") {
         const auto source = two_objects();
-        const auto plan = source.plan();
+        const auto stored = khaoz::test::store_region(source.body);
+        const auto plan = source.plan(stored);
         khaoz_tiles_clearance_failure wanted{};
         wanted.object_id = 8;
         wanted.region = {4, -5};
@@ -501,7 +515,7 @@ TEST_SUITE("tiles_clearance") {
     TEST_CASE("AResultPast32BitsIsRefusedBeforeItIsCopied") {
         constexpr std::int64_t side = 256;
         constexpr std::uint64_t name_bytes = 65536, most = std::numeric_limits<std::uint32_t>::max();
-        std::vector<std::optional<region_object>> objects;
+        std::vector<region_object> objects;
         for (std::int64_t id = 0; id < side; ++id) {
             objects.emplace_back(object_on("s", id));
             objects.emplace_back(object_on("o", side + id));

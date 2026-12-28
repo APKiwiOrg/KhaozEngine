@@ -3,6 +3,7 @@
 #include "interior_cut_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
+#include "rigid_run_draws.hpp"
 
 #include <algorithm>
 
@@ -100,7 +101,7 @@ void directional_shadow_pass::prepare(pass_context& context) {
         return;
     if (!atlas_)
         configure(context.renderer, {settings.resolution, settings.cascade_count});
-    casters_.collect(frame.images.rigid, context.renderer.assets, settings);
+    casters_.collect(frame.images.rigid, context.meshes, settings);
     diagnostics_.cascade_count = fits.count;
     diagnostics_.caster_candidates = candidates_;
     diagnostics_.skinned_caster_count = frame.images.skins.caster_count;
@@ -144,17 +145,14 @@ void directional_shadow_pass::prepare_depth(pass_context& context, const cascade
 }
 
 void directional_shadow_pass::prepare_routes(pass_context& context, uint32_t cascade_count) {
-    const auto& assets = context.renderer.assets;
     routes_.ensure(context, cascade_route::opaque, uniforms_.borrow());
     for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
         for (const auto& span : casters_.for_cascade(cascade)) {
-            const auto mesh = assets.mesh_for_packet(span.key);
-            if (!mesh)
-                continue;
-            const auto route = route_for(span.kind, mesh->cuts_out_shadow());
+            const auto& mesh = *context.meshes[span.run];
+            const auto route = route_for(span.kind, mesh.cuts_out_shadow());
             routes_.ensure(context, route, uniforms_.borrow());
-            if (cuts_out(route) && !cutouts_.contains(span.key))
-                cutouts_.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
+            if (cuts_out(route) && !cutouts_.contains(span.run))
+                cutouts_.emplace(span.run, routes_.create_albedo_set(context, route, mesh.albedo));
         }
     const auto& skins = context.frame.images.skins;
     for (const auto& skin : skins.skins)
@@ -179,20 +177,26 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
     diagnostics_.rigid_span_counts[cascade] = static_cast<int32_t>(spans.size());
     auto bound = cascade_route::opaque;
     routes_.bind(commands, bound, cascade);
+    if (!spans.empty())
+        commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+    gfx::set_handle cutout;
+    rigid_geometry_binding geometry;
     for (const auto& span : spans) {
-        const auto mesh = context.renderer.assets.mesh_for_packet(span.key);
-        if (!mesh)
-            continue;
+        const auto* mesh = context.meshes[span.run];
         const auto route = route_for(span.kind, mesh->cuts_out_shadow());
         if (route != bound) {
             routes_.bind(commands, route, cascade);
             bound = route;
+            cutout = {};
         }
-        if (cuts_out(route))
-            commands.set_resource_set(1, cutouts_.at(span.key).borrow());
-        commands.set_vertex_buffer(0, mesh->vertices);
-        commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
-        commands.set_index_buffer(mesh->indices, mesh->index_format);
+        if (cuts_out(route)) {
+            const auto set = cutouts_.at(span.run).borrow();
+            if (set.id() != cutout.id()) {
+                commands.set_resource_set(1, set);
+                cutout = set;
+            }
+        }
+        geometry.bind(commands, *mesh);
         commands.draw_indexed(mesh->index_count, span.count, 0, 0, span.first);
         ++diagnostics_.rigid_draw_calls;
         diagnostics_.cascade_caster_counts[cascade] += static_cast<int32_t>(span.count);
@@ -203,7 +207,7 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
     diagnostics_.skinned_draw_calls += skins_.draw_deformed(context, routes_, bound, cascade);
 }
 
-void directional_shadow_pass::record(pass_context& context) {
+void directional_shadow_pass::record(record_context& context) {
     if (diagnostics_.cascade_count == 0)
         return;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0) {

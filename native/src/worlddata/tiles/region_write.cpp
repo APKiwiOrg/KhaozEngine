@@ -1,6 +1,7 @@
 #include "region_write.hpp"
 
 #include "layer_list.hpp"
+#include "region_things.hpp"
 #include "tile_math.hpp"
 
 #include <algorithm>
@@ -38,27 +39,36 @@ plane_bytes authored_layers(const region_plane& plane, bool ground) {
 
 auto position(const auto& item) { return std::tie(item.plane, item.z, item.x); }
 
-bool goes_before(const region_object& lhs, const region_object& rhs) {
+bool goes_before(const object_ref& lhs, const object_ref& rhs) {
     return std::pair(position(lhs), lhs.id) < std::pair(position(rhs), rhs.id);
 }
 
 /// Names go by UTF-16 units, and no name goes first.
-bool goes_before(const manifest_marker& lhs, const manifest_marker& rhs) {
+bool goes_before(const marker_ref& lhs, const marker_ref& rhs) {
     if (position(lhs) != position(rhs))
         return position(lhs) < position(rhs);
     if (!lhs.name || !rhs.name)
-        return !lhs.name && rhs.name.has_value();
-    return ordinal_key(*lhs.name) < ordinal_key(*rhs.name);
+        return !lhs.name && rhs.name;
+    return ordinal_key(lhs.name) < ordinal_key(rhs.name);
 }
 
-/// The items in the order of a file. Equal ones stay as they were added.
-template <class Item> std::vector<const Item*> in_file_order(const std::vector<std::optional<Item>>& items) {
-    std::vector<const Item*> order;
-    order.reserve(items.size());
-    for (const auto& item : items)
-        order.push_back(&required_row(item));
-    std::ranges::stable_sort(order, [](const Item* lhs, const Item* rhs) { return goes_before(*lhs, *rhs); });
+/// The items of a list in the order of a file. Equal ones stay as they were added.
+template <class Held> auto in_file_order(std::size_t count, Held held_in) {
+    std::vector<decltype(borrowed(held_in(std::size_t{0})))> order;
+    order.reserve(count);
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        order.push_back(borrowed(held_in(slot)));
+    }
+    std::ranges::stable_sort(order, [](const auto& lhs, const auto& rhs) { return goes_before(lhs, rhs); });
     return order;
+}
+
+auto object_slots(const region_block& body) {
+    return [&body](std::size_t slot) { return object_in(body, slot); };
+}
+
+auto marker_slots(const region_block& body) {
+    return [&body](std::size_t slot) { return marker_in(body, slot); };
 }
 
 /// The rules of a load, asked before the save.
@@ -72,9 +82,9 @@ struct region_rules {
         refuse_write(error, reason);
     }
 
-    [[noreturn]] void refuse(khaoz_tiles_write_reason reason, std::optional<std::string> field = std::nullopt) const {
+    [[noreturn]] void refuse(khaoz_tiles_write_reason reason) const {
         name_region(error, body.coord);
-        refuse_write(error, reason, std::move(field));
+        refuse_write(error, reason);
     }
 
     void check() const {
@@ -83,23 +93,20 @@ struct region_rules {
             error.expected_plane_count = planes;
             refuse(KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
         }
-        check_items(body.objects, "objects");
-        check_items(body.markers, "markers");
+        check_items(object_count(body), object_slots(body));
+        check_items(marker_count(body), marker_slots(body));
     }
 
   private:
-    template <class Item> void check_items(const std::vector<std::optional<Item>>& items, std::string_view list) const {
-        constexpr bool object = std::is_same_v<Item, region_object>;
+    template <class Held> void check_items(std::size_t count, Held held_in) const {
+        constexpr bool object = std::is_same_v<decltype(held_in(std::size_t{0})), object_handle>;
         const auto x = wrap_multiply(body.coord.rx, region_edge), z = wrap_multiply(body.coord.rz, region_edge);
         const auto east = far_edge(x, region_edge), north = far_edge(z, region_edge);
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            const auto& slot = items[i];
-            if (!slot)
-                refuse(KHAOZ_TILES_WRITE_SLOT_EMPTY, std::string(list) + '[' + std::to_string(i) + ']');
+        for (std::size_t i = 0; i < count; ++i) {
             // The last region of the tile coordinates ends past them, so no item can be in it.
             if (!east || !north)
                 refuse(KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
-            const auto& item = *slot;
+            const auto item = borrowed(held_in(i));
             const bool outside = item.x < x || item.x >= *east || item.z < z || item.z >= *north;
             if (!outside && item.plane >= 0 && item.plane < planes)
                 continue;
@@ -118,21 +125,21 @@ struct region_rules {
         }
     }
 
-    void name_item(const region_object& item) const {
+    void name_item(const object_ref& item) const {
         error.object_id = item.id;
         if (item.archetype_id)
-            error.archetype_id = spelled_text(*item.archetype_id);
+            error.archetype_id = spelled_text(item.archetype_id);
     }
 
-    void name_item(const manifest_marker& item) const {
+    void name_item(const marker_ref& item) const {
         if (item.name)
-            error.marker_name = spelled_text(*item.name);
+            error.marker_name = spelled_text(item.name);
     }
 };
 
 /// A region file has no empty tags.
-void write_tags(json::writer& out, const std::optional<manifest_text_rows>& tags) {
-    if (tags && !tags->empty())
+void write_tags(json::writer& out, const tags_ref& tags) {
+    if (tags.size() != 0)
         write_member(out, "tags", tags);
 }
 
@@ -150,7 +157,9 @@ void write_plane(json::writer& out, const plane_bytes& layers) {
     out.end_object();
 }
 
-std::string region_text(const region_block& body) {
+} // namespace
+
+std::string write_region_text(const region_block& body) {
     return json::writer::write({}, [&](json::writer& out) {
         out.begin_object();
         write_member(out, "rx", body.coord.rx);
@@ -162,23 +171,23 @@ std::string region_text(const region_block& body) {
         out.end_array();
         out.name("objects");
         out.begin_array();
-        for (const auto* object : in_file_order(body.objects)) {
+        for (const auto& object : in_file_order(object_count(body), object_slots(body))) {
             out.begin_object();
-            write_member(out, "id", object->id);
-            write_member(out, "archetypeId", object->archetype_id);
-            write_place(out, *object);
-            write_member(out, "rotation", static_cast<std::int32_t>(static_cast<std::uint32_t>(object->rotation) & 3U));
-            write_tags(out, object->tags);
+            write_member(out, "id", object.id);
+            write_member(out, "archetypeId", object.archetype_id);
+            write_place(out, object);
+            write_member(out, "rotation", static_cast<std::int32_t>(static_cast<std::uint32_t>(object.rotation) & 3U));
+            write_tags(out, object.tags);
             out.end_object();
         }
         out.end_array();
         out.name("markers");
         out.begin_array();
-        for (const auto* marker : in_file_order(body.markers)) {
+        for (const auto& marker : in_file_order(marker_count(body), marker_slots(body))) {
             out.begin_object();
-            write_member(out, "name", marker->name);
-            write_place(out, *marker);
-            write_tags(out, marker->tags);
+            write_member(out, "name", marker.name);
+            write_place(out, marker);
+            write_tags(out, marker.tags);
             out.end_object();
         }
         out.end_array();
@@ -186,8 +195,10 @@ std::string region_text(const region_block& body) {
     });
 }
 
+namespace {
+
 const region_block& checked_region(const version& snapshot, region_coord key, refusal_detail& error) {
-    static_cast<void>(require_covered(snapshot, KHAOZ_TILES_REGION, error, key));
+    require_covered(snapshot, KHAOZ_TILES_REGION, error, key);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!geometry) {
         error.admission_reason = KHAOZ_TILES_INCOMPLETE_SCOPE;
@@ -207,7 +218,7 @@ void check_region_write(const version& snapshot, region_coord key, refusal_detai
 }
 
 std::string write_region_file(const version& snapshot, region_coord key, refusal_detail& error) {
-    return region_text(checked_region(snapshot, key, error));
+    return write_region_text(checked_region(snapshot, key, error));
 }
 
 } // namespace khaoz::worlddata::tiles

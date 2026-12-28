@@ -1,0 +1,9 @@
+khaoz_animation_animator_create
+khaoz_animation_clip_create
+khaoz_animation_clip_replace
+khaoz_animation_mask_create
+khaoz_animation_release
+khaoz_animation_sample
+khaoz_animation_skeleton_create
+khaoz_animation_skeleton_replace
+khaoz_animation_step_batch

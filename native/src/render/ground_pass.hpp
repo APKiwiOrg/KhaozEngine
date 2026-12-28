@@ -23,7 +23,7 @@ class ground_pass final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
     static constexpr std::size_t program_count = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT;

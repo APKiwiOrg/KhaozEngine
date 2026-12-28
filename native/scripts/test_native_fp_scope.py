@@ -87,7 +87,7 @@ class NativeFpScopeTests(unittest.TestCase):
 
     def test_split_tiles_sources_use_worlddata_flags_only_in_selected_domain(self):
         physics = self.entries.copy()
-        for source in ("src/abi/tiles_patch_abi.cpp", "tests/measure_tiles_channels.cpp"):
+        for source in ("src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp"):
             with self.subTest(source=source):
                 self.write_source(source, '#include "common/fp_scope.hpp"\n')
                 command = f"clang++ -I src -c {source}"

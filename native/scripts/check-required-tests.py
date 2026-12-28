@@ -28,7 +28,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels", "Cover",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -40,21 +40,18 @@ TILE_COMMON = (
     (6, 5001, 5105, "managed", "native-region"),
     (7, 6001, 6127, "managed", "native-schema"),
     (7, 6201, 6255, "managed", "native-catalog"),
-    (8, 7001, 7010, "managed", "native-live"),
     (9, 8001, 8007, "managed", "native-identity"),
-    (11, 10001, 10003, "managed", "native-patch"),
-    (12, 11001, 11003, "managed", "native-patch"),
-    (13, 12001, 12002, "managed", "native-patch"),
-    (14, 13001, 13002, "managed", "native-patch"),
+    (11, 10001, 10003, "managed", "native-handover"),
+    (12, 11001, 11003, "managed", "native-handover"),
+    (13, 12001, 12002, "managed", "native-handover"),
+    (14, 13001, 13002, "managed", "native-handover"),
 )
 TILE_PENDING = (
     (2, 1001, 1006, "managed"),
     (4, 3002, 3004, "managed"),
-    (10, 9001, 9015, "managed-contract", "native-patch"),
-    (11, 10101, 10117, "managed-contract", "managed-bridge"),
 )
-TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f"
-TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
+TILE_COMMON_DIGEST = "8d0d8ca4eef3e7f42641dc37f0a37afe74c3a1ae5ef5118fbdd1984446fadcab"
+TILE_PENDING_DIGEST = "3822eb2b332e3b0668778bf68cc1209866d1e86c180e005254449bd4ca501f07"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
@@ -101,29 +98,29 @@ TILE_COMPANIONS = {
     "managed": {
         "callbacks": "TileTraceTests.TileTraceMatchesGolden",
         "residency": "TileTraceTests.TileTraceMatchesGolden",
-        "selection": "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
-        "capture": "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
-        "unchanged": "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
-        "retirement": "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
-        "directEdit": "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
-        "height": "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
-        "recapture": "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
-        "adoption": "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
-        "repair": "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
-        "sparse": "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
-        "reload": "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "selection": "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection",
+        "capture": "TileNativeWorldTests.AnUncertainPrepareReturnsToTheShownBasisAndKeepsEarlierHolds(basis: \"shown\")",
+        "unchanged": "TileRendererLeaseTests.ARendererCanReadItsVersionWhileTheDocumentPreparesShowsAndAbandons",
+        "retirement": "TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
+        "directEdit": "TileNativeWorldTests.IncrementalQuestionsMatchTheManagedWorldAndAFreshNativeTwin",
+        "adoption": "TileNativeWorldTests.AnUncertainPublishRecoversTheVersionNativeAlreadyShows(hasShown: True)",
+        "repair": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: False)",
+        "knownDeletion": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: True)",
+        "reload": "TileNativeWorldCauseTests.LoadingAKnownRegionRemovesItsSourceWithResidencyCause",
         "layout": "TileLayoutTests.RecordsMatchC11Layout",
-        "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
-        "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+        "refusal": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: False)",
+        "refusalUnknown": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: True)",
+        "lineage": "TileNativeWorldTests.StaleBaseAbandonsHiddenVersionsAndResetsOnlyForAForeignShow(foreignShown: True, duringPublish: False)",
         "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
         "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
         "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
         "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
         "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
         "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
-        "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+        "productHold": "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
+        "rawHandover": "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
-        "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "productAccess": "TileNativeWorldTests.PlaneCountRefusalPreservesItsFieldsAndThePreviousVersion",
         "productCheckpoint": "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
@@ -197,7 +194,6 @@ TILE_COMPANIONS = {
         "clearanceRelease": "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
     },
     "native": {
-        "scope": "TilesPatch",
         "format": "TilesFormat",
         "restart": "TilesCatalogFailure",
         "layout": "TilesLayout",
@@ -237,7 +233,7 @@ TILE_COMPANIONS = {
         "interiors": "TilesInteriors",
     },
 }
-TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
+TILE_REPLAY_INPUTS = ("nativeInput",)
 TILE_STEP_LIST = "required-product-steps.tsv"
 TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
 TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
@@ -2058,6 +2054,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSkinnedMeshesAndTheirViews",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalPacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {
@@ -2120,7 +2117,7 @@ COCOA_TESTS = {
     "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
-METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes"}
 # They skip on a GPU without timestamp counters.
 TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
@@ -2463,7 +2460,7 @@ def check_tile_declarations(inventory, products):
         if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
             raise ValueError(f"TileWorld {key} differs from its registration")
     for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
-        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or not entry.keys().isdisjoint(TILE_REPLAY_INPUTS):
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or len(entry) != 9 or "nativeInput" in entry:
             raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
     records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
     records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])
@@ -2528,10 +2525,7 @@ def check_tile_trace(root, side, counts, native):
     families, digest = tile_families(directory, inventory)
     expected = {"schema": 1, "case": name, "side": side, "inventory": hashlib.sha256(raw).hexdigest(),
                 "all": digest, "families": families,
-                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
-    if not managed:
-        scope = [bytes.fromhex(entry["expected"]) for entry in inventory["pending"] if entry["opcode"] == 10]
-        expected["kernel"] = {"10": tile_digest(scope)}
+                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {}}
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."

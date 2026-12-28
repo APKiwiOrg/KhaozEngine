@@ -3,6 +3,7 @@
 from pathlib import Path, PureWindowsPath
 
 from compile_commands import compile_arguments, compiler_options
+from native_sub_builds import SUB_BUILDS
 
 BASELINE_OPTIONS = {
     "linux-x64": {"-march=x86-64"},
@@ -82,7 +83,28 @@ def allowed_machine_options(rid):
     return BASELINE_OPTIONS[rid] | OPTIONAL_MACHINE_OPTIONS.get(rid, set())
 
 
-def worldmath_machine_options(entry, clang):
+def normalized_option(option):
+    if option.startswith("-"):
+        option = "/" + option[1:]
+    return option
+
+
+def exact_options(entry, sub_build):
+    """Refuse any option the table of the sub-build does not list. Paths and dependency files are checked elsewhere."""
+    found = set()
+    arguments = iter(compiler_options(entry, "win-x64"))
+    for option in map(normalized_option, arguments):
+        if option in {"/c", "/nologo", "/TP", "/FS"} or option.startswith(("/I", "/Fo", "/Fd", "/clang:-M")):
+            if option == "/I":
+                next(arguments, None)
+        else:
+            found.add(option)
+    require(found == sub_build.options,
+            f"{entry['file']}: unexpected options {sorted(found - sub_build.options)}, "
+            f"missing {sorted(sub_build.options - found)}")
+
+
+def clang_cl_machine_options(entry, clang, forwarding):
     source = entry["file"]
     driver = compile_arguments(entry, windows=True)[0]
     require(Path(driver).stem.casefold() == "clang-cl" and Path(driver).resolve() == clang.resolve(),
@@ -91,9 +113,10 @@ def worldmath_machine_options(entry, clang):
                for option in compiler_options(entry, "win-x64")}
     require(options & {"/mt", "-mt"} and not options & {"/md", "/mdd", "/mtd", "-md", "-mdd", "-mtd"},
             f"{source}: expected the static MSVC runtime")
-    require(not options & {"/fp:fast", "-fp:fast", "/fp:contract", "-fp:contract"},
+    # Every /fp: of clang-cl changes the contraction Clang would otherwise be given.
+    require(not any(option.startswith(("/fp:", "-fp:")) for option in options),
             f"{source}: unexpected MSVC floating-point option")
-    required = {"/clang:-std=gnu11", "/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"}
+    required = set(forwarding)
     output = PureWindowsPath(entry["output"])
     expected_dependencies = {"-MD": None, "-MT": output, "-MF": output.with_name(output.name + ".d")}
     for option in machine_options("win-x64", entry):
@@ -114,14 +137,17 @@ def worldmath_machine_options(entry, clang):
     return {"/arch:sse2"}
 
 
-def audit_target_flags(rid, entries, *, worldmath_clang=None):
+def audit_target_flags(rid, entries, *, clang_cl=None):
     require(entries, "expected a nonempty compilation database")
     required = BASELINE_OPTIONS[rid]
     allowed = allowed_machine_options(rid)
     audited = set()
     for entry in entries:
-        if worldmath_clang is not None and Path(entry["directory"]).name == "worldmath-core-math":
-            flags = worldmath_machine_options(entry, worldmath_clang)
+        sub_build = None if clang_cl is None else SUB_BUILDS.get(Path(entry["directory"]).name)
+        if sub_build is not None:
+            flags = clang_cl_machine_options(entry, clang_cl, sub_build.forwarded)
+            if sub_build.options is not None:
+                exact_options(entry, sub_build)
         else:
             flags = set(machine_options(rid, entry))
         require(flags <= allowed,

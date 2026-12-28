@@ -345,4 +345,14 @@ public enum TileWorldRefusal
     GroundMaterialFeatherBreakupOutsideRange,
     /// <summary>Refuses an undefined anti-tiling enum. Carries the material, Field and its integer Value.</summary>
     GroundMaterialAntiTilingUndefined,
+
+    // Places. Appended to preserve existing refusal values.
+    /// <summary>Refuses an object that already stands in a list of objects. Carries ObjectId, and Region where that list is.</summary>
+    ObjectAlreadyPlaced,
+    /// <summary>Refuses a marker that already stands in a list of markers. Carries MarkerName, and Region where that list is.</summary>
+    MarkerAlreadyPlaced,
+    /// <summary>Refuses a plane that already belongs to a region. Carries Region and Plane where it stands.</summary>
+    PlaneAlreadyPlaced,
+    /// <summary>Refuses a layer that already belongs to a plane. Carries LayerName, and Region and Plane when that plane has a region.</summary>
+    LayerAlreadyPlaced,
 }

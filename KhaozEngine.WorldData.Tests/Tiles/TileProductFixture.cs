@@ -17,6 +17,14 @@ internal static class TileProductFixture
         for (int i = 0; i < layer.Length; i++) layer[i] = value;
     }
 
+    /// <summary>Takes every region out and puts them back in this order.</summary>
+    internal static void Reorder(this TileWorldDocument document, params RegionCoord[] order)
+    {
+        var regions = order.ToDictionary(key => key, key => document.GetRegion(key)!);
+        foreach (var key in document.Regions.Keys.Reverse().ToArray()) Assert.True(document.DetachRegion(key));
+        foreach (var key in order) document.RestoreRegion(regions[key]);
+    }
+
     /// <summary>Soil on key 9, water on key 4 and a two by one archetype "oak" with a deck behind a null surface slot.</summary>
     internal static TileWorldCatalogs Catalogs()
     {
@@ -54,30 +62,8 @@ internal static class TileProductFixture
         return document;
     }
 
-    /// <summary>The step 7008 shape: one height, one settings byte too many and a present overlay shape with no elements.</summary>
-    internal static TileWorldDocument ShortLayers()
-    {
-        var document = new TileWorldDocument { PlaneCount = 1 };
-        var plane = document.GetOrCreateRegion(default).Planes[0];
-        plane.Heights = [1];
-        plane.Settings = new(TileRegion.TileCount + 1);
-        plane.OverlayShape = [];
-        return document;
-    }
-
-    /// <summary>The step 7009 shape, a null object and a null marker, over one valid height layer.</summary>
-    internal static TileWorldDocument NullSlots()
-    {
-        var document = new TileWorldDocument { PlaneCount = 1 };
-        var region = document.GetOrCreateRegion(default);
-        (region.Planes[0].Heights = new(TileRegion.TileCount)).Fill((short)12);
-        region.Objects.Add(null!);
-        region.Markers.Add(null!);
-        return document;
-    }
-
-    internal static TileNativeRead Read(TileWorldDocument document, TileWorldCatalogs? catalogs) =>
-        TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
+    internal static TileVersionHold Read(TileWorldDocument document, TileWorldCatalogs? catalogs) =>
+        TileVersionReads.Read(document, catalogs);
 
     /// <summary>Compares a live managed failure with a native outcome by exception type and parameter name.</summary>
     internal static void AssertSameFailure(Action live, in khaoz_tiles_product_outcome outcome)
@@ -91,7 +77,7 @@ internal static class TileProductFixture
     }
 
     /// <summary>Runs one attempt on a borrow, which no lambda can capture, and returns its failure.</summary>
-    internal static T Refused<T>(in TileNativeRead read, Action<TileNativeRead> attempt) where T : Exception
+    internal static T Refused<T>(in TileVersionHold read, Action<TileVersionHold> attempt) where T : Exception
     {
         try
         {
@@ -149,15 +135,15 @@ internal static class TileProductFixture
         var asked = Questions.Of(control);
         RegionState[] controlState = RegionState.Of(control), subjectState = RegionState.Of(subject);
 
-        // The control has to stay without a mirror, so another document publishes its regions.
+        // A separate document publishes the input regions for the native comparison.
         var published = new TileWorldDocument { TileSize = control.TileSize, PlaneCount = control.PlaneCount, PlaneHeight = control.PlaneHeight };
-        foreach (var region in control.Regions.Values) published.AttachRegion(region);
+        foreach (var region in control.Regions.Values) published.AttachRegion(TileRegionRows.Decode(TileFormatCorpus.Body(region)).Region);
         foreach (var (key, hash) in control.UnloadedRegionHashes) published.UnloadedRegionHashes.Add(key, hash);
         published.SetClearance(control.Clearance);
-        using var mirror = published.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(published);
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
-        Assert.Null(control.TileTracking);
+        Assert.Null(control.Native);
         RegionState.AssertKept(controlState, control);
         RegionState.AssertKept(subjectState, subject);
 
@@ -183,7 +169,7 @@ internal static class TileProductFixture
     }
 
     /// <summary>Every product of one borrowed world and one borrowed flag map, compared with the live answers unless there is no document.</summary>
-    internal static Product[] Products(in TileNativeRead read, in TileMapRead flags, Questions asked, TileWorldCatalogs catalogs,
+    internal static Product[] Products(in TileVersionHold read, in TileMapRead flags, Questions asked, TileWorldCatalogs catalogs,
         TileWorldDocument? live = null, TileCollisionMap? map = null)
     {
         var answers = new Answers();
@@ -224,7 +210,7 @@ internal static class TileProductFixture
     private static TileClearanceRuleRows.Meshes Meshes(TileWorldCatalogs catalogs) =>
         new([.. catalogs.Archetypes.Values.Select(archetype => archetype.MeshRef).Distinct().Select(Mesh)]);
 
-    private static void AddLayers(Answers answers, in TileNativeRead read, RegionCoord region, int plane, TileWorldCatalogs catalogs,
+    private static void AddLayers(Answers answers, in TileVersionHold read, RegionCoord region, int plane, TileWorldCatalogs catalogs,
         TileWorldDocument? live)
     {
         var mesh = TileMeshParityTests.Build(read, live, region, plane, out var outcome);
@@ -253,7 +239,7 @@ internal static class TileProductFixture
         }
     }
 
-    private static void AddPoint(Answers answers, in TileNativeRead read, TileCoord tile, float tileSize, TileWorldCatalogs catalogs,
+    private static void AddPoint(Answers answers, in TileVersionHold read, TileCoord tile, float tileSize, TileWorldCatalogs catalogs,
         TileWorldDocument? live)
     {
         float x = (tile.X + 0.3f) * tileSize, z = -(tile.Z + 0.6f) * tileSize;
@@ -289,7 +275,7 @@ internal static class TileProductFixture
         }
     }
 
-    private static void AddObjects(Answers answers, in TileNativeRead read, RegionCoord region, int slots, TileWorldCatalogs catalogs,
+    private static void AddObjects(Answers answers, in TileVersionHold read, RegionCoord region, int slots, TileWorldCatalogs catalogs,
         TileWorldDocument? live)
     {
         if (slots == 0) return;
@@ -305,7 +291,7 @@ internal static class TileProductFixture
     }
 
     /// <summary>One rebake of a whole region, and one walk from its first corner to two goals.</summary>
-    private static void AddCollision(Answers answers, in TileNativeRead read, in TileMapRead flags, TileRect region, TileWorldCatalogs catalogs,
+    private static void AddCollision(Answers answers, in TileVersionHold read, in TileMapRead flags, TileRect region, TileWorldCatalogs catalogs,
         TileWorldDocument? live, TileCollisionMap? map)
     {
         using var rebaked = new TileBakeParityTests.Baked(TileBakeParityTests.Rebake(read, flags, region, 0, out var outcome));

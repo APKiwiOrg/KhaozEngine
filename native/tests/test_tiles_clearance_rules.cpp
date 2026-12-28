@@ -87,8 +87,8 @@ class issue_rows {
     }
 
     void operator()(const overlap_issue& issue) const {
-        const auto &subject = *plan_.objects.at(issue.subject).object,
-                   &obstacle = *plan_.objects.at(issue.obstacle).object;
+        const auto subject = borrowed(plan_.objects.at(issue.subject).object);
+        const auto obstacle = borrowed(plan_.objects.at(issue.obstacle).object);
         add_kind(3);
         add_text(rows_, 3, rule(issue.rule).name);
         rows_.signed_word(11, issue.region.rx);
@@ -121,8 +121,9 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
         rows.signed_word(19, region.rx);
         rows.signed_word(20, region.rz);
         add_count(rows, 21, slot);
-        add_id(rows, 22, object->id);
-        rows.signed_word(23, object->plane);
+        const auto row = borrowed(object);
+        add_id(rows, 22, row.id);
+        rows.signed_word(23, row.plane);
         return;
     }
     add_count(rows, 1, result.issues.size());
@@ -131,15 +132,20 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
 }
 
 void replay_check(const tile_command& step, row_reader input, row_sink& sink) {
-    std::vector<planned_scene> scenes;
+    std::array<std::vector<planned_scene>, 2> scenes;
     {
         test::product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
-            product_outcome outcome;
-            auto plan = plan_clearance(step.scope, document.publish(read_rule_world(input)).snapshot, outcome);
-            auto& scene = scenes.emplace_back(planned_scene{test::taken(std::move(plan)), {}});
-            for (auto sources = input.count(8); sources > 0; --sources)
-                scene.sources.push_back(read_source(input));
+            const auto authored = read_rule_world(input);
+            const auto versions = publish_trace_pair(step, authored, document);
+            std::vector<mesh_source> meshes;
+            for (auto count = input.count(8); count > 0; --count)
+                meshes.push_back(read_source(input));
+            for (std::size_t form = 0; form < versions.size(); ++form) {
+                product_outcome outcome;
+                auto plan = plan_clearance(step.scope, versions.at(form).snapshot, outcome);
+                scenes.at(form).push_back({test::taken(std::move(plan)), meshes});
+            }
         }
     }
     input.end();
@@ -148,11 +154,13 @@ void replay_check(const tile_command& step, row_reader input, row_sink& sink) {
     std::string answer;
     for (const auto& [name, math] : every_math) {
         CAPTURE(name);
-        manifest_frame rows;
-        for (const auto& scene : scenes)
-            add_result(rows, scene.plan, check_clearance(step.scope, scene.plan, scene.inputs(), math));
-        answer = rows.encode(step.input.step);
-        compare_frame(step.expected, answer);
+        for (const auto& mode : scenes) {
+            manifest_frame rows;
+            for (const auto& scene : mode)
+                add_result(rows, scene.plan, check_clearance(step.scope, scene.plan, scene.inputs(), math));
+            answer = rows.encode(step.input.step);
+            compare_frame(step.expected, answer);
+        }
     }
     sink.append(step, answer);
 }
@@ -198,7 +206,7 @@ using khaoz::fp::FpScope;
 namespace trace = khaoz::worlddata::tiles::trace;
 
 /// The plan of one rule, s over o, on two planes with all objects on one tile.
-clearance_plan plan_of(std::vector<std::optional<region_object>> objects, std::vector<catalog_archetype> archetypes,
+clearance_plan plan_of(std::vector<region_object> objects, std::vector<catalog_archetype> archetypes,
                        float cell_size = 1.0F) {
     auto input = ruled({listing({0, 0}, std::move(objects))}, std::move(archetypes),
                        {rule_between("near", {utf8("s")}, {utf8("o")})});

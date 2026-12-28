@@ -88,7 +88,7 @@ void water_caustic_pass::prepare_draws(pass_context& context) {
                                                 context.renderer.rigid.bindings().shared(sampler_row)});
 }
 
-void water_caustic_pass::record(pass_context& context) {
+void water_caustic_pass::record(record_context& context) {
     const auto& caustics = context.frame.images.caustics;
     auto counts = caustics.plan.counts();
     std::ranges::copy(context.frame.images.lighting.caustic_window, counts.receiver_window);

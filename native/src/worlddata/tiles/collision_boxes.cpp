@@ -66,13 +66,15 @@ void list_placed_boxes(const fp::FpScope& scope, const version& snapshot, region
     if (!body)
         return;
     const loaded_corners loaded(view);
-    for (std::size_t slot = 0; slot < body->objects.size() && !outcome.failed() && !boxes.overflowed(); ++slot) {
-        const auto* object = object_at(*body, slot, outcome);
-        const auto* archetype =
-            object && object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
+    for (std::size_t slot = 0; slot < object_count(*body) && !outcome.failed() && !boxes.overflowed(); ++slot) {
+        const auto held = object_at(*body, slot, outcome);
+        if (!held)
+            continue;
+        const auto object = borrowed(held);
+        const auto* archetype = object.plane == plane ? find_archetype(*view.catalog, object.archetype_id) : nullptr;
         if (archetype && collides_by_boxes(*archetype))
-            add_placed_boxes(scope, view, loaded, {*archetype, *object},
-                             {region, plane, static_cast<std::uint32_t>(slot), 0, object->id}, boxes, outcome);
+            add_placed_boxes(scope, view, loaded, {*archetype, object},
+                             {region, plane, static_cast<std::uint32_t>(slot), 0, object.id}, boxes, outcome);
     }
 }
 

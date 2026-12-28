@@ -48,5 +48,6 @@
     <InternalsVisibleTo Include="KhaozEngine.Attachments.Render3D" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.MapEditor.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
   </ItemGroup>
 </Project>

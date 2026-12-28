@@ -15,6 +15,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
 
+[CollectionDefinition("AllocSensitive", DisableParallelization = true)]
+public sealed class AllocSensitiveCollection;
+
 /// <summary>Who owns a layer's values and for how long. Runs alone, because the native counts cover the whole process.</summary>
 // Everything that has to be collected is made in a method that is not inlined, so no frame of a test still holds it.
 [Collection("AllocSensitive")]
@@ -32,7 +35,7 @@ public sealed class TileLayerTests
             GC.Collect();
             GC.WaitForPendingFinalizers();
         }
-        return TileLayerBuffer.UsageForTests();
+        return TileNativeBlock.UsageForTests();
     }
 
     [NativeFact]
@@ -56,7 +59,7 @@ public sealed class TileLayerTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void HandOut(TileLayer<short> layer) => _ = layer.Share();
+    private static void HandOut(TileLayer<short> layer) => _ = layer.Copy();
 
     // Optimized from its first call. A slower first version would keep every local alive to the end and hide a read that holds nothing.
     [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
@@ -76,7 +79,7 @@ public sealed class TileLayerTests
         var start = Settle();
         // Only the number of a native lease is left, and nothing managed knows it.
         ulong lease = PublishAndLease(kept, edited);
-        // The region that was sent with its bytes has one layer, the shared one has two.
+        // The untouched region has one layer and the edited region has two.
         var usage = Settle();
         Assert.Equal((start.Buffers + 3, start.Bytes + (2 + 2 + 1) * Count, start.Holders + 3), usage);
         CheckPublished(lease, edited);
@@ -87,43 +90,32 @@ public sealed class TileLayerTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static unsafe ulong PublishAndLease(RegionCoord kept, RegionCoord edited)
     {
-        using var owner = TilePatchTests.Create(out var token);
-        Publish(token, kept, edited);
-        khaoz_worldstore_lease_info lease;
-        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(token, &lease));
-        return lease.lease;
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        foreach (var key in (RegionCoord[])[kept, edited])
+            document.GetOrCreateRegion(key).Planes[0].Heights = new(Ramp(Count));
+        var owner = TileNativeWorld.Of(document);
+        try
+        {
+            owner.Publish();
+            var ground = document.GetRegion(edited)!.Planes[0];
+            ground.SettingsOrAlloc().Fill((byte)TileSettings.Indoors);
+            owner.Publish();
+            khaoz_worldstore_lease_info lease;
+            Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(owner.WriterForTests, &lease));
+            ground.Heights![0] = -1;
+            ground.Settings![0] = 0;
+            return lease.lease;
+        }
+        finally { owner.End(); }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void CheckPublished(ulong lease, RegionCoord edited)
     {
-        var plane = TilePatchTests.ReadRows(lease, edited).Region.Planes[0];
+        var plane = TileVersionReads.ReadRows(lease, edited).Region.Planes[0];
         Assert.Equal(Ramp(Count), plane.Heights);
         Assert.Equal(Enumerable.Repeat((byte)TileSettings.Indoors, Count), plane.Settings);
         Assert.Null(plane.Underlay);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static unsafe void Publish(ulong token, RegionCoord kept, RegionCoord edited)
-    {
-        var document = new TileWorldDocument { PlaneCount = 1 };
-        foreach (var key in (RegionCoord[])[kept, edited])
-            document.GetOrCreateRegion(key).Planes[0].Heights = new(Ramp(Count));
-        var image = TileLiveImage.Capture(document, null, TileReadScope.Full);
-        var first = TilePatchWriter.Apply(token, image, TilePatchTests.Standalone(image), 0);
-
-        var ground = document.GetRegion(edited)!.Planes[0];
-        ground.SettingsOrAlloc().Fill((byte)TileSettings.Indoors);
-        TileLayerBuffer heights = ground.Heights!.Lend(), settings = ground.Settings!.Lend();
-        var shared = new khaoz_tiles_shared_plane { coverage = TileRegionRows.AllLayers, presence = 1 | 32 };
-        shared.layers[0] = heights.Token;
-        shared.layers[5] = settings.Token;
-        TilePatchTests.SendRetainedAndShared(token, first.Info, image.Header, kept, edited, &shared);
-        GC.KeepAlive(heights);
-        GC.KeepAlive(settings);
-        // Published values stay. The document writes into buffers of its own from here on.
-        ground.Heights[0] = -1;
-        ground.Settings[0] = 0;
     }
 
     [NativeFact]
@@ -131,9 +123,9 @@ public sealed class TileLayerTests
     {
         var layer = new TileLayer<short>(Ramp(Count));
         var first = layer.Lend();
-        var view = layer.Share();
+        var view = layer.Copy();
         layer[3] = 90;
-        Assert.Equal(Ramp(Count), new ReadOnlySpan<short>(first.Data, first.Length).ToArray());
+        Assert.Equal(Ramp(Count), new ReadOnlySpan<short>(first.Data, first.Slots).ToArray());
         Assert.Equal(Ramp(Count), view);
         Assert.Equal([1, 2, 3, 90, 5], layer.Take(5));
 
@@ -145,7 +137,7 @@ public sealed class TileLayerTests
 
         // Nobody takes a mark off. The view writes elsewhere too, although it is the last layer over that buffer.
         view[0] = 92;
-        Assert.Equal(Ramp(Count), new ReadOnlySpan<short>(first.Data, first.Length).ToArray());
+        Assert.Equal(Ramp(Count), new ReadOnlySpan<short>(first.Data, first.Slots).ToArray());
         Assert.NotSame(first, view.Lend());
         GC.KeepAlive(first);
         GC.KeepAlive(second);
@@ -164,7 +156,7 @@ public sealed class TileLayerTests
         var usage = Settle();
         Assert.Throws<IndexOutOfRangeException>(() => layer[index]);
         Assert.Throws<IndexOutOfRangeException>(() => layer[index] = 1);
-        Assert.Equal(usage, TileLayerBuffer.UsageForTests());
+        Assert.Equal(usage, TileNativeBlock.UsageForTests());
         Assert.Same(lent, layer.Lend());
     }
 
@@ -213,10 +205,10 @@ public sealed class TileLayerTests
     public void EveryShareEndsOnceWithItsLayers()
     {
         var start = Settle();
-        int refused = TileLayerBuffer.RefusedReleasesForTests;
+        int refused = TileNativeBlock.RefusedReleasesForTests;
         Assert.True(UseLayers() > start.Buffers);
         Assert.Equal(start, Settle());
-        Assert.Equal(refused, TileLayerBuffer.RefusedReleasesForTests);
+        Assert.Equal(refused, TileNativeBlock.RefusedReleasesForTests);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -224,13 +216,14 @@ public sealed class TileLayerTests
     {
         var document = TileProductFixture.Complete();
         var plane = document.GetRegion(default)!.Planes[0];
-        var views = Enumerable.Range(0, 5).Select(_ => plane.Heights!.Share()).ToArray();
+        var views = Enumerable.Range(0, 5).Select(_ => plane.Heights!.Copy()).ToArray();
         plane.Heights![0] = 4;
         views[2][0] = 5;
-        plane.OverlayShape = [];
+        _ = new TileLayer<byte>(0);
+        plane.OverlayShape = new(Count);
         plane.Trim(0);
         _ = TileRegionFile.Parse(TileRegionFile.WriteCanonical(document.GetRegion(default)!), default, 2, "layers");
-        return TileLayerBuffer.UsageForTests().Buffers;
+        return TileNativeBlock.UsageForTests().Buffers;
     }
 
     [NativeTheory]
@@ -284,7 +277,7 @@ public sealed class TileLayerTests
     public void AnEnumeratorSeesWhatIsWrittenBetweenTwoSteps()
     {
         TileLayer<short> layer = [1, 2, 3];
-        var view = layer.Share();
+        var view = layer.Copy();
         int sum = 0;
         foreach (short value in layer)
         {
@@ -293,6 +286,59 @@ public sealed class TileLayerTests
         }
         Assert.Equal(1 + 2 + 30, sum);
         Assert.Equal(6, view.Sum(value => value));
+    }
+
+    [NativeFact]
+    public async Task AnIndexedReaderSeesOneValueDuringWritesAndHandouts()
+    {
+        const int rounds = 16;
+        // Both bytes differ, so half of a write would show.
+        short[] values = [0x12AB, 0x34CD];
+        TileLayer<short> layer = [values[0]];
+        using var barrier = new Barrier(2);
+        using var stop = new CancellationTokenSource();
+        var reader = Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            for (int i = 0; i < rounds; i++)
+            {
+                barrier.SignalAndWait(stop.Token);
+                // Every second write goes into a new block, the others into the one in place.
+                if (i % 2 == 0) _ = layer.Lend();
+                layer[0] = values[(i + 1) % 2];
+                barrier.SignalAndWait(stop.Token);
+            }
+        }
+        catch
+        {
+            stop.Cancel();
+            await reader;
+            throw;
+        }
+        Assert.True(await reader);
+
+        bool Read()
+        {
+            try
+            {
+                bool valid = true;
+                for (int i = 0; i < rounds; i++)
+                {
+                    barrier.SignalAndWait(stop.Token);
+                    for (int read = 0; read < rounds; read++)
+                        valid &= values.Contains(layer[0]);
+                    barrier.SignalAndWait(stop.Token);
+                    valid &= layer[0] == values[(i + 1) % 2];
+                }
+                return valid;
+            }
+            catch
+            {
+                stop.Cancel();
+                throw;
+            }
+        }
     }
 
     [NativeFact]
@@ -307,7 +353,7 @@ public sealed class TileLayerTests
         region.Planes[2].Heights = zeros;
         Assert.Same(name, region.Planes[0].Heights);
         var snapshot = new TileWorldDocument { PlaneCount = 3 };
-        snapshot.GetOrCreateRegion(default).Planes[0].Heights = name.Share();
+        snapshot.GetOrCreateRegion(default).Planes[0].Heights = name.Copy();
         TileWorldFile.Save(document, world);
         Assert.False(region.Dirty);
 
@@ -325,12 +371,49 @@ public sealed class TileLayerTests
     }
 
     [NativeFact]
+    public void EachLoadedLayerRegistersItsFirstEditBeforeAnyHandout()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        string world = Path.Combine(files.Directory, "world");
+        var document = new TileWorldDocument { Id = "loaded", PlaneCount = 2 };
+        document.GetOrCreateRegion(default);
+        document.SetCornerHeightCm(0, 0, 1, 3);
+        document.SetUnderlay(0, 0, 1, 3);
+        document.SetOverlay(0, 0, 1, 3);
+        document.SetOverlayShape(0, 0, 1, TileOverlayShape.DiagonalHalf);
+        document.SetOverlayRotation(0, 0, 1, 3);
+        document.SetSettings(0, 0, 1, TileSettings.Indoors);
+        TileWorldFile.Save(document, world);
+
+        var source = TileWorldSource.Open(world);
+        var region = source.EnsureLoaded(default(RegionCoord))!;
+        var plane = region.Plane(1);
+        Assert.Equal((region.JoinedAt, 0UL), (region.ChangedAt, region.EditedAt));
+
+        Edit(plane.Heights!, (short)6);
+        Edit(plane.Underlay!, (ushort)6);
+        Edit(plane.Overlay!, (ushort)6);
+        Edit(plane.OverlayShape!, (byte)TileOverlayShape.CornerQuarter);
+        Edit(plane.OverlayRotation!, (byte)0);
+        Edit(plane.Settings!, (byte)TileSettings.Blocked);
+        Assert.False(region.Dirty);
+
+        void Edit<T>(TileLayer<T> layer, T value) where T : unmanaged, IEquatable<T>
+        {
+            ulong expected = source.Document.Now + 1;
+            layer[0] = value;
+            Assert.Equal(value, layer[0]);
+            Assert.Equal((expected, expected, expected), (source.Document.Now, region.ChangedAt, region.EditedAt));
+        }
+    }
+
+    [NativeFact]
     public void ABakeAsksItsRuleAboutTheWorldAsTheRuleLeftIt()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
         var plane = document.GetOrCreateRegion(default).Planes[0];
         plane.UnderlayOrAlloc().Fill((ushort)1);
-        var before = plane.SettingsOrAlloc().Share();
+        var before = plane.SettingsOrAlloc().Copy();
         var map = TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox(), (x, z, at) =>
         {
             // Each open tile blocks the one after it, so every second tile is blocked.
@@ -347,9 +430,8 @@ public sealed class TileLayerTests
     }
 
     /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>
-    private sealed class ChargeListener : EventListener
+    private sealed class ChargeListener(long bytes) : EventListener
     {
-        private const long Bytes = 2 * Odd, End = Bytes + 1;
         private readonly ManualResetEventSlim _ended = new();
         private int _added, _removed;
 
@@ -363,16 +445,16 @@ public sealed class TileLayerTests
         {
             bool added = e.EventName == "IncreaseMemoryPressure";
             if (!added && e.EventName != "DecreaseMemoryPressure") return;
-            long bytes = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
-            if (bytes == Bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
-            else if (bytes == End && !added) _ended.Set();
+            long charge = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
+            if (charge == bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
+            else if (charge == bytes + 1 && !added) _ended.Set();
         }
 
         /// <summary>The counts once every event before this call has come in.</summary>
         internal (int Added, int Removed) Finish()
         {
-            GC.AddMemoryPressure(End);
-            GC.RemoveMemoryPressure(End);
+            GC.AddMemoryPressure(bytes + 1);
+            GC.RemoveMemoryPressure(bytes + 1);
             Assert.True(_ended.Wait(TimeSpan.FromMinutes(1)), "The runtime reported no memory pressure.");
             return (Volatile.Read(ref _added), Volatile.Read(ref _removed));
         }
@@ -385,17 +467,35 @@ public sealed class TileLayerTests
     public void EachBufferIsChargedOnceAndGivenBackOnce()
     {
         Settle();
-        using var charges = new ChargeListener();
+        using var charges = new ChargeListener(2 * Odd);
         ChargeFiveBuffers();
         Settle();
         Assert.Equal((5, 5), charges.Finish());
+    }
+
+    [NativeFact]
+    public void RowPressureIncludesTheTextsAndIsReturnedWithTheBlock()
+    {
+        Settle();
+        const int textUnits = 2873;
+        using var charges = new ChargeListener(40 + 2 * textUnits);
+        ChargeRowBlock(textUnits);
+        Settle();
+        Assert.Equal((1, 1), charges.Finish());
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChargeRowBlock(int textUnits)
+    {
+        TileObject[] items = [new() { ArchetypeId = new string('a', textUnits) }];
+        GC.KeepAlive(new TileRowWriter().Write(items));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ChargeFiveBuffers()
     {
         var layers = Enumerable.Range(0, 4).Select(_ => new TileLayer<short>(Odd)).ToArray();
-        _ = layers[0].Share();
+        _ = layers[0].Copy();
         layers[0][1] = 5;
         GC.KeepAlive(layers);
     }
@@ -430,7 +530,7 @@ public sealed class TileLayerTests
         Action[] first =
         [
             () => _ = new TileLayer<short>(Count), () => _ = new TileLayer<byte>(0), () => _ = new TileLayer<ushort>(new ushort[3]),
-            () => region.Planes[0].Settings = [1, 2, 3],
+            () => region.Planes[0].Settings = [.. new byte[Count]],
             () => document.SetUnderlay(1, 1, 0, 3), () => document.SetOverlay(1, 1, 1, 3),
             () => document.SetOverlayShape(1, 1, 0, TileOverlayShape.CornerQuarter), () => document.SetOverlayRotation(1, 1, 0, 2),
             () => document.SetSettings(1, 1, 0, TileSettings.Blocked), () => document.SetCornerHeightCm(1, 1, 0, 5),
@@ -447,11 +547,58 @@ public sealed class TileLayerTests
         Assert.Empty(streamed.Document.Regions);
         Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
         CheckEditsWithoutLibrary();
+        CheckQuestionsWithoutLibrary();
+        CheckRowsWithoutLibrary(empty);
 
         // A creation that failed has nothing to end, and its finalizer must not end the process either.
         GC.Collect();
         GC.WaitForPendingFinalizers();
-        Assert.Equal(0, TileLayerBuffer.RefusedReleasesForTests);
+        Assert.Equal(0, TileNativeBlock.RefusedReleasesForTests);
+    }
+
+    private static void CheckQuestionsWithoutLibrary()
+    {
+        var empty = new TileWorldDocument();
+        var world = TileNativeWorld.Of(empty);
+        world.End();
+        ulong at = empty.Now;
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(() => world.Ask()).Reason);
+        Assert.Equal(at, empty.Now);
+        foreach (bool hasObject in new[] { false, true })
+        {
+            var doc = new TileWorldDocument();
+            var region = doc.GetOrCreateRegion(default);
+            doc.SetMarker("spawn", 2, 3, 0);
+            if (hasObject) doc.AddObject("tree", 4, 5, 0, 0);
+            at = doc.Now;
+            var native = TileNativeWorld.Of(doc);
+            Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(() => native.Ask()).Reason);
+            Assert.Equal(at, doc.Now);
+            Assert.False(region.ObjectRows.IsMarked);
+            Assert.False(region.MarkerRows.IsMarked);
+            Assert.Null(native.Shown);
+        }
+    }
+
+    private static void CheckRowsWithoutLibrary(string output)
+    {
+        var doc = new TileWorldDocument { Id = "rows" };
+        var region = doc.GetOrCreateRegion(default);
+        doc.AddObject("tree", 1, 2, 0, 0);
+        doc.SetMarker("spawn", 3, 4, 0);
+        region.Objects[0].ArchetypeId = "shrub";
+        region.Markers[0].Tags = ["entry"];
+        ulong at = doc.Now;
+
+        var refusal = Assert.Throws<NativeLibraryUnavailableException>(() => doc.Collect(null, null, new TileRowWriter()));
+        Assert.Equal(NativeProbeStatus.LoadFailed, refusal.Reason);
+        Assert.Equal(at, doc.Now);
+        Assert.False(region.ObjectRows.IsMarked);
+        Assert.False(region.MarkerRows.IsMarked);
+        TileWorldFile.Save(doc, output);
+        var loaded = TileWorldFile.Load(output);
+        Assert.Equal("shrub", Assert.Single(loaded.AllObjects()).ArchetypeId);
+        Assert.Equal(new[] { "entry" }, Assert.Single(loaded.AllMarkers()).Tags);
     }
 
     // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.

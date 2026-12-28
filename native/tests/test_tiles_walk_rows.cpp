@@ -285,7 +285,7 @@ TEST_SUITE("tiles_walk_rows") {
         slots surfaces;
         for (const auto& [min_x, max_x, min_z, max_z, valid, extents] : cases)
             surfaces.emplace_back(catalog_surface{0.25F, min_x, max_x, min_z, max_z});
-        std::vector<std::optional<region_object>> objects;
+        std::vector<region_object> objects;
         for (const std::int32_t rotation : {0, 1, 2, -1})
             objects.emplace_back(stored_object("span", {20, 20, 0}, rotation));
         auto input = catalog_world({level(home, 100, std::move(objects))}, {walkable("span", {3, 1}, surfaces)});
@@ -306,7 +306,7 @@ TEST_SUITE("tiles_walk_rows") {
 
     TEST_CASE("OnlyAValidSlotReadsAHeight") {
         constexpr region_coord bare{0, 0}, broken{2, 0}, holed{4, 0};
-        const auto lowland = [](region_coord coord, std::vector<std::optional<region_object>> objects) {
+        const auto lowland = [](region_coord coord, std::vector<region_object> objects) {
             auto body = level(coord, 100, std::move(objects), 2);
             // The last height is the north east corner of tile (0, 0).
             body.planes.front().heights.emplace(66, std::int16_t{100});
@@ -314,13 +314,14 @@ TEST_SUITE("tiles_walk_rows") {
         };
         const auto flat = walkable("flat", {1, 1}, slots{std::nullopt, reversed()});
         const auto post = walkable("post", {1, 1}, slots{std::nullopt, deck(0.5F)});
-        auto input = catalog_world(
-            {lowland(bare, {stored_object("flat", {1, 0, 0})}),
-             lowland(broken, {stored_object("post", {128, 0, 0}), stored_object("post", {129, 0, 0}), std::nullopt}),
-             lowland(holed, {stored_object("flat", {257, 0, 0}), std::nullopt, stored_object("post", {257, 0, 0})})},
-            {flat, post});
+        auto input =
+            catalog_world({lowland(bare, {stored_object("flat", {1, 0, 0})}),
+                           lowland(broken, {stored_object("post", {128, 0, 0}), stored_object("post", {129, 0, 0})}),
+                           lowland(holed, {stored_object("flat", {257, 0, 0}), test::unresolved_object(),
+                                           stored_object("post", {257, 0, 0})})},
+                          {flat, post});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const auto is_empty = [](const walk_product& product) {
             return product.surfaces.empty() && product.text_utf16le.empty();
         };
@@ -334,15 +335,6 @@ TEST_SUITE("tiles_walk_rows") {
                                                         KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS,
                                                         broken, 0, 66}));
         CHECK(is_empty(short_heights.product));
-        for (const std::int32_t plane : {0, 1}) {
-            CAPTURE(plane);
-            const auto null_object = walk(world, holed, plane);
-            CHECK(
-                (null_object.outcome == product_outcome{KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE,
-                                                        KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, holed, std::nullopt, 1}));
-            CHECK(is_empty(null_object.product));
-        }
-
         // The managed queries give up on the plane, and on a catalog without a surface, before they read an object.
         const auto finds_nothing = [&](const test::product_publication& asked, region_coord region,
                                        std::int32_t plane) {
@@ -355,7 +347,7 @@ TEST_SUITE("tiles_walk_rows") {
         finds_nothing(world, {9, 9}, 0);
         input.catalog.emplace().archetypes = {walkable("flat", {1, 1}, std::nullopt),
                                               walkable("post", {1, 1}, slots{})};
-        finds_nothing(document.publish(input), holed, 0);
+        finds_nothing(document.publish_drafted(input), holed, 0);
     }
 
     TEST_CASE("TapsNameEveryRegionAnAnchorHeightLooksIn") {
@@ -458,9 +450,10 @@ TEST_SUITE("tiles_walk_rows") {
     TEST_CASE("WalkExportFillsBothArraysOrNeither") {
         constexpr region_coord broken{4, 0};
         auto input = one_deck_world();
-        input.residents.push_back(level(broken, 100, {std::nullopt}));
+        auto& short_body = input.residents.emplace_back(level(broken, 100, {stored_object("post", {257, 0, 0})}));
+        short_body.planes.front().heights.emplace(66, std::int16_t{100});
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr walk_room whole{1, 8};
@@ -502,7 +495,8 @@ TEST_SUITE("tiles_walk_rows") {
         CHECK((all_zero(absent_region.counts) && all_zero(absent_region.outcome) && all_zero(absent_region.refusal)));
         const auto failed = read_walk(lease, context, broken, whole);
         CHECK(failed.status == KHAOZ_OK);
-        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && failed.outcome.rx == broken.rx));
+        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
+               failed.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && failed.outcome.rx == broken.rx));
         CHECK((failed.untouched() && all_zero(failed.counts) && all_zero(failed.refusal)));
 
         const auto refused = [&](khaoz_status status) {
@@ -532,11 +526,12 @@ TEST_SUITE("tiles_walk_rows") {
         for (std::size_t slot = 0; slot < slot_count; slot += 4)
             surfaces.at(slot) = slot % 8 == 0 ? deck(0.5F) : reversed();
         const auto pier = [](std::int32_t x) { return stored_object("pier", {x, 5, 0}); };
+        auto short_body = level(broken, 100, {stored_object("pier", {256, 0, 0}), stored_object("pier", {257, 0, 0})});
+        short_body.planes.front().heights.emplace(66, std::int16_t{100});
         test::product_document document;
-        const auto world = document.publish(
-            catalog_world({level(home, 100, {pier(5), pier(9), stored_object("post", {5, 6, 0}), pier(13)}),
-                           level(broken, 100, {pier(261), std::nullopt})},
-                          {walkable("pier", {1, 1}, surfaces), walkable("post", {1, 1}, slots{std::nullopt})}));
+        const auto world = document.publish_drafted(catalog_world(
+            {level(home, 100, {pier(5), pier(9), stored_object("post", {5, 6, 0}), pier(13)}), std::move(short_body)},
+            {walkable("pier", {1, 1}, surfaces), walkable("post", {1, 1}, slots{std::nullopt})}));
 
         constexpr std::uint64_t rows = 3 * slot_count + 1, text = 16;
         CHECK(walk(world, home).product.surfaces.size() == rows);
@@ -545,7 +540,8 @@ TEST_SUITE("tiles_walk_rows") {
         CHECK((sized.counts.rows_required == rows && sized.counts.text_required == text));
         const auto unsized = read_walk(world.lease.token, world.context, broken, {0, 0});
         CHECK((unsized.status == KHAOZ_OK && all_zero(unsized.counts)));
-        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && unsized.outcome.index == 1));
+        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
+               unsized.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && unsized.outcome.index == 66));
 
         struct count_case {
             std::string_view name;
@@ -557,7 +553,7 @@ TEST_SUITE("tiles_walk_rows") {
             count_case{"one row more", home, {most - rows + 1, 0}, {most + 1, text}},
             count_case{"rows end the count at the second slot", home, {most - 1, 0}, {most + 1, 8}},
             count_case{"text ends the count before a row", home, {0, most - 7}, {0, most + 1}},
-            count_case{"an overflow before a null object", broken, {most, 0}, {most + 1, 8}},
+            count_case{"an overflow before short heights", broken, {most, 0}, {most + 1, 8}},
         };
         for (const auto& [name, region, from, to] : cases) {
             CAPTURE(name);

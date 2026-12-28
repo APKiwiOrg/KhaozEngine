@@ -834,8 +834,8 @@ mixes ground, foliage, water, an interior cut, highlights and effects while its 
 changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
 clock runs the sea at the frame's own time.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
-`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
-without starting a native tile read or its edit journal.
+`TileWorldDocument.Native` stays null. Drawing through `TileWorldView` uses the document data without
+handing the world to its native copy.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
@@ -1241,7 +1241,7 @@ heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
-managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+managed run writes a frame packet for comparison and the native run reads its digest on demand after prepare.
 A frame's first view must match digests before native recording. A later view captures its packet
 when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
 Every native frame also compares the published frame statistics, shadow workload and point shadow layout,

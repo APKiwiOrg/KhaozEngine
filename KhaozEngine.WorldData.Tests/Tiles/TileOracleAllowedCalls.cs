@@ -659,7 +659,6 @@ internal static class TileOracleAllowedCalls
         [typeof(RegionOracle).FullName!] = AllowedRegionCall,
         [typeof(CatalogSchemaOracle).FullName!] = Plain(CatalogSchemaCalls, SharedDtoCalls),
         [typeof(CatalogOracle).FullName!] = AllowedCatalogCall,
-        [typeof(LiveOracle).FullName!] = Plain(SharedDtoCalls),
         [typeof(IdentityOracle).FullName!] = Plain(IdentityCalls, Utf8HashCalls),
         [typeof(ResidencyOracle).FullName!] = Plain(Utf8HashCalls),
         [typeof(TileOutcomeRows).FullName!] = Plain(OutcomeCalls),

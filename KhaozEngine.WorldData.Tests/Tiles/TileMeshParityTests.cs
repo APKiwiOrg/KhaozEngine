@@ -23,7 +23,7 @@ public sealed unsafe class TileMeshParityTests
     {
         var far = RegionCoord.Of(int.MaxValue, int.MinValue);
         var document = new TileWorldDocument { TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[default, far])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -45,7 +45,7 @@ public sealed unsafe class TileMeshParityTests
     public void WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[new(-3, 2), new(-2, 2), new(-3, 3)])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -73,15 +73,15 @@ public sealed unsafe class TileMeshParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live)
     {
         Assert.Equal(MeshOracle.BuildOperation, command.Word(0));
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var region = new RegionCoord(LatticeOracle.Next(command, ref at), LatticeOracle.Next(command, ref at));
             var mesh = Build(read, live, region, LatticeOracle.Next(command, ref at), out var outcome);
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : MeshRows(mesh));
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : MeshRows(mesh));
         }
         return rows;
     }
@@ -94,7 +94,7 @@ public sealed unsafe class TileMeshParityTests
     ];
 
     /// <summary>Sizes and fills on one lease, and compares with the live build unless there is none.</summary>
-    internal static Mesh Build(in TileNativeRead read, TileWorldDocument? live, RegionCoord region, int plane,
+    internal static Mesh Build(in TileVersionHold read, TileWorldDocument? live, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

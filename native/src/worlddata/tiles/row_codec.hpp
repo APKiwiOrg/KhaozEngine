@@ -125,12 +125,19 @@ class writer {
 
     void tags(u32 id, const std::optional<manifest_text_rows>& values) {
         if (!values) {
-            header(id, type_code<u32>, false, 0);
+            tag_count(id, std::nullopt);
             return;
         }
-        number(id, narrow(values->size()));
+        tag_count(id, narrow(values->size()));
         for (const auto& tag : *values)
             string(id + 1, tag);
+    }
+
+    void tag_count(u32 id, std::optional<u32> length) {
+        if (length)
+            number(id, *length);
+        else
+            header(id, type_code<u32>, false, 0);
     }
 
     void action(u32 id, block_action action, bool present) {

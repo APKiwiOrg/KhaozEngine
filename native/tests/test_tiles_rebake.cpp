@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/collision_rebake.hpp"
 
 #include "common/fp_scope.hpp"
@@ -103,20 +104,21 @@ void replay_rebake(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 6);
     REQUIRE(inventory_member(step.entry, "operation").string() == "rebake-collision");
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes + 4));
-    for (auto& world : worlds)
-        world = document.publish(read_bake_world(input)).snapshot;
-    std::deque<test::prior_map> maps;
-    for (auto left = input.count(8); left > 0; --left)
-        maps.emplace_back(read_prior(input));
-    manifest_frame rows;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rebake_rows(step.scope, *world, maps, queries, rows);
-    for (const auto& map : maps)
-        map.check_unchanged();
-    sink.append(step, rows.encode(step.input.step));
+    replay_handover_versions(
+        step, input, ground_world_bytes + 4, read_bake_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            std::deque<test::prior_map> maps;
+            for (auto left = data.count(8); left > 0; --left)
+                maps.emplace_back(read_prior(data));
+            packed_answers rows(step);
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty();)
+                    rows.add([&](manifest_frame& answer) { rebake_rows(step.scope, *world, maps, queries, answer); });
+            for (const auto& map : maps)
+                map.check_unchanged();
+            return rows.finish();
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -264,9 +266,6 @@ TEST_SUITE("tiles_rebake") {
             test::outcome_at(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY, home);
         short_ground.plane = 1;
         short_ground.index = 10 * 64 + 61;
-        const auto no_object =
-            test::outcome_at(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, home);
-
         struct failing_rebake {
             std::string_view name;
             test::product_input world;
@@ -312,29 +311,31 @@ TEST_SUITE("tiles_rebake") {
              {62, 10, 1, 1},
              1,
              short_ground},
-            {"second expansion before a null object",
-             widest(world_of({with_objects(soil(home, 2), {std::nullopt})}, 2)),
+            {"second expansion with full ground",
+             widest(world_of({with_objects(soil(home, 2), {oak({5, 5, 0})})}, 2)),
              {home},
              {5, 5, 1, 1},
              0,
              argument(KHAOZ_TILES_PARAMETER_N)},
-            {"footprint on the plane before a null object",
-             world_of({with_objects(soil(home, 2), {oak({limit, 5, 1}), oak({least, 5, 0}), std::nullopt})}, 2),
+            {"footprint on the requested plane",
+             world_of({with_objects(soil(home, 2), {oak({limit, 5, 1}), oak({least, 5, 0})})}, 2),
              {home},
              {5, 5, 1, 1},
              0,
              slot(argument(KHAOZ_TILES_PARAMETER_N), home, 1)},
-            {"null object of the southern region",
-             world_of({with_objects(soil(home, 2), {std::nullopt}), with_objects(soil(south, 2), {std::nullopt})}, 2),
+            {"the southern footprint is checked first",
+             world_of({with_objects(soil(home, 2), {oak({least, 0, 0})}),
+                       with_objects(soil(south, 2), {oak({least, -1, 0})})},
+                      2),
              {home, south},
              {5, 0, 1, 1},
              0,
-             slot(no_object, south, 0)},
+             slot(argument(KHAOZ_TILES_PARAMETER_N), south, 0)},
         };
         for (const auto& [name, input, stored, dirty, plane, expected] : rebakes) {
             CAPTURE(name);
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const prior_map prior(clear_map(2, stored));
             product_outcome outcome;
             const auto baked = rebake_collision(khaoz::fp::FpScope{}, *world.snapshot,
@@ -353,7 +354,7 @@ TEST_SUITE("tiles_rebake") {
         constexpr std::int32_t vast = 1'000'000'000, last_covered = vast / 64 - 1;
         const std::vector<region_coord> stored{
             home, {last_covered, last_covered}, {last_covered + 1, 0}, {0, last_covered + 1}, west};
-        std::vector<region_block> residents;
+        std::vector<test::region_draft> residents;
         residents.reserve(stored.size());
         for (const auto region : stored)
             residents.push_back(soil(region));
@@ -379,7 +380,7 @@ TEST_SUITE("tiles_rebake") {
     TEST_CASE("RebakeExportAdmitsTheWorldBeforeThePriorMap") {
         constexpr tile_rect dirty{5, 5, 1, 1};
         test::product_document document;
-        const auto world = document.publish(world_of({soil(home)}));
+        const auto world = document.publish_drafted(world_of({soil(home)}));
         prior_map prior(clear_map(1, {home}));
         const auto request = rebake_request(prior, dirty);
         CHECK((copy_result(owned_result(world, request).token) == result_rows{{1, {home}, flat(1)}, {}}));
@@ -427,7 +428,7 @@ TEST_SUITE("tiles_rebake") {
 
         // One plane fewer would still fit, and would need eight gigabytes.
         constexpr std::int32_t vast = 1048576;
-        const auto tall = document.publish(world_of({soil(home)}, vast));
+        const auto tall = document.publish_drafted(world_of({soil(home)}, vast));
         const prior_map empty({{}, {}, vast});
         check_status(bake(tall.lease.token, tall.context, rebake_request(empty, dirty)), KHAOZ_ERROR_UNSUPPORTED);
         const owned_result beside(tall, rebake_request(empty, {200, 200, 1, 1}));

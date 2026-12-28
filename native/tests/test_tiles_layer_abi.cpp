@@ -2,10 +2,10 @@
 #include "fp_test_environment.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
-#include "tiles_patch_fixture.hpp"
+#include "tiles_handover_fixture.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/layer.hpp"
-#include "worlddata/tiles/shared_planes.hpp"
 #include "worldstore_checks.hpp"
 
 #include <algorithm>
@@ -37,7 +37,7 @@ constexpr khaoz_worldstore_token layer_kind = 0x570000e000000000ULL;
 
 khaoz_tiles_layer_counts usage() {
     khaoz_tiles_layer_counts counts{};
-    REQUIRE(khaoz_tiles_layer_usage(&counts) == KHAOZ_OK);
+    REQUIRE(khaoz_tiles_block_usage(&counts) == KHAOZ_OK);
     return counts;
 }
 
@@ -52,16 +52,40 @@ struct created_layer {
     void* data;
 };
 
-created_layer create(std::uint32_t element_size, std::uint32_t count, const void* values = nullptr) {
+created_layer create_block(std::uint32_t kind, std::uint32_t count, const void* values = nullptr) {
     int old = 0;
     created_layer made{KHAOZ_OK, 1, &old};
     made.status = test::with_hostile_fp(
-        [&] { return khaoz_tiles_layer_create(element_size, count, values, &made.token, &made.data); });
+        [&] { return khaoz_tiles_block_create(kind, count, values, nullptr, 0, &made.token, &made.data); });
     return made;
 }
 
-/// A region with one layer of heights, which a patch names by token.
-region_block with_heights(std::int16_t height) {
+/// One marker named "gate".
+created_layer create_marker() {
+    khaoz_tiles_marker_slot row{};
+    row.name = {0, 4};
+    row.tags = {0, KHAOZ_TILES_NO_TEXT};
+    const std::array<std::uint16_t, 4> name{'g', 'a', 't', 'e'};
+    int old = 0;
+    created_layer made{KHAOZ_OK, 1, &old};
+    made.status = test::with_hostile_fp([&] {
+        return khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_MARKERS, 1, &row, name.data(), 4, &made.token, &made.data);
+    });
+    return made;
+}
+
+/// One object without texts.
+created_layer create_object() {
+    khaoz_tiles_object_slot row{};
+    row.archetype = row.tags = {0, KHAOZ_TILES_NO_TEXT};
+    int old = 0;
+    created_layer made{KHAOZ_OK, 1, &old};
+    made.status = khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_OBJECTS, 1, &row, nullptr, 0, &made.token, &made.data);
+    return made;
+}
+
+/// A region with one layer of heights.
+test::region_draft with_heights(std::int16_t height) {
     auto body = test::empty_region(home);
     body.planes.front().heights.emplace(tiles_in_region, height);
     return body;
@@ -82,9 +106,9 @@ template <class T> void check_created_values() {
             source[i] = static_cast<T>(7 * i + 1);
         const auto wanted = source;
 
-        const auto zeroed = create(sizeof(T), count);
+        const auto zeroed = create_block(sizeof(T), count, nullptr);
         REQUIRE(zeroed.status == KHAOZ_OK);
-        const auto copied = create(sizeof(T), count, source.data());
+        const auto copied = create_block(sizeof(T), count, source.data());
         REQUIRE(copied.status == KHAOZ_OK);
         std::ranges::fill(source, T{});
         CHECK((zeroed.token != 0 && copied.token != 0 && zeroed.token != copied.token));
@@ -93,8 +117,8 @@ template <class T> void check_created_values() {
         CHECK(std::ranges::equal(std::span(static_cast<const T*>(copied.data), count), wanted));
         CHECK(test::same_bytes(usage(), with(start, 2, std::uint64_t{2} * count * sizeof(T))));
 
-        CHECK(khaoz_tiles_layer_release(zeroed.token) == KHAOZ_OK);
-        CHECK(khaoz_tiles_layer_release(copied.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_block_release(zeroed.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_block_release(copied.token) == KHAOZ_OK);
         CHECK(test::same_bytes(usage(), start));
     }
 }
@@ -103,7 +127,7 @@ std::uint64_t layers_at_exit = 0;
 
 void check_layers_at_exit() {
     khaoz_tiles_layer_counts counts{};
-    if (khaoz_tiles_layer_usage(&counts) == KHAOZ_OK && counts.buffers == layers_at_exit)
+    if (khaoz_tiles_block_usage(&counts) == KHAOZ_OK && counts.buffers == layers_at_exit)
         return;
     std::fputs("The exit of the process has taken a layer\n", stderr);
     std::_Exit(EXIT_FAILURE);
@@ -135,8 +159,7 @@ TEST_SUITE("tiles_layer_abi") {
             {.name = "the control", .status = KHAOZ_OK},
             {.name = "the control without values", .values = test::absent, .status = KHAOZ_OK},
             {.name = "no element size", .element_size = 0},
-            {.name = "three bytes", .element_size = 3},
-            {.name = "four bytes", .element_size = 4},
+            {.name = "unknown block kind", .element_size = 5},
             {.name = "more bytes than a row counts", .count = 0x80000000U, .values = test::absent},
             {.name = "no token", .token = test::absent, .clears_token = false},
             {.name = "no data", .data = test::absent, .clears_data = false},
@@ -151,10 +174,6 @@ TEST_SUITE("tiles_layer_abi") {
             {.name = "the token on the first value", .token = 16, .clears_token = false},
             {.name = "the token on the last value", .token = 24, .clears_token = false},
             {.name = "the data on the last value", .data = 24, .clears_data = false},
-            {.name = "the token on the last of the values of three bytes",
-             .element_size = 3,
-             .token = 32,
-             .clears_token = false},
         };
         const auto start = usage();
         for (const auto& call : calls) {
@@ -168,10 +187,11 @@ TEST_SUITE("tiles_layer_abi") {
             auto* token = test::place_in<khaoz_worldstore_token>(storage, call.token);
             auto* data = test::place_in<void*>(storage, call.data);
             const auto* values = test::place_in<std::byte>(storage, call.values);
-            const auto status = khaoz_tiles_layer_create(call.element_size, call.count, values, token, data);
+            const auto status =
+                khaoz_tiles_block_create(call.element_size, call.count, values, nullptr, 0, token, data);
             CHECK(status == call.status);
             if (call.status == KHAOZ_OK) {
-                REQUIRE(khaoz_tiles_layer_release(*token) == KHAOZ_OK);
+                REQUIRE(khaoz_tiles_block_release(*token) == KHAOZ_OK);
                 storage.clear(call.token, 8);
                 storage.clear(call.data, 8);
             }
@@ -180,80 +200,153 @@ TEST_SUITE("tiles_layer_abi") {
         }
     }
 
+    // A row block writes no output that lies on what it reads.
+    TEST_CASE("ARowBlockRefusesOutputsOnItsSources") {
+        const auto start = usage();
+        // A marker row in the first 28 bytes and its two units behind it.
+        alignas(8) std::array<std::byte, 48> storage{};
+        khaoz_tiles_marker_slot row{};
+        row.name = {0, 2};
+        row.tags = {0, KHAOZ_TILES_NO_TEXT};
+        std::memcpy(storage.data(), &row, sizeof(row));
+        const auto before = storage;
+        const void* rows = storage.data();
+        const void* units = storage.data() + 32;
+        const auto send = [&](std::size_t token_at, std::size_t data_at) {
+            void* token = storage.data() + token_at;
+            void* data = storage.data() + data_at;
+            return khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_MARKERS, 1, rows,
+                                            static_cast<const std::uint16_t*>(units), 2,
+                                            static_cast<khaoz_worldstore_token*>(token), static_cast<void**>(data));
+        };
+        khaoz_worldstore_token token = 0;
+        void* data = nullptr;
+        REQUIRE(khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_MARKERS, 1, rows, static_cast<const std::uint16_t*>(units),
+                                         2, &token, &data) == KHAOZ_OK);
+        CHECK(khaoz_tiles_block_release(token) == KHAOZ_OK);
+        // An output on the rows or on the units is left as it was. The other one, beside them, is cleared.
+        for (const std::size_t on_source : {std::size_t{0}, std::size_t{32}}) {
+            CAPTURE(on_source);
+            auto wanted = before;
+            std::memset(wanted.data() + 40, 0, 8);
+            storage = before;
+            CHECK(send(on_source, 40) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK((storage == wanted));
+            storage = before;
+            CHECK(send(40, on_source) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK((storage == wanted));
+        }
+        CHECK(test::same_bytes(usage(), start));
+    }
+
     TEST_CASE("ACreateWithoutMemoryLeavesZeroOutputsAndNoBuffer") {
         const auto start = usage();
         const std::vector<std::int16_t> values(tiles_in_region, std::int16_t{25});
-        std::size_t failures = 0;
-        for (;; ++failures) {
-            CAPTURE(failures);
-            khaoz_worldstore_token token = 1;
-            void* data = &failures;
-            test::fail_allocation_after(failures);
-            const auto status = khaoz_tiles_layer_create(2, tiles_in_region, values.data(), &token, &data);
-            if (test::allocation_failure_pending()) {
-                REQUIRE(status == KHAOZ_OK);
-                CHECK(khaoz_tiles_layer_release(token) == KHAOZ_OK);
-                break;
+        const auto by_block = [&](khaoz_worldstore_token* token, void** data) {
+            return khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_SHORTS, tiles_in_region, values.data(), nullptr, 0, token,
+                                            data);
+        };
+        const auto of_rows = [](khaoz_worldstore_token* token, void** data) {
+            khaoz_tiles_marker_slot row{};
+            row.name = row.tags = {0, KHAOZ_TILES_NO_TEXT};
+            return khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_MARKERS, 1, &row, nullptr, 0, token, data);
+        };
+        const std::vector<std::function<khaoz_status(khaoz_worldstore_token*, void**)>> creators{by_block, of_rows};
+        for (std::size_t creator = 0; creator < creators.size(); ++creator) {
+            CAPTURE(creator);
+            std::size_t failures = 0;
+            for (;; ++failures) {
+                CAPTURE(failures);
+                khaoz_worldstore_token token = 1;
+                void* data = &failures;
+                test::fail_allocation_after(failures);
+                const auto status = creators[creator](&token, &data);
+                if (test::allocation_failure_pending()) {
+                    REQUIRE(status == KHAOZ_OK);
+                    CHECK(khaoz_tiles_block_release(token) == KHAOZ_OK);
+                    break;
+                }
+                REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+                CHECK((token == 0 && data == nullptr));
+                CHECK(test::same_bytes(usage(), start));
             }
-            REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-            CHECK((token == 0 && data == nullptr));
+            CHECK(failures > 1);
+            // No allocation met the last failure, so another one has to.
+            test::fail_allocation_after(0);
+            khaoz_worldstore_token token{};
+            void* data = nullptr;
+            CHECK(creators[creator](&token, &data) == KHAOZ_ERROR_OUT_OF_MEMORY);
             CHECK(test::same_bytes(usage(), start));
         }
-        CHECK(failures > 1);
-        // No allocation met the last failure, so another one has to.
-        test::fail_allocation_after(0);
-        khaoz_worldstore_token token{};
-        void* data = nullptr;
-        CHECK(khaoz_tiles_layer_create(1, 1, nullptr, &token, &data) == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK(test::same_bytes(usage(), start));
     }
 
     TEST_CASE("ATokenIsReleasedOnce") {
         const test::OwnedWorldDocument document;
         const auto start = usage();
-        const auto kept = create(1, 8), made = create(2, 8);
-        REQUIRE((kept.status == KHAOZ_OK && made.status == KHAOZ_OK));
-        CHECK(test::with_hostile_fp([&] { return khaoz_tiles_layer_release(made.token); }) == KHAOZ_OK);
+        const auto kept = create_block(1, 8), made = create_block(2, 8), marker = create_marker();
+        REQUIRE((kept.status == KHAOZ_OK && made.status == KHAOZ_OK && marker.status == KHAOZ_OK));
+        CHECK(test::with_hostile_fp([&] { return khaoz_tiles_block_release(made.token); }) == KHAOZ_OK);
+        CHECK(khaoz_tiles_block_release(marker.token) == KHAOZ_OK);
         const auto left = usage();
         CHECK(test::same_bytes(left, with(start, 1, 8)));
-        CHECK(khaoz_tiles_layer_release(made.token) == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(khaoz_tiles_layer_release(0) == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(khaoz_tiles_layer_release(layer_kind | 0xfffffffffULL) == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(khaoz_tiles_layer_release(document.token) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(khaoz_tiles_block_release(made.token) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_tiles_block_release(marker.token) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_tiles_block_release(0) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_tiles_block_release(layer_kind | 0xfffffffffULL) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_tiles_block_release(document.token) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(khaoz_worldstore_destroy_document(kept.token) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(test::same_bytes(usage(), left));
-        CHECK(khaoz_tiles_layer_release(kept.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_block_release(kept.token) == KHAOZ_OK);
+        CHECK(test::same_bytes(usage(), start));
+    }
+
+    TEST_CASE("TheUsageCountsEveryKindOfBlock") {
+        const auto start = usage();
+        const auto bytes = create_block(KHAOZ_TILES_BLOCK_BYTES, 8), shorts = create_block(KHAOZ_TILES_BLOCK_SHORTS, 8);
+        const auto object = create_object(), marker = create_marker();
+        REQUIRE((bytes.status == KHAOZ_OK && shorts.status == KHAOZ_OK && object.status == KHAOZ_OK &&
+                 marker.status == KHAOZ_OK));
+        const auto wanted = with(start, 4,
+                                 8 + 16 + sizeof(khaoz_tiles_object_slot) + sizeof(khaoz_tiles_marker_slot) +
+                                     4 * sizeof(std::uint16_t));
+        khaoz_tiles_layer_counts counts{};
+        CHECK(test::with_hostile_fp([&] { return khaoz_tiles_block_usage(&counts); }) == KHAOZ_OK);
+        CHECK(test::same_bytes(counts, wanted));
+        for (const auto& made : {bytes, shorts, object, marker})
+            CHECK(khaoz_tiles_block_release(made.token) == KHAOZ_OK);
         CHECK(test::same_bytes(usage(), start));
     }
 
     TEST_CASE("AReleaseLeavesTheBufferToWhoeverHasFoundIt") {
         const auto start = usage();
         test::owned_layer made(std::span<const std::int16_t>(std::array<std::int16_t, 3>{1, 2, 3}));
-        std::shared_ptr<const layer_buffer> found;
-        REQUIRE(acquire_layer(made.token, found) == KHAOZ_OK);
+        std::shared_ptr<const native_block> found;
+        REQUIRE(acquire_block(made.token, found) == KHAOZ_OK);
         const auto token = made.token;
         CHECK(made.release() == KHAOZ_OK);
         CHECK(test::same_bytes(usage(), with(start, 1, 6)));
         const layer<std::int16_t> values(*found);
         CHECK(std::ranges::equal(values, std::array<std::int16_t, 3>{1, 2, 3}));
-        std::shared_ptr<const layer_buffer> absent;
-        CHECK(acquire_layer(token, absent) == KHAOZ_ERROR_STALE_HANDLE);
+        std::shared_ptr<const native_block> absent;
+        CHECK(acquire_block(token, absent) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK_FALSE(absent);
     }
 
-    TEST_CASE("AVersionHasWhatWasWrittenBeforeItsPatch") {
+    TEST_CASE("AVersionHasWhatWasWrittenBeforePrepare") {
         const auto start = usage();
         {
-            test::patched_world world(KHAOZ_TILES_SHARED_LIVE);
+            test::handover_document world;
+            test::handover_rows rows;
+            rows.set_header(test::empty_world().header);
             auto body = with_heights(0);
-            world.add(test::resident(body));
-            auto& written = world.shared.front().layers.front();
+            rows.add_loaded(body);
+            const auto& written = rows.layers.front();
             const std::span heights(static_cast<std::int16_t*>(written.data), tiles_in_region);
             heights[7] = -40;
-            const auto snapshot = world.publish();
+            const auto snapshot = world.prepare(rows, 1).snapshot;
             CHECK(heights_of(*snapshot).data() == static_cast<const std::int16_t*>(written.data));
             test::set_tile(body.planes.front().heights, 7, -40);
-            CHECK(same_region_rows(*find_region(*snapshot, home), body));
+            CHECK(same_region_rows(*find_region(*snapshot, home), test::store_region(body)));
         }
         CHECK(test::same_bytes(usage(), start));
     }
@@ -262,11 +355,13 @@ TEST_SUITE("tiles_layer_abi") {
         const auto start = usage();
         std::shared_ptr<const version> snapshot;
         {
-            test::patched_world world(KHAOZ_TILES_SHARED_LIVE);
-            world.add(test::resident(with_heights(25)));
-            snapshot = world.publish();
+            test::handover_document world;
+            test::handover_rows rows;
+            rows.set_header(test::empty_world().header);
+            rows.add_loaded(with_heights(25));
+            snapshot = world.prepare(rows, 1).snapshot;
             CHECK(usage().holders == start.holders + 2);
-            CHECK(world.shared.front().layers.front().release() == KHAOZ_OK);
+            CHECK(rows.layers.front().release() == KHAOZ_OK);
             CHECK(test::same_bytes(usage(), with(start, 1, tiles_in_region * 2)));
         }
         CHECK(std::ranges::count(heights_of(*snapshot), 25) == static_cast<std::ptrdiff_t>(tiles_in_region));
@@ -277,13 +372,13 @@ TEST_SUITE("tiles_layer_abi") {
 
     TEST_CASE("ALayerOutlivesTheExitHandlers") {
         REQUIRE(exit_is_checked);
-        REQUIRE(create(2, 4).status == KHAOZ_OK);
+        REQUIRE(create_block(2, 4).status == KHAOZ_OK);
         ++layers_at_exit;
     }
 
     TEST_CASE("TheUsageNeedsAPlace") {
-        CHECK(khaoz_tiles_layer_usage(nullptr) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_tiles_block_usage(nullptr) == KHAOZ_ERROR_INVALID_ARGUMENT);
         khaoz_tiles_layer_counts counts{};
-        CHECK(test::with_hostile_fp([&] { return khaoz_tiles_layer_usage(&counts); }) == KHAOZ_OK);
+        CHECK(test::with_hostile_fp([&] { return khaoz_tiles_block_usage(&counts); }) == KHAOZ_OK);
     }
 }

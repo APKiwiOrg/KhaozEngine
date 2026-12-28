@@ -29,6 +29,19 @@ void append_scalar(std::string& text, unsigned value) {
 
 } // namespace
 
+bool pairs_up(std::u16string_view units) noexcept {
+    for (std::size_t index = 0; index < units.size(); ++index) {
+        if (leads_pair(units[index])) {
+            ++index;
+            if (index == units.size() || !ends_pair(units[index]))
+                return false;
+        } else if (ends_pair(units[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void append_utf8(std::string& text, std::u16string_view units) {
     for (std::size_t i = 0; i < units.size(); ++i) {
         unsigned value = units[i];

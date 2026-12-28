@@ -36,7 +36,7 @@ internal static unsafe class TileFileWriter
     private delegate int Write(byte* dst, uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
 
     /// <summary>The file of one loaded region. The read has to cover the whole document.</summary>
-    internal static TileFileBytes WriteRegion(in TileNativeRead read, RegionCoord key)
+    internal static TileFileBytes WriteRegion(in TileVersionHold read, RegionCoord key)
     {
         ulong lease = read.ProductLease(out var context);
         var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
@@ -45,7 +45,7 @@ internal static unsafe class TileFileWriter
     }
 
     /// <summary>world.json, from the hashes of the regions that the save leaves alone and the markers of the manifest before it.</summary>
-    internal static TileFileBytes WriteManifest(in TileNativeRead read, IReadOnlyCollection<TileWorldManifestRegion> hashes,
+    internal static TileFileBytes WriteManifest(in TileVersionHold read, IReadOnlyCollection<TileWorldManifestRegion> hashes,
         IReadOnlyCollection<TileWorldManifestMarker> markers)
     {
         ulong lease = read.ProductLease(out var context);

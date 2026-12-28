@@ -31,7 +31,7 @@ void temporal_count_probe::prepare(pass_context& context) {
     draw_.target = target_.borrow();
 }
 
-void temporal_count_probe::record(pass_context& context) {
+void temporal_count_probe::record(record_context& context) {
     draw_.record(context);
     context.commands.copy_texture(grid_.borrow(), staging_.borrow());
     ++context.result.recorded_pass_count;

@@ -70,7 +70,7 @@ void debug_vertex_pass::prepare(pass_context& context) {
                                 std::array{gfx::resource_binding{uniform_.buffer().id(), 0, sizeof(view_projection)}});
 }
 
-void debug_vertex_pass::record(pass_context& context) {
+void debug_vertex_pass::record(record_context& context) {
     const auto& images = context.frame.images;
     const auto& commands = context.commands;
     const auto input = vertices(images);

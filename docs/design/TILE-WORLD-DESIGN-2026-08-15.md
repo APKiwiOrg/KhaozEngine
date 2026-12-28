@@ -160,18 +160,18 @@ Each `TileRegion` holds `TilePlaneData[PlaneCount]`, and each plane holds:
   program), `NoDraw` (skip the ground quad but keep the tile walkable, for a plane whose floor is an
   object). Bits 4-7 free.
 
-Layers null out when entirely default so an empty region file is small. In memory each one is a `TileLayer<T>` over native
-memory, see the [TileWorld README](../../KhaozEngine.TileWorld/README.md#layers).
+Canonical files omit entirely default layers and preserve authored zero heights above plane 0. In memory each layer
+is a `TileLayer<T>` over native memory. See the [TileWorld README](../../KhaozEngine.TileWorld/README.md#layers).
 
 ### 5.3 Per region, sparse
 
-- `Objects`: `List<TileObject>` across all planes. `TileObject { Id (long, unique per document, allocated
+- `Objects`: `TileList<TileObject>` across all planes. `TileObject { Id (long, unique per document, allocated
   from NextObjectId, MCP-addressable), ArchetypeId (string), X, Z (WORLD tile coordinates, the anchor is the
   SW tile of the footprint, the owning region is `RegionCoord.Of(X, Z)`), Plane, Rotation (0..3 quarter
   turns), Tags (string list, optional) }`. The footprint comes from the archetype and is swapped by rotation.
   A footprint may cross into a neighbouring region: the anchor region owns the object, and the collision baker
   resolves the spill.
-- `Markers`: `List<TileMarker>`, `{ Name, X, Z, Plane, Tags }`, X and Z world coordinates like an object's:
+- `Markers`: `TileList<TileMarker>`, `{ Name, X, Z, Plane, Tags }`, X and Z world coordinates like an object's:
   spawn points, bank and respawn anchors, later NPC spawn sites. Gameplay positions are authored in the same
   tool as the world and never live in code.
 

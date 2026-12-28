@@ -1082,3 +1082,5 @@ if(BUILD_TESTING)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/prefab-remap.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/prefab-remap.tsv" COPYONLY)
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/resource_pose.cpp)

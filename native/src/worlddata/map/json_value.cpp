@@ -81,15 +81,38 @@ std::size_t escaped_text_size(std::string_view text, std::string& scratch) {
 
 namespace {
 
-std::int64_t quoted_size(const json::token_reader& reader, std::string& scratch) {
-    if (reader.fault() != json::text_fault::none)
-        reject(refusal(refusal_reason::schema_malformed));
-    const auto decoded = reader.escaped() ? json::unescaped(reader.text()) : std::string{};
-    const auto text = reader.escaped() ? std::string_view(decoded) : reader.text();
-    return 2 + static_cast<std::int64_t>(escaped_text_size(text, scratch));
+// The bytes of the first character of a checked text, an escaped surrogate pair as one.
+std::size_t character_width(std::string_view text) {
+    if (text.front() == '\\') {
+        if (text[1] != 'u')
+            return 2;
+        const bool high_surrogate =
+            (text[2] == 'D' || text[2] == 'd') && std::string_view("89abAB").find(text[3]) != std::string_view::npos;
+        return high_surrogate ? 12 : 6;
+    }
+    const auto lead = static_cast<unsigned char>(text.front());
+    return lead < 0x80U ? 1 : lead < 0xE0U ? 2 : lead < 0xF0U ? 3 : 4;
 }
 
 } // namespace
+
+std::size_t compact_text_size(const raw_text& text, std::string& scratch) {
+    if (text.fault != json::text_fault::none)
+        reject(refusal(refusal_reason::schema_malformed));
+    if (!text.escaped)
+        return 2 + escaped_text_size(text.raw, scratch);
+    // Decoded in slices, so that one huge text does not take its size in memory again.
+    constexpr std::size_t slice_size = 1024;
+    std::size_t size = 2;
+    for (auto rest = text.raw; !rest.empty();) {
+        std::size_t width = 0;
+        while (width < std::min(rest.size(), slice_size))
+            width += character_width(rest.substr(width));
+        size += escaped_text_size(json::unescaped(rest.substr(0, width)), scratch);
+        rest.remove_prefix(width);
+    }
+    return size;
+}
 
 std::int64_t json_value::compact_size() const {
     auto reader = before_;
@@ -118,7 +141,9 @@ std::int64_t json_value::compact_size() const {
             break;
         case json::token::name:
         case json::token::string:
-            size += quoted_size(reader, scratch) + (token == json::token::name ? 1 : 0);
+            size += static_cast<std::int64_t>(
+                        compact_text_size({reader.text(), reader.escaped(), reader.fault()}, scratch)) +
+                    (token == json::token::name ? 1 : 0);
             break;
         case json::token::boolean:
         case json::token::number:

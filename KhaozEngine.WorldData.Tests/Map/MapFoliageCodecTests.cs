@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -22,11 +21,6 @@ public sealed class MapFoliageCodecTests
     [Fact]
     public void FoliageStorageAndAuthoredDigestsMatchNative()
     {
-        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE") is { } privatePath)
-        {
-            PrivateProof(privatePath);
-            return;
-        }
         var corpus = new MapFoliageCases(Fixture("foliage-recipes.tsv"));
         var groups = new StringBuilder("group\tplaces\taccepted\tsha256\n");
         var rows = new StringBuilder("case\tplace\tanswer\n");
@@ -36,26 +30,23 @@ public sealed class MapFoliageCodecTests
             {
                 string form = stored ? "stored" : "inline";
                 if (recipe.Form != "both" && recipe.Form != form) continue;
-                foreach (bool throughRoot in new[] { false, true })
+                bool limited = recipe.Name.StartsWith("section-limit", StringComparison.Ordinal);
+                string name = recipe.Name + "/" + form + (limited ? "/limited" : "/root");
+                var all = new StringBuilder();
+                int accepted = 0;
+                for (uint seed = 0; seed < recipe.Places; seed++)
                 {
-                    if (throughRoot && recipe.Name.StartsWith("section-limit", StringComparison.Ordinal)) continue;
-                    string name = recipe.Name + "/" + form + (throughRoot ? "/root" : "/direct");
-                    var all = new StringBuilder();
-                    int accepted = 0;
-                    for (uint seed = 0; seed < recipe.Places; seed++)
-                    {
-                        string json = corpus.Make(recipe, seed, stored);
-                        byte[] bytes = Bytes(json);
-                        int? ceiling = recipe.Name == "section-limit" ? 31 : recipe.Name == "section-limit-exact" ? 32 : null;
-                        string answer = throughRoot ? RootAnswer(WholeRoot(bytes, stored), stored) : DirectAnswer(bytes, stored, ceiling);
-                        if (answer.StartsWith('D')) accepted++;
-                        string line = FormattableString.Invariant($"{seed}\t{answer}\n");
-                        all.Append(line);
-                        if (seed == 0 || (recipe.Name == "valid" && seed % 8 == 0))
-                            rows.Append(name).Append('\t').Append(line);
-                    }
-                    groups.Append(FormattableString.Invariant($"{name}\t{recipe.Places}\t{accepted}\t{Hash(Encoding.UTF8.GetBytes(all.ToString()))}\n"));
+                    byte[] bytes = Bytes(corpus.Make(recipe, seed, stored));
+                    string answer = limited
+                        ? LimitedAnswer(bytes, recipe.Name == "section-limit" ? 31 : 32)
+                        : RootAnswer(WholeRoot(bytes, stored), stored);
+                    if (answer.StartsWith('D')) accepted++;
+                    string line = FormattableString.Invariant($"{seed}\t{answer}\n");
+                    all.Append(line);
+                    if (seed == 0 || (recipe.Name == "valid" && seed % 8 == 0))
+                        rows.Append(name).Append('\t').Append(line);
                 }
+                groups.Append(FormattableString.Invariant($"{name}\t{recipe.Places}\t{accepted}\t{Hash(Encoding.UTF8.GetBytes(all.ToString()))}\n"));
             }
         }
         Compare("foliage-rows.tsv", rows.ToString());
@@ -68,7 +59,6 @@ public sealed class MapFoliageCodecTests
     [Fact]
     public void SeededFoliageRootsMatchNative()
     {
-        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE") is not null) return;
         var groups = new StringBuilder("group\tplaces\taccepted\tsha256\n");
         var rows = new StringBuilder("case\tplace\tanswer\n");
         using var full = Environment.GetEnvironmentVariable("KE_FOLIAGE_FULL_TRACE") is { } path ? File.CreateText(path) : null;
@@ -123,7 +113,6 @@ public sealed class MapFoliageCodecTests
     [Fact]
     public void ProductionSectionByteCeilingAdmitsItsExactSize()
     {
-        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE") is not null) return;
         const int limit = (int)MapFoliagePayloadLimits.MaxUtf8Bytes;
         var bytes = new byte[limit + 1];
         System.Array.Fill(bytes, (byte)'a');
@@ -145,14 +134,6 @@ public sealed class MapFoliageCodecTests
                 Assert.Equal(limit, error.Limit);
             }
         }
-    }
-
-    static (MapFoliageSet Set, MapFoliageStorageIndex? Index) Read(JsonElement value, bool stored)
-    {
-        if (stored) return MapFoliageStorage.ReadManifest(value);
-        if (value.ValueKind == JsonValueKind.Null)
-            return (value.Deserialize<MapFoliageSet>()!, null);
-        return (MapFoliageJson.Read(value), null);
     }
 
     static byte[] Bytes(string text)
@@ -198,20 +179,15 @@ public sealed class MapFoliageCodecTests
         }
     }
 
-    static string DirectAnswer(byte[] json, bool stored, int? sectionCeiling)
+    static string LimitedAnswer(byte[] json, int sectionCeiling)
     {
         try
         {
             using JsonDocument document = JsonDocument.Parse(json, JsonOptions);
-            if (sectionCeiling is int limit)
-            {
-                using var compact = new MemoryStream();
-                using (var writer = new Utf8JsonWriter(compact)) document.RootElement.WriteTo(writer);
-                using var normalized = JsonDocument.Parse(compact.GetBuffer().AsMemory(0, checked((int)compact.Length)));
-                return "D|" + BlockHashes(MapFoliageJson.Read(normalized.RootElement, limit), null);
-            }
-            (MapFoliageSet set, MapFoliageStorageIndex? index) = Read(document.RootElement, stored);
-            return "D|" + BlockHashes(set, index);
+            using var compact = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(compact)) document.RootElement.WriteTo(writer);
+            using var normalized = JsonDocument.Parse(compact.GetBuffer().AsMemory(0, checked((int)compact.Length)));
+            return "D|" + BlockHashes(MapFoliageJson.Read(normalized.RootElement, sectionCeiling), null);
         }
         catch (MapDocumentException error) { return Refused(error); }
         catch (MapFoliageJsonException error)
@@ -252,28 +228,5 @@ public sealed class MapFoliageCodecTests
             File.WriteAllText(Path.Combine(output, name), actual);
         else
             Assert.Equal(File.ReadLines(Fixture(name)), actual.Split('\n').SkipLast(1));
-    }
-
-    static void PrivateProof(string path)
-    {
-        bool stored = Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE_STORED") is not null;
-        long started = Stopwatch.GetTimestamp();
-        using var input = File.OpenRead(path);
-        using var document = JsonDocument.Parse(input, JsonOptions);
-        (MapFoliageSet set, MapFoliageStorageIndex? index) = Read(document.RootElement.GetProperty("foliage"), stored);
-        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE_REBUILD_INLINE") is { } inline)
-        {
-            MapFoliageSet complete = MapFoliageStorage.ReadComplete(set, index, Path.GetDirectoryName(path)!)!;
-            using var outputStream = File.Create(inline);
-            using var writer = new Utf8JsonWriter(outputStream);
-            writer.WriteStartObject();
-            writer.WritePropertyName("foliage");
-            MapFoliageJson.Write(writer, complete);
-            writer.WriteEndObject();
-        }
-        string storage = Storage(set, index);
-        string authored = Write(w => MapFoliageProjection.Write(w, set));
-        string output = Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE_OUTPUT")!;
-        File.WriteAllText(output, FormattableString.Invariant($"{storage}\n{authored}\n{Stopwatch.GetElapsedTime(started).TotalSeconds}\n"));
     }
 }

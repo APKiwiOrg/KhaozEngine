@@ -24,6 +24,8 @@ struct raw_text {
 
 /// Counts default encoder bytes using one bounded scratch buffer.
 [[nodiscard]] std::size_t escaped_text_size(std::string_view text, std::string& scratch);
+/// The byte count of the quoted text System.Text.Json writes for a text as it stands in the file.
+[[nodiscard]] std::size_t compact_text_size(const raw_text& text, std::string& scratch);
 
 class json_children;
 

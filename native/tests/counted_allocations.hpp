@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace khaoz::test {
 
@@ -23,7 +24,7 @@ void fail_allocation_after(std::size_t count) noexcept;
 
 [[nodiscard]] bool allocation_failure_pending() noexcept;
 
-enum class allocation_request { none, throwing, nothrow };
+enum class allocation_request : std::uint8_t { none, throwing, nothrow };
 
 /// The request interrupted by the last injection on this thread.
 [[nodiscard]] allocation_request failed_request() noexcept;

@@ -136,16 +136,16 @@ TEST_SUITE("map_space_growth") {
         constexpr std::array<std::int32_t, 4> heights{};
         constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
         constexpr std::array<std::uint64_t, 1> presence{1};
-        const auto add = [&](std::string_view id, std::int64_t z, std::int32_t row) {
-            const map::patch_key_view key{id, static_cast<std::int64_t>(many), z};
+        const auto add = [&](map::patch_key_view key, std::int32_t row) {
             auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 256U);
             storage->view = {key, {0, row, 1, 1}, heights, cells, presence, {}, {}, {}};
             patches.push_back(map::patch_storage::finish(std::move(storage)));
             reads.push_back({key, map::surface_patch_status::present, &patches.back(), {}});
         };
+        constexpr auto column = static_cast<std::int64_t>(many);
         for (std::int64_t z = 0; z < static_cast<std::int64_t>(many); ++z) {
-            add("ceiling", z, 0);
-            add("other-ceiling", -z - 1, 63);
+            add({"ceiling", column, z}, 0);
+            add({"other-ceiling", column, -z - 1}, 63);
         }
         std::ranges::sort(reads, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
         view.reads = reads;

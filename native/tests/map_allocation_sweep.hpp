@@ -56,7 +56,9 @@ void sweep_allocations(Make make, Ask ask, Read read, Optional optional = {}) {
             CHECK(optional(request));
             CHECK(seen.text == expected.text);
         }
-        CHECK(read(ask(*subject)).text == expected.text);
+        const auto retry = read(ask(*subject));
+        CHECK_FALSE(retry.out_of_memory);
+        CHECK(retry.text == expected.text);
     }
     CHECK((allocations == 0 || refused != 0));
 }

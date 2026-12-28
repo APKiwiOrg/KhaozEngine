@@ -21,7 +21,7 @@ bool within(exact_xz point, exact_xz a, exact_xz b) noexcept {
 
 namespace charge = membership_byte_sizes;
 
-ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
+ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_charge_callback pairs,
                       std::pmr::memory_resource& memory, std::size_t bytes, membership_byte_refusal* refusal) {
     const auto count = ring.size();
     constexpr auto edge_bytes =
@@ -120,7 +120,7 @@ membership_rect ring_edge_box(exact_xz a, exact_xz b) noexcept {
     return {{std::min(a.x, b.x), std::min(a.z, b.z)}, {std::max(a.x, b.x), std::max(a.z, b.z)}};
 }
 
-ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
+ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_charge_callback pairs,
                       std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
     const auto count = ring.size();
     const auto apart = std::ranges::find_if(ring, [&](exact_xz point) { return point != ring.front(); });
@@ -139,6 +139,14 @@ ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
     auto* upstream = refusal == nullptr ? &scratch : std::pmr::null_memory_resource();
     std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), upstream);
     return sweep_ring(scope, ring, pairs, fixed, 0, nullptr);
+}
+
+ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
+                      std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
+    const ring_charge_callback charge{&pairs, [](void* state) {
+        return static_cast<ring_pair_budget*>(state)->charge();
+    }};
+    return check_ring(scope, ring, charge, scratch, bytes, refusal);
 }
 
 } // namespace khaoz::worlddata::map

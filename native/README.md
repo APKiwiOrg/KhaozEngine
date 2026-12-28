@@ -3942,6 +3942,12 @@ The drawing adapter narrows exactly when both coordinates fit and uses the posed
 for both coordinates when either fails. Retained limbs belong to their preparation part.
 `worlddata.MapWaterPolygon` compares 28 directed geometry and drawing rows against C#.
 
+The water domain prepares rectangles before rings, preserves piece order, and normalizes each
+world ring counterclockwise. Ring simplicity charges each candidate during the shared edge sweep.
+The overlap sweep admits both sides in source order and charges its candidates even when they
+belong to the same domain. Convex decompositions are cached only after successful triangulation.
+`worlddata.MapWaterDomain` compares 16 directed and 32 generated domain sequences against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Numerics;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Support;
@@ -34,7 +35,9 @@ public sealed class MapColdSpaceTraceTests
             (2, "tight-2"), (2, "tight-4"), (2, "tight-6"), (2, "borders"),
             (2, "slope"), (2, "extra-demands"), (2, "scope-heights"), (1, "indoor-inside"),
             (1, "vertical-portal"), (1, "vertical-opening"),
-            (6, "tight-reads"), (2, "known-empty-lower"),
+            (6, "tight-reads"), (2, "known-empty-lower"), (4, "pose-legacy"), (6, "pose-room"),
+            (6, "pose-surfaces"), (7, "pose-mixed"), (6, "pose-record-namespace"),
+            (6, "pose-prism-world-order"), (6, "pose-prism-local-order"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };
@@ -309,6 +312,11 @@ public sealed class MapColdSpaceTraceTests
         yield return fixture.PortalPoints[1];
         yield return fixture.PortalPoints[2];
         yield return fixture.PortalPoints[3];
+        if (fixture.View.EffectiveContext?.Transform(MapPrefabChildKind.Surface, "floor") is not null)
+        {
+            foreach (var centre in fixture.Centres) yield return centre;
+            yield break;
+        }
         var origin = fixture.PortalPoints[0];
         var unit = fixture.PortalPoints[2].X.Subtract(origin.X);
         var half = unit.Divide(new(2, 1));

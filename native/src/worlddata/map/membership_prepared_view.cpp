@@ -3,6 +3,7 @@
 
 #include "map_text.hpp"
 #include "membership_point_kernel.hpp"
+#include "space_geometry.hpp"
 
 #include <algorithm>
 #include <new>
@@ -72,7 +73,7 @@ membership_prepared_view::build(const map_effective_view& view, membership_prepa
         return *failure;
     return std::move(preparation).finish(scope);
 } catch (const std::bad_alloc&) {
-    return capacity;
+    return membership_prepare_failure{capacity_exceeded, space_refusal{refusal_reason::out_of_memory}};
 } catch (const std::length_error&) {
     return capacity;
 }
@@ -115,6 +116,10 @@ std::optional<membership_prepare_failure> membership_preparation::preflight_geom
     return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
+bool membership_preparation::reserve_scene_lookup(std::size_t bytes) noexcept {
+    return bytes == 0 || reserve_membership_bytes(bytes, 1, limits_.bytes, limits_.byte_refusal);
+}
+
 void membership_preparation::admit_scene_bytes(std::size_t bytes, membership_byte_refusal& refusal) noexcept {
     limits_.bytes = bytes;
     limits_.byte_refusal = &refusal;
@@ -129,7 +134,7 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
     if (limits_.byte_refusal != nullptr)
         limits_.bytes -= demands_.patches.size() * sizeof(membership_patch_demand) +
                          demands_.bounds.size() * sizeof(membership_bound_demand) +
-                         demands_.associations * sizeof(membership_cell_demand);
+                         demands_.associations * sizeof(membership_cell_demand) + demands_.prisms.bytes();
     return std::nullopt;
 }
 
@@ -137,6 +142,9 @@ std::variant<membership_prepared_view, membership_prepare_failure>
 membership_preparation::finish(const fp::FpScope& scope, membership_face_allowance* faces,
                                membership_geometry_counts* counts, std::size_t* remaining_bytes) && {
     auto indexed_view = records_.bind(*source_);
+    if (limits_.byte_refusal == nullptr && faces != nullptr && demands_.extra_faces != 0)
+        if (const auto failure = faces->reserve(demands_.extra_faces))
+            return *failure;
     auto built_cells = membership_cells::build(scope, indexed_view, inventory_, demands_, limits_, faces, counts);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built_cells))
         return *failure;
@@ -166,16 +174,17 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         !reserve_items(result.prisms_, inventory_.prisms, available))
         return capacity;
     for (const auto& footprint : demands_.bounds) {
-        auto built = prepare_footprint(indexed_view, footprint, result.cells_, result.openings_, available.bytes,
+        auto built = prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, available.bytes,
                                        available.byte_refusal, counts);
         if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
             return *failure;
         result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
     }
+    membership_portal_bands bands;
     for (const auto* row : ordered)
         if (std::holds_alternative<cave_portal>(row->value)) {
-            auto built = prepare_portal(scope, indexed_view, *row, ordered, inventory_, result.cells_, available.bytes,
-                                        available.byte_refusal, counts);
+            auto built = prepare_portal(scope, indexed_view, *row, demands_.prisms, bands, inventory_, result.cells_,
+                                        available.bytes, available.byte_refusal, counts);
             if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
                 return *failure;
             result.portals_.push_back(std::get<membership_prepared_portal>(std::move(built)));
@@ -187,10 +196,16 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         const auto space = result.spaces_.find(prism->space.id), parent = result.spaces_.find(prism->parent.id);
         membership_prepared_prism built{row, space, result.spaces_[space].owner, result.spaces_[parent].owner, {},
                                         {},  {}};
-        if (exact_value::from_single(prism->lower_y, built.lower) != exact_status::ok ||
-            exact_value::from_single(prism->upper_y, built.upper) != exact_status::ok)
+        const auto* witness = indexed_view.record_witness(row->id);
+        const auto pose = witness == nullptr ? std::nullopt : pose_for(witness->pose);
+        const auto heights = placed_prism_heights(scope, *prism, pose_ptr(pose));
+        const auto* interval = prepared_geometry_value(heights);
+        if (interval == nullptr)
             return precision;
-        auto rings = prepare_prism_rings(scope, prism->footprint, available.bytes, false, available.byte_refusal);
+        built.lower = interval->first;
+        built.upper = interval->second;
+        auto rings = prepare_prism_rings(scope, prism->footprint, available.bytes, false, pose_ptr(pose),
+                                         available.byte_refusal);
         if (const auto* failure = std::get_if<membership_prepare_failure>(&rings))
             return *failure;
         built.pieces = std::get<std::vector<membership_ring_storage>>(std::move(rings));

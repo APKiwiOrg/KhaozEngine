@@ -27,24 +27,24 @@ struct membership_bound_table {
     membership_bound_plan absent;
     std::vector<membership_bound_plan> by_cell;
 
-    [[nodiscard]] const membership_bound_plan& plan(const map_effective_view& view, const membership_cells& cells,
-                                                    exact_xz point) const noexcept;
+    [[nodiscard]] const membership_bound_plan& plan(const fp::FpScope& scope, const map_effective_view& view,
+                                                    const membership_cells& cells, exact_xz point) const noexcept;
 };
 
 struct membership_footprint {
     const topology_record* record;
     const effective_surface* lattice;
-    std::vector<membership_rect> rectangles;
+    std::vector<cell_polygon> polygons;
     std::array<membership_bound_table, 2> bounds;
 
-    [[nodiscard]] bool contains(const map_effective_view& view, exact_xz point) const noexcept;
+    [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 };
 
 using membership_footprint_result = std::variant<membership_footprint, membership_prepare_failure>;
 
 [[nodiscard]] membership_footprint_result
-prepare_footprint(const map_effective_view& view, const membership_bound_demand& demand, const membership_cells& cells,
-                  std::span<const membership_opening> openings, std::size_t& bytes,
+prepare_footprint(const fp::FpScope& scope, const map_effective_view& view, const membership_bound_demand& demand,
+                  const membership_cells& cells, std::span<const membership_opening> openings, std::size_t& bytes,
                   membership_byte_refusal* byte_refusal = nullptr, membership_geometry_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

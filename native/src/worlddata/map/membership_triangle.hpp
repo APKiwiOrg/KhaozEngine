@@ -17,6 +17,9 @@ class membership_triangle {
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point, bool half_open = false) const noexcept;
     [[nodiscard]] exact_status height(const fp::FpScope& scope, exact_xz point,
                                       std::optional<exact_value>& out) const noexcept;
+    [[nodiscard]] double value_double(const fp::FpScope& scope, exact_xz point) const noexcept {
+        return height_.value_double(scope, point);
+    }
     [[nodiscard]] int direction() const noexcept { return height_.direction(); }
 
   private:

@@ -19,8 +19,10 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPlantClearanceTraceTests
 {
     private const int Cases = 120;
-    private static readonly (string Name, MapPlantGroundTheme Ground)[] Themes =
-        [("plain", MapPlantGroundTheme.Plain), ("layered", MapPlantGroundTheme.Layered), ("spaces", MapPlantGroundTheme.Spaces)];
+    private static readonly (string Name, MapPlantGroundTheme Ground, bool Posed)[] Themes =
+        [("plain", MapPlantGroundTheme.Plain, false), ("layered", MapPlantGroundTheme.Layered, false),
+         ("spaces", MapPlantGroundTheme.Spaces, false), ("posed-plain", MapPlantGroundTheme.Plain, true),
+         ("posed-layered", MapPlantGroundTheme.Layered, true), ("posed-spaces", MapPlantGroundTheme.Spaces, true)];
 
     [Fact]
     public void ClearingOfAChunkMatchesTheNativeClearing()
@@ -39,13 +41,13 @@ public sealed class MapPlantClearanceTraceTests
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
-            for (int index = 0; index < Cases; index++)
+            for (int index = 0; index < (Themes[theme].Posed ? 32 : Cases); index++)
             {
-                var made = MapPlantGroundCase.Make(Themes[theme].Ground, index);
+                var made = MapPlantGroundCase.Make(Themes[theme].Ground, index, Themes[theme].Posed);
                 var scope = made.View.Scope;
                 scopes.Add(FormattableString.Invariant(
                     $"{Themes[theme].Name}\t{index}\t{scope.Frame.X}\t{scope.Frame.Z}\t{BitConverter.SingleToUInt32Bits(scope.LocalMin.X)}\t{BitConverter.SingleToUInt32Bits(scope.LocalMin.Y)}\t{BitConverter.SingleToUInt32Bits(scope.LocalMax.X)}\t{BitConverter.SingleToUInt32Bits(scope.LocalMax.Y)}"));
-                var scene = new Scene(made, theme, index);
+                var scene = new Scene(made, theme % 3, index);
                 var chunk = new MapFoliageChunkKey(0, 0);
                 var cleared = MapFoliageClearance.Prepare(scene, made.Layer, chunk, scene.Limits);
                 words.Clear();

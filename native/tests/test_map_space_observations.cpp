@@ -226,7 +226,7 @@ std::string keys(std::span<const std::string_view> values) {
 
 std::string cold_text(const map::membership_cold_observation& a, bool include_part) {
     const auto selected = a.selected ? &*a.selected : nullptr;
-    return "member:" + std::to_string(static_cast<int>(a.status)) + ":" + std::string(a.space.value_or("-")) + ":" +
+    return "member:" + std::to_string(static_cast<int>(a.status())) + ":" + std::string(a.space.value_or("-")) + ":" +
            keys(a.parents) + ":" + keys(a.domain_keys) + ":" + std::string(a.legacy ? a.legacy->policy : "-") + ":" +
            ratio(a.point.x) + "," + ratio(a.point.y) + "," + ratio(a.point.z) + ":" +
            (selected == nullptr ? std::string("-") : map::occupied_fragment(*selected)) + ":" +
@@ -257,7 +257,7 @@ std::string reference_text(const std::optional<map::record_ref>& ref) {
 
 std::string support_text(const map::support_outcome& outcome) {
     const auto& a = outcome.result;
-    auto result = std::to_string(static_cast<int>(a.status)) + "," + face_text(a.face) + "," + float_bits(a.world_y) +
+    auto result = std::to_string(static_cast<int>(a.status())) + "," + face_text(a.face) + "," + float_bits(a.world_y) +
                   "," + normal_text(a.normal) + "," + std::string(a.legacy ? a.legacy->policy : "-") + "," +
                   std::string(a.space.value_or("-")) + "," + reference_text(a.via) + "," +
                   std::string(a.witness.scoped_digest) + ":";
@@ -339,7 +339,7 @@ std::string result_text(const map::membership_cold_result& a) {
     auto text = cold_text(seen, true) + ";at:" + std::to_string(seen.presentation.frame.x) + "," +
                 std::to_string(seen.presentation.frame.z) + "," + float_bits(seen.presentation.x) + "," +
                 float_bits(seen.presentation.y) + "," + float_bits(seen.presentation.z) +
-                ";refusal:" + refusal_text(seen.refusal, seen.overlap_owners) +
+                ";refusal:" + refusal_text(seen.reason(), seen.overlap_owners) +
                 ";context:" + (a.context_available ? "1" : "0") + (a.prepared ? "1" : "0") + ";column:";
     for (const auto& part : a.column)
         text += part_text(part) + "," + reference_text(part.authored_parent) + "|";
@@ -382,7 +382,7 @@ class warm_worker {
 
 } // namespace
 
-TEST_SUITE("map_support") {
+TEST_SUITE("map_support_seeds") {
 
     TEST_CASE("cold membership columns and support match C#") {
         constexpr int cold_seeds = 32;
@@ -398,9 +398,9 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6,
-                                         6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2,
-                                         2, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2,
+                                         2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6,
+                                         6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2, 4, 6, 6, 7, 6, 6, 6};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -453,7 +453,14 @@ TEST_SUITE("map_support") {
                                           "vertical-portal",
                                           "vertical-opening",
                                           "tight-reads",
-                                          "known-empty-lower"};
+                                          "known-empty-lower",
+                                          "pose-legacy",
+                                          "pose-room",
+                                          "pose-surfaces",
+                                          "pose-mixed",
+                                          "pose-record-namespace",
+                                          "pose-prism-world-order",
+                                          "pose-prism-local-order"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         // Every status each entry can give appears somewhere in these scenes.
@@ -525,14 +532,14 @@ TEST_SUITE("map_support") {
             };
             const auto single = [&](const map::membership_cold_observation& seen, std::string_view label,
                                     bool with_part = true) {
-                singles.tally(static_cast<int>(seen.status));
-                single_kinds.insert(seen.status);
-                emit(std::string(label) + cold_text(seen, with_part), seen.refusal, seen.overlap_owners);
+                singles.tally(static_cast<int>(seen.status()));
+                single_kinds.insert(seen.status());
+                emit(std::string(label) + cold_text(seen, with_part), seen.reason(), seen.overlap_owners);
             };
             const auto supported = [&](std::string_view label, const map::support_outcome& chosen) {
-                supports.tally(static_cast<int>(chosen.result.status));
-                support_kinds.insert(chosen.result.status);
-                emit(std::string(label) + support_text(chosen), chosen.result.refusal, chosen.result.overlap_owners);
+                supports.tally(static_cast<int>(chosen.result.status()));
+                support_kinds.insert(chosen.result.status());
+                emit(std::string(label) + support_text(chosen), chosen.result.reason(), chosen.result.overlap_owners);
             };
             map::exact_value height;
             REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
@@ -546,7 +553,7 @@ TEST_SUITE("map_support") {
                 worker.repeat(cold, member, frame, world, nullptr, false);
                 worker.follow(cold, member, frame, world);
                 worker.repeat(cold, column, frame, {}, nullptr, true);
-                std::string canonical = "column:" + std::to_string(static_cast<int>(column.observation.status)) + ":";
+                std::string canonical = "column:" + std::to_string(static_cast<int>(column.observation.status())) + ":";
                 bool first = true;
                 for (const auto& part : column.column) {
                     if (!first)
@@ -554,20 +561,20 @@ TEST_SUITE("map_support") {
                     first = false;
                     canonical += part_text(part);
                 }
-                columns.tally(static_cast<int>(column.observation.status));
-                column_kinds.insert(column.observation.status);
-                emit(canonical, column.observation.refusal);
+                columns.tally(static_cast<int>(column.observation.status()));
+                column_kinds.insert(column.observation.status());
+                emit(canonical, column.observation.reason());
                 if (member.prepared) {
                     const auto replay = map::query_cold_membership(cold, frame, world, {}, &*member.prepared);
-                    emit("shared:" + cold_text(replay.observation, false), replay.observation.refusal,
+                    emit("shared:" + cold_text(replay.observation, false), replay.observation.reason(),
                          replay.observation.overlap_owners);
                     worker.repeat(cold, replay, frame, world, &*member.prepared, false);
                     const auto counted =
                         map::query_cold_membership(cold, frame, world, {}, &*member.prepared, false, true);
                     worker.repeat(cold, counted, frame, world, &*member.prepared, false, true);
                 } else {
-                    emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status)),
-                         member.observation.refusal, member.observation.overlap_owners);
+                    emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status())),
+                         member.observation.reason(), member.observation.overlap_owners);
                 }
                 map::support_request request{frame, {}, {}, {}, 2, 2, {}};
                 if (fault == "seam-tie" || fault == "independent-tie") {
@@ -650,13 +657,13 @@ TEST_SUITE("map_support") {
                 const map::membership_frame_point fine{fixture.view.scope.frame, std::ldexp(1.0F, -63), 0.5F, 0.0F};
                 for (const auto where : {framed({further, height, at(1).z}), fine}) {
                     const auto column = map::query_cold_membership(cold, where, {}, {}, nullptr, true);
-                    columns.tally(static_cast<int>(column.observation.status));
-                    column_kinds.insert(column.observation.status);
+                    columns.tally(static_cast<int>(column.observation.status()));
+                    column_kinds.insert(column.observation.status());
                     std::string listed =
-                        "edge-column:" + std::to_string(static_cast<int>(column.observation.status)) + ":";
+                        "edge-column:" + std::to_string(static_cast<int>(column.observation.status())) + ":";
                     for (std::size_t i = 0; i < column.column.size(); ++i)
                         listed += (i == 0 ? "" : "|") + part_text(column.column[i]);
-                    emit(listed, column.observation.refusal);
+                    emit(listed, column.observation.reason());
                     worker.repeat(cold, column, where, {}, nullptr, true);
                 }
                 const auto tiny = map::query_cold_membership(cold, fine);
@@ -667,7 +674,7 @@ TEST_SUITE("map_support") {
                 REQUIRE(held.prepared);
                 for (const auto world : {at(0), at(1)}) {
                     const auto chosen = choose(ask(world, "a-cave"), world, &*held.prepared);
-                    if (chosen.result.status == map::support_status::context_unprepared)
+                    if (chosen.result.status() == map::support_status::context_unprepared)
                         emit("edge-shared:unprepared");
                     else
                         supported("edge-shared:", chosen);
@@ -703,7 +710,7 @@ TEST_SUITE("map_support") {
                 if (with.prepared) {
                     const auto there =
                         map::query_cold_membership(cold, framed(at(1)), at(1), {}, &*with.prepared).observation;
-                    if (there.status == map::membership_status::context_unprepared)
+                    if (there.status() == map::membership_status::context_unprepared)
                         emit("edge-extra-at:unprepared");
                     else
                         single(there, "edge-extra-at:", false);
@@ -764,7 +771,7 @@ TEST_SUITE("map_support") {
                     cold, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1), {}, &*first.prepared);
                 worker.repeat(cold, other, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1),
                               &*first.prepared, false);
-                if (other.observation.status == map::membership_status::context_unprepared)
+                if (other.observation.status() == map::membership_status::context_unprepared)
                     emit("crossed:unprepared");
                 else
                     single(other.observation, "crossed:", false);

@@ -22,7 +22,7 @@ namespace {
 namespace map = khaoz::worlddata::map;
 namespace foliage = map::foliage;
 
-constexpr std::array<std::string_view, 25> proof_scenes{
+constexpr std::array<std::string_view, 28> proof_scenes{
     "constant",
     "touching-room",
     "touching-ring",
@@ -48,6 +48,9 @@ constexpr std::array<std::string_view, 25> proof_scenes{
     "acquired-edge",
     "unprepared-other-floor",
     "minimum-coordinate",
+    "other-lattice",
+    "other-lattice-clear",
+    "posed-room-clear",
 };
 constexpr map::patch_key_view floor_key{"floor", 0, 0};
 constexpr map::record_ref outside_ref{"outside", floor_key};
@@ -77,9 +80,9 @@ void add_records(map::patch_storage& target, std::string_view scene) {
         if (scene == "second-footprint")
             target.records.push_back({"b", footprint});
     }
-    if (scene == "touching-room" || scene == "touching-ring" || scene == "indoor-span")
+    if (scene == "touching-room" || scene == "touching-ring" || scene == "indoor-span" || scene == "posed-room-clear")
         target.records.push_back({"room", map::space_record{map::space_kind::room, outside_ref, {}, {}, {}, {}, {}}});
-    if (scene == "touching-room")
+    if (scene == "touching-room" || scene == "posed-room-clear")
         target.records.push_back(
             {"prism",
              map::prism_domain{
@@ -158,13 +161,15 @@ struct proof_scene {
         patches.reserve(2);
         patches.push_back(patch(floor_key, scene));
         if (scene == "other-floor" || scene == "other-unit" || scene == "other-rows" || scene == "unavailable" ||
-            scene == "unprepared-other-floor") {
+            scene == "unprepared-other-floor" || scene.starts_with("other-lattice")) {
             frame = cell_frame;
             if (scene == "other-unit")
                 frame.lattice.cell_unit_metres = {2, 1};
             if (scene == "other-rows")
                 frame.lattice.rows = map::row_direction::negative_z;
             surfaces.push_back({{"other", frame}, {}, {}});
+            if (scene.starts_with("other-lattice"))
+                surfaces.back().pose = map::space_pose{scene.ends_with("-clear") ? 20.0 : -0.5, 0, 0.625, 0.125, 1};
             patches.push_back(patch({"other", 0, 0}, "constant"));
         }
         if (scene == "indoor-span")
@@ -176,12 +181,17 @@ struct proof_scene {
             } else
                 reads.push_back({authored.data().key, map::surface_patch_status::present, &authored, {}});
             for (const auto& record : authored.data().records)
-                records.push_back({{record.id, authored.data().key}, {}});
+                records.push_back({{record.id, authored.data().key},
+                                   scene == "posed-room-clear" && record.id == "prism"
+                                       ? std::optional{map::space_pose{1, 0, 0, 0, 1}}
+                                       : std::nullopt});
         }
         view.surfaces = surfaces;
         view.reads = reads;
         view.records = records;
         view.lists_every_surface = true;
+        view.has_effective_context =
+            scene == "posed" || scene.starts_with("other-lattice") || scene == "posed-room-clear";
         view.unavailable = unavailable;
         if (!unavailable.empty())
             view.status = map::space_acquire_status::incomplete;
@@ -207,6 +217,7 @@ map::exact_value exact(std::int64_t integer) {
 }
 
 int check_case(std::string_view name) {
+    const khaoz::fp::FpScope fp;
     if (name == "minimum-coordinate") {
         constexpr auto min = std::numeric_limits<std::int64_t>::min();
         const auto left = exact(min), right = exact(min + 1), low = exact(1), high = exact(2);
@@ -237,7 +248,7 @@ int check_case(std::string_view name) {
     map::exact_value cutoff;
     REQUIRE(map::exact_value::make(11, 2, cutoff) == map::exact_status::ok);
     const auto proof =
-        map::plant_cell_proof::create(input, context, made.surfaces.front(), binding(name),
+        map::plant_cell_proof::create(fp, input, context, made.surfaces.front(), binding(name),
                                       {{name == "window-edge" ? cutoff : exact(0), exact(0)}, {exact(15), exact(15)}});
     if (!proof)
         return -1;
@@ -330,10 +341,10 @@ void acquired_edge() {
     chunk.effective = &made.view;
     chunk.layer = &layer;
     const map::plant_exact_rect window{{exact(4), exact(4)}, {exact(8), exact(8)}};
-    const auto prepared = map::plant_space::prepare(chunk, window.minimum, window.maximum, 1024);
+    const auto prepared = map::plant_space::prepare(fp, chunk, window.minimum, window.maximum, 1024);
     REQUIRE(std::holds_alternative<map::plant_space>(prepared));
     const auto& space = std::get<map::plant_space>(prepared);
-    auto proof = space.cell_proof(made.surfaces.front(), layer.support, window);
+    auto proof = space.cell_proof(fp, made.surfaces.front(), layer.support, window);
     if (!proof) {
         FAIL("the fixture's cell proof was not constructed");
         return;

@@ -63,7 +63,7 @@ using directory_contents = std::vector<std::shared_ptr<const directory_content>>
 
 struct resident_entry {
     surface_index_entry entry;
-    patch_cell::content patch;
+    patch_content_cell::content patch;
 };
 
 /// Gives each page its rows in the order of their places.
@@ -143,7 +143,7 @@ std::shared_ptr<const resident_pages> pages_of(const map_picture& picture) {
         }
         entry.space_ids.assign(spaces.begin(), spaces.end());
         entry.loaded = true;
-        return resident_entry{std::move(entry), patch_cell::content(picture.root, patch)};
+        return resident_entry{std::move(entry), patch_content_cell::content(picture.root, patch)};
     };
 
     directory_contents directories;

@@ -27,6 +27,9 @@ membership_cold_view::membership_cold_view(const map_effective_view& view)
             indoor_.push_back(&surface);
     std::ranges::sort(indoor_, ordinal_less{}, [](const effective_surface* surface) { return surface->ground.id; });
     const auto records = records_.witness_order();
+    if (std::ranges::any_of(
+            records, [](const auto* row) { return row != nullptr && std::holds_alternative<cave_portal>(row->value); }))
+        portal_prisms_.build(records);
     ordered_.reserve(records.size());
     for (const auto* record : records)
         if (record != nullptr)

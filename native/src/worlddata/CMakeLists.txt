@@ -88,6 +88,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/ground_vertices.cpp
     map/membership_bound_context.cpp
     map/membership_bounds.cpp
+    map/membership_cell_index.cpp
     map/membership_cells.cpp
     map/membership_chain.cpp
     map/membership_cold_geometry.cpp
@@ -110,7 +111,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/roof_intent.cpp
     map/roof_intent_index.cpp
     map/membership_prism.cpp
+    map/membership_prism_preflight.cpp
     map/membership_record_index.cpp
+    map/membership_ring.cpp
     map/membership_space_index.cpp
     map/membership_triangle.cpp
     map/space_effective_view.cpp
@@ -136,17 +139,21 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/plant_instances.cpp
     map/plant_normals.cpp
     map/plant_paint.cpp
+    map/plant_pose_geometry.cpp
     map/plant_raster.cpp
     map/plant_scan.cpp
     map/plant_space.cpp
     map/prefab_asset.cpp
     map/support_payload.cpp
     map/typed_payload.cpp
+    map/posed_surface.cpp
+    map/posed_surface_height.cpp
     map/prefab_child_codec.cpp
     map/prefab_input.cpp
     map/prefab_override_codec.cpp
     map/prefab_set.cpp
     map/prefab_value_codec.cpp
+    map/resource_pose.cpp
     map/resource_transforms.cpp
     map/root_block.cpp
     map/root_digest.cpp
@@ -295,10 +302,10 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
-    map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp
-    map/membership_prepared_view.cpp map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/support_selection.cpp
+    map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp map/membership_prepared_view.cpp
+    map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/support_selection.cpp
     map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
-    "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp" map/membership_demands.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -424,12 +431,20 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     "${PROJECT_SOURCE_DIR}/tests/test_map_foliage.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_resource_pose.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_posed_surface.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_proof.cpp"
@@ -518,8 +533,14 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_resource_pose.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_posed_surface.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
@@ -623,10 +644,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
-    khaoz_add_doctest(worlddata.MapSpaces 7 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
+    khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
+    khaoz_add_doctest(worlddata.MapSpaces 12 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaceGrowth 5 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
-    khaoz_add_doctest(worlddata.MapPlants 10 --test-suite=map_plants)
-    khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
+    khaoz_add_doctest(worlddata.MapPlants 8 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
@@ -670,13 +694,21 @@ if(BUILD_TESTING)
         --test-suite=map_incidence_seeds)
     khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
     khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
+    khaoz_add_doctest(worlddata.MapResourcePoseSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_resource_pose_seeds)
+    khaoz_add_doctest(worlddata.MapPosedSurfaceSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_posed_surface_seeds)
+    khaoz_add_doctest(worlddata.MapSpacesSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_spaces_seeds)
+    khaoz_add_doctest(worlddata.MapSupportSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_support_seeds)
+    khaoz_add_doctest(worlddata.MapRoofSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_roof_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
-        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen worlddata.MapAbi worlddata.MapPrefabBlocks
-        worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapRoofs worlddata.MapPlants worlddata.MapSupport
-        worlddata.MapPayloads worlddata.MapPayloadSeeds
-        worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
-        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds worlddata.MapIncidenceSeeds worlddata.MapIdentitySeeds
-        worlddata.MapGroundSeeds worlddata.MapPlantSeeds worlddata.MapAssetGraph worlddata.MapAssetGraphSeeds
+        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen
+        worlddata.MapAbi worlddata.MapPrefabBlocks worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces
+        worlddata.MapRoofs worlddata.MapPlants worlddata.MapPayloads worlddata.MapPayloadSeeds
+        worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds worlddata.MapPrefabSeeds
+        worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds
+        worlddata.MapIncidenceSeeds worlddata.MapIdentitySeeds worlddata.MapGroundSeeds worlddata.MapPlantSeeds
+        worlddata.MapAssetGraph worlddata.MapAssetGraphSeeds worlddata.MapSpaceGrowth worlddata.MapSupportReach
+        worlddata.MapResourcePose worlddata.MapPosedSurface worlddata.MapResourcePoseSeeds
+        worlddata.MapPosedSurfaceSeeds worlddata.MapSpacesSeeds worlddata.MapSupportSeeds worlddata.MapRoofSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
@@ -685,8 +717,9 @@ if(BUILD_TESTING)
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
             open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv generation-identities.tsv refusal-record.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
-            ground-cases.tsv ground-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
-            space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv
+            ground-cases.tsv ground-groups.tsv resource-pose-groups.tsv posed-surface-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
+            space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
+            space-refusal-fields.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
@@ -888,6 +921,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_foliage_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roof_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
@@ -933,11 +967,11 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 10 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 16 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests

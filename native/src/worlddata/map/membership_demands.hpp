@@ -18,7 +18,6 @@ enum class membership_prepare_status : std::uint8_t {
     invalid,
     capacity_exceeded,
     not_representable,
-    pose_not_built
 };
 
 struct membership_face_capacity {
@@ -27,10 +26,12 @@ struct membership_face_capacity {
     std::uint64_t limit;
 };
 
-struct membership_prepare_failure {
-    membership_prepare_status status;
-    std::optional<space_refusal> reason;
-    std::optional<membership_face_capacity> faces{};
+struct membership_prepare_failure : refused_status<membership_prepare_status> {
+    membership_prepare_failure(membership_prepare_status status, std::optional<space_refusal> reason = {},
+                               std::optional<membership_face_capacity> face_capacity = {}) noexcept
+        : refused_status(status, std::move(reason)), faces(face_capacity) {}
+
+    std::optional<membership_face_capacity> faces;
 };
 
 class membership_face_allowance {
@@ -69,13 +70,32 @@ struct membership_bound_demand {
 struct membership_patch_demand {
     cell_mask cells;
     bool used = false;
+    std::size_t chart_faces = 0;
+};
+
+struct record_reference_less {
+    bool operator()(record_ref a, record_ref b) const noexcept { return compare_record_ref(a, b) < 0; }
+};
+
+class portal_prism_spaces {
+  public:
+    [[nodiscard]] static std::size_t count(std::span<const topology_record* const> records) noexcept;
+    void build(std::span<const topology_record* const> records);
+    [[nodiscard]] bool contains_endpoint(const cave_portal& portal) const noexcept;
+    [[nodiscard]] std::size_t bytes() const noexcept { return ids_.capacity() * sizeof(std::string_view); }
+
+  private:
+    std::vector<std::string_view> ids_;
 };
 
 struct membership_demands {
     std::vector<membership_patch_demand> patches;
     std::vector<membership_bound_demand> bounds;
+    portal_prism_spaces prisms;
     std::size_t cells = 0;
     std::size_t associations = 0;
+    std::size_t extra_faces = 0;
+    std::size_t chart_faces = 0;
 };
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;
@@ -90,7 +110,10 @@ struct membership_demand_counts {
     std::size_t span_faces = 0;
     std::size_t chart_faces = 0;
     std::size_t bound_associations = 0;
+    std::size_t resolved_bands = 0;
 };
+
+[[nodiscard]] bool certified_membership_range(const fp::FpScope& scope, const effective_surface& surface) noexcept;
 
 [[nodiscard]] membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                                std::span<const topology_record* const> records,

@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
@@ -90,14 +92,9 @@ internal sealed class MapPreparedRoofFixture
 
     internal IEnumerable<MapFramePoint> Points()
     {
-        var start = Geometry.PortalPoints[0];
-        var end = Geometry.PortalPoints[2];
+        var centre = Geometry.Centres[0];
         var frame = Scene.SurfaceView.Scope.Frame;
-        var floor = Scene.SurfaceView.Surfaces.Single(s => s.Id == "floor").Frame;
-        var halfRow = floor.CellUnitMetres.Exact().Divide(new(2, 1));
-        if (floor.RowDirection == MapRowDirection.NegativeZ) halfRow = halfRow.Negate();
-        float x = start.X.Add(end.X).Divide(new(2, 1)).ToSingle();
-        float z = start.Z.Add(halfRow).ToSingle();
+        float x = centre.X.ToSingle(), z = centre.Z.ToSingle();
         float localX = x - frame.X * WorldFrame.Grid, localZ = z - frame.Z * WorldFrame.Grid;
         yield return new(frame, new(localX, MathF.BitDecrement(1.5f), localZ));
         yield return new(frame, new(localX, 1.5f, localZ));
@@ -111,6 +108,28 @@ internal sealed class MapPreparedRoofFixture
             yield return new(frame, new(localX, 1.125f, localZ));
             yield return new(frame, new(localX, _fault == "missing-room" ? 1.375f : 1.625f, localZ));
         }
+    }
+
+    internal long BytesBeforeTransform()
+    {
+        var view = Scene.SurfaceView;
+        var plan = new MapMembershipDemandPlan(view, MapSpaceGeometry.Records(view).ToArray());
+        var patchKey = view.Witness.Present.First(row => plan.Patches.ContainsKey(row.Key)).Key;
+        Assert.True(view.TryAcquiredPatch(patchKey, out var patch, out _));
+        var surface = view.Surfaces.Single(row => row.Id == patchKey.SurfaceId);
+        var local = MapSurfaceCompiler.Compile(new MapValidatedSurfacePatch(surface, patch!), plan.Patches[patchKey],
+            MapSurfaceCompiler.MaxFacesPerPatch);
+        var admission = new MapSceneAdmission(new MapSceneLimits());
+        decimal? transformed = null;
+        admission.RequestingBytes = requested =>
+        {
+            if (requested - admission.WorkspaceBytes - admission.RetainedBytes == 2L * local.InventoryBytes)
+                transformed ??= requested;
+        };
+        var baseline = MapRoofEvaluationBuffer.Prepare(Scene, admission);
+        Assert.NotNull(baseline.Buffer);
+        Assert.NotNull(transformed);
+        return checked((long)transformed.Value - 1);
     }
 
     static MapPrefabReference Roof(string id) => new(MapPrefabReferenceScope.World, MapPrefabChildKind.Placement, id);

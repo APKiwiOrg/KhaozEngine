@@ -34,8 +34,6 @@ support_status project(membership_status status) noexcept {
         return capacity_exceeded;
     case membership_status::not_representable:
         return not_representable;
-    case membership_status::pose_not_built:
-        return pose_not_built;
     case membership_status::context_unprepared:
         return context_unprepared;
     default:
@@ -59,7 +57,8 @@ bool slope_allows(const support_candidate& candidate, exact_value low, exact_val
            (!slope || math::acosf(std::clamp(candidate.normal.y, -1.0F, 1.0F)) <= *slope);
 }
 
-std::vector<membership_bound_request> all_floor_cells(const map_effective_view& view, exact_xz point) {
+std::vector<membership_bound_request> all_floor_cells(const fp::FpScope& fp, const map_effective_view& view,
+                                                      exact_xz point) {
     std::vector<const effective_surface*> floors;
     for (const auto& surface : view.surfaces)
         if (surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor))
@@ -67,20 +66,22 @@ std::vector<membership_bound_request> all_floor_cells(const map_effective_view& 
     std::ranges::sort(floors, ordinal_less{}, [](const auto* s) { return s->ground.id; });
     std::vector<membership_bound_request> result;
     for (const auto* surface : floors) {
-        const auto cell = cold_value(cold_cell(*surface, point));
-        const auto key = patch_for_cell(surface->ground.id, cell);
-        const auto read = view.read(key);
-        const auto patch = view.patch(key);
-        if (patch.status != surface_patch_status::present && patch.status != surface_patch_status::known_empty) {
-            if (read == nullptr)
-                continue;
-            space_refusal error{refusal_reason::patch_unavailable};
-            error.detail.patch(key).surface_id(surface->ground.id);
-            error.patch_status = patch.status;
-            throw membership_cold_failure{membership_status::missing_geometry, error};
+        const auto candidates = cold_value(cold_geometry(cells_at(fp, *surface, point, &view)));
+        for (const auto cell : candidates.data()) {
+            const auto key = patch_for_cell(surface->ground.id, cell);
+            const auto read = view.read(key);
+            const auto patch = view.patch(key);
+            if (patch.status != surface_patch_status::present && patch.status != surface_patch_status::known_empty) {
+                if (read == nullptr)
+                    continue;
+                space_refusal error{refusal_reason::patch_unavailable};
+                error.detail.patch(key).surface_id(surface->ground.id);
+                error.patch_status = patch.status;
+                throw membership_cold_failure{membership_status::missing_geometry, error};
+            }
+            if (patch.payload != nullptr)
+                result.push_back({{static_cast<std::size_t>(read - view.reads.data()), slot_cell(cell.x, cell.z)}, {}});
         }
-        if (patch.payload != nullptr)
-            result.push_back({{static_cast<std::size_t>(read - view.reads.data()), slot_cell(cell.x, cell.z)}, {}});
     }
     return result;
 }
@@ -105,23 +106,13 @@ std::optional<support_candidate> intersect(const membership_bound_context& conte
     return first;
 }
 
-std::vector<const topology_record*> covering_footprints(const membership_cold_view& input, exact_xz point) {
+std::vector<const topology_record*> covering_footprints(const fp::FpScope& fp, const membership_cold_view& input,
+                                                        exact_xz point) {
     std::vector<const topology_record*> result;
     for (const auto* row : input.footprints()) {
-        auto found = footprint_cell(input.indexed(), std::get<space_footprint>(row->value), point);
-        if (const auto* slot = std::get_if<std::optional<std::int32_t>>(&found)) {
-            if (*slot)
-                result.push_back(row);
-        } else if (std::holds_alternative<posed_geometry>(found)) {
-            throw membership_cold_failure{membership_status::pose_not_built, {}};
-        } else if (std::holds_alternative<exact_status>(found)) {
-            throw membership_cold_failure{membership_status::not_representable, {}};
-        } else {
-            const auto& detail = std::get<refusal>(found);
-            space_refusal failure{detail.reason};
-            failure.detail = detail;
-            throw membership_cold_failure{membership_status::missing_geometry, failure};
-        }
+        if (cold_value(
+                cold_geometry(footprint_cell(fp, input.indexed(), std::get<space_footprint>(row->value), point))))
+            result.push_back(row);
     }
     return result;
 }
@@ -146,23 +137,16 @@ support_outcome select_support(const membership_cold_view& input, const support_
     const auto& view = input.source();
     const fp::FpScope fp;
     const auto fail = [&](support_status status, std::optional<space_refusal> failure = {}) {
-        return support_outcome{{status, view.witness, {}, 0, {}, {}, {}, {}, failure}, {}};
+        return support_outcome{{{status, std::move(failure)}, view.witness, {}, 0, {}, {}, {}, {}}, {}};
     };
     const auto fail_membership = [&](membership_cold_observation& observation) {
-        auto answer = fail(project(observation.status), observation.refusal);
+        auto answer = fail(project(observation.status()), observation.reason());
         answer.result.overlap_owners = std::move(observation.overlap_owners);
         return answer;
     };
     const auto supported_result = [&](const support_candidate& candidate) {
-        return support_result{supported,
-                              view.witness,
-                              candidate.face,
-                              candidate.height.to_single(),
-                              candidate.normal,
-                              {},
-                              candidate.space,
-                              candidate.via,
-                              {}};
+        return support_result{{supported},      view.witness, candidate.face,  candidate.height.to_single(),
+                              candidate.normal, {},           candidate.space, candidate.via};
     };
 
     if (request.point.frame != view.scope.frame)
@@ -193,7 +177,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
             return fail(missing_geometry);
 
         const auto xz = horizontal(point);
-        const auto floors = all_floor_cells(view, xz);
+        const auto floors = all_floor_cells(fp, input.indexed(), xz);
         auto membership = query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr);
         const auto* context = shared != nullptr ? shared : membership.prepared ? &*membership.prepared : nullptr;
         if (!membership.context_available || context == nullptr)
@@ -211,11 +195,11 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 intersections.push_back(*hit);
             }
         }
-        if (membership.observation.status != membership_status::resolved &&
-            membership.observation.status != membership_status::outside)
+        if (membership.observation.status() != membership_status::resolved &&
+            membership.observation.status() != membership_status::outside)
             return fail_membership(membership.observation);
 
-        const auto footprints = covering_footprints(input, xz);
+        const auto footprints = covering_footprints(fp, input, xz);
         if (named_surface_only) {
             const auto face = std::ranges::find_if(intersections,
                                                    [&](const auto& row) { return row.face.owner == *request.surface; });
@@ -230,8 +214,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
             if (!input.prisms().empty()) {
                 auto at =
                     query_cold_membership(input, request.point, exact_point{xz.x, selected.height, xz.z}, {}, context);
-                if (at.observation.status != membership_status::resolved &&
-                    at.observation.status != membership_status::outside)
+                if (at.observation.status() != membership_status::resolved &&
+                    at.observation.status() != membership_status::outside)
                     return fail_membership(at.observation);
                 selected.space = at.observation.space;
             }
@@ -248,9 +232,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
             return fail(missing_geometry, reason);
         }
         const auto& index_row = input.spaces()[index];
-        const auto anchor =
-            std::ranges::find_if(view.records, [&](const auto& entry) { return entry.reference.id == *space; });
-        if (anchor == view.records.end())
+        const auto* anchor = input.indexed().record_witness(*space);
+        if (anchor == nullptr)
             return fail(missing_geometry);
         const auto owner = support_owner(input, anchor->reference);
         const auto reach = support_reachable(fp, input, owner, footprints, xz);
@@ -258,8 +241,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
         membership_cold_column column;
         if (room) {
             auto occupied = query_cold_membership(input, request.point, exact, {}, context, true);
-            if (occupied.observation.status != membership_status::resolved &&
-                occupied.observation.status != membership_status::outside)
+            if (occupied.observation.status() != membership_status::resolved &&
+                occupied.observation.status() != membership_status::outside)
                 return fail_membership(occupied.observation);
             column = std::move(occupied.column);
         }
@@ -272,7 +255,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
                     return part.owner == owner && hit.height >= part.lower && (!part.upper || hit.height < *part.upper);
                 })) {
                 auto at = query_cold_membership(input, request.point, exact_point{xz.x, hit.height, xz.z}, {}, context);
-                if (at.observation.status != membership_status::resolved)
+                if (at.observation.status() != membership_status::resolved)
                     return fail_membership(at.observation);
                 if (at.observation.space == owner && slope_allows(hit, low, high, request.slope)) {
                     hit.space = owner;
@@ -319,13 +302,13 @@ support_outcome select_support(const membership_cold_view& input, const support_
             const membership_context_bound bound{membership_bound_request{{read, legacy->slot}, {}}, legacy};
             const auto y = cold_bound_height(fp, *context, bound, xz);
             if (y && *y >= low && *y <= high)
-                return {{legacy_fallback, view.witness, {}, y->to_single(), {}, legacy, owner, {}, {}}, {}};
+                return {{{legacy_fallback}, view.witness, {}, y->to_single(), {}, legacy, owner, {}}, {}};
         }
         return fail(no_support);
     } catch (const membership_cold_failure& failure) {
-        return fail(project(failure.status), failure.reason);
+        return fail(project(failure.status()), failure.reason());
     } catch (const std::bad_alloc&) {
-        return fail(capacity_exceeded);
+        return fail(capacity_exceeded, space_refusal{refusal_reason::out_of_memory});
     }
 }
 
@@ -333,7 +316,7 @@ support_candidate_buffer copy_support_candidates(const support_outcome& result,
                                                  std::span<support_candidate> into) noexcept {
     const auto written = std::min(into.size(), result.candidates.size());
     std::copy_n(result.candidates.begin(), written, into.begin());
-    return {written == result.candidates.size() ? result.result.status : capacity_exceeded, written,
+    return {written == result.candidates.size() ? result.result.status() : capacity_exceeded, written,
             result.candidates.size(), result.result.witness};
 }
 

@@ -235,23 +235,18 @@ struct plant_clearance::builder {
     }
 };
 
-std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::FpScope& scope,
-                                                                     const plant_ground& ground) noexcept try {
+std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::FpScope& scope,
+                                                                      const plant_ground& ground) noexcept try {
     const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
     if (chunk.mask_owners.size() != layer.masks.size() ||
         std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0)
         return plant_status::invalid;
-    double centre = 0, neighbour = 0;
-    for (const auto& grid : ground.grids_) {
-        const auto unit = grid.surface->ground.frame.lattice.cell_unit_metres;
-        exact_value size;
-        if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
+    plant_read_reach padding;
+    for (const auto& grid : ground.grids_)
+        if (!padding.include(scope, *grid.surface))
             return plant_status::not_representable;
-        centre = std::max(centre, 0.5 * size.to_double(scope));
-        neighbour = std::max(neighbour, 1.5 * size.to_double(scope));
-    }
-    const double reach = layer.edge_fade > 0 ? neighbour + centre : centre;
+    const auto reach = padding.distance(layer.edge_fade);
     const auto rectangle = plant_chunk_rectangle(scope, chunk);
     if (!rectangle)
         return plant_status::not_representable;
@@ -275,7 +270,7 @@ std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::F
     }
     return made;
 } catch (const std::bad_alloc&) {
-    return plant_status::capacity_exceeded;
+    return plant_allocation_failure();
 } catch (const std::length_error&) {
     return plant_status::capacity_exceeded;
 }
@@ -323,8 +318,8 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
                           : ground_->grids_.end();
     if (grid == ground_->grids_.end())
         return plant_reason::outside_domain;
-    const auto at = grid->locate({x, z});
-    const auto centre = grid->centre(at.column, at.row);
+    const auto at = grid->coordinates.locate({x, z});
+    const auto centre = grid->coordinates.centre(scope, {at.column, at.row});
     if (!centre)
         return plant_status::not_representable;
     const auto [centre_x, centre_z] = *centre;
@@ -372,8 +367,8 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
     if (grid == ground_->grids_.end())
         return 1.0F;
     auto& words = cardinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
-    const auto at = grid->locate({x, z});
-    const float cell = grid->cell_size;
+    const auto at = grid->coordinates.locate({x, z});
+    const float cell = grid->coordinates.world_cell_size();
     const float fx = at.tx - static_cast<float>(at.column), fz = at.tz - static_cast<float>(at.row);
     const std::array<std::tuple<std::int64_t, std::int64_t, float>, 4> around{
         {{at.column - 1, at.row, fx * cell},
@@ -395,7 +390,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
             }
         auto outcome = word == nullptr ? 0U : (word->load(std::memory_order_relaxed) >> shift) & 15U;
         if (outcome == 0) {
-            const auto centre = grid->centre(column, row);
+            const auto centre = grid->coordinates.centre(scope, {column, row});
             tile found = plant_status::not_representable;
             if (centre) {
                 const auto [centre_x, centre_z] = *centre;
@@ -424,7 +419,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
 plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,
                                               float z, plant_worker& worker) const noexcept try {
     if (point.status != plant_status::complete)
-        return plant_refused(point.status);
+        return plant_refused({point.status, point.refusal});
     if (point.reason != plant_reason::accepted)
         return point;
     auto result = point;
@@ -457,7 +452,7 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
     result.density = std::clamp(point.density * faded, 0.0F, 1.0F);
     return result;
 } catch (const std::bad_alloc&) {
-    return plant_refused(plant_status::capacity_exceeded);
+    return plant_refused(plant_allocation_failure());
 } catch (const std::length_error&) {
     return plant_refused(plant_status::capacity_exceeded);
 }

@@ -3,9 +3,11 @@
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <functional>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -14,27 +16,6 @@ using enum membership_prepare_status;
 const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
-
-bool names_opening(const map_effective_view& view, const bound_ref& bound, const topology_record& record) noexcept {
-    return bound.opening && view.record(*bound.opening).record == &record;
-}
-
-cell_mask opening_demands(const map_effective_view& view, const membership_demands& demands, const topology_record& row,
-                          std::size_t read, const cell_mask& allowed) noexcept {
-    cell_mask selected;
-    for (const auto& space : demands.bounds) {
-        const auto& footprint = *std::get_if<space_footprint>(&space.footprint->value);
-        const std::array bounds{footprint.lower, footprint.upper};
-        for (std::size_t i = 0; i < bounds.size(); ++i) {
-            if (!names_opening(view, bounds[i], row))
-                continue;
-            for (const auto& demand : space.cells[i])
-                if (demand.read == read && allowed.contains(demand.slot))
-                    static_cast<void>(selected.add(demand.slot));
-        }
-    }
-    return selected;
-}
 
 struct opening_demand {
     const topology_record* record;
@@ -63,25 +44,50 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         return capacity;
     std::vector<opening_demand> selected;
     selected.reserve(total);
-    std::size_t sets = 0;
     for (const auto* row : records) {
-        const auto* record = std::get_if<horizontal_opening>(&row->value);
-        if (record == nullptr)
+        const auto* opening = std::get_if<horizontal_opening>(&row->value);
+        if (opening == nullptr)
             continue;
-        const auto* patch = view.read(record->patch);
+        const auto* patch = view.read(opening->patch);
         if (patch == nullptr)
             return bad;
         const auto read = static_cast<std::size_t>(patch - view.reads.data());
-        if (cells.patch(read).rank == no_membership_cell)
-            continue;
+        if (cells.patch(read).rank != no_membership_cell)
+            selected.push_back({row, read, {}});
+    }
+
+    std::ranges::sort(selected, std::less{}, &opening_demand::record);
+    for (const auto& space : demands.bounds) {
+        const auto& footprint = std::get<space_footprint>(space.footprint->value);
+        const std::array bounds{footprint.lower.opening, footprint.upper.opening};
+        for (std::size_t i = 0; i < bounds.size(); ++i) {
+            if (!bounds[i])
+                continue;
+            const auto* opening = view.record(*bounds[i]).record;
+            const auto row = std::ranges::lower_bound(selected, opening, std::less{}, &opening_demand::record);
+            if (row == selected.end() || row->record != opening)
+                continue;
+            for (const auto& demand : space.cells[i])
+                if (row->read == demand.read)
+                    static_cast<void>(row->slots.add(demand.slot));
+        }
+    }
+
+    std::size_t sets = 0;
+    for (auto& row : selected) {
+        const auto& record = std::get<horizontal_opening>(row.record->value);
         cell_mask allowed;
-        for (const auto slot : record->slot_cells)
+        for (const auto slot : record.slot_cells)
             if (!allowed.add(slot))
                 return bad;
-        const auto mask = opening_demands(view, demands, *row, read, allowed);
-        sets += slot_count(mask);
-        selected.push_back({row, read, mask});
+        for (std::size_t i = 0; i < row.slots.rows.size(); ++i)
+            row.slots.rows[i] &= allowed.rows[i];
+        sets += slot_count(row.slots);
     }
+    std::ranges::sort(selected, [](const auto& a, const auto& b) {
+        const auto order = ordinal_compare(a.record->id, b.record->id);
+        return order == 0 ? a.read < b.read : order < 0;
+    });
     if (!reserve_membership_bytes(sets, sizeof(membership_opening), available, limits.byte_refusal) ||
         (faces == nullptr && sets > limits.faces / 4))
         return capacity;
@@ -99,6 +105,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                     return *failure;
         }
         const auto& validated = filled(inventory.patches[plane.read]);
+        const auto pose = pose_for(view.surface(validated.surface().id)->pose);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);
         if (anchor == nullptr)
@@ -126,6 +133,8 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                     if (!membership_normal(scope, p[0], b, c, true))
                         return precision;
                     triangles[i] = {p[0].exact, b.exact, c.exact};
+                    if (!place_triangle(scope, pose_ptr(pose), triangles[i]))
+                        return precision;
                 }
                 auto& prepared = result.emplace_back(membership_opening{plane.record, cell, {}});
                 const auto status = prepare_triangles(scope, std::span{triangles}.first(count), available,

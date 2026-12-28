@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -164,11 +165,19 @@ struct map_effective_view {
     bool lists_every_surface = false;
     space_building_intent building;
     std::optional<std::span<const space_indexed_record>> record_index;
+    std::span<const std::size_t> witness_by_id{};
+    std::span<const std::size_t> surfaces_by_id{};
 
+    [[nodiscard]] const space_record_read* record_witness(std::string_view id) const noexcept;
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const space_patch_read* read(patch_key_view key) const noexcept;
     [[nodiscard]] space_lookup_patch patch(patch_key_view key) const noexcept;
     [[nodiscard]] space_lookup_record record(record_ref reference) const noexcept;
 };
+
+/// The ranks of the surfaces of a view by id, the first of equal ids in front.
+[[nodiscard]] std::vector<std::size_t> order_surfaces(const map_effective_view& view);
+[[nodiscard]] const effective_surface* find_surface(std::span<const effective_surface> surfaces,
+                                                    std::span<const std::size_t> by_id, std::string_view id) noexcept;
 
 } // namespace khaoz::worlddata::map

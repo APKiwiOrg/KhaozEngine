@@ -3,6 +3,7 @@
 #include "ground_legacy.hpp"
 #include "plant_normals.hpp"
 #include "plant_paint.hpp"
+#include "plant_pose_geometry.hpp"
 #include "plant_space.hpp"
 
 #include <optional>
@@ -23,15 +24,16 @@ struct plant_surface_point {
     float3 normal{0.0F, 1.0F, 0.0F};
     float density = 0;
     std::uint16_t material = 0;
+    std::optional<refusal_reason> refusal{};
 };
 
-[[nodiscard]] plant_surface_point plant_refused(plant_status status) noexcept;
+[[nodiscard]] plant_surface_point plant_refused(plant_failure failure) noexcept;
 
 /// The support grids of one chunk, MapPreparedFoliageSupport. Unchangeable once prepared.
 class plant_ground {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_ground, plant_status>
+    [[nodiscard]] static std::variant<plant_ground, plant_failure>
     prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, bool cache_cells = true) noexcept;
 
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
@@ -52,19 +54,15 @@ class plant_ground {
     };
     struct patch {
         ground_shape shape;
+        std::optional<posed_patch> placed;
         /// Empty without world paint, when the paint of the shape holds.
         std::vector<paint_coverage> paint;
-    };
-    /// The cell a world point falls in and the point in cell units, in the released binary32 operations.
-    struct located {
-        std::int64_t column;
-        std::int64_t row;
-        float tx;
-        float tz;
+
+        [[nodiscard]] const ground_shape_view& world() const noexcept { return placed ? placed->data() : shape.data(); }
     };
     struct grid {
         const effective_surface* surface;
-        float cell_size;
+        plant_grid_coordinates coordinates;
         lattice_rect cells;
         std::vector<std::int32_t> index;
         std::vector<cell> rows;
@@ -72,12 +70,8 @@ class plant_ground {
         std::optional<plant_cell_cache> proved;
         [[nodiscard]] plant_cell_probe probe(exact_xz point) const noexcept;
 
-        [[nodiscard]] located locate(float_xz world) const noexcept;
         /// The place in the index of a cell that stands, empty without one.
         [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;
-        /// The world centre of a cell, empty where it has no exact value.
-        [[nodiscard]] std::optional<std::pair<float, float>> centre(std::int64_t column,
-                                                                    std::int64_t row) const noexcept;
     };
     struct builder;
 

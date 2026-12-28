@@ -42,11 +42,26 @@ membership_chain_demand_result membership_chain_cells(const map_effective_view& 
     return result;
 }
 
-bool portal_uses_prism(const cave_portal& portal, std::span<const topology_record* const> records) noexcept {
-    return std::ranges::any_of(records, [&](const topology_record* record) {
-        const auto* prism = std::get_if<prism_domain>(&record->value);
-        return prism != nullptr && (prism->space.id == portal.from_space.id || prism->space.id == portal.to_space.id);
-    });
+std::size_t portal_prism_spaces::count(std::span<const topology_record* const> records) noexcept {
+    return static_cast<std::size_t>(std::ranges::count_if(records, [](const auto* record) {
+        return record != nullptr && std::holds_alternative<prism_domain>(record->value);
+    }));
+}
+
+void portal_prism_spaces::build(std::span<const topology_record* const> records) {
+    ids_.reserve(count(records));
+    for (const auto* row : records)
+        if (row != nullptr)
+            if (const auto* prism = std::get_if<prism_domain>(&row->value))
+                ids_.push_back(prism->space.id);
+    std::ranges::sort(ids_);
+    const auto duplicates = std::ranges::unique(ids_);
+    ids_.erase(duplicates.begin(), duplicates.end());
+}
+
+bool portal_prism_spaces::contains_endpoint(const cave_portal& portal) const noexcept {
+    return std::ranges::binary_search(ids_, portal.from_space.id) ||
+           std::ranges::binary_search(ids_, portal.to_space.id);
 }
 
 } // namespace khaoz::worlddata::map

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -16,7 +17,6 @@ using enum membership_prepare_status;
 const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
-const membership_prepare_failure posed{pose_not_built, {}};
 
 std::vector<std::string_view> sorted_ids(std::span<const std::string_view> ids) {
     std::vector<std::string_view> sorted(ids.begin(), ids.end());
@@ -41,7 +41,8 @@ bool opening_valid(const map_effective_view& view, const horizontal_opening& ope
     return true;
 }
 
-std::optional<membership_prepare_failure> check_chain(const map_effective_view& view, record_ref reference) noexcept {
+std::optional<membership_prepare_failure> check_chain(const fp::FpScope& scope, const map_effective_view& view,
+                                                      record_ref reference) {
     const auto found = view.record(reference);
     const auto* chain = found.record == nullptr ? nullptr : std::get_if<boundary_chain>(&found.record->value);
     if (chain == nullptr || chain->vertices.size() < 2 || chain->vertices.size() > 4097 ||
@@ -56,20 +57,20 @@ std::optional<membership_prepare_failure> check_chain(const map_effective_view& 
         if (surface == nullptr || ((chain->kind == chain_kind::authored) != vertex.height_units.has_value()) ||
             membership_world(surface->ground.frame, vertex.vertex.address, point) != exact_status::ok)
             return bad;
-        if (surface->pose)
-            return posed;
         exact_value units, height;
         exact_value::make(vertex.height_units.value_or(0), 1, units);
         if (frame_metres(surface->ground.frame, units, height) != exact_status::ok)
+            return bad;
+        const auto placed = placed_point(scope, *surface, {point.x, height, point.z});
+        if (prepared_geometry_value(placed) == nullptr)
             return bad;
     }
     return std::nullopt;
 }
 
 std::optional<membership_prepare_failure> check_patch(const fp::FpScope& scope, const effective_surface& surface,
-                                                      const validated_ground& validated) noexcept {
-    if (surface.pose)
-        return posed;
+                                                      const validated_ground& validated) {
+    const auto pose = pose_for(surface.pose);
     const auto anchor_value = submission_anchor_of(validated);
     const auto* anchor = std::get_if<submission_anchor>(&anchor_value);
     if (anchor == nullptr)
@@ -93,15 +94,19 @@ std::optional<membership_prepare_failure> check_patch(const fp::FpScope& scope, 
         }
     }
     const auto valid = [&](const ground_vertex& a, const ground_vertex& b, const ground_vertex& c) {
-        if (!membership_normal(scope, a, b, c) ||
-            exact_affine::orientation(scope, horizontal(a.exact), horizontal(b.exact), horizontal(c.exact)).sign == 0)
+        surface_triangle triangle{a.exact, b.exact, c.exact};
+        if (!membership_normal(scope, a, b, c) || !place_triangle(scope, pose_ptr(pose), triangle) ||
+            exact_affine::orientation(scope, horizontal(triangle[0]), horizontal(triangle[1]), horizontal(triangle[2]))
+                    .sign == 0)
             return false;
-        for (const auto* vertex : {&a, &b, &c})
-            for (const auto offset : span_offsets) {
-                exact_value raised;
-                if (vertex->exact.y.add(offset, raised) != exact_status::ok)
-                    return false;
-            }
+        if (surface.indoor)
+            for (const auto* vertex : {&a, &b, &c})
+                for (const auto offset : span_offsets) {
+                    exact_value raised;
+                    if (vertex->exact.y.add(offset, raised) != exact_status::ok ||
+                        (pose && prepared_geometry_value(pose->height(scope, raised)) == nullptr))
+                        return false;
+                }
         return true;
     };
     std::array<membership_parent_vertices, max_cell_triangles> parents;
@@ -238,6 +243,13 @@ std::optional<membership_prepare_failure> preflight_membership_geometry(const fp
                                                                         std::span<const topology_record* const> records,
                                                                         const membership_space_index& spaces,
                                                                         const membership_inventory& inventory) {
+    const auto storeys = inventory.prisms == 0 ? std::vector<const space_storey*>{} : order_storeys(view);
+    std::set<record_ref, record_reference_less> checked_chains;
+    const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
+        if (checked_chains.insert(ref).second)
+            return check_chain(scope, view, ref);
+        return std::nullopt;
+    };
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto* row = records[i];
         if (row == nullptr)
@@ -257,28 +269,29 @@ std::optional<membership_prepare_failure> preflight_membership_geometry(const fp
         if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
             const auto space = spaces.anchored(view, prism->space);
             if (space == no_space || spaces.anchored(view, prism->parent) == no_space ||
-                !prism_has_storey(view, *prism))
+                !prism_has_storey(view, storeys, *prism))
                 return bad;
             const auto& room = std::get<space_record>(spaces[space].record->value);
             if (room.kind != space_kind::room || !room.parent || !same_record(*room.parent, prism->parent))
                 return bad;
-            exact_value low, high;
-            if (exact_value::from_single(prism->lower_y, low) != exact_status::ok ||
-                exact_value::from_single(prism->upper_y, high) != exact_status::ok)
-                return precision;
-            if (view.records[i].pose)
-                return posed;
-            if (const auto failure = check_prism_domain(scope, prism->footprint))
+            const auto pose = pose_for(view.records[i].pose);
+            const auto heights = placed_prism_heights(scope, *prism, pose_ptr(pose));
+            if (prepared_geometry_value(heights) == nullptr) {
+                const auto* error = std::get_if<refusal>(&heights);
+                return error != nullptr && error->reason == refusal_reason::space_prism_separation_invalid ? bad
+                                                                                                           : precision;
+            }
+            if (auto failure = check_prism_domain(scope, prism->footprint, pose_ptr(pose)))
                 return failure;
         }
         if (const auto* portal = std::get_if<cave_portal>(&row->value)) {
             if (portal->interval.size() < 2 || spaces.anchored(view, portal->from_space) == no_space ||
                 spaces.anchored(view, portal->to_space) == no_space)
                 return bad;
-            if (const auto failure = check_chain(view, portal->band_bottom))
+            if (const auto failure = once(portal->band_bottom))
                 return failure;
             if (portal->band_top)
-                if (const auto failure = check_chain(view, *portal->band_top))
+                if (const auto failure = once(*portal->band_top))
                     return failure;
         }
     }

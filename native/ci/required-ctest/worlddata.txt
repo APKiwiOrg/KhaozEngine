@@ -3,10 +3,13 @@ worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
 worlddata.MapGround
+worlddata.MapResourcePose
+worlddata.MapPosedSurface
 worlddata.MapSpaces
+worlddata.MapSpaceGrowth
+worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlants
-worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
 worlddata.MapRoofAllocations
@@ -149,3 +152,8 @@ worlddata.MapPrefabInstanceSeeds
 worlddata.MapVerifiedAssets
 worlddata.MapVerifiedAssetSeeds
 worlddata.MapVerifiedAssetAllocations
+worlddata.MapResourcePoseSeeds
+worlddata.MapPosedSurfaceSeeds
+worlddata.MapSpacesSeeds
+worlddata.MapSupportSeeds
+worlddata.MapRoofSeeds

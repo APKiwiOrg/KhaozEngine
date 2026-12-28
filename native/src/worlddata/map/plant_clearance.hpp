@@ -16,8 +16,8 @@ namespace khaoz::worlddata::map {
 class plant_clearance {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_clearance, plant_status> prepare(const fp::FpScope& scope,
-                                                                             const plant_ground& ground) noexcept;
+    [[nodiscard]] static std::variant<plant_clearance, plant_failure> prepare(const fp::FpScope& scope,
+                                                                              const plant_ground& ground) noexcept;
 
     /// MapPreparedFoliageClearance.Evaluate of a sampled point of the chunk.
     [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,

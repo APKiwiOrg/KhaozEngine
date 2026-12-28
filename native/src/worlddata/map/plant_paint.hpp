@@ -5,7 +5,7 @@
 namespace khaoz::worlddata::map {
 
 /// The status MapFoliageSupport.Classify gives a refusal of the surface compiler.
-[[nodiscard]] plant_status plant_status_of(const refusal& error) noexcept;
+[[nodiscard]] plant_status plant_status_of(const refusal& error);
 
 /// MapSurfacePaintOverride.Apply. Paints the faces of a compiled patch from one patch of a paint surface.
 [[nodiscard]] plant_status plant_apply_world_paint(const fp::FpScope& scope, const ground_shape_view& target,

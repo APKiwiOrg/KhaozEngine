@@ -4,6 +4,8 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
+#include <memory>
 #include <span>
 #include <variant>
 #include <vector>
@@ -22,12 +24,18 @@ struct membership_portal_segment {
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 };
 
+using membership_band_segments = std::vector<membership_portal_segment>;
+using membership_portal_bands =
+    std::map<record_ref, std::shared_ptr<const membership_band_segments>, record_reference_less>;
+
 struct membership_prepared_portal {
     const topology_record* record;
     bool ignored;
     std::vector<membership_portal_segment> interval;
-    std::vector<membership_portal_segment> bottom;
-    std::vector<membership_portal_segment> top;
+    std::span<const membership_portal_segment> bottom;
+    std::span<const membership_portal_segment> top;
+    std::shared_ptr<const membership_band_segments> lower_band;
+    std::shared_ptr<const membership_band_segments> upper_band;
 
     [[nodiscard]] bool incident(const fp::FpScope& scope, exact_xz point) const noexcept;
     [[nodiscard]] static const membership_portal_segment*
@@ -38,7 +46,7 @@ using membership_portal_result = std::variant<membership_prepared_portal, member
 
 [[nodiscard]] membership_portal_result
 prepare_portal(const fp::FpScope& scope, const map_effective_view& view, const topology_record& record,
-               std::span<const topology_record* const> records, const membership_inventory& inventory,
+               const portal_prism_spaces& prisms, membership_portal_bands& bands, const membership_inventory& inventory,
                const membership_cells& cells, std::size_t& bytes, membership_byte_refusal* byte_refusal = nullptr,
                membership_geometry_counts* counts = nullptr);
 

@@ -24,15 +24,15 @@
 namespace khaoz::worlddata::map {
 
 using tile_cell = content_cell<map_tile_content>;
-using patch_cell = content_cell<surface_patch>;
+using patch_content_cell = content_cell<surface_patch>;
 
 /// An index page with one cell for the patch of each entry.
 struct index_content {
     explicit index_content(decoded_index_page page)
-        : entries(std::move(page)), patches(std::make_unique<patch_cell[]>(entries.size())) {}
+        : entries(std::move(page)), patches(std::make_unique<patch_content_cell[]>(entries.size())) {}
 
     decoded_index_page entries;
-    std::unique_ptr<patch_cell[]> patches;
+    std::unique_ptr<patch_content_cell[]> patches;
 };
 using index_cell = content_cell<index_content>;
 

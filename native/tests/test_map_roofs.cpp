@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -51,12 +52,8 @@ std::string_view name(map::roof_prepare_status status) {
         return "CapacityExceeded";
     case not_representable:
         return "NotRepresentable";
-    case pose_not_built:
-        return "PoseNotBuilt";
     case not_built:
         return "NotBuilt";
-    case native_out_of_memory:
-        return "NativeOutOfMemory";
     }
     throw std::invalid_argument("unknown roof status");
 }
@@ -110,13 +107,14 @@ std::string counts_row(const map::roof_preparation_counts& counts) {
     return row;
 }
 
-std::string preparation_row(int index, const map::roof_prepare_result& result) {
+std::string preparation_row(int index, const map::roof_prepare_result& result, bool native_bytes = false) {
     std::ostringstream row;
-    row << index << "\tprepare\t" << name(result.status) << '\t';
+    row << index << "\tprepare\t" << name(result.status()) << '\t';
     if (result.capacity) {
         const auto& capacity = *result.capacity;
-        row << (capacity.limit == map::roof_capacity_limit::prepared_bytes ? "MaxPreparedBytes" : "MaxPreparedFaces")
-            << ',' << capacity.demand << ',' << capacity.allowance;
+        row << (capacity.limit == map::roof_capacity_limit::prepared_bytes ? "MaxPreparedBytes" : "MaxPreparedFaces");
+        if (!native_bytes)
+            row << ',' << capacity.demand << ',' << capacity.allowance;
     } else {
         row << '-';
     }
@@ -144,7 +142,7 @@ std::string observation_row(int index, int place, const map::roof_observation& r
 }
 
 map::roof_observation borrow(const map::roof_policy_result& answer) {
-    return {answer.status, answer.space, answer.witness, answer.rows};
+    return {answer.status(), answer.space, answer.witness, answer.rows};
 }
 
 std::vector<std::string> read_rows(const char* file) {
@@ -156,11 +154,51 @@ std::vector<std::string> read_rows(const char* file) {
     return rows;
 }
 
+struct transformed_budget {
+    std::uint64_t used;
+    std::uint64_t requested;
+};
+
+transformed_budget bytes_before_transform(const map::roof_scene& scene) {
+    auto header_only = scene;
+    header_only.limits.prepared_bytes = 0;
+    const auto baseline = map::roof_evaluation_buffer::prepare(header_only);
+    REQUIRE(baseline.counts);
+    const auto& counts = map::filled(baseline.counts);
+    const auto index = map::membership_record_index::build(scene.view, map::membership_prepare_limits{}.bytes);
+    const auto& records = std::get<map::membership_record_index>(index);
+    const auto indexed = records.bind(scene.view);
+    const auto demands =
+        map::plan_membership_demands(indexed, records.witness_order(), map::membership_prepare_limits{}.bytes);
+    const auto& plan = std::get<map::membership_demands>(demands);
+    const auto patch = std::ranges::find_if(plan.patches, &map::membership_patch_demand::used);
+    REQUIRE(patch != plan.patches.end());
+    const auto read = static_cast<std::size_t>(patch - plan.patches.begin());
+    const auto& input = scene.view.reads[read];
+    const auto* surface = scene.view.surface(input.key.surface_id);
+    REQUIRE(surface != nullptr);
+    REQUIRE(surface->pose);
+    REQUIRE(input.payload != nullptr);
+    const auto validated = map::validate_ground(surface->ground, *input.payload);
+    const auto& descriptor = std::get<map::validated_ground>(validated);
+    const auto compiled = map::compile_ground(descriptor, {patch->cells});
+    const auto& shape = std::get<map::ground_shape>(compiled);
+    const auto lookup = map::membership_record_index::measure(scene.view, std::numeric_limits<std::size_t>::max());
+    REQUIRE(lookup);
+    const auto used = counts.header.bytes + map::filled(lookup).lookup_bytes +
+                      plan.patches.size() * sizeof(map::membership_patch_demand) +
+                      plan.bounds.size() * sizeof(map::membership_bound_demand) + plan.prisms.bytes() +
+                      plan.associations * sizeof(map::membership_cell_demand) +
+                      plan.cells * sizeof(map::membership_cell_product) +
+                      plan.patches.size() * sizeof(map::membership_patch_product) + shape.storage_bytes();
+    return {used, used + shape.data().exact.size() * sizeof(map::exact_point)};
+}
+
 } // namespace
 
 TEST_SUITE("map_roofs") {
 
-    TEST_CASE("scene roofs compare managed admission and all four channels") {
+    TEST_CASE("scene roofs compare managed admission and all four channels" * doctest::test_suite("map_roof_seeds")) {
         constexpr int seeds = 24;
         const khaoz::fp::FpScope fp;
         const auto inputs = read_rows("fixtures/map/roof-scenes.tsv");
@@ -180,11 +218,11 @@ TEST_SUITE("map_roofs") {
             map_space_tests::prepared_roof_fixture fixture(number<int>(fields[1]), fields[2], fault);
             auto& view = fixture.spaces.view;
             scope_from(view, fields);
-            const map::roof_scene scene{view,
-                                        fixture.intent(),
-                                        {number<std::uint64_t>(fields[4]), number<std::uint64_t>(fields[5])},
-                                        fields[6] == "1",
-                                        fields[7] == "1"};
+            map::roof_scene scene{view,
+                                  fixture.intent(),
+                                  {number<std::uint64_t>(fields[4]), number<std::uint64_t>(fields[5])},
+                                  fields[6] == "1",
+                                  fields[7] == "1"};
             const auto add = [&](const std::string& row) {
                 words.clear();
                 words.text(row);
@@ -193,8 +231,20 @@ TEST_SUITE("map_roofs") {
                     readable.push_back(row);
                 compared.push_back(row);
             };
+            const bool transform_limit = fault == "transformed-bytes-below";
+            const auto bytes = transform_limit ? bytes_before_transform(scene) : transformed_budget{};
+            if (transform_limit)
+                scene.limits.prepared_bytes = bytes.requested - 1;
             const auto result = map::roof_evaluation_buffer::prepare(scene, fault.starts_with("complete-policy"));
-            add(preparation_row(index, result));
+            if (transform_limit) {
+                CHECK(result.status() == map::roof_prepare_status::capacity_exceeded);
+                REQUIRE(result.capacity);
+                const auto& refused = map::filled(result.capacity);
+                CHECK(refused.used == bytes.used);
+                CHECK(refused.demand == bytes.requested);
+                CHECK(refused.allowance == bytes.requested - 1);
+            }
+            add(preparation_row(index, result, transform_limit));
             if (fault == "complete-policy")
                 CHECK(result.unbuilt == map::roof_unbuilt_stage::complete_prism_coverage);
             if (fault == "faces-at" || fault == "compile-below") {
@@ -316,6 +366,20 @@ TEST_SUITE("map_roofs") {
               fixture.intent().roofs.size());
     }
 
+    TEST_CASE("a roof scene with one declared floor and no reads prepares its header") {
+        const map_space_tests::prepared_fixture fixture(2);
+        auto view = fixture.view;
+        view.surfaces = view.surfaces.subspan(1, 1);
+        view.reads = {};
+        view.records = {};
+        const auto built = map::roof_evaluation_buffer::prepare({view, {}, {}, true, false});
+        CHECK(built.status() == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(built.buffer);
+        REQUIRE(built.counts);
+        CHECK(map::filled(built.counts).header.records == 0);
+        CHECK(map::filled(built.counts).header.cells == 0);
+    }
+
     TEST_CASE("scene roof preparation spends the remaining native byte allowance") {
         const map_space_tests::prepared_roof_fixture fixture(6);
         const auto& view = fixture.spaces.view;
@@ -331,7 +395,7 @@ TEST_SUITE("map_roofs") {
         for (const auto limits : {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header, 0},
                                   map::roof_scene_limits{header + plan_patches - 1, faces}}) {
             const auto limited = map::roof_evaluation_buffer::prepare({view, scene.intent, limits, true, false});
-            REQUIRE(limited.status == map::roof_prepare_status::capacity_exceeded);
+            REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
             REQUIRE(limited.capacity);
             const auto& capacity = map::filled(limited.capacity);
             CHECK(capacity.limit == map::roof_capacity_limit::prepared_bytes);
@@ -340,12 +404,15 @@ TEST_SUITE("map_roofs") {
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
         const auto& plan = baseline_counts.plan;
-        const auto plan_bytes = plan_patches +
+        const auto lookup = map::membership_record_index::measure(view, std::numeric_limits<std::size_t>::max());
+        REQUIRE(lookup);
+        const auto plan_bytes = plan_patches + map::filled(lookup).lookup_bytes +
                                 baseline_counts.header.footprints * sizeof(map::membership_bound_demand) +
+                                baseline_counts.header.prisms * sizeof(std::string_view) +
                                 plan.bound_associations * sizeof(map::membership_cell_demand);
         const map::roof_scene limited_scene{view, scene.intent, {header + plan_bytes, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);
-        REQUIRE(limited.status == map::roof_prepare_status::capacity_exceeded);
+        REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
         REQUIRE(limited.counts);
         REQUIRE(limited.capacity);
         const auto& capacity = map::filled(limited.capacity);
@@ -356,7 +423,7 @@ TEST_SUITE("map_roofs") {
         CHECK(map::filled(limited.counts).plan.unique_target_slots == plan.unique_target_slots);
         const auto policy =
             map::evaluate_roof_policy(limited_scene, fixture.points().front(), map::roof_mode::always_hidden);
-        CHECK(policy.status == map::membership_status::capacity_exceeded);
+        CHECK(policy.status() == map::membership_status::capacity_exceeded);
         CHECK(policy.preparation_failure == map::roof_prepare_status::capacity_exceeded);
         CHECK(policy.rows.empty());
     }
@@ -366,7 +433,7 @@ TEST_SUITE("map_roofs") {
         const std::array<std::string_view, 2> duplicated{"roof", "roof"};
         fixture.spaces.view.building.roof_ids = duplicated;
         const auto room = map::membership_prepared_view::build(fixture.spaces.view);
-        CHECK(std::get<map::membership_prepare_failure>(room).status == map::membership_prepare_status::invalid);
+        CHECK(std::get<map::membership_prepare_failure>(room).status() == map::membership_prepare_status::invalid);
         const auto roof =
             map::roof_evaluation_buffer::prepare({fixture.spaces.view, fixture.intent(), {}, true, false});
         CHECK(roof.buffer.has_value());

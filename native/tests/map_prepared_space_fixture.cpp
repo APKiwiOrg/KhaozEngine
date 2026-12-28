@@ -1,9 +1,12 @@
 #include "map_prepared_space_fixture.hpp"
 
+#include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
+#include "worlddata/map/int128.hpp"
 #include "worlddata/map/map_text.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/space_geometry.hpp"
 
 #include <doctest/doctest.h>
 
@@ -11,7 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <memory_resource>
-#include <numeric>
+#include <numbers>
 
 namespace map_space_tests {
 namespace {
@@ -41,6 +44,19 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
     auto* presence = storage->allocate<std::uint64_t>(1);
     *presence = opening ? 61 : 63;
     storage->view = {key, {column, row, 3, 2}, {heights, 12}, {cells, 6}, {presence, 1}, {}, {}, {}};
+    return storage;
+}
+
+std::unique_ptr<map::patch_storage> dense_indoor_patch(map::patch_key_view key) {
+    constexpr std::size_t side = 64, cells = side * side, corners = (side + 1) * (side + 1);
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 18U);
+    auto* heights = storage->allocate<std::int32_t>(corners);
+    auto* rows = storage->allocate<map::surface_cell>(cells);
+    auto* presence = storage->allocate<std::uint64_t>(cells / 64);
+    std::fill_n(heights, corners, 320);
+    std::fill_n(rows, cells, map::surface_cell{1, 0, 0, 0, 2, 0});
+    std::fill_n(presence, cells / 64, ~std::uint64_t{0});
+    storage->view = {key, {0, 0, 64, 64}, {heights, corners}, {rows, cells}, {presence, cells / 64}, {}, {}, {}};
     return storage;
 }
 
@@ -105,7 +121,8 @@ std::string refusal_row(const map::space_refusal& error) {
     return row;
 }
 
-prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits) {
+prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits,
+                                   bool posed) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
@@ -140,7 +157,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         flatten(*floor, 30);
     if (fault == "equal-floor" || fault == "borders")
         std::fill_n(writable<std::int32_t>(floor->view.heights.data()), 12, 100);
-    auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
+    auto ceiling = fault == "pose-byte-grid"
+                       ? dense_indoor_patch(ceiling_key)
+                       : patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
     if (wide)
         flatten(*ceiling, 320);
     if (face_miss)
@@ -151,6 +170,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                alias = floor_ref("b-alias");
     surfaces_[0] = {{"ceiling", frame, 1, static_cast<std::uint8_t>(face_miss)}, {}, {}};
     surfaces_[1] = {{"floor", frame, 0, static_cast<std::uint8_t>(legacy)}, {}, {}};
+    if (fault == "pose-byte-grid")
+        surfaces_[0].indoor = map::space_indoor_span{"inside-ceiling", cave, -4, 8, {}};
     if (index % 3 == 1 && !legacy)
         surfaces_[1].indoor = map::space_indoor_span{"span", cave, 3, 9, span_tags_};
 
@@ -288,6 +309,11 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                         std::span{link_portals_}.first(fault == "vertical-portal" ? 1 : 0),
                                         {}}});
     }
+    if (fault == "reused-bands") {
+        auto duplicate = *std::ranges::find(floor->records, std::string_view{"portal"}, &map::topology_record::id);
+        duplicate.id = "second-portal";
+        floor->records.push_back(duplicate);
+    }
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";
@@ -304,8 +330,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         const auto make_ring = [&](std::size_t i, std::initializer_list<std::pair<int, int>> corners) {
             for (const auto& [dx, dz] : corners) {
                 const auto vx = 4 * lx + dx, vz = 4 * lz + dz;
-                const auto gcd = std::gcd(std::gcd(vx, vz), std::int64_t{4});
-                ring_vertices_[i].push_back({vx / gcd, vz / gcd, static_cast<std::int32_t>(4 / gcd)});
+                const auto common = map::gcd(map::int128{vx}.absolute(), map::int128{vz}.absolute());
+                const auto divisor = static_cast<std::int64_t>(map::gcd(common, map::uint128::from(4)).low);
+                ring_vertices_[i].push_back({vx / divisor, vz / divisor, static_cast<std::int32_t>(4 / divisor)});
             }
             rings_[i] = ring_vertices_[i];
         };
@@ -318,7 +345,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             long_ring_.resize(4097, {lx, lz, 1});
             rings_[0] = long_ring_;
             ring_count = 1;
-        } else if (fault == "concave-room") {
+        } else if (fault == "concave-room" || fault == "pose-prism-later-record") {
             make_ring(0, {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {0, 4}});
             ring_count = 1;
             rectangle = false;
@@ -334,8 +361,26 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             ring_count = 1;
             rectangle = false;
         }
-        const auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
-        const auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
+        auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
+        auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
+        constexpr static std::array ordered_rects{map::water_rect{0, 0, 1, 1}, map::water_rect{6, 6, 10, 10}};
+        constexpr static std::array malformed_rects{map::water_rect{6, 6, 10, 10}, map::water_rect{0, 0, 0, 1}};
+        constexpr static std::array ordered_vertices{map::lattice_address{0, 0, 1}, map::lattice_address{1, 0, 1},
+                                                     map::lattice_address{3, 1, 1}, map::lattice_address{8, 4, 1},
+                                                     map::lattice_address{0, 4, 1}};
+        constexpr static std::array ordered_rings{map::water_ring{ordered_vertices}};
+        auto domain_frame = frame.lattice;
+        if (fault == "pose-prism-edge-order" || fault == "pose-prism-world-order" ||
+            fault == "pose-prism-local-order") {
+            domain_frame = {{1, 1}, {1, 1}, map::row_direction::positive_z};
+            if (fault == "pose-prism-edge-order") {
+                rectangles = {};
+                rings = ordered_rings;
+            } else {
+                rectangles = fault == "pose-prism-local-order" ? malformed_rects : ordered_rects;
+            }
+        }
+        const bool short_room = fault == "prism-height-local" || fault == "pose-prism-height";
         floor->records.push_back(
             {"room-prism", map::prism_domain{room_ref,
                                              fault == "wrong-parent"  ? outside
@@ -344,9 +389,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                              fault == "null-instance" ? std::optional<std::string_view>{}
                                                                       : std::optional<std::string_view>{""},
                                              fault == "missing-storey" ? "missing" : "storey",
-                                             {frame.lattice, rectangles, rings},
-                                             fault == "prism-precision" ? 1e-25F : 1.0F,
-                                             2}});
+                                             {domain_frame, rectangles, rings},
+                                             short_room                   ? 0.0F
+                                             : fault == "prism-precision" ? 1e-25F
+                                                                          : 1.0F,
+                                             short_room                         ? 0x1p-22F
+                                             : fault == "pose-prism-edge-order" ? 8.0F
+                                                                                : 2.0F}});
         const auto other_room = [&](std::string_view space, std::string_view prism, float top,
                                     std::optional<map::record_ref> alias_of) {
             floor->records.push_back({space, map::space_record{map::space_kind::room, cave, alias_of, {}, {}, {}, {}}});
@@ -384,6 +433,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                    1.75F}});
         }
     }
+    if (fault == "pose-prism-later-record")
+        floor->records.push_back(
+            {"z-opening", map::horizontal_opening{floor_key, std::span{footprint_slots_}.first(1)}});
     const auto parent_of = [&](std::string_view id, map::record_ref parent) {
         auto row = std::ranges::find(floor->records, id, &map::topology_record::id);
         std::get<map::space_record>(row->value).parent = parent;
@@ -519,8 +571,43 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         if (status != map::surface_patch_status::known_empty)
             view.status = map::space_acquire_status::incomplete;
     }
-    const bool effective =
-        room || limits || fault == "parent-cycle" || fault == "broken-parent" || fault == "child-cave";
+    if (posed || fault.starts_with("pose-")) {
+        const khaoz::fp::FpScope scope;
+        map::exact_xz pivot;
+        REQUIRE(map::frame_world(frame, {lx, lz, 1}, pivot) == map::exact_status::ok);
+        const auto about = [&](map::space_pose pose) {
+            const auto [sine, cosine] = map::yaw_sin_cos(scope, pose.yaw_radians);
+            const auto px = pivot.x.to_double(scope), pz = pivot.z.to_double(scope);
+            const auto sx = px * pose.scale, sz = pz * pose.scale;
+            pose.x = px - (cosine * sx + sine * sz);
+            pose.z = pz - (-sine * sx + cosine * sz);
+            return pose;
+        };
+        if (fault == "pose-legacy") {
+            surfaces_[1].pose = about({0, 0.5, 0, std::numbers::pi / 2, 1.25});
+        } else if (fault == "pose-cell-limit" || fault == "pose-cell-below") {
+            surfaces_[0].pose = about({0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / map::pose_quantum});
+        } else if (fault == "pose-ceiling-range") {
+            surfaces_[0].pose = map::space_pose{0, 1'001'000, 0, 0, 1};
+        } else if (fault != "pose-room" && !fault.starts_with("pose-prism-")) {
+            surfaces_[1].pose = about({0, 0, 0, 0.125, 1.125});
+            surfaces_[0].pose =
+                fault == "pose-mixed" ? std::optional{about({0, 0.25, 0, -0.25, 0.875})} : surfaces_[1].pose;
+        }
+        if (posed || fault == "pose-room" || fault == "pose-record-namespace")
+            for (auto& witness : records_)
+                if (witness.reference.id == "room-prism")
+                    witness.pose = about({0, 0.25, 0, -0.2, 0.75});
+        if (fault.starts_with("pose-prism-"))
+            for (auto& witness : records_)
+                if (witness.reference.id == "room-prism")
+                    witness.pose = fault == "pose-prism-height" ? map::space_pose{0, 0, 0, 0, 1}
+                                   : fault == "pose-prism-later-record"
+                                       ? map::space_pose{0.25, 0, 0.5, 0, 1}
+                                       : map::space_pose{1'000'000 - 0x1p-20, 0, 0, 0, 0x1p-22};
+    }
+    const bool effective = room || limits || fault.starts_with("pose-") || fault == "parent-cycle" ||
+                           fault == "broken-parent" || fault == "child-cave";
     view.has_effective_context = effective;
     if (limits)
         view.scope.limits = *limits;
@@ -534,6 +621,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     for (std::size_t i = 0; i < portal_points.size(); ++i)
         REQUIRE(map::frame_world(frame, {2 * lx + shift + static_cast<std::int64_t>(i), 2 * lz, 2}, portal_points[i]) ==
                 map::exact_status::ok);
+    if (const auto pose = map::pose_for(surfaces_[1].pose)) {
+        const khaoz::fp::FpScope scope;
+        for (auto& point : portal_points)
+            point = std::get<map::exact_xz>(pose->xz(scope, point));
+        for (auto& point : centres)
+            point = std::get<map::exact_xz>(pose->xz(scope, point));
+    }
 }
 
 } // namespace map_space_tests

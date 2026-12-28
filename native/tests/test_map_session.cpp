@@ -401,7 +401,7 @@ std::string acquired_grid(const map_effective_view& view) {
             const auto part = query_cold_membership(membership, {{}, x, 1.5F, z});
             if (!text.empty())
                 text += ' ';
-            text.append(std::to_string(static_cast<int>(part.observation.status)))
+            text.append(std::to_string(static_cast<int>(part.observation.status())))
                 .append("/")
                 .append(part.observation.space.value_or(""));
         }

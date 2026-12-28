@@ -1235,10 +1235,10 @@ tests from the product build. The tests run with the Khronos validation layer ar
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
-keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed. It also raises the validation error
-`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
-submission that uses it complete.
+keep the failure messages. The wait fixture holds submissions on the CPU until a blocking wait,
+an idle call or an explicit test release. A poll sees held work as incomplete regardless of driver
+speed. The fixture raises `KE-fixture-early-release` if the library releases a buffer, image, command
+pool, command buffer or descriptor set before observing completion of its last submission.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 on the C++ backend with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate`.

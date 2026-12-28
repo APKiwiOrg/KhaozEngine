@@ -177,12 +177,17 @@ class queue_device {
             proc<PFN_vkDestroyCommandPool>("vkDestroyCommandPool")(device_.get(), pool_, nullptr);
         if (completion_ != VK_NULL_HANDLE)
             proc<PFN_vkDestroySemaphore>("vkDestroySemaphore")(device_.get(), completion_, nullptr);
+        if (fence_ != VK_NULL_HANDLE)
+            proc<PFN_vkDestroyFence>("vkDestroyFence")(device_.get(), fence_, nullptr);
     }
 
     queue_device(const queue_device&) = delete;
     queue_device& operator=(const queue_device&) = delete;
 
     void submit() {
+        VkFenceCreateInfo fence{};
+        fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        REQUIRE(proc<PFN_vkCreateFence>("vkCreateFence")(device_.get(), &fence, nullptr, &fence_) == VK_SUCCESS);
         VkSemaphoreTypeCreateInfo type{};
         type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
         type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
@@ -200,7 +205,7 @@ class queue_device {
         work.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
         work.signalSemaphoreInfoCount = 1;
         work.pSignalSemaphoreInfos = &signal;
-        REQUIRE(proc<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue_, 1, &work, VK_NULL_HANDLE) == VK_SUCCESS);
+        REQUIRE(proc<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue_, 1, &work, fence_) == VK_SUCCESS);
         submitted_ = true;
     }
 
@@ -213,6 +218,15 @@ class queue_device {
         wait.pValues = &expected;
         REQUIRE(proc<PFN_vkWaitSemaphores>("vkWaitSemaphores")(device_.get(), &wait, forever) == VK_SUCCESS);
         REQUIRE(proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get()) == VK_SUCCESS);
+        submitted_ = false;
+    }
+
+    VkResult wait_fence(uint64_t timeout) const {
+        return proc<PFN_vkWaitForFences>("vkWaitForFences")(device_.get(), 1, &fence_, VK_TRUE, timeout);
+    }
+
+    void complete_by_queue() {
+        REQUIRE(proc<PFN_vkQueueWaitIdle>("vkQueueWaitIdle")(queue_) == VK_SUCCESS);
         submitted_ = false;
     }
 
@@ -251,6 +265,7 @@ class queue_device {
     uint32_t family_{};
     VkQueue queue_{};
     VkSemaphore completion_{};
+    VkFence fence_{};
     VkCommandPool pool_{};
     bool submitted_{};
 };
@@ -267,7 +282,12 @@ TEST_SUITE("GpuWait") {
                 queue_device second(instance, queue_lookup::instance);
                 // MoltenVK can share a Metal command queue between logical Vulkan devices.
                 second.submit();
-                second.complete();
+                CHECK(second.wait_fence(0) == VK_TIMEOUT);
+                SUBCASE("fence wait releases the held submission") {
+                    REQUIRE(second.wait_fence(forever) == VK_SUCCESS);
+                }
+                SUBCASE("queue idle releases the held submission") { second.complete_by_queue(); }
+                CHECK(second.completion() == 1);
                 first.submit();
             }
             REQUIRE(instance.errors.load() == 0);

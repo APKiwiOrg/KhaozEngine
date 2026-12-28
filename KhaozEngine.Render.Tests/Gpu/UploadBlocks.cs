@@ -12,14 +12,15 @@ internal static class UploadBlocks
     {
         device.WaitForIdle();
         using (var empty = device.Factory.CreateCommandList())
+        {
             for (int submission = 0; submission < 256; submission++)
             {
                 empty.Begin();
                 empty.End();
                 device.Submit(empty);
-                // A test loader may hold each submission until something waits, and a queue takes only so many.
-                if (submission % 16 == 15) device.WaitForIdle();
             }
+            device.WaitForIdle();
+        }
 
         using (var target = device.Factory.CreateBuffer(new(sizeof(int), GpuBufferUsage.VertexBuffer)))
         {

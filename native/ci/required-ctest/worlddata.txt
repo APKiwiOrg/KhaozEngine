@@ -160,3 +160,6 @@ worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds
 worlddata.MapSupportSeeds
 worlddata.MapRoofSeeds
+worlddata.MapEffectiveAcquisition
+worlddata.MapEffectiveAcquisitionSeeds
+worlddata.MapEffectiveAcquisitionAllocations

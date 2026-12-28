@@ -1,6 +1,7 @@
 #include "scoped_acquisition.hpp"
 
 #include "acquisition_facts.hpp"
+#include "acquisition_window.hpp"
 #include "answer_errors.hpp"
 #include "native_bound_slots.hpp"
 #include "normal_form.hpp"
@@ -11,6 +12,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <limits>
 #include <type_traits>
 
@@ -138,7 +140,8 @@ class session_questions final : public acquisition_source {
     acquisition_observation<acquisition_discovery> find() noexcept override;
     acquisition_observation<patch_answer> read(patch_key_view key) noexcept override;
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
-    std::optional<std::span<const surface_incident_record>> incidents(patch_key_view key) const noexcept override {
+    lattice_result<std::optional<std::span<const surface_incident_record>>>
+    incidents(patch_key_view key) noexcept override {
         return session_.incidents(key);
     }
     const acquisition_reservations& reserved() const noexcept override { return session_.reserved(); }
@@ -171,8 +174,16 @@ acquisition_observation<patch_answer> session_questions::read(patch_key_view key
 }
 
 lattice_result<std::optional<effective_surface>> session_questions::surface(std::string_view id) noexcept {
+    return native_acquisition_surface(session_, id, tags_);
+}
+
+} // namespace
+
+lattice_result<std::optional<effective_surface>>
+native_acquisition_surface(surface_session& session, std::string_view id,
+                           std::vector<std::string_view>& tags) noexcept {
     try {
-        auto found = session_.surface(id);
+        auto found = session.surface(id);
         if (auto* error = std::get_if<refusal>(&found))
             return std::move(*error);
         const auto* value = std::get<const map_surface*>(found);
@@ -188,21 +199,32 @@ lattice_result<std::optional<effective_surface>> session_questions::surface(std:
             const auto& span = *row.indoor_span;
             if (!span.parent_space || !span.parent_space->id || !span.parent_space->anchor)
                 return refusal(reason::schema_value_required).surface_id(id).field_path("IndoorSpan.ParentSpace");
-            tags_.clear();
-            tags_.reserve(span.domain_tags.size());
+            tags.clear();
+            tags.reserve(span.domain_tags.size());
             for (const auto& tag : span.domain_tags)
-                tags_.push_back(tag ? std::string_view(*tag) : std::string_view{});
+                tags.push_back(tag ? std::string_view(*tag) : std::string_view{});
             result.indoor = space_indoor_span{span.id ? std::string_view(*span.id) : std::string_view{},
                                               {*span.parent_space->id, span.parent_space->anchor->view()},
                                               span.lower_offset_units,
                                               span.upper_offset_units,
-                                              tags_};
+                                              tags};
         }
         return std::optional(result);
     } catch (...) {
         return refusal(reason::out_of_memory);
     }
 }
+
+namespace {
+
+class native_window final : public acquisition_window {
+  public:
+    std::vector<patch_key_view> bounds(const space_scope& scope, const acquisition_facts& facts,
+                                       const acquisition_keys& reserved,
+                                       const bound_surface_lookup& surface) const override {
+        return collect_native_bound_slots(scope, facts, reserved, surface);
+    }
+};
 
 struct record_need {
     std::int64_t depth;
@@ -221,6 +243,8 @@ struct scoped_acquisition::storage {
     std::vector<surface_role> roles;
     std::vector<std::string> space_names;
     std::vector<std::string_view> space_views;
+    std::deque<std::string> storey_text;
+    std::vector<space_storey> storeys;
     std::string snapshot;
     std::string scope_digest;
     std::string identity;
@@ -248,7 +272,7 @@ class acquisition_run {
         result_.data_->snapshot = source_.snapshot_id();
     }
 
-    void run(const acquisition_request& request);
+    void run(const acquisition_request& request, const acquisition_window& window);
 
   private:
     void discover();
@@ -271,7 +295,7 @@ class acquisition_run {
     std::set<record_ref, acquisition_record_order> scheduled_;
 };
 
-void acquisition_run::run(const acquisition_request& request) {
+void acquisition_run::run(const acquisition_request& request, const acquisition_window& window) {
     auto& view = result_.view_;
     const auto& snapshot = result_.data_->snapshot;
     if (blank(snapshot))
@@ -280,12 +304,13 @@ void acquisition_run::run(const acquisition_request& request) {
                    .actual_snapshot(std::string_view(snapshot)));
     if (auto error = validate_surface_digest(root_))
         reject(*error);
+    window.validate_identity({snapshot, root_});
     try {
         discover();
         expand_records();
         try {
-            const auto bounds = collect_native_bound_slots(
-                view.scope, *facts_, reserved_, [&](auto id) -> const effective_surface& { return surface(id); });
+            const auto bounds = window.bounds(view.scope, *facts_, reserved_,
+                                              [&](auto id) -> const effective_surface& { return surface(id); });
             for (const auto key : bounds)
                 read(key, false);
         } catch (refusal_error& error) {
@@ -294,14 +319,27 @@ void acquisition_run::run(const acquisition_request& request) {
             throw;
         }
         view.status = facts_->complete() ? space_acquire_status::complete : space_acquire_status::incomplete;
-        facts_->publish(view);
+        facts_->publish(view, window);
         result_.data_->facts = std::move(facts_);
     } catch (limit_reached& error) {
         view.status = space_acquire_status::capacity_exceeded;
-        result_.capacity_ = std::move(error.detail);
+        if (error.detail.has(refusal_field::budget))
+            result_.capacity_ = std::move(error.detail);
     } catch (const not_exact&) {
         view.status = space_acquire_status::not_representable;
     }
+    auto& data = *result_.data_;
+    const auto storeys = window.storeys();
+    data.storeys.reserve(storeys.size());
+    for (const auto& storey : storeys) {
+        const auto id = std::string_view(data.storey_text.emplace_back(storey.id));
+        auto instance = storey.instance;
+        if (instance)
+            instance = data.storey_text.emplace_back(*instance);
+        data.storeys.push_back({id, instance, storey.version});
+    }
+    view.building.storeys = data.storeys;
+    window.publish(view);
     result_.pages_read_ = source_.pages_read();
     result_.data_->identity = scoped_digest(view, root_, request);
     view.witness = {snapshot, result_.data_->identity, view.scope.frame, request.query_policy_version,
@@ -430,7 +468,7 @@ void acquisition_run::expand(patch_key_view key, std::int64_t depth) {
     }
     if (read->status != surface_patch_status::present && read->status != surface_patch_status::known_empty)
         return;
-    if (const auto records = source_.incidents(key)) {
+    if (const auto records = answer_of(source_.incidents(key))) {
         for (const auto& record : *records)
             admit({record.id, record.anchor.view()}, depth + 1);
     } else {
@@ -593,6 +631,12 @@ void acquisition_run::references(const record_payload& payload, std::int64_t dep
 
 scoped_acquisition_result scoped_acquisition::acquire(acquisition_source& source,
                                                       const acquisition_request& request) noexcept {
+    return acquire_window(source, request, native_window{});
+}
+
+scoped_acquisition_result scoped_acquisition::acquire_window(acquisition_source& source,
+                                                             const acquisition_request& request,
+                                                             const acquisition_window& window) noexcept {
     try {
         if (auto error = check_scope(request.scope))
             return std::move(*error);
@@ -607,7 +651,7 @@ scoped_acquisition_result scoped_acquisition::acquire(acquisition_source& source
         auto result = std::shared_ptr<scoped_acquisition>(new scoped_acquisition(request));
         result->data_->scope_digest = std::get<std::string>(std::move(digest));
         result->view_.scope_digest = result->data_->scope_digest;
-        acquisition_run(*result, source).run(request);
+        acquisition_run(*result, source).run(request, window);
         return result;
     } catch (refusal_error& error) {
         return std::move(error.detail);

@@ -3852,6 +3852,34 @@ returns them. The collector checks payload keys and observations at the interfac
 native and composed sessions. The managed trace covers 44 directed windows and 160 seeded
 windows across six maps in both forms, including 108 membership queries through the acquired views.
 
+**Effective windows**
+
+An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
+borrowed local patches, digests, record poses and storey owners. The generated source pins that
+context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
+after freezing its turned corners. A generated payload consumes its authored record count only on
+its first read in a session. Incident lookup charges the same metadata inspections as a full
+traversal before querying the index.
+
+A composed source groups native descriptors by pose in encounter order and visits the generated
+source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
+halo, rounded one float step outward. The final query still uses its original window and height
+limits. The groups share one allowance for page visits, metadata checks and range operations.
+Newly decoded pages are reported separately. All native groups use the engine's pinned session,
+so the C# refusals for a foreign acquisition source that cannot report its work are unreachable.
+
+Native and effective acquisitions share reservation checks, discovery and breadth-first record
+expansion. Effective bound collection follows the patch and cell order, checks each gross range
+before filtering it, and captures the column of each acquired posed support floor. It then reads
+fresh bound keys in key order. The published view owns its poses and storey owners and shares
+the patches it reads. The effective witness uses policy version 2. Generated discovery reports
+generic capacity at the same boundary as the managed source. Direct checks and composed native
+reads retain their named allowances where the managed source supplies them.
+
+The managed traces compare 48 directed and 60 seeded effective windows, including composed
+resident and tiled inputs, and 24 observed local windows against the native halo. Complete
+windows also compare cold membership at three points.
+
 **Scene discovery**
 
 Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and

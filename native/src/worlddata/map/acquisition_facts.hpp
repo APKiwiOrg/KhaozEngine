@@ -15,6 +15,8 @@ struct acquisition_record_order {
 
 using acquisition_keys = std::set<patch_key_view, surface_detail::key_less>;
 
+class acquisition_window;
+
 class acquisition_facts {
   public:
     [[nodiscard]] std::string_view text(std::string_view value);
@@ -29,8 +31,12 @@ class acquisition_facts {
     [[nodiscard]] bool has_record(record_ref value) const noexcept;
     [[nodiscard]] bool complete() const noexcept { return unavailable_.empty(); }
     [[nodiscard]] const auto& footprints() const noexcept { return footprints_; }
+    [[nodiscard]] const auto& acquired_reads() const noexcept { return reads_; }
+    [[nodiscard]] std::span<const effective_surface* const> captured_surfaces() const noexcept {
+        return capture_order_;
+    }
     [[nodiscard]] acquisition_keys empty_reservations(const acquisition_keys& reservations) const;
-    void publish(map_effective_view& view);
+    void publish(map_effective_view& view, const acquisition_window& window);
 
   private:
     struct empty_order {
@@ -43,6 +49,7 @@ class acquisition_facts {
     std::set<std::string, ordinal_less> strings_;
     std::deque<std::vector<std::string_view>> tags_;
     std::map<std::string_view, effective_surface, ordinal_less> surfaces_;
+    std::vector<const effective_surface*> capture_order_;
     std::map<patch_key_view, patch_answer, surface_detail::key_less> reads_;
     std::map<std::string_view, patch_key_view, ordinal_less> record_ids_;
     std::map<std::string_view, const space_footprint*, ordinal_less> footprints_;

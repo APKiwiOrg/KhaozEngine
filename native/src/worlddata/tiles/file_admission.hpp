@@ -12,9 +12,13 @@ struct file_bound {
 };
 
 [[nodiscard]] std::filesystem::path native_file_path(std::u16string_view path);
+[[nodiscard]] files::entry_name engine_file_name(std::u16string_view spelling);
 [[nodiscard]] std::string file_source(std::u16string_view directory, std::span<const files::entry_name> relative);
 
 [[nodiscard]] khaoz_status refuse_file_read(refusal_detail& refusal, const files::error& error,
+                                            khaoz_tiles_refusal_reason reason, std::string_view source,
+                                            bool byte_input);
+[[nodiscard]] khaoz_status refuse_file_read(refusal_detail& refusal, const files::read_failure& failure,
                                             khaoz_tiles_refusal_reason reason, std::string_view source,
                                             bool byte_input);
 [[nodiscard]] khaoz_status refuse_file_limit(refusal_detail& refusal, std::string_view source, file_bound bound);

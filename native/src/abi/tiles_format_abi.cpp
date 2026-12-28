@@ -142,6 +142,7 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     detail.add(KHAOZ_TILES_FIELD_TAG_INDEX, error.tag_index);
     detail.add(KHAOZ_TILES_FIELD_MARKER_NAME, error.marker_name);
     detail.add(KHAOZ_TILES_FIELD_LAYER_NAME, error.layer_name);
+    detail.add(KHAOZ_TILES_FIELD_PREFAB_NAME, error.prefab_name);
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT, error.actual_plane_count);
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT, error.expected_plane_count);
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT, error.actual_byte_count);

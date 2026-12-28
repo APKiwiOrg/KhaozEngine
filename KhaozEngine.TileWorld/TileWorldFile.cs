@@ -200,10 +200,7 @@ public static partial class TileWorldFile
             Clearance = doc.Clearance is null ? null : ClearanceToDto(doc.Clearance),
         };
 
-    /// <summary>Loads the manifest and every region, hash-checked. Manifest admission failures carry the
-    /// file path in <see cref="TileWorldException.SourceName"/> and distinguish JSON, version, migration and
-    /// field refusals through <see cref="TileWorldException.Reason"/>. I/O failures keep the original cause,
-    /// and <see cref="TileWorldRefusal.RegionReadFailed"/> also identifies the region coordinate.</summary>
+    /// <summary>Loads the manifest and every hash-checked region through native worlddata, with file refusals reported by <see cref="TileWorldException"/>.</summary>
     public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null) =>
         LoadWithRegionReader(directory, options, TileRegionDiskReader.Load);
 

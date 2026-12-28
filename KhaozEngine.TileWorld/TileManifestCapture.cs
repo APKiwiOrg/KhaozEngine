@@ -18,6 +18,7 @@ internal sealed class TileManifestCapture : IDisposable
         _sourceName = TileWorldFile.ManifestPath(directory);
         try
         {
+            TileFileHandle.RequireExports();
             fixed (char* path = absoluteDirectory)
             {
                 var input = TileFileHandle.PathView(path, absoluteDirectory.Length);
@@ -27,11 +28,6 @@ internal sealed class TileManifestCapture : IDisposable
                 _capture.Own(token);
                 TileNativeRefusal.ThrowIfFileFailed(status, refusal, _sourceName);
             }
-        }
-        catch (EntryPointNotFoundException)
-        {
-            _capture.Dispose();
-            throw new NativeLibraryUnavailableException(NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
         }
         catch
         {
@@ -77,7 +73,7 @@ internal sealed class TileManifestCapture : IDisposable
             khaoz_tiles_refusal refusal;
             int status = khaoz_tiles_open_world(capture, migrated is null ? null : &input, &token, &info, &refusal);
             world.Own(token);
-            TileNativeRefusal.ThrowIfFileFailed(status, refusal, _sourceName);
+            TileNativeRefusal.ThrowIfManifestOpenFailed(status, refusal, _sourceName, migrated is null ? _capture : null);
         }
 
         var rows = TileManifestRows.Decode(world.Read(KHAOZ_TILES_FILE_MANIFEST_ROWS));

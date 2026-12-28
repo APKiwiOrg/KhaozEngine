@@ -29,10 +29,6 @@ void set_region(refusal_detail& refusal, region_coord key) noexcept {
     refusal.rz = key.rz;
 }
 
-files::entry_name ascii_name(std::string_view spelling) {
-    return std::get<files::entry_name>(files::entry_name::parse(std::u16string(spelling.begin(), spelling.end())));
-}
-
 struct region_lookup {
     std::optional<std::u16string_view> expected;
     std::optional<std::string> normalized;
@@ -76,25 +72,18 @@ khaoz_status read_region_file(std::u16string_view directory, region_coord key,
                               std::optional<std::u16string_view> expected, verified_region_file& file,
                               refusal_detail& refusal) {
     const auto name = "r_" + std::to_string(key.rx) + "_" + std::to_string(key.rz) + ".json";
-    const std::array normal{ascii_name("regions"), ascii_name(name)};
+    const std::array normal{engine_file_name(u"regions"), engine_file_name(std::u16string(name.begin(), name.end()))};
     const region_lookup lookup{expected, normalized_hash(expected), key, file_source(directory, normal)};
     const auto path = native_file_path(directory);
-    const auto first = lookup.attempt(path, normal, file, refusal);
-    if (first != KHAOZ_ERROR_INVALID_ARGUMENT || !lookup.normalized)
-        return first;
-
-    const std::array staged{normal.front(), ascii_name(name + "." + *lookup.normalized + ".new")};
-    refusal_detail retry;
-    const auto stage = lookup.attempt(path, staged, file, retry);
-    if (stage == KHAOZ_OK) {
-        file.staged = true;
-        return KHAOZ_OK;
-    }
-    if (stage == KHAOZ_ERROR_OUT_OF_MEMORY)
-        return stage;
-    retry = {};
-    const auto last = lookup.attempt(path, normal, file, retry);
-    return last == KHAOZ_OK || last == KHAOZ_ERROR_OUT_OF_MEMORY ? last : first;
+    const auto read = [&](region_file_name candidate, verified_region_file& bytes, refusal_detail& reject) {
+        if (candidate == region_file_name::staged && lookup.normalized) {
+            const auto spelling = name + "." + *lookup.normalized + ".new";
+            const std::array staged{normal.front(), engine_file_name(std::u16string(spelling.begin(), spelling.end()))};
+            return lookup.attempt(path, staged, bytes, reject);
+        }
+        return lookup.attempt(path, normal, bytes, reject);
+    };
+    return select_region_file(lookup.normalized.has_value(), file, refusal, read);
 }
 
 } // namespace khaoz::worlddata::tiles

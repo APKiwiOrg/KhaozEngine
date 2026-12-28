@@ -2746,6 +2746,7 @@ manifest rows and the original bytes even after the capture is released. The rea
 up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON values and names
 before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
 and the observed value.
+The source in a refusal is display text, and callers can retain the exact path spelling they supplied.
 
 `khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
 decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The
@@ -2754,6 +2755,20 @@ then the lowercase digest-qualified `.new` name, then the normal name again. If 
 the refusal describes the first normal attempt. Non-hex digests cannot generate a staged name.
 `khaoz_tiles_share_region` gives the caller independent shares of the decoded layers and row blocks.
 The shares stay valid after the region token is released.
+
+`khaoz_tiles_open_prefab` reads raw UTF-8 JSONC from a caller-supplied path and returns
+`KHAOZ_TILES_FILE_PREFAB_ROWS` in the prefab writer's row format. The token owns the rows
+until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
+placements and dense-layer lengths before handing over any rows.
+
+`khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
+UTF replacement fallback. It validates the schema before binding catalog entries and returns
+`KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
+the caller already owns the source name for the file.
+
+`khaoz_tiles_resolve_content_path` resolves a relative reference against a base directory inside
+a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
+code units without a terminator. A short buffer gets the required count and no path prefix.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.

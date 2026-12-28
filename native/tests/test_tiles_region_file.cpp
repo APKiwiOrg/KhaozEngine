@@ -1,21 +1,14 @@
 #include "tiles_file_fixture.hpp"
+#include "tiles_file_permissions.hpp"
 
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/file_limits.hpp"
+#include "worlddata/tiles/region_file.hpp"
 
 #include <algorithm>
 #include <array>
 #include <iterator>
 #include <ostream>
-
-#ifdef _WIN32
-#define NOMINMAX
-#include <sddl.h>
-#include <windows.h>
-#else
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 namespace {
 
@@ -80,32 +73,6 @@ struct shares {
     }
 };
 
-bool set_write_access(const std::filesystem::path& path, bool writable) noexcept {
-#ifdef _WIN32
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    const auto* acl = writable ? L"D:(A;;FA;;;WD)" : L"D:(D;;0x00000006;;;WD)(A;;FA;;;WD)";
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(acl, SDDL_REVISION_1, &descriptor, nullptr))
-        return false;
-    const auto changed =
-        SetFileSecurityW(path.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor);
-    LocalFree(descriptor);
-    return changed != 0;
-#else
-    using permissions = std::filesystem::perms;
-    std::error_code error;
-    const bool directory = std::filesystem::is_directory(path, error);
-    if (error)
-        return false;
-    auto access = permissions::owner_read | permissions::group_read | permissions::others_read;
-    if (directory)
-        access |= permissions::owner_exec | permissions::group_exec | permissions::others_exec;
-    if (writable)
-        access |= permissions::owner_write;
-    std::filesystem::permissions(path, access, error);
-    return !error;
-#endif
-}
-
 std::string read_test_file(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
     REQUIRE(stream.is_open());
@@ -119,23 +86,6 @@ struct read_only_fixture {
             static_cast<void>(set_write_access(path, true));
     }
 };
-
-template <class Read> int as_reader(Read read) {
-#ifndef _WIN32
-    if (geteuid() == 0) {
-        const auto pid = fork();
-        if (pid == 0) {
-            constexpr auto unprivileged = 65534;
-            _exit(setgid(unprivileged) == 0 && setuid(unprivileged) == 0 ? read() : 9);
-        }
-        int status = 0;
-        if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
-            return 10;
-        return WEXITSTATUS(status);
-    }
-#endif
-    return read();
-}
 
 TEST_CASE("The lowercase hash stage can recover every kind of failed normal read" *
           doctest::test_suite("tiles_region_file")) {
@@ -213,6 +163,87 @@ TEST_CASE("A failed stage keeps the normal file's I/O cause" * doctest::test_sui
     CHECK(file_refusal_field(refusal, KHAOZ_TILES_FIELD_ACTUAL_HASH).empty());
 }
 
+TEST_CASE("Promotion between attempts retries the normal name and keeps the first failure if it still cannot load" *
+          doctest::test_suite("tiles_region_file")) {
+    struct answer {
+        region_file_name name;
+        khaoz_status status;
+        khaoz_tiles_refusal_reason reason;
+    };
+    bool promoted = false;
+    SUBCASE("Final normal read sees promoted bytes") { promoted = true; }
+    SUBCASE("Final normal read fails differently") {}
+    const std::array script{
+        answer{region_file_name::normal, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_TILES_REASON_REGION_HASH_MISMATCH},
+        answer{region_file_name::staged, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_TILES_REASON_REGION_READ_FAILED},
+        answer{region_file_name::normal, promoted ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT,
+               KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE}};
+    std::size_t next = 0;
+    verified_region_file file;
+    refusal_detail refusal;
+    constexpr std::string_view first_source = "world/regions/r_0_0.json";
+    const auto read = [&](region_file_name name, verified_region_file& found, refusal_detail& error) {
+        REQUIRE(next < script.size());
+        const auto& step = script[next++];
+        CHECK(name == step.name);
+        if (step.status == KHAOZ_OK) {
+            found.bytes = {std::byte{42}};
+            found.source = first_source;
+        } else {
+            error.reason = step.reason;
+            if (step.reason == KHAOZ_TILES_REASON_REGION_HASH_MISMATCH) {
+                error.source_name = first_source;
+                error.actual_hash = "old digest";
+            }
+        }
+        return step.status;
+    };
+    const auto status = select_region_file(true, file, refusal, read);
+    if (promoted) {
+        REQUIRE(status == KHAOZ_OK);
+        CHECK(file.bytes == std::vector{std::byte{42}});
+        CHECK(file.source == first_source);
+        CHECK_FALSE(file.staged);
+    } else {
+        REQUIRE(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_REGION_HASH_MISMATCH);
+        CHECK(refusal.source_name == first_source);
+        CHECK(refusal.actual_hash == "old digest");
+    }
+}
+
+TEST_CASE("A regular region with denied reads can recover from a matching stage" *
+          doctest::test_suite("tiles_region_file")) {
+    region_fixture fixture;
+    file_token_owner bytes;
+    const auto lower = hash_text(valid_body);
+    fixture.hash(lower);
+    fixture.write_normal(valid_body);
+    bool matching = true;
+    SUBCASE("Matching stage") { fixture.write_stage(lower, valid_body); }
+    SUBCASE("No usable stage") {
+        matching = false;
+        fixture.write_stage(lower, "bad stage");
+    }
+    REQUIRE(std::filesystem::is_regular_file(fixture.normal));
+    const restore_file_access restore{fixture.normal};
+    REQUIRE(deny_fixture_read(fixture.normal));
+    const auto probe = as_reader([&] {
+        if (std::ifstream(fixture.normal, std::ios::binary))
+            return 1;
+        if (fixture.read(bytes) != KHAOZ_OK)
+            return 2;
+        const auto& refused = fixture.files.refusal;
+        if (matching)
+            return refused.present == 0 && bytes.token != 0 && fixture.staged == 1 ? 0 : 3;
+        if (bytes.token != 0 || refused.present != 1 ||
+            refused.reason != static_cast<uint32_t>(KHAOZ_TILES_REASON_REGION_READ_FAILED))
+            return 4;
+        return file_refusal_cause(refused) == static_cast<uint8_t>(KHAOZ_TILES_INNER_ACCESS_DENIED) ? 0 : 5;
+    });
+    CHECK(probe == 0);
+}
+
 TEST_CASE("Region admission preserves the first DTO and semantic refusal" * doctest::test_suite("tiles_region_file")) {
     region_fixture fixture;
     file_token_owner region;
@@ -255,7 +286,83 @@ TEST_CASE("Region admission preserves the first DTO and semantic refusal" * doct
     if (expected == KHAOZ_TILES_REASON_REGION_JSON_MALFORMED) {
         CHECK(refusal.scalar_presence == 0);
         CHECK(file_refusal_text(refusal, KHAOZ_TILES_FIELD_FIELD) == "$.planes[0]");
+        CHECK(file_refusal_cause(refusal) == static_cast<uint8_t>(manifest_cause::json));
     }
+    if (expected == KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH) {
+        CHECK(file_refusal_number<int32_t>(refusal, KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT) ==
+              (live_planes == 0 ? 1 : 0));
+        CHECK(file_refusal_number<int32_t>(refusal, KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT) == live_planes);
+    }
+    if (expected == KHAOZ_TILES_REASON_REGION_OBJECT_OUTSIDE_BOUNDS) {
+        CHECK((refusal.scalar_presence & KHAOZ_TILES_HAS_OBJECT_ID) != 0);
+        CHECK(refusal.object_id == 19);
+        CHECK(file_refusal_text(refusal, KHAOZ_TILES_FIELD_ARCHETYPE_ID) == "gate");
+        const auto tile = file_refusal_number<std::array<int32_t, 3>>(refusal, KHAOZ_TILES_FIELD_TILE);
+        CHECK(tile == std::array<int32_t, 3>{64, 0, 2});
+    }
+}
+
+TEST_CASE("Verified region bytes admit the exact extent and refuse one byte beyond it" *
+          doctest::test_suite("tiles_region_file")) {
+    region_fixture fixture;
+    file_token_owner bytes;
+    bool exceeds = false;
+    SUBCASE("Exact extent") {}
+    SUBCASE("One byte beyond it") { exceeds = true; }
+    fixture.write_normal("");
+    std::filesystem::resize_file(fixture.normal, file_limits::region_bytes + (exceeds ? 1U : 0U));
+    // SHA-256 of 64 MiB of zero bytes.
+    fixture.hash("3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351");
+    REQUIRE(fixture.read(bytes) == KHAOZ_OK);
+    if (exceeds) {
+        CHECK(bytes.token == 0);
+        check_file_bound(fixture.files.refusal, "bytes", file_limits::region_bytes);
+    } else {
+        REQUIRE(bytes.token != 0);
+        REQUIRE(fixture.files.refusal.present == 0);
+        uint32_t required = 0;
+        CHECK(khaoz_tiles_file_data(bytes.token, KHAOZ_TILES_FILE_REGION_BYTES, nullptr, 0, &required) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(required == file_limits::region_bytes);
+    }
+}
+
+TEST_CASE("A matching region digest still requires its token and plane limits" *
+          doctest::test_suite("tiles_region_file")) {
+    region_fixture fixture;
+    file_token_owner region;
+    int32_t planes = 1;
+    bool exceeds = false;
+    std::string body;
+    std::string_view field;
+    int64_t bound = 0;
+    SUBCASE("JSON token count") {
+        SUBCASE("At the limit") {}
+        SUBCASE("Above the limit") { exceeds = true; }
+        field = "jsonTokens";
+        bound = file_limits::json_tokens;
+        // The root, two names, two arrays and the one plane use six tokens.
+        body = json_number_array(R"({"planes":[null],"ignored":[)", file_limits::json_tokens - 6 + (exceeds ? 1U : 0U));
+    }
+    SUBCASE("Plane count") {
+        SUBCASE("At the limit") {}
+        SUBCASE("Above the limit") { exceeds = true; }
+        field = "planeCount";
+        bound = file_limits::planes;
+        planes = static_cast<int32_t>(file_limits::planes) + (exceeds ? 1 : 0);
+        body = R"({"planes":[)";
+        for (int32_t index = 1; index < planes; ++index)
+            body += "null,";
+        body += "null]}";
+    }
+    fixture.write_normal(body);
+    fixture.hash(hash_text(body));
+    REQUIRE(fixture.load(region, planes) == KHAOZ_OK);
+    CHECK((region.token != 0) == !exceeds);
+    if (exceeds)
+        check_file_bound(fixture.files.refusal, field, bound);
+    else
+        CHECK(fixture.files.refusal.present == 0);
 }
 
 TEST_CASE("A matching empty body still refuses construction with zero live planes" *
@@ -272,6 +379,43 @@ TEST_CASE("A matching empty body still refuses construction with zero live plane
     CHECK(refusal.family == static_cast<uint8_t>(KHAOZ_TILES_FAMILY_INPUT_CONTRACT));
     CHECK(refusal.reason == static_cast<uint32_t>(KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE));
     CHECK(file_refusal_text(refusal, KHAOZ_TILES_FIELD_FIELD) == "planeCount");
+}
+
+TEST_CASE("A wrong or released owner clears stale region share records without releasing their blocks" *
+          doctest::test_suite("tiles_region_file")) {
+    file_fixture fixture;
+    fixture.write_manifest(R"({"formatVersion":1,"id":"valid"})");
+    file_token_owner capture;
+    fixture.capture(capture);
+    auto token = capture.token;
+    khaoz_status expected = KHAOZ_ERROR_WRONG_KIND;
+    SUBCASE("Wrong token kind") {}
+    SUBCASE("Released token") {
+        REQUIRE(khaoz_tiles_release_file(capture.token) == KHAOZ_OK);
+        capture.token = 0;
+        expected = KHAOZ_ERROR_STALE_HANDLE;
+    }
+    shares original;
+    auto& layer = original.planes.front().layers[0];
+    void* address = nullptr;
+    REQUIRE(khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_BYTES, 1, nullptr, nullptr, 0, &layer.block, &address) ==
+            KHAOZ_OK);
+    layer.address = address;
+    std::array slots{original.planes.front(), original.planes.front()};
+    khaoz_tiles_shared_region shared{1, 0, layer, layer};
+    khaoz_tiles_layer_counts before{}, after{};
+    REQUIRE(khaoz_tiles_block_usage(&before) == KHAOZ_OK);
+    CHECK(khaoz_tiles_share_region(token, slots.data(), static_cast<uint32_t>(slots.size()), &shared,
+                                   &fixture.refusal) == expected);
+    CHECK(shared.plane_count == 0);
+    CHECK(shared.objects.block == 0);
+    CHECK(shared.markers.block == 0);
+    for (const auto& plane : slots) {
+        CHECK(plane.layers[0].block == 0);
+        CHECK(plane.layers[0].address == nullptr);
+    }
+    REQUIRE(khaoz_tiles_block_usage(&after) == KHAOZ_OK);
+    CHECK(after.holders == before.holders);
 }
 
 TEST_CASE("Layer and row shares survive release of the detached region and each other" *

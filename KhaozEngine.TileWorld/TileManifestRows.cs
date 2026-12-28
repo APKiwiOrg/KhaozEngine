@@ -301,6 +301,14 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal byte[] Bytes(uint id) => Take(id, 12).ToArray();
         internal string RequiredText(uint id) => Text(id) ?? throw new InvalidDataException();
 
+        internal T[]? LayerArray<T>(uint id) where T : unmanaged
+        {
+            var bytes = Take(id, 12, out bool present);
+            if (!present) return null;
+            if (bytes.Length % Unsafe.SizeOf<T>() != 0) throw new InvalidDataException();
+            return MemoryMarshal.Cast<byte, T>(bytes).ToArray();
+        }
+
         internal TileLayer<T>? Layer<T>(uint id) where T : unmanaged, IEquatable<T>
         {
             var bytes = Take(id, 12, out bool present);

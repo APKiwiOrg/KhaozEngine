@@ -79,7 +79,7 @@ public sealed class TileWorldSaveTests
             using var released = TileSaveLock.Acquire(fixture.Directory, create: false);
             Assert.True(released.Exclusive);
 
-            bool Changed(RegionCoord key) => !before.Regions.Single(row => row.Region == key).Hash.Equals(
+            bool Changed(RegionCoord key) => !string.Equals(before.Regions.Single(row => row.Region == key).Hash,
                 TileWorldHash.OfRegionBytes(File.ReadAllBytes(TileWorldFile.RegionPath(fixture.Directory, key))),
                 StringComparison.Ordinal);
         }
@@ -96,7 +96,7 @@ public sealed class TileWorldSaveTests
         doc.SetMarker("retained", 0, 0, 0);
         TileWorldFile.Save(doc, fixture.Directory);
         string normal = TileWorldFile.RegionPath(fixture.Directory, First);
-        string expected = Assert.Single(TileWorldFiles.Open(fixture.Directory).Regions).Hash;
+        string expected = Assert.IsType<string>(Assert.Single(TileWorldFiles.Open(fixture.Directory).Regions).Hash);
         string staged = $"{normal}.{expected}.new";
         File.Move(normal, staged);
         string orphan = $"{normal}.{new string('0', 64)}.new";

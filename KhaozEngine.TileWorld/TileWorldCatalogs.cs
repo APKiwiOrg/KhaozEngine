@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KhaozEngine.Content;
 using KhaozEngine.Serialization;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_tiles_file_data_kind;
 
 namespace KhaozEngine.TileWorld;
 
@@ -248,9 +249,7 @@ public sealed class TileWorldCatalogs
 
     /// <summary>Parses one catalog file's JSON (JSONC tolerated), schema-checked. Errors name
     /// <paramref name="sourceName"/>.</summary>
-    public static TileWorldCatalogs LoadJson(string json, string sourceName) => LoadJson(json, sourceName, sourceIsFile: false);
-
-    static TileWorldCatalogs LoadJson(string json, string sourceName, bool sourceIsFile)
+    public static TileWorldCatalogs LoadJson(string json, string sourceName)
     {
         ArgumentNullException.ThrowIfNull(json);
         // Validate parses the instance itself, so malformed JSON throws from HERE, not from the
@@ -278,8 +277,8 @@ public sealed class TileWorldCatalogs
         }
 
         var c = new TileWorldCatalogs();
-        foreach (GroundMaterial m in file.Materials ?? new()) c.AddMaterial(m, sourceName, sourceIsFile);
-        foreach (TileObjectArchetype a in file.Archetypes ?? new()) c.AddArchetype(a, sourceName, sourceIsFile);
+        foreach (GroundMaterial m in file.Materials ?? new()) c.AddMaterial(m, sourceName);
+        foreach (TileObjectArchetype a in file.Archetypes ?? new()) c.AddArchetype(a, sourceName);
         // A steep companion resolves inside its own file, so the check runs per file, before any merge.
         GroundMaterialSteepRules.ThrowIfInvalid(c, sourceName);
         GroundMaterialReliefRules.ThrowIfInvalid(c, sourceName);
@@ -287,19 +286,15 @@ public sealed class TileWorldCatalogs
     }
 
     /// <summary>Loads and merges catalog files. A duplicate id across files names both.</summary>
-    public static TileWorldCatalogs Load(IEnumerable<string> paths)
+    public static unsafe TileWorldCatalogs Load(IEnumerable<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var merged = new TileWorldCatalogs();
         foreach (string path in paths)
         {
-            string json;
-            try { json = File.ReadAllText(path); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new TileWorldException(TileWorldRefusal.CatalogReadFailed, $"{path}: cannot read catalog. {ex.Message}", ex) { SourceName = path };
-            }
-            merged.MergeFrom(LoadJson(json, path, sourceIsFile: true), path);
+            var rows = TileCatalogRows.DecodeFile(TileDetachedFile.Read(path, khaoz_tiles_open_catalog, KHAOZ_TILES_FILE_CATALOG_ROWS), path);
+            foreach (var row in rows.Materials) merged.AddMaterial(row.Value, row.SourceName, row.IsFile, admitted: true);
+            foreach (var row in rows.Archetypes) merged.AddArchetype(row.Value, row.SourceName, row.IsFile, admitted: true);
         }
         return merged;
     }
@@ -330,9 +325,9 @@ public sealed class TileWorldCatalogs
         }
     }
 
-    void AddMaterial(GroundMaterial m, string source, bool sourceIsFile = false)
+    void AddMaterial(GroundMaterial m, string source, bool sourceIsFile = false, bool admitted = false)
     {
-        if (m.Id == 0)
+        if (!admitted && m.Id == 0)
             throw new TileWorldException(TileWorldRefusal.CatalogMaterialIdReserved, $"{source}: material id 0 is reserved for void")
             { SourceName = source, MaterialId = m.Id };
         if (_materials.ContainsKey(m.Id))
@@ -342,20 +337,23 @@ public sealed class TileWorldCatalogs
         _materialSources[m.Id] = (source, sourceIsFile);
     }
 
-    void AddArchetype(TileObjectArchetype a, string source, bool sourceIsFile = false)
+    void AddArchetype(TileObjectArchetype a, string source, bool sourceIsFile = false, bool admitted = false)
     {
-        if (string.IsNullOrWhiteSpace(a.Id))
+        if (!admitted && string.IsNullOrWhiteSpace(a.Id))
             throw new TileWorldException(TileWorldRefusal.CatalogArchetypeIdMissing, $"{source}: an archetype has no id")
             { SourceName = source, ArchetypeId = a.Id };
         if (_archetypes.ContainsKey(a.Id))
             throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{a.Id}' is already defined in {_archetypeSources[a.Id].Name}")
             { SourceName = source, FirstSourceName = _archetypeSources[a.Id].Name, ArchetypeId = a.Id };
-        if (string.IsNullOrWhiteSpace(a.LodMeshRef)) a.LodMeshRef = null;
-        if (a.WalkSurfaces is { Count: 0 }) a.WalkSurfaces = null;
-        if (a.CollisionBoxes is { Count: 0 }) a.CollisionBoxes = null;
-        ValidateWalkSurfaces(a, source);
-        ValidateCollisionHeight(a, source);
-        TileCollisionBoxRules.ThrowIfInvalid(a, source);
+        if (!admitted)
+        {
+            if (string.IsNullOrWhiteSpace(a.LodMeshRef)) a.LodMeshRef = null;
+            if (a.WalkSurfaces is { Count: 0 }) a.WalkSurfaces = null;
+            if (a.CollisionBoxes is { Count: 0 }) a.CollisionBoxes = null;
+            ValidateWalkSurfaces(a, source);
+            ValidateCollisionHeight(a, source);
+            TileCollisionBoxRules.ThrowIfInvalid(a, source);
+        }
         _archetypes.Add(a.Id, a);
         _archetypeSources[a.Id] = (source, sourceIsFile);
     }

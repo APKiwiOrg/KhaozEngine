@@ -112,7 +112,8 @@ void require_count(std::int64_t count, std::int64_t limit, std::string_view budg
 
 class capacity_walk {
   public:
-    explicit capacity_walk(const limits& budget) : budget_(budget) {}
+    explicit capacity_walk(const limits& budget, bool check_members = false)
+        : budget_(budget), check_members_(check_members) {}
 
     void read(const json_value& value) {
         visit(value, {}, name_role::ordinary);
@@ -127,6 +128,8 @@ class capacity_walk {
             if (next->name) {
                 const auto decoded = next->name->escaped ? readable_text(*next->name) : std::string{};
                 const auto name = next->name->escaped ? std::string_view(decoded) : next->name->raw;
+                if (frame.names && !frame.names->emplace(name).second)
+                    reject(refusal(reason::schema_member_duplicate).field_path(std::string_view(path_)));
                 visit(next->value, append_name(name), frame.name.role);
             } else {
                 append_index(frame.index++);
@@ -136,12 +139,17 @@ class capacity_walk {
     }
 
   private:
+    struct insensitive {
+        bool operator()(std::string_view left, std::string_view right) const { return member_name_before(left, right); }
+    };
+
     struct frame {
         json_children items;
         property_name name;
         name_role parent;
         std::size_t path_length;
         std::size_t index = 0;
+        std::optional<std::set<std::string, insensitive>> names;
     };
 
     property_name append_name(std::string_view name) {
@@ -162,7 +170,8 @@ class capacity_walk {
     }
 
     void visit(const json_value& value, property_name name, name_role parent) {
-        switch (value.kind()) {
+        const auto kind = value.kind();
+        switch (kind) {
         case json_kind::object:
             object(value, path_);
             break;
@@ -176,7 +185,9 @@ class capacity_walk {
         default:
             return;
         }
-        stack_.push_back({json_children(value), name, parent, path_.size()});
+        stack_.push_back({json_children(value), name, parent, path_.size(), 0, std::nullopt});
+        if (check_members_ && kind == json_kind::object)
+            stack_.back().names.emplace();
     }
 
     void object(const json_value& value, std::string_view path) {
@@ -230,6 +241,7 @@ class capacity_walk {
     }
 
     const limits& budget_;
+    bool check_members_;
     std::string path_ = "$";
     std::vector<frame> stack_;
     std::array<std::int64_t, capacities.size()> totals_{};
@@ -252,6 +264,8 @@ void require_payload_bytes(std::int64_t bytes, std::int64_t limit) {
 }
 
 void preflight_collections(const json_value& value, const limits& budget) { capacity_walk(budget).read(value); }
+
+void preflight_payload(const json_value& value, const limits& budget) { capacity_walk(budget, true).read(value); }
 
 void preflight(const json_value& value, const limits& budget) {
     require_payload_bytes(value.compact_size(), budget.payload_bytes);

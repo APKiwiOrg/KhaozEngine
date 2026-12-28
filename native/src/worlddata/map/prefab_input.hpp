@@ -86,6 +86,7 @@ struct limits {
 
 void require_payload_bytes(std::int64_t bytes, std::int64_t limit);
 void preflight_collections(const json_value& value, const limits& budget = {});
+void preflight_payload(const json_value& value, const limits& budget = {});
 void preflight(const json_value& value, const limits& budget = {});
 
 inline std::string_view text(texts& storage, const json_value& value, std::string_view path) {

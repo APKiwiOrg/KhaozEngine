@@ -66,20 +66,24 @@ void write_patch(writer& json, const surface_patch_view& patch) {
     json.end_object();
 }
 
+void checked_patch(writer& json, const surface_patch_view& patch) {
+    try {
+        write_patch(json, patch);
+    } catch (const refusal_error& refused) {
+        // The managed writer flushes its pending bytes while unwinding a refusal.
+        if (refused.detail.reason != refusal_reason::out_of_memory)
+            checkpoint(json);
+        throw;
+    }
+    checkpoint(json);
+}
+
 patch_bytes_result encode(const surface_patch_view& patch) noexcept {
     try {
-        auto bytes = writer::write({}, [&](writer& json) {
-            try {
-                write_patch(json, patch);
-            } catch (const refusal_error& refused) {
-                // The managed writer flushes its pending bytes while unwinding a refusal.
-                if (refused.detail.reason != refusal_reason::out_of_memory)
-                    checkpoint(json);
-                throw;
-            }
+        auto bytes = json::writer::write({}, [&](json::writer& destination) {
+            writer json(destination);
+            checked_patch(json, patch);
         });
-        if (const auto limit = check_patch_encoded_size(bytes.size()))
-            return *limit;
         return bytes;
     } catch (const refusal_error& failure) {
         return failure.detail;
@@ -105,7 +109,25 @@ patch_digest_result digest(patch_bytes_result bytes) noexcept {
     }
 }
 
+template <typename Write> std::size_t measure(const fp::FpScope& scope, Write write) {
+    std::string scratch;
+    std::size_t bytes = 0;
+    form_writer primitives(scope, scratch, bytes);
+    writer out(primitives, bytes);
+    write(out);
+    return bytes;
+}
+
 } // namespace
+
+std::size_t patch_wire::measure_patch(const fp::FpScope& scope, const surface_patch& patch) {
+    return measure(scope, [&](writer& out) { checked_patch(out, patch.data()); });
+}
+
+std::size_t patch_wire::measure_record(const fp::FpScope& scope, const surface_patch& envelope) {
+    static_cast<void>(measure_patch(scope, envelope));
+    return measure(scope, [&](writer& out) { write_record(out, envelope.data().records.front()); });
+}
 
 void patch_wire::write_water_domain(writer& json, const water_domain& domain) {
     water_wire::write_domain(json, domain, write_address);

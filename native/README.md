@@ -3532,7 +3532,7 @@ names. It checks the opened file's length, end of stream and raw byte digest bef
 The folder source resolves its UTF-8 root at construction, using the current working directory and
 normalizing relative segments before it follows links. A folder, pipe or device at the payload path
 is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
-are normalized before joining the digest path, which is given the `\\?\`
+are normalized before joining the digest path, which is given the `\\?`
 prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
 expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
 existing Windows 8.3 names when it opens the map, while the native source retains the alias.
@@ -3921,6 +3921,132 @@ record adds at most 256 bytes to its written envelope. Water children use the se
 on their wrapped text. A set that takes the digest copy can also hold its written bytes and a
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
+
+**Verified asset graph**
+
+The map reader admits payload-1 manifests with exact member and resource-kind spellings. It keeps
+asset metadata and dependency lists in authored order during validation. Each round requests the
+lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
+sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
+Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
+manifest. Two IDs with the same path and digest still produce separate reads.
+
+After all reads, the reader checks descriptor references and dependencies, then removes nodes with
+no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
+uses the managed compact JSON projection of the resources, including every authored dependency
+occurrence. A verified graph publishes read-only bytes and descriptors for later typed payload
+decoding. Callers may cap rounds, entries and cumulative reply bytes. An entry is a resource
+declaration, asset descriptor, descriptor reference or authored dependency occurrence. The caps
+are off by default. Structured refusals use the native single-field text limit, while cycle IDs
+retain their full text.
+
+The trace checks five scenes in two storage forms, 77 directed cases and 72 seeded graphs with
+zero to three damages. The allocation suite checks unpublished drafts and retained dependency
+order.
+
+**Prefab asset files**
+
+The native envelope readers retain the prefab, light and support records with their strings and
+patches in the returned file. Prefabs accept their logical ID or an escaped versioned ID computed
+from the submitted bytes. Light and support files opt into typed decoding when `resourceSchema`
+is their first property. An unclaimed file stays opaque. A claimed file must carry the schema
+for its role, even if its remaining bytes are malformed.
+
+These readers use the managed 256 MiB payload ceiling and JSON depth 64. They preserve the
+managed member and collection checks, canonical ordering, and the difference between support and
+prefab byte refusals. Support patches are checked against their declared native floors in
+patch-key order. Duplicate patch keys are refused in file order. Support then checks its
+scoped references against the declared surfaces, patches and records. Building child semantics,
+slot checks and verified leaf attachment checks run downstream of the prefab envelope.
+
+The managed trace compares prefab addresses, canonical text and structured refusals across 86
+directed cases and 144 seeded files. The directed cases include light and support leaves from
+five public maps. The native allocation suite sweeps failure through the three owning readers.
+
+**Prefab reference walks**
+
+The native walker reports typed child and support reference occurrences in the order of the
+managed walker. Patch keys, corner owners and record lists use their codec order. Chain vertices,
+portal intervals and water covers keep their authored order. Record references carry the record ID
+and the full anchor on both visits. Explicitly scoped light and roof references have their own visit.
+
+A callback can read the JSON pointer when needed. Each path stores at most three list positions and
+formats into fixed storage. Lists already in order use no scratch. Other lists use one pointer per
+entry. Callers discard partial observations if a callback stops the walk or the walk returns a refusal.
+The managed trace covers 50 directed inputs across all nine topology kinds and 36 seeded surface
+inputs with shuffled, member-edited and byte-edited lists.
+
+**Prefab slots and world remapping**
+
+The slot validator checks unique paths and occurrence counts before comparing individual targets.
+Local targets resolve within the supplied scope. Record references require one scope for the ID
+and anchor. A supplied record pose must match its Local surface and record targets. The Local form of
+`$parent` takes the complete supplied parent reference, including its patch coordinates.
+
+World remapping preserves the authored child key and replaces the payload ID and Local references
+with their bindings. Roof and materialization annotations use the same bindings. The output slots
+follow codec order after remapping. Support splits use sorted surface and patch keys to translate
+child pointers into the source file. They emit surfaces without embedded records, followed by
+each record with its mapped anchor. Local IDs use `placement/resource/local` and World IDs stay
+exact. The returned product owns its text and patch data.
+
+The managed trace compares slot targets, refusal fields and remapped child bytes across 60 directed
+cases and 32 seeded cases. The seeded cases vary all nine topology kinds, ordering and input damages.
+Allocation sweeps cover child remapping, asset annotations and support splits.
+
+**Prefab ownership and numeric IDs**
+
+A root with a prefab set reserves world IDs by child kind. Identity validation checks instance
+bindings, transfers, globals, surfaces, records and placements in managed order. Active transfers
+require exactly one live standalone owner. Attachment checks use the standalone record anchor and
+descriptor pin, including records supplied by the tiled index.
+
+Numeric validation counts exact transferred bindings once, then checks retired transfers and
+placements. A single number can produce range, duplicate and high-water findings in that order.
+The result carries all findings and the maximum observed number. The authored high-water mark stays
+as supplied. Native uses ordered lookups and builds indexed paths on findings. The trace covers 43
+directed inputs and 32 seeded inventories across ownership and numeric checks.
+
+**Prefab expansion inventory**
+
+Expansion, edit planning and product preflight can use the same inventory over a verified asset
+graph, a root and its authored placements. It charges captured bytes and dependencies, authored
+geometry and placements, retained instances and overrides, attachment rows, intent and water in
+managed order. It checks all ten caller limits in priority order at each managed checkpoint.
+Payload text uses UTF-8 byte counts. A native negative limit returns `AuthoredValueMismatch`
+with the limit name in `Budget` and the rejected value in `ActualCount`. The managed call raises
+an argument exception. Overflow returns `PrefabExpansionCount` with the signed 64-bit limit
+and the owning operation.
+
+The inventory borrows typed payloads at the point of use. Standalone placements can skip opaque
+leaves. A retained prefab placement requires them unless its local attachment rows suppress the
+edge. Retired attachment rows still suppress their advertised leaves. Completed prefab and leaf
+counts are reused. A cached count that would exceed a limit replays the original checkpoints to
+recover the first refusal and its actual count. Child byte measurement uses the canonical writer's
+count sink, including patch and record values. It stays separate from the inventory's authored
+text and snapshot byte charges.
+
+The managed traces cover 53 directed count and overflow inputs, 18 generated inputs with shared
+prefab expansion and retained edits, and 47 canonical sizes across all ten child kinds.
+
+**Prefab child and annotation rules**
+
+Child validation checks the key and local transform before required typed members and payload
+identity. Placement transforms and numbers have one owner. Surface children validate duplicate
+patch keys in authored order, then require each patch to belong to the child and contain only
+geometry. A prefab-local prism leaves instance ownership to expansion. The asset pass checks slot
+target syntax after these rules, before walking and binding the targets.
+
+The lamp reader and prefab children use the same light and shadow exclusion checks. The lamp file
+checks its own owner token after the shared rules. Marker validation keeps every finding in
+managed order and promotes the first. A Support height uses positive zero. Roof links check
+the roof, rooms, groups and height in that order, using authored order within each list.
+
+Child validation reuses the payload codec limits and checks one patch at a time. Its scratch
+index is proportional to the number of patch keys. The native marker and shadow checks also
+accept individual typed records for document validation. Managed traces cover all ten child
+kinds across 93 directed cases and 36 seeded inputs. Ten marked rows compare the prefix before
+slot binding and retain the managed slot refusal for integration.
 
 **Map foliage**
 

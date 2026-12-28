@@ -18,7 +18,7 @@ template <typename... Members> void object(form_writer& out, Members... members)
     out.object({{members.first, std::move(members.second)}...});
 }
 
-template <typename... Members> void object(json::writer& out, const Members&... members) {
+template <typename Writer, typename... Members> void object(Writer& out, const Members&... members) {
     out.begin_object();
     const auto write = [&](const auto& member) {
         out.name(member.first);
@@ -30,7 +30,7 @@ template <typename... Members> void object(json::writer& out, const Members&... 
 
 template <typename Emit> void array(form_writer& out, const Emit& emit) { out.array(emit); }
 
-template <typename Emit> void array(json::writer& out, const Emit& emit) {
+template <typename Writer, typename Emit> void array(Writer& out, const Emit& emit) {
     out.begin_array();
     emit();
     out.end_array();
@@ -38,7 +38,7 @@ template <typename Emit> void array(json::writer& out, const Emit& emit) {
 
 inline void scalar(form_writer& out, std::string_view value) { out.text(value); }
 inline void scalar(form_writer& out, std::int32_t value) { out.integer(value); }
-template <typename T> void scalar(json::writer& out, T value) { out.value(value); }
+template <typename Writer, typename T> void scalar(Writer& out, T value) { out.value(value); }
 
 template <typename Writer> void write_decimal(Writer& out, std::int64_t value) {
     with_signed_decimal(value, [&](std::string_view text) { scalar(out, text); });

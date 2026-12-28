@@ -2,6 +2,7 @@
 
 #include "map_root.hpp"
 #include "patch_limits.hpp"
+#include "patch_write.hpp"
 
 #include <algorithm>
 #include <array>
@@ -73,8 +74,10 @@ surface_patch converter<surface_patch>::read(dto_reading& reading, const json_va
 }
 
 void converter<surface_patch>::write(form_writer& out, const surface_patch& value) {
-    const auto bytes = encode(value);
-    out.encoded(bytes);
+    if (out.measuring())
+        out.encoded_size(patch_wire::measure_patch(out.scope(), value));
+    else
+        out.encoded(encode(value));
 }
 
 surface_patch read_prefab_record(dto_reading& reading, const json_value& value) {
@@ -88,6 +91,10 @@ surface_patch read_prefab_record(dto_reading& reading, const json_value& value) 
 }
 
 void write_prefab_record(form_writer& out, const surface_patch& envelope) {
+    if (out.measuring()) {
+        out.encoded_size(patch_wire::measure_record(out.scope(), envelope));
+        return;
+    }
     const auto bytes = encode(envelope);
     constexpr std::array<std::string_view, 1> names{"records"};
     const object_fields fields(json_value::document(bytes), names);

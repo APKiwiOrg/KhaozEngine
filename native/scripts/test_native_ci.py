@@ -699,7 +699,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1174), ("vulkan-native-renderer", 1175),
+        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
                                       ("windows-vulkan-native-renderer", 1175)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])

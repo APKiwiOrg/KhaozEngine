@@ -51,7 +51,7 @@ public sealed partial class NativeSceneRendererTests
     }
 
     [MetalCandidateFact]
-    public void PacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares()
+    public void MetalPacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares()
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
         using var texture = MakeTarget(device);

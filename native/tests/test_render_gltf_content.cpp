@@ -53,13 +53,18 @@ void lay_over_binds(skinned_triangle& d, const std::vector<std::uint16_t>& keys,
     d.row(d.binds).sparse = sparse_row{keys.size(), d.values(keys), 0, component_type::u16, d.values(values), 0};
 }
 
+void draw(skinned_triangle& d, std::uint32_t mode, const std::vector<std::uint16_t>& indices) {
+    d.primitive().mode = mode;
+    d.primitive().indices = d.of(component_type::u16, element_type::scalar, indices, view_target::indices);
+}
+
 void index_in(skinned_triangle& d, view_target target, std::uint64_t stride = 0) {
     d.primitive().indices =
         d.of(component_type::u32, element_type::scalar, std::vector<std::uint32_t>{0, 1, 2}, target);
     d.tables.views.back().stride = stride;
 }
 
-constexpr std::array<rule, 28> vertex_rules{{
+constexpr std::array<rule, 34> vertex_rules{{
     {"a mode past the fans", [](skinned_triangle& d) { d.primitive().mode = 7; },
      of_primitive(refusal_reason::primitive_mode_unknown, 7, 6)},
     {"attributes of different counts", [](skinned_triangle& d) { d.row(d.normal).count = 2; },
@@ -152,6 +157,27 @@ constexpr std::array<rule, 28> vertex_rules{{
      of_primitive(refusal_reason::index_count_for_mode, 2, 4)},
     {"an index past the vertices", [](skinned_triangle& d) { d.put(d.indices, 2, std::uint16_t{3}); },
      of_primitive(refusal_reason::index_past_vertices, 3, 3)},
+    {"a list names the first index of a drawn triangle, not the largest",
+     [](skinned_triangle& d) { draw(d, 4, {0, 9, 9, 0, 1, 7, 8, 1, 0}); },
+     of_primitive(refusal_reason::index_past_vertices, 7, 3)},
+    {"a strip takes every second triangle in the order that it draws",
+     [](skinned_triangle& d) { draw(d, 5, {5, 5, 9, 0}); },
+     of_primitive(refusal_reason::index_past_vertices, 9, 3)},
+    {"a fan", [](skinned_triangle& d) { draw(d, 6, {8, 9, 9, 1}); },
+     of_primitive(refusal_reason::index_past_vertices, 8, 3)},
+    {"an index that only a dropped triangle holds",
+     [](skinned_triangle& d) { draw(d, 4, {0, 1, 2, 9, 9, 0}); },
+     of_primitive(refusal_reason::index_past_vertices_undrawn, 9, 3)},
+    {"an index past the vertices of points", [](skinned_triangle& d) { draw(d, 0, {0, 1, 9}); },
+     of_primitive(refusal_reason::index_past_vertices_undrawn, 9, 3)},
+    {"a drawn index in the primitive behind a dropped one",
+     [](skinned_triangle& d) {
+         draw(d, 4, {0, 1, 2, 9, 9, 0});
+         d.tables.meshes[0].primitives.push_back(d.primitive());
+         d.tables.meshes[0].primitives[1].indices =
+             d.of(component_type::u16, element_type::scalar, std::vector<std::uint16_t>{0, 1, 7}, view_target::indices);
+     },
+     {refusal_reason::index_past_vertices, gltf_table::primitives, 1, 7, 3}},
 }};
 
 constexpr std::array<rule, 13> node_rules{{

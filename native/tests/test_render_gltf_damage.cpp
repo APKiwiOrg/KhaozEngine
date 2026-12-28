@@ -34,7 +34,7 @@ constexpr std::uint32_t seed = 20261227;
 
 // The reasons no damaged copy meets. Each has a row of its own in the test case named above it, and a reason that is
 // in neither place fails the run.
-constexpr std::array<refusal_reason, 42> rows_elsewhere{
+constexpr std::array<refusal_reason, 43> rows_elsewhere{
     // geometry: ComposedParentMustStillInvert, InstancingAndDegenerateIndexTriplesConsumeTheCornerBudget,
     // AnAdversarialBucketStopsAtItsProbeLimit
     refusal_reason::invalid_world_transform,
@@ -79,6 +79,7 @@ constexpr std::array<refusal_reason, 42> rows_elsewhere{
     refusal_reason::weight_sets_differ,
     refusal_reason::index_sparse,
     refusal_reason::index_view_strided,
+    refusal_reason::index_past_vertices_undrawn,
     // content: AnIndexOfTheRestartValueIsRefusedEvenInsideTheVertices
     refusal_reason::index_restart_value,
     // content: EveryNodeSkinAndSamplerRuleRefusesWithItsOwnReason

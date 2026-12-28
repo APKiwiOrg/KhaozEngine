@@ -1,5 +1,7 @@
 #include "accessor_scans.hpp"
 
+#include "geometry_streams.hpp"
+
 #include "accessor_values.hpp"
 #include "matrix_checks.hpp"
 
@@ -164,6 +166,37 @@ std::optional<std::uint32_t> accessor_scans::bad_weight_pair(accessor_index firs
             bad = element;
     }
     return pairs_.emplace(pair, bad).first->second;
+}
+
+std::optional<std::uint32_t> accessor_scans::drawn_index_past(accessor_index accessor, std::uint32_t mode,
+                                                              std::uint32_t bound) {
+    const checked_accessor& shape = accessors_[accessor.get()];
+    triangle_stream triangles;
+    triangles.index.shape = &shape;
+    triangles.mode = mode;
+    triangles.count = shape.count;
+    const auto each_corner = [&](const auto& visit) {
+        work_.visit(shape.count, {gltf_table::accessors, accessor.get()});
+        for_triangles(triangles, [&](const std::array<std::uint32_t, 3>& triangle) {
+            for (const std::uint32_t corner : triangle)
+                visit(corner);
+        });
+    };
+    const auto key = std::pair{accessor.get(), mode};
+    auto kept = largest_drawn_.find(key);
+    if (kept == largest_drawn_.end()) {
+        std::uint32_t largest = 0;
+        each_corner([&](std::uint32_t corner) { largest = std::max(largest, corner); });
+        kept = largest_drawn_.emplace(key, largest).first;
+    }
+    std::optional<std::uint32_t> past;
+    // Only a file that is refused at once reads the accessor a second time.
+    if (kept->second >= bound)
+        each_corner([&](std::uint32_t corner) {
+            if (!past && corner >= bound)
+                past = corner;
+        });
+    return past;
 }
 
 } // namespace khaoz::render::gltf

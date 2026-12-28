@@ -74,6 +74,7 @@ enum class refusal_reason : std::uint8_t {
     index_view_strided,
     index_count_for_mode,
     index_past_vertices,
+    index_past_vertices_undrawn,
     index_restart_value,
     node_two_parents,
     node_cycle,

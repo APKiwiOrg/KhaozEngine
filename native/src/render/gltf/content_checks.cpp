@@ -43,13 +43,17 @@ void check_meshes(const document_tables& tables, checked_content& content, acces
     const primitive_context context{content.accessors, content.views, tables.quantized};
     const auto joints = count_mesh_uses(tables, content);
     std::uint32_t ordinal = 0;
+    // Raised after the last primitive, so that a drawn index anywhere in the file is named instead.
+    std::optional<refusal> undrawn;
     for (std::size_t mesh = 0; mesh < tables.meshes.size(); ++mesh) {
         for (const primitive_row& primitive : tables.meshes[mesh].primitives) {
             const subject at{gltf_table::primitives, ordinal};
-            check_primitive(primitive, context, joints[mesh], scans, at);
+            check_primitive(primitive, context, joints[mesh], scans, at, undrawn);
             ++ordinal;
         }
     }
+    if (undrawn)
+        throw refused(*undrawn);
 }
 
 } // namespace

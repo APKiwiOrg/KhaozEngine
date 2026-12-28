@@ -36,9 +36,11 @@ struct index_use {
     accessor_index accessor;
     std::uint32_t mode;
     std::uint32_t vertices;
+    bool positioned;
 };
 
-void check_indices(const index_use& use, const primitive_context& context, accessor_scans& scans, subject at) {
+void check_indices(const index_use& use, const primitive_context& context, accessor_scans& scans, subject at,
+                   std::optional<refusal>& undrawn) {
     const accessor_index index = use.accessor;
     const checked_accessor& accessor = context.accessors[index.get()];
     const bool format = accessor.element == element_type::scalar && !accessor.normalized &&
@@ -58,8 +60,16 @@ void check_indices(const index_use& use, const primitive_context& context, acces
     if (accessor.count < fewest_indices(use.mode) || accessor.count % index_group(use.mode) != 0)
         refuse(refusal_reason::index_count_for_mode, at, accessor.count, use.mode);
     const accessor_facts& facts = scans.facts(index);
-    if (facts.largest_integer >= use.vertices)
-        refuse(refusal_reason::index_past_vertices, at, facts.largest_integer, use.vertices);
+    if (facts.largest_integer >= use.vertices) {
+        // The loader of today names an index only out of a drawn triangle, and looks through every mesh for one.
+        if (use.positioned && use.mode >= 4) {
+            if (const auto drawn = scans.drawn_index_past(index, use.mode, use.vertices))
+                refuse(refusal_reason::index_past_vertices, at, *drawn, use.vertices);
+        }
+        if (!undrawn)
+            undrawn = refusal{refusal_reason::index_past_vertices_undrawn, at.table, at.index, facts.largest_integer,
+                              use.vertices};
+    }
     if (facts.restart)
         refuse(refusal_reason::index_restart_value, at, *facts.restart);
 }
@@ -182,24 +192,27 @@ void check_attribute(const attribute_row& attribute, const primitive_context& co
 } // namespace
 
 void check_primitive(const primitive_row& primitive, const primitive_context& context,
-                     std::optional<std::uint64_t> max_joints, accessor_scans& scans, subject at) {
+                     std::optional<std::uint64_t> max_joints, accessor_scans& scans, subject at,
+                     std::optional<refusal>& undrawn) {
     if (primitive.mode > 6)
         refuse(refusal_reason::primitive_mode_unknown, at, primitive.mode, 6);
     std::uint32_t vertices = 0;
     weight_sets weights;
+    bool positioned = false;
     for (std::size_t item = 0; item < primitive.attributes.size(); ++item) {
         const attribute_row& attribute = primitive.attributes[item];
         const std::uint32_t count = context.accessors[attribute.accessor.get()].count;
         if (item != 0 && count != vertices)
             refuse(refusal_reason::attribute_count_mismatch, at, count, vertices);
         vertices = count;
+        positioned = positioned || attribute.semantic == attribute_semantic::position;
         if (attribute.semantic == attribute_semantic::weights_0)
             weights.first = attribute.accessor;
         if (attribute.semantic == attribute_semantic::weights_1)
             weights.second = attribute.accessor;
     }
     if (primitive.indices)
-        check_indices({*primitive.indices, primitive.mode, vertices}, context, scans, at);
+        check_indices({*primitive.indices, primitive.mode, vertices, positioned}, context, scans, at, undrawn);
     check_shared_views(primitive, context, at);
     for (const attribute_row& attribute : primitive.attributes)
         check_attribute(attribute, context, max_joints, scans, at);

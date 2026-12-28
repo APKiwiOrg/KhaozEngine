@@ -19,6 +19,7 @@ struct primitive_context {
 // The attributes and indices of one primitive. max_joints is the joint count of the largest skin that uses its
 // mesh, and nothing when no skin does.
 void check_primitive(const primitive_row& primitive, const primitive_context& context,
-                     std::optional<std::uint64_t> max_joints, accessor_scans& scans, subject at);
+                     std::optional<std::uint64_t> max_joints, accessor_scans& scans, subject at,
+                     std::optional<refusal>& undrawn);
 
 } // namespace khaoz::render::gltf

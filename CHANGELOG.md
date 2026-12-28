@@ -30,6 +30,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   permission is refused before it changes a region.
 - **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
   Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
+- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
+  `ManifestTileSizeInvalid`. If the destination manifest cannot be read, unloaded markers are kept from the document's source.
 - `TileWorldFiles.Open` reads a saved world without building it. It gives the original text of `world.json`, the regions with
   their hashes, and the bytes of a region that match its hash. `TileWorldFiles.ResolveCatalogs` turns the catalog names of a
   world into real paths inside a content folder. `TileWorldCatalogs.Load(paths)` keeps the paths of the caller.

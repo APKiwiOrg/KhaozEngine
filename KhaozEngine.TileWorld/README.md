@@ -425,6 +425,9 @@ and use a unique temporary file created exclusively. A world save refuses links 
 directory or a region file. Copy the world to a separate folder using regular files before saving it there.
 If the previous manifest cannot be read after recovery, the writer checks every unloaded region against its
 carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
+The writer keeps those regions' marker index entries from the document's source and refuses the save if it
+needs those entries and has no source. It prepares the manifest and marker index before replacing any region,
+so a non-finite header value or a marker without a name cannot leave the world half saved.
 Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
 Close older writers before a save and leave the empty lock file out of version control.
 `Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
@@ -583,7 +586,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestMigrationReturnedNull` | A migration that returns no JSON object | `SourceName`, `MigrationFrom`, `MigrationTo` |
 | `ManifestEmpty` | A manifest that deserializes to no value | `SourceName` |
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
-| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
+| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive when read, or is not finite when saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |

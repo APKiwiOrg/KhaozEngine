@@ -20,6 +20,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     static void VerifySteadyPresent(MetalWindowFrameFixture host, bool bloom)
     {
         using var device = host.Open(vsync: false, width: 320, height: 180);
+        // No test runner sets this here, and this process runs one scenario with nothing beside it.
+        CollectionIsolation.RunsAlone = true;
         TemporalSteadyFrameAllocationTests.PresentFrames(device, bloom, Console.WriteLine);
         Assert.Equal((ulong)(TemporalSteadyFrameAllocationTests.Warm + TemporalSteadyFrameAllocationTests.Measured),
             device.ReadPresentation().presents);

@@ -23,6 +23,7 @@ internal static class UploadBlocks
 
         using (var target = device.Factory.CreateBuffer(new(sizeof(int), GpuBufferUsage.VertexBuffer)))
         {
+            ulong emptied = StagingCapacity(device);
             var lists = Enumerable.Range(0, 4).Select(_ => device.Factory.CreateCommandList()).ToArray();
             foreach (var list in lists)
             {
@@ -33,7 +34,16 @@ internal static class UploadBlocks
             foreach (var list in lists) device.Submit(list);
             device.WaitForIdle();
             foreach (var list in lists) list.Dispose();
+
+            // Every block holds 256 KiB or more, so a block that stayed free would have taken one of these writes.
+            ulong made = StagingCapacity(device) - emptied;
+            if (made != 4 * 256 * 1024)
+                throw new InvalidOperationException($"The upload pool was not empty: four small writes added {made} B of "
+                    + "staging capacity, not 1 MiB. A free upload block now outlives these submissions.");
         }
         device.WaitForIdle();
     }
+
+    static ulong StagingCapacity(IGpuDevice device)
+        => ((IGpuResourceMemoryDiagnostics)device).ReadMemorySnapshot().StagingCapacityBytes.Value?.UInt64 ?? 0;
 }

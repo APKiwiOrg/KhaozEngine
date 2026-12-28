@@ -18,7 +18,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var pools = new BoundedPools(scene);
-        // Larger than the upload buffers a device keeps, so its upload creates one beside the domain.
+        // Larger than the small upload blocks free here, so its upload creates one beside the domain.
         const int Buffers = 2;
         byte[] domain = WaterSurfaceDomain.Encode(BoundedWaterMeshes.Star(6000));
         var flat = BoundedWaterMeshes.Flat(3f, 6, 0f);

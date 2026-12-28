@@ -25,7 +25,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         var scene = rig.Scene;
         var basin = new Basin(scene);
         var shore = upload == "replaced bathymetry" ? Shore(8, default, 0f) : null;
-        // The device keeps upload buffers up to 256 KiB, so only a larger field asks for one of its own.
+        // Larger than the small upload blocks free here, so only this field asks for one of its own.
         var next = Shore(192, default, 1f);
         var lattice = Lattice(260, 260);
         var facets = Facets(200);

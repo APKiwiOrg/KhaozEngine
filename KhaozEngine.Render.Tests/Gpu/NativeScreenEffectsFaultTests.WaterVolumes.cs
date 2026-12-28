@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The image of the bodies is larger than the upload buffers a device keeps, so its upload is the first to create one.
+    // The image of the bodies is larger than the free upload blocks, so its upload is the first to create one.
     [NativeRendererFaultTheory]
     [InlineData(false)]
     [InlineData(true)]

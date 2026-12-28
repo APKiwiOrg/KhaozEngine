@@ -58,6 +58,7 @@ public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
         device.Submit(commands);
         device.WaitForIdle();
 
+        Assert.True(scene.LastShadowPassDiagnostics.Rendered);
         Assert.True(scene.LastFrameStats.InstanceUploadBytes > 0);
         Assert.Equal(gpuSkinning, scene.LastFrameStats.SkinnedUploadBytes == 0);
         Assert.InRange(newBuffers, 0UL, (ulong)maxBuffers);

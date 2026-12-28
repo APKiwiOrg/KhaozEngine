@@ -144,9 +144,9 @@ frame skips the wait for the display, so `AppWindow` holds the loop to the refre
 own has to pace it.
 Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
-owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
-During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
-after definitive Cocoa close returns the lease and the window is destroyed.
+owner a retryable close outcome. A lost device fails neither the drain nor the close. The log and
+`Diagnostics.DeviceLossReason` name the loss. During window disposal, `AppWindow` saves any other failure of the drain
+ahead of managed cleanup and reports it once after definitive Cocoa close returns the lease and the window is destroyed.
 `IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. An
 `AppWindow` on the SDL host passes its platform window token, and the device leases that
 window with its content view. The borrowed Cocoa path instead acquires the content-view
@@ -167,9 +167,10 @@ window only when every submitted frame is done, because macOS does not give back
 finishes in a hidden window. The close of a lost device waits for no drawable, so that window is hidden at once. A
 foreign host cannot read from the failure whether a frame is still open
 ([#2402](https://github.com/APKiwiOrg/KhaozEngine/issues/2402)). It stops presenting on every thread and calls
-`WaitForIdle` while its window is on screen, so that the first attempt has only the last present to wait for. If that
-attempt is inconclusive, it orders the window out, keeps it alive, processes events and retries on the owner thread.
-A definitive close reports any device fault after releasing the lease.
+`WaitForIdle` while its window is on screen, so that the close has only the last present to wait for. While the close
+is inconclusive, it keeps the window alive, processes events and retries on the owner thread. It orders the window out
+only after the time that this present can still take. A present that finishes later keeps its drawable, and the window
+can then no longer be closed.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

@@ -116,6 +116,10 @@ std::optional<membership_prepare_failure> membership_preparation::preflight_geom
     return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
+bool membership_preparation::reserve_scene_lookup(std::size_t bytes) noexcept {
+    return bytes == 0 || reserve_membership_bytes(bytes, 1, limits_.bytes, limits_.byte_refusal);
+}
+
 void membership_preparation::admit_scene_bytes(std::size_t bytes, membership_byte_refusal& refusal) noexcept {
     limits_.bytes = bytes;
     limits_.byte_refusal = &refusal;

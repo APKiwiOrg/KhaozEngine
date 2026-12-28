@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -184,7 +185,10 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     const auto& descriptor = std::get<map::validated_ground>(validated);
     const auto compiled = map::compile_ground(descriptor, {patch->cells});
     const auto& shape = std::get<map::ground_shape>(compiled);
-    const auto used = counts.header.bytes + plan.patches.size() * sizeof(map::membership_patch_demand) +
+    const auto lookup = map::membership_record_index::measure(scene.view, std::numeric_limits<std::size_t>::max());
+    REQUIRE(lookup);
+    const auto used = counts.header.bytes + map::filled(lookup).lookup_bytes +
+                      plan.patches.size() * sizeof(map::membership_patch_demand) +
                       plan.bounds.size() * sizeof(map::membership_bound_demand) +
                       plan.associations * sizeof(map::membership_cell_demand) +
                       plan.cells * sizeof(map::membership_cell_product) +
@@ -364,6 +368,20 @@ TEST_SUITE("map_roofs") {
               fixture.intent().roofs.size());
     }
 
+    TEST_CASE("a roof scene with one declared floor and no reads prepares its header") {
+        const map_space_tests::prepared_fixture fixture(2);
+        auto view = fixture.view;
+        view.surfaces = view.surfaces.subspan(1, 1);
+        view.reads = {};
+        view.records = {};
+        const auto built = map::roof_evaluation_buffer::prepare({view, {}, {}, true, false});
+        CHECK(built.status == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(built.buffer);
+        REQUIRE(built.counts);
+        CHECK(map::filled(built.counts).header.records == 0);
+        CHECK(map::filled(built.counts).header.cells == 0);
+    }
+
     TEST_CASE("scene roof preparation spends the remaining native byte allowance") {
         const map_space_tests::prepared_roof_fixture fixture(6);
         const auto& view = fixture.spaces.view;
@@ -388,7 +406,9 @@ TEST_SUITE("map_roofs") {
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
         const auto& plan = baseline_counts.plan;
-        const auto plan_bytes = plan_patches +
+        const auto lookup = map::membership_record_index::measure(view, std::numeric_limits<std::size_t>::max());
+        REQUIRE(lookup);
+        const auto plan_bytes = plan_patches + map::filled(lookup).lookup_bytes +
                                 baseline_counts.header.footprints * sizeof(map::membership_bound_demand) +
                                 plan.bound_associations * sizeof(map::membership_cell_demand);
         const map::roof_scene limited_scene{view, scene.intent, {header + plan_bytes, faces}, true, false};

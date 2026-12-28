@@ -1,5 +1,7 @@
 #include "roof_evaluation.hpp"
+
 #include "common/fp_scope.hpp"
+#include <limits>
 
 #include "map_text.hpp"
 #include "membership_cold_query.hpp"
@@ -76,20 +78,6 @@ std::optional<roof_scene_header> scene_header(const roof_scene& scene, const mem
         inventory.parts};
 }
 
-std::optional<membership_prepare_limits> header_measurement_limits(const map_effective_view& view) noexcept {
-    header_charge storage;
-    if (!storage.add(view.records.size(), sizeof(const topology_record*)) ||
-        !storage.add(view.reads.size(), sizeof(std::optional<validated_ground>)))
-        return std::nullopt;
-    for (const auto& read : view.reads)
-        if (read.status == surface_patch_status::present && read.payload != nullptr &&
-            !storage.add(read.payload->data().records.size(), sizeof(space_indexed_record)))
-            return std::nullopt;
-    if (!std::in_range<std::size_t>(storage.bytes))
-        return std::nullopt;
-    return membership_prepare_limits{0, static_cast<std::size_t>(storage.bytes)};
-}
-
 roof_prepare_status project(membership_prepare_status status) noexcept {
     switch (status) {
     case membership_prepare_status::complete:
@@ -158,10 +146,15 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (!scene.complete_for_scope || !scene.view.witness.complete ||
         scene.view.status != space_acquire_status::complete)
         return refuse(invalid);
-    const auto measure_limits = header_measurement_limits(scene.view);
-    if (!measure_limits)
+    constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+    const auto index = membership_record_index::measure(scene.view, maximum);
+    if (!index)
         return refuse(capacity_exceeded);
-    auto measured = membership_preparation::measure(scene.view, *measure_limits, scene.complete_for_scope,
+    auto measurement_bytes = maximum - index->bytes;
+    if (!reserve_membership_bytes(scene.view.reads.size(), sizeof(std::optional<validated_ground>), measurement_bytes))
+        return refuse(capacity_exceeded);
+    const membership_prepare_limits measure_limits{0, maximum - measurement_bytes};
+    auto measured = membership_preparation::measure(scene.view, measure_limits, scene.complete_for_scope,
                                                     membership_preparation::measurement::scene_header);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
         return refuse(project(failure->status), {}, failure->reason);
@@ -190,6 +183,8 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     preparation.admit_scene_bytes(remaining, bytes);
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
+    if (!preparation.reserve_scene_lookup(index->lookup_bytes))
+        return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
     membership_face_allowance face_allowance(scene.limits.prepared_faces);
     if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
         return refuse_compilation(counts, *failure, bytes, byte_limit);

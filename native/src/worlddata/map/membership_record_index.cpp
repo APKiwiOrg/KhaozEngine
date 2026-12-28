@@ -5,28 +5,33 @@
 
 namespace khaoz::worlddata::map {
 
-std::variant<membership_record_index, membership_prepare_failure>
-membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
-    auto capacity = membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
+std::optional<membership_index_storage> membership_record_index::measure(const map_effective_view& view,
+                                                                         std::size_t bytes) noexcept {
+    auto remaining = bytes;
     constexpr auto witness_bytes = sizeof(const topology_record*) + sizeof(std::size_t);
-    if (view.records.size() > byte_limit / witness_bytes)
-        return capacity;
-    byte_limit -= view.records.size() * witness_bytes;
-    if (view.surfaces.size() > byte_limit / sizeof(std::size_t))
-        return capacity;
-    byte_limit -= view.surfaces.size() * sizeof(std::size_t);
-    const auto max_entries = byte_limit / sizeof(space_indexed_record);
+    if (!reserve_membership_bytes(view.records.size(), witness_bytes, remaining) ||
+        !reserve_membership_bytes(view.surfaces.size(), sizeof(std::size_t), remaining))
+        return std::nullopt;
     std::size_t count = 0;
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;
         const auto size = read.payload->data().records.size();
-        if (size > max_entries - count)
-            return capacity;
+        if (!reserve_membership_bytes(size, sizeof(space_indexed_record), remaining))
+            return std::nullopt;
         count += size;
     }
+    const auto lookup_bytes = (view.records.size() + view.surfaces.size()) * sizeof(std::size_t);
+    return membership_index_storage{bytes - remaining, count, lookup_bytes};
+}
+
+std::variant<membership_record_index, membership_prepare_failure>
+membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
+    const auto storage = measure(view, byte_limit);
+    if (!storage)
+        return membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
     membership_record_index index;
-    index.by_reference_.reserve(count);
+    index.by_reference_.reserve(storage->patch_records);
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;

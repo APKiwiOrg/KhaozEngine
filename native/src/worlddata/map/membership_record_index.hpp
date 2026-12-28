@@ -7,8 +7,17 @@
 
 namespace khaoz::worlddata::map {
 
+struct membership_index_storage {
+    std::size_t bytes;
+    std::size_t patch_records;
+    std::size_t lookup_bytes;
+};
+
 class membership_record_index {
   public:
+    [[nodiscard]] static std::optional<membership_index_storage> measure(const map_effective_view& view,
+                                                                         std::size_t bytes) noexcept;
+
     [[nodiscard]] static std::variant<membership_record_index, membership_prepare_failure>
     build(const map_effective_view& view, std::size_t byte_limit);
 

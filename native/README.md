@@ -3540,7 +3540,9 @@ planes, and classify lower cells before compilation. Preparation indexes anchore
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
 It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
 segments and room rings once. A ceiling with an opening reference discovers cells on the opening's surface,
-checks the authored ceiling at their centres, and keeps the discovered face sets. Failed bound associations retain
+then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
+uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
+Failed bound associations retain
 their point-time status. Footprint cells
 exclude the authored high column and row
 edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
@@ -3555,7 +3557,7 @@ refresh the files. Run `worlddata.MapSpaces` and the managed test without that s
 
 `space-prepared-groups.tsv` compares 2,510 preparation rows over 64 seeded scenes. It includes cell ranks,
 bound associations, height planes, portal junctions and prism containment. The first three scenes have
-113 readable rows. The 27 directed preparation rows cover acquisition completeness, anchored references,
+113 readable rows. The 28 directed preparation rows cover acquisition completeness, anchored references,
 opening presence, alternate ceiling surfaces, storey ownership, prism precision and the patch face limit.
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
 update setting.
@@ -3580,7 +3582,8 @@ reachable spaces through incident apertures, and applies the height, normal, sea
 managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
 height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupport`
 replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
-text, with their native reasons and identifiers. Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
+text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
 
 
 

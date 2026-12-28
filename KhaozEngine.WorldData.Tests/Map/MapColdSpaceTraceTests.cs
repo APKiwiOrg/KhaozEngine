@@ -34,7 +34,7 @@ public sealed class MapColdSpaceTraceTests
             (2, "tight-2"), (2, "tight-4"), (2, "tight-6"), (2, "borders"),
             (2, "slope"), (2, "extra-demands"), (2, "scope-heights"), (1, "indoor-inside"),
             (1, "vertical-portal"), (1, "vertical-opening"),
-            (6, "tight-reads"),
+            (6, "tight-reads"), (2, "known-empty-lower"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };
@@ -87,6 +87,8 @@ public sealed class MapColdSpaceTraceTests
                 MapPatchStatus[] states = [MapPatchStatus.KnownEmpty, MapPatchStatus.Unloaded, MapPatchStatus.Missing];
                 view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, states[(scenario - 40) % 3]), view.Scope, []);
             }
+            if (fault == "known-empty-lower")
+                view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.KnownEmpty, surface: "other-floor"), view.Scope, []);
             if (fault == "outside-scope")
             {
                 var moved = view.Scope with

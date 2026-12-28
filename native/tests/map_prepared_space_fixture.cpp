@@ -119,7 +119,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const bool face_miss = fault == "portal-over-face-miss";
     const bool opening = !legacy && index % 2 == 1 && !face_miss;
     const bool second_floor = fault == "seam-tie" || fault == "independent-tie";
-    const bool other_ceiling = fault == "ceiling-other-surface" || fault == "ceiling-other-empty";
+    const bool other_ceiling = fault.starts_with("ceiling-other-");
+    const bool ceiling_context_limit = fault == "ceiling-other-context-limit";
+    const bool empty_lower = fault == "known-empty-lower";
     const auto frame =
         legacy ? map::imported_metre_centimetre
                : map::ground_frame{{index % 5 == 0 ? map::lattice_unit{3, 2} : map::lattice_unit{1, 1},
@@ -184,7 +186,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                       : alias,
              floor_key,
              footprint_slots_,
-             {legacy ? map::bound_kind::legacy_exterior_v1 : map::bound_kind::support_floor, "floor", {}},
+             {legacy ? map::bound_kind::legacy_exterior_v1 : map::bound_kind::support_floor,
+              empty_lower ? "other-floor" : "floor",
+              {}},
              legacy                          ? map::bound_ref{map::bound_kind::open_top, {}, {}}
              : fault == "opening-wrong-kind" ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", cave}
              : fault == "opening-missing"
@@ -200,12 +204,28 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                        : map::bound_ref{map::bound_kind::ceiling, "ceiling", {}}}},
     };
     const map::patch_key_view other_ceiling_key{"other-ceiling", x, z};
-    if (other_ceiling) {
-        surfaces_[2] = {{other_ceiling_key.surface_id, frame, 1, 0}, {}, {}};
+    const std::array ceiling_offsets{map::lattice_cell{0, 0}, map::lattice_cell{1, 0}, map::lattice_cell{2, 0},
+                                     map::lattice_cell{0, 1}};
+    if (ceiling_context_limit) {
+        auto narrow_frame = frame;
+        narrow_frame.lattice.cell_unit_metres = {1, 64};
+        surfaces_[2] = {{other_ceiling_key.surface_id, narrow_frame, 1, 0}, {}, {}};
+        for (std::size_t i = 0; i < ceiling_offsets.size(); ++i) {
+            const auto at = ceiling_offsets[i];
+            const map::patch_key_view key{other_ceiling_key.surface_id, lx + at.x, lz + at.z};
+            patches_[i + 2] = map::patch_storage::finish(patch_of(key, 32, 32, 110 + drift, false, false));
+        }
+    } else if (other_ceiling) {
+        const bool paint = fault == "ceiling-other-paint";
+        surfaces_[2] = {{other_ceiling_key.surface_id, frame, static_cast<std::uint8_t>(paint ? 2 : 1), 0}, {}, {}};
         const auto other_row = fault == "ceiling-other-empty" ? row + 2 : row;
-        patches_[2] =
-            map::patch_storage::finish(patch_of(other_ceiling_key, column, other_row, 110 + drift, false, false));
+        auto patch = patch_of(other_ceiling_key, column, other_row, 110 + drift, false, false);
+        if (paint)
+            writable(patch->view.cells.data())[5].flags = map::cell_no_draw;
+        patches_[2] = map::patch_storage::finish(std::move(patch));
     }
+    if (empty_lower)
+        surfaces_[2] = {{"other-floor", frame, 0, 0}, {}, {}};
     const map::patch_key_view peer_key{"peer-floor", x, z};
     if (second_floor) {
         auto peer = patch_of(peer_key, column, row, 30 + drift, false, false);
@@ -458,8 +478,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         present(far ? far_floor : next_floor, 2);
     if (second_floor || crowded_cells)
         present(second_floor ? peer_key : crowd_key, 2);
-    if (other_ceiling)
+    if (ceiling_context_limit) {
+        for (std::size_t i = 0; i < ceiling_offsets.size(); ++i)
+            present(patches_[i + 2]->data().key, i + 2);
+    } else if (other_ceiling) {
         present(other_ceiling_key, 2);
+    }
     for (std::size_t i = 0; i < read_count; ++i) {
         const auto digest = map::surface_patch_digest(*reads_[i].payload);
         REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(digest));
@@ -471,7 +495,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             records_.push_back({{record.id, reads_[i].payload->data().key}, {}});
     std::ranges::sort(
         records_, [](const auto& a, const auto& b) { return map::compare_record_ref(a.reference, b.reference) < 0; });
-    view.surfaces = std::span{surfaces_}.first(second_floor || wide || other_ceiling ? 3 : 2);
+    if (empty_lower)
+        reads_[read_count++] = {{"other-floor", x, z}, map::surface_patch_status::known_empty, nullptr, {}};
+    view.surfaces = std::span{surfaces_}.first(second_floor || wide || other_ceiling || empty_lower ? 3 : 2);
     view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;

@@ -11,6 +11,7 @@ internal static class MapColdSpaceRefusalTrace
 {
     private const string Patch = @"MapPatchKey \{ SurfaceId = (?<surface>[^,]+), SlotX = (?<x>-?[0-9]+), SlotZ = (?<z>-?[0-9]+) \}";
     private const string Slot = @" cell (?<slot>[0-9]+)";
+    private const string Overlap = "ambiguous occupied spaces: ";
     private static readonly Regex OpeningCell = new(@"^footprint '(?<id>[^']+)': missing bound: opening '(?<opening>[^']+)'" + Slot + "$");
     private static readonly Regex BoundCell = new(@"^footprint '(?<id>[^']+)': missing bound: patch " + Patch + Slot + "$");
     private static readonly Regex BoundHole = new(@"^footprint '(?<id>[^']+)': missing bound: patch " + Patch + @": presence 0$");
@@ -52,7 +53,8 @@ internal static class MapColdSpaceRefusalTrace
             "no eligible support in the selected space" => Text("no-eligible-support", null),
             "equal-height independent support owners" => Text("support-tie", MapDocumentRefusal.SpaceSupportCoincident),
             "overflow" => Text("overflow", null),
-            _ when detail.StartsWith("ambiguous occupied spaces: ", StringComparison.Ordinal) => Text("occupied-overlap", MapDocumentRefusal.SpaceOccupiedOverlap),
+            _ when detail.StartsWith(Overlap, StringComparison.Ordinal) => Text("occupied-overlap", MapDocumentRefusal.SpaceOccupiedOverlap,
+                "owners=" + Hex(detail[Overlap.Length..])),
             _ => throw new InvalidOperationException($"Unclassified membership detail: {detail}"),
         };
     }

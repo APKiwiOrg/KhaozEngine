@@ -67,22 +67,41 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                  new(Vertex(2), index % 2 == 0 ? null : 25)]),
             new MapBoundaryChain("top", MapChainKind.Authored, null, [new(Vertex(0), 210), new(Vertex(2), 220)]),
             new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : fault == "alias-chain" ? fartherAlias : legacy ? cave : alias, floorKey, [slot, slot + 1],
-                new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor, "floor", null),
+                new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor,
+                    fault == "known-empty-lower" ? "other-floor" : "floor", null),
                 legacy ? new(MapBoundKind.OpenTop, null, null) :
                 fault == "opening-wrong-kind" ? new(MapBoundKind.HorizontalOpening, "ceiling", cave) :
                 fault == "opening-missing" ? new(MapBoundKind.HorizontalOpening, "ceiling", CeilingRef("missing")) :
                 fault == "opening-unreferenced" ? new(MapBoundKind.HorizontalOpening, "ceiling", null) :
                 fault == "ceiling-named-opening" ? new(MapBoundKind.Ceiling, "ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unknown-surface" ? new(MapBoundKind.Ceiling, "unknown", CeilingRef("opening")) :
-                fault is "ceiling-other-surface" or "ceiling-other-empty" ? new(MapBoundKind.Ceiling, "other-ceiling", CeilingRef("opening")) :
+                fault.StartsWith("ceiling-other-", StringComparison.Ordinal) ? new(MapBoundKind.Ceiling, "other-ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
-        if (fault is "ceiling-other-surface" or "ceiling-other-empty")
+        if (fault == "ceiling-other-context-limit")
+        {
+            surfaces.Refs.Add(new("other-ceiling", frame with { CellUnitMetres = new(1, 64) }, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
+            foreach (var (dx, dz) in new[] { (0, 0), (1, 0), (2, 0), (0, 1) })
+            {
+                var key = new MapPatchKey("other-ceiling", lx + dx, lz + dz);
+                surfaces.Patches.Add(key, Patch(key, 32, 32, 110 + drift, false, false));
+            }
+        }
+        else if (fault.StartsWith("ceiling-other-", StringComparison.Ordinal))
         {
             var otherKey = new MapPatchKey("other-ceiling", x, z);
-            surfaces.Refs.Add(new(otherKey.SurfaceId, frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
-            surfaces.Patches.Add(otherKey, Patch(otherKey, column, row + (fault == "ceiling-other-empty" ? 2 : 0), 110 + drift, false, false));
+            bool paint = fault == "ceiling-other-paint";
+            surfaces.Refs.Add(new(otherKey.SurfaceId, frame, paint ? MapSurfaceRole.PaintOverride : MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
+            var other = Patch(otherKey, column, row + (fault == "ceiling-other-empty" ? 2 : 0), 110 + drift, false, false);
+            if (paint) other.Cells[5] = other.Cells[5] with { Flags = MapCellFlags.NoDraw };
+            surfaces.Patches.Add(otherKey, other);
+        }
+        if (fault == "known-empty-lower")
+        {
+            surfaces.Refs.Add(new("other-floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
+            var key = new MapPatchKey("other-floor", x, z);
+            surfaces.Patches.Add(key, Patch(key, column, row, 30 + drift, false, false));
         }
         if (fault is "crowded-then-bad" or "bad-then-crowded")
         {

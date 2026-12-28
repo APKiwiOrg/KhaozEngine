@@ -6,12 +6,12 @@ using KhaozEngine.MapDoc.Surfaces;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
-internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPatchStatus state, bool far = false)
+internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPatchStatus state, bool far = false, string surface = "ceiling")
     : IMapSurfaceAcquisitionSource
 {
     private readonly MapPatchRead[] _reads = original.FactsForTests.Reads.ToArray();
 
-    public string SnapshotId => (far ? "fixture-far-" : "fixture-ceiling-") + state;
+    public string SnapshotId => (far ? "fixture-far-" : $"fixture-{surface}-") + state;
     public string RootSha256 { get; } = new('a', 64);
     public IReadOnlyList<MapSurfaceRef> Surfaces => original.Surfaces;
 
@@ -22,7 +22,7 @@ internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPa
         // The far patch is the floor patch furthest along X, the ceiling is the one the footprint needs.
         bool changed = far
             ? key.SurfaceId == "floor" && key.SlotX == _reads.Where(p => p.Key.SurfaceId == "floor").Max(p => p.Key.SlotX)
-            : key.SurfaceId == "ceiling";
+            : key.SurfaceId == surface;
         return changed && state != MapPatchStatus.Present ? new(key, state, null, null, null, 0) : read;
     }
 

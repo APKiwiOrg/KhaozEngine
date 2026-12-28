@@ -1,13 +1,10 @@
 using System;
-using System.Buffers.Binary;
-using System.Text;
+using System.IO;
 using KhaozEngine.Native.Interop;
-using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_family;
-using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
 using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_field;
-using static KhaozEngine.Native.Interop.khaoz_tiles_wire_type;
+using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
 
 namespace KhaozEngine.TileWorld;
 
@@ -20,18 +17,37 @@ internal sealed class TileAdmissionException(khaoz_tiles_admission_reason reason
     public string? Field { get; init; }
 }
 
+internal sealed class TileNativeOperationException(int status, khaoz_tiles_refusal refusal) :
+    InvalidOperationException($"Native tile file operation failed ({(khaoz_status_code)status}).")
+{
+    internal khaoz_status_code Status { get; } = (khaoz_status_code)status;
+    internal khaoz_tiles_refusal_family? Family { get; } = refusal.present == 1 ? (khaoz_tiles_refusal_family)refusal.family : null;
+    internal khaoz_tiles_input_failure? Reason { get; } =
+        refusal.family == (byte)KHAOZ_TILES_FAMILY_INPUT_CONTRACT && refusal.has_reason == 1
+            ? (khaoz_tiles_input_failure)refusal.reason : null;
+}
+
 internal static class TileNativeRefusal
 {
-    internal static void ThrowIfFailed(int status, in khaoz_tiles_refusal value)
+    internal static void ThrowIfFailed(int status, in khaoz_tiles_refusal value) => Check(status, value, fileOperation: false);
+
+    internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value) => Check(status, value, fileOperation: true);
+
+    private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
             : TileStoreHandle.AdoptRefusalDetail(value.detail);
-        if (status != 0)
+        if (status != (int)KHAOZ_OK)
+        {
+            if (fileOperation) throw new TileNativeOperationException(status, value);
             throw new InvalidOperationException($"Native tiles operation returned {(khaoz_status_code)status}.");
-        if (value.present == 0)
-            return;
-        if (value.present == 1 && value.family == (byte)KHAOZ_TILES_FAMILY_ADMISSION && value.has_reason == 1)
+        }
+        if (value.present == 0) return;
+        if (value.present != 1 || value.has_reason != 1)
+            throw new InvalidOperationException("Native tiles returned an unsupported refusal record.");
+
+        if (value.family == (byte)KHAOZ_TILES_FAMILY_ADMISSION)
         {
             var code = (khaoz_tiles_admission_reason)value.reason;
             if (!Enum.IsDefined(code) || (code == khaoz_tiles_admission_reason.KHAOZ_TILES_UNCOVERED_FIELD) != (detail is not null))
@@ -43,62 +59,28 @@ internal static class TileNativeRefusal
                 Field = detail?.Borrow(ReadField),
             };
         }
-        if (value.present != 1 || value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || value.has_reason != 1)
-            throw new InvalidOperationException("Native tiles returned an unsupported refusal record.");
-
-        var reason = (TileWorldRefusal)value.reason;
-        if (!Enum.IsDefined(reason))
-            throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");
-        if ((reason == TileWorldRefusal.RegionPlaneCountMismatch) != (detail is not null))
-            throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
-        var planeCounts = detail?.Borrow(ReadPlaneCounts);
-        throw new TileWorldException(reason, $"Native tiles refused the world operation ({reason}).")
+        if (value.family == (byte)KHAOZ_TILES_FAMILY_INPUT_CONTRACT)
         {
-            Region = Has(value, KHAOZ_TILES_HAS_REGION) ? new RegionCoord(value.rx, value.rz) : null,
-            Plane = Has(value, KHAOZ_TILES_HAS_PLANE) ? value.plane : null,
-            ObjectId = Has(value, KHAOZ_TILES_HAS_OBJECT_ID) ? value.object_id : null,
-            ActualPlaneCount = planeCounts?.Actual,
-            ExpectedPlaneCount = planeCounts?.Expected,
-        };
+            var fields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
+            throw (khaoz_tiles_input_failure)value.reason switch
+            {
+                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL => new ArgumentNullException(fields.Text(KHAOZ_TILES_FIELD_FIELD)),
+                khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE or
+                khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
+                khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION => new TileNativeOperationException(status, value),
+                _ => throw new InvalidDataException("Unknown tile input refusal reason."),
+            };
+        }
+        if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))
+            throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");
+        throw (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value);
     }
 
-    private static unsafe (int Actual, int Expected) ReadPlaneCounts(ulong token)
+    internal static string ReadField(ulong token)
     {
-        Span<byte> data = stackalloc byte[28];
-        uint actual;
-        fixed (byte* dst = data)
-            if (khaoz_tiles_read_refusal(token, dst, (uint)data.Length, &actual) != (int)KHAOZ_OK || actual != data.Length)
-                throw new InvalidOperationException("Unreadable tiles plane-count refusal detail.");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(data) != 2)
-            throw new InvalidOperationException("Invalid tiles plane-count refusal detail.");
-        return (ReadPlaneCount(data[4..16], KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT),
-            ReadPlaneCount(data[16..], KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT));
-    }
-
-    private static int ReadPlaneCount(ReadOnlySpan<byte> field, khaoz_tiles_refusal_field id)
-    {
-        if (BinaryPrimitives.ReadUInt16LittleEndian(field) != (ushort)id || field[2] != (byte)KHAOZ_TILES_WIRE_I32 ||
-            field[3] != 1 || BinaryPrimitives.ReadUInt32LittleEndian(field[4..]) != 4)
-            throw new InvalidOperationException("Invalid tiles plane-count refusal field.");
-        return BinaryPrimitives.ReadInt32LittleEndian(field[8..]);
-    }
-
-    internal static unsafe string ReadField(ulong token)
-    {
-        uint count;
-        if (khaoz_tiles_read_refusal(token, null, 0, &count) != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY || count <= 12)
-            throw new InvalidOperationException("Missing tiles admission detail.");
-        var data = new byte[count];
-        uint actual;
-        fixed (byte* dst = data)
-            if (khaoz_tiles_read_refusal(token, dst, count, &actual) != (int)KHAOZ_OK || actual != count)
-                throw new InvalidOperationException("Unreadable tiles admission detail.");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(data) != 1 ||
-            BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4)) != (ushort)khaoz_tiles_refusal_field.KHAOZ_TILES_FIELD_FIELD ||
-            data[6] != (byte)khaoz_tiles_wire_type.KHAOZ_TILES_WIRE_UTF8 || data[7] != 1 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8)) != count - 12)
-            throw new InvalidOperationException("Invalid tiles admission detail.");
-        return new UTF8Encoding(false, true).GetString(data.AsSpan(12));
+        try { return TileRefusalDetails.ReadAdmissionField(token); }
+        catch (InvalidDataException error) { throw new InvalidOperationException("Invalid tile admission refusal detail.", error); }
     }
 
     internal static bool Has(in khaoz_tiles_refusal value, khaoz_tiles_scalar_presence flag) =>

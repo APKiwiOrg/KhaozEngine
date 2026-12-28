@@ -77,7 +77,7 @@ internal sealed class TileManifestCapture : IDisposable
             khaoz_tiles_refusal refusal;
             int status = khaoz_tiles_open_world(capture, migrated is null ? null : &input, &token, &info, &refusal);
             world.Own(token);
-            TileNativeRefusal.ThrowIfFileFailed(status, refusal, _sourceName);
+            TileNativeRefusal.ThrowIfManifestOpenFailed(status, refusal, _sourceName, migrated is null ? _capture : null);
         }
 
         var rows = TileManifestRows.Decode(world.Read(KHAOZ_TILES_FILE_MANIFEST_ROWS));

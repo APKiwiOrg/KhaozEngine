@@ -566,7 +566,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
-| `WorldFilePathUnsafe` | A tile file path cannot be traversed safely under the world directory | `SourceName`, plus `Region` for a region file |
+| `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, original `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |
@@ -623,7 +623,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabEmpty` | A prefab file that deserializes to no value | `SourceName` |
-| `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized | `SourceName`, nullable parser path in `Field`, original `JsonException` in `InnerException` |
+| `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized, including null objects or markers | `SourceName`, nullable parser path in `Field`, parser or placement cause in `InnerException` |
 | `PrefabReadFailed` | A prefab file that cannot be read | `SourceName`, original `InnerException` |
 | `ClearanceMeshRootRooted` | A rooted clearance mesh root | `MeshRoot` |
 | `ClearanceMeshRootBackslash` | A clearance mesh root containing a backslash | `MeshRoot` |
@@ -685,9 +685,11 @@ index. Neither identifier is reconstructed from message text.
 
 ## Catalogs and validation
 
-Catalogs are game content, referenced by id and never stored in the world. `TileWorldCatalogs.Load(paths)` reads
-catalog JSON files (schema-checked, JSONC tolerated), `LoadJson` parses one in memory, `Merge` combines already
-loaded ones, and `Greybox()` is the engine's six-material, twelve-archetype test catalog covering every
+Catalogs are game content, referenced by id and never stored in the world. `TileWorldCatalogs.Load(paths)` uses
+native worlddata to read files of up to 64 MiB and merges each editable catalog before opening the next file.
+`LoadJson` parses catalog JSON in memory without the native file reader. Its steep companion check uses
+native `PortableMath`. `Merge` combines already loaded catalogs and revalidates edited entries.
+`Greybox()` is the engine's six-material, twelve-archetype test catalog covering every
 collision kind with square and non-square footprints. `Material(id)` and `Archetype(id)` are the lookups, and
 `Archetype` is null-tolerant, so a null archetype id in content is a validator finding rather than a throw.
 Required-archetype adapters in placement commands and scatter use `CatalogArchetypeMissing` and `ArchetypeId`.
@@ -708,6 +710,11 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 
 `Materials` and `Archetypes` are read-only views of catalog membership. Use catalog loaders or `Merge` to
 populate membership, and edit an entry through its properties.
+
+For catalog paths from a saved world, call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`.
+It returns up to 4,096 absolute paths in manifest order. Relative paths can use `..` and links that resolve
+within `contentRoot`. Rooted references, devices and paths that escape the root are refused.
+`Load(paths)` continues to take paths chosen directly by the caller.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.
 `Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array

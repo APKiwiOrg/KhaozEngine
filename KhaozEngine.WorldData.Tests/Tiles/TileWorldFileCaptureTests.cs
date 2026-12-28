@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -9,6 +10,19 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileWorldFileCaptureTests
 {
+    [NativeFact]
+    public void CapturedManifestSyntaxFailureKeepsTheOriginalLineAndBytePosition()
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile(
+            "{\n  \"formatVersion\":1,\n  \"id\":@\n}"u8.ToArray());
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldFiles.Open(fixture.Directory));
+
+        Assert.Equal(TileWorldRefusal.ManifestJsonMalformed, error.Reason);
+        var json = Assert.IsType<JsonException>(error.InnerException);
+        Assert.Equal((2L, 7L), (json.LineNumber, json.BytePositionInLine));
+    }
+
     [NativeFact]
     public void RawViewRetainsOriginalTextAndManifestOrderAcrossMigration()
     {

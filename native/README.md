@@ -2760,6 +2760,15 @@ The shares stay valid after the region token is released.
 until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
 placements and dense-layer lengths before handing over any rows.
 
+`khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
+UTF replacement fallback. It validates the schema before binding catalog entries and returns
+`KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
+the caller already owns the source name for the file.
+
+`khaoz_tiles_resolve_content_path` resolves a relative reference against a base directory inside
+a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
+code units without a terminator. A short buffer gets the required count and no path prefix.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

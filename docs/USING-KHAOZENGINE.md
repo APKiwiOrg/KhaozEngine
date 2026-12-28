@@ -15992,6 +15992,10 @@ var options = new TileWorldViewOptions { GroundMaterials = TileGroundMaterials.B
 using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 ```
 
+Catalog file loading requires native worlddata. Use `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`
+to resolve manifest references before loading them, including sibling catalogs that are inside the chosen root.
+The resolved paths follow links within the root and preserve manifest order.
+
 Three rules the loader enforces. A RELATIVE `texture` resolves against the directory of the catalog FILE that
 declared it, through `TileWorldCatalogs.MaterialSource(id)`, so the catalogs have to have come from
 `TileWorldCatalogs.Load(paths)`: one built by `LoadJson`, `Merge` or `Greybox` has no directory and a relative

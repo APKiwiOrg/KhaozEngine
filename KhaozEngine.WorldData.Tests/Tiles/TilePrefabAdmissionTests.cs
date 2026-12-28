@@ -94,6 +94,20 @@ public sealed class TilePrefabAdmissionTests
     }
 
     [NativeTheory]
+    [InlineData("objects")]
+    [InlineData("markers")]
+    public void NullPrefabPlacementKeepsTheLegacyCauseInsideTheFileRefusal(string member)
+    {
+        using var fixture = Prefab($$"""{"width":1,"height":1,"planeCount":1,"planes":[null],"{{member}}":[null]}""");
+
+        var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(fixture.Path));
+
+        Assert.Equal(TileWorldRefusal.PrefabJsonMalformed, error.Reason);
+        Assert.Equal((fixture.Path, $"$.{member}[0]"), (error.SourceName, error.Field));
+        Assert.IsType<System.NullReferenceException>(error.InnerException);
+    }
+
+    [NativeTheory]
     [InlineData(false, typeof(FileNotFoundException))]
     [InlineData(true, typeof(DirectoryNotFoundException))]
     public void PrefabReadFailureKeepsItsLogicalSourceAndIoCause(bool missingParent, System.Type cause)

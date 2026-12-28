@@ -219,6 +219,8 @@ internal sealed class TileRefusalDetails
         if (diagnostic is not null)
             cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
         string message = Describe(reason, source, region, cause);
+        string? firstSource = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE);
+        if (logicalSource is not null && firstSource == string.Empty) firstSource = logicalSource;
         return new TileWorldException(reason, message, cause!)
         {
             Region = region,
@@ -229,7 +231,7 @@ internal sealed class TileRefusalDetails
             Tile = TryField(KHAOZ_TILES_FIELD_TILE, KHAOZ_TILES_WIRE_TILE_COORD, out var tile)
                 ? new(Word(tile, 0), Word(tile, 4), Word(tile, 8)) : null,
             SourceName = source,
-            FirstSourceName = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE),
+            FirstSourceName = firstSource,
             MaterialName = Text(KHAOZ_TILES_FIELD_MATERIAL_NAME),
             CollisionKind = (TileCollisionKind?)Int(KHAOZ_TILES_FIELD_COLLISION_KIND),
             SurfaceIndex = Int(KHAOZ_TILES_FIELD_SURFACE_INDEX),
@@ -322,6 +324,8 @@ internal sealed class TileRefusalDetails
                 $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
             TileWorldRefusal.WorldFileLimitExceeded =>
                 $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
+            TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>
+                "the path cannot be resolved safely within the contentRoot argument.",
             TileWorldRefusal.WorldFilePathUnsafe => "the file path cannot be traversed safely within the world directory.",
             TileWorldRefusal.ManifestReadFailed => "cannot read world manifest.",
             TileWorldRefusal.RegionReadFailed => "cannot read region file.",

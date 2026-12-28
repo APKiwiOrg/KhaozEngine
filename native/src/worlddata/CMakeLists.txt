@@ -24,6 +24,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_region_shares.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_clearance_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_content_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_mask_abi.cpp"
@@ -487,7 +488,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesWorldFile 5 --test-suite=tiles_world_file)
     khaoz_add_doctest(worlddata.TilesRegionFile 7 --test-suite=tiles_region_file)
-    khaoz_add_doctest(worlddata.TilesDetachedFile 1 --test-suite=tiles_detached_file)
+    khaoz_add_doctest(worlddata.TilesDetachedFile 3 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

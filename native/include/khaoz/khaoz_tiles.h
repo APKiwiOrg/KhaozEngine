@@ -1949,6 +1949,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_toke
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_open_prefab(const khaoz_tiles_file_path* path,
                                                           khaoz_worldstore_token* prefab, khaoz_tiles_refusal* refusal);
 
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_open_catalog(const khaoz_tiles_file_path* path,
+                                                           khaoz_worldstore_token* catalog,
+                                                           khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_resolve_content_path(const khaoz_tiles_file_path* root,
+                                                                   const khaoz_tiles_file_path* directory,
+                                                                   const khaoz_tiles_text_view* reference,
+                                                                   uint16_t* path, uint32_t capacity,
+                                                                   uint32_t* required, khaoz_tiles_refusal* refusal);
+
 #ifdef __cplusplus
 }
 #endif

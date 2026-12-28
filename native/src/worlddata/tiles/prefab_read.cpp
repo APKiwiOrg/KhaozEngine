@@ -176,15 +176,17 @@ bool dimensions(const prefab_dto& dto, refusal_detail& error) {
 }
 
 template <class T> bool placements(const slots<T>& items, const prefab_dto& dto, refusal_detail& error) {
-    for (const auto& item : items) {
+    constexpr bool object = std::is_same_v<T, prefab_object>;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
         if (!item) {
             error.untyped = refusal_detail::untyped_failure::null_reference;
+            error.field = std::string(object ? "$.objects[" : "$.markers[") + std::to_string(i) + "]";
             return false;
         }
         const bool outside = item->x < 0 || item->x >= dto.width || item->z < 0 || item->z >= dto.height;
         if (!outside && item->plane >= 0 && item->plane < dto.plane_count)
             continue;
-        constexpr bool object = std::is_same_v<T, prefab_object>;
         if constexpr (object)
             error.archetype_id = file_text(item->archetype_id);
         else

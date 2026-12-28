@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Text.Json;
 using KhaozEngine.Native.Interop;
-using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_tiles_file_data_kind;
 
 namespace KhaozEngine.TileWorld;

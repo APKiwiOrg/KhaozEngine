@@ -32,12 +32,13 @@ public class TileWorldCatalogsTests
     }
 
     [Fact]
-    public void Load_reads_files_and_names_duplicates()
+    public void Load_merges_each_file_before_opening_the_next()
     {
         using var tmp = new TempDir();
         File.WriteAllText(tmp.Sub("g.json"), Ground);
         File.WriteAllText(tmp.Sub("g2.json"), Ground);
-        var ex = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(new[] { tmp.Sub("g.json"), tmp.Sub("g2.json") }));
+        var ex = Assert.Throws<TileWorldException>(
+            () => TileWorldCatalogs.Load([tmp.Sub("g.json"), tmp.Sub("g2.json"), tmp.Sub("missing.json")]));
         Assert.Equal(TileWorldRefusal.CatalogMaterialDuplicate, ex.Reason);
         Assert.Equal((ushort)1, ex.MaterialId);
         Assert.Equal("grass", ex.MaterialName);

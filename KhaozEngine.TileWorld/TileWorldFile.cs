@@ -187,7 +187,7 @@ public static partial class TileWorldFile
             }
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                 throw new TileWorldException(TileWorldRefusal.RegionHashMismatch,
-                    $"{source}: the region changed since this world was opened. Reopen the world or save a fully loaded world elsewhere.")
+                    $"{source}: the region bytes differ from the carried hash. This can happen after another writer saves or after unloading a hand-formatted region. Reopen the world or save a fully loaded world elsewhere.")
                 { SourceName = source, Region = coord, ExpectedHash = expected, ActualHash = actual };
         }
     }

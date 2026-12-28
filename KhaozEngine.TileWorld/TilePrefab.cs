@@ -349,12 +349,17 @@ public static class TilePrefabs
             // Only the width is needed: the turn sends the occupied columns [px, px + sx) to the rows
             // [w - px - sx, w - px), so the new anchor row is w - px - sx, while the new anchor column is just
             // pz whatever the depth.
-            int sx = (o.Rotation & 1) == 0 ? o.SizeX : o.SizeZ;
+            long sx = (o.Rotation & 1) == 0 ? o.SizeX : o.SizeZ;
+            long rotatedZ = w - (long)o.X - sx;
+            if (rotatedZ is < int.MinValue or > int.MaxValue)
+                throw new TileWorldException(TileWorldRefusal.PrefabObjectOutsideBounds,
+                    $"prefab '{p.Name}': turning '{o.ArchetypeId}' at ({o.X}, {o.Z}) would put its anchor outside the coordinate range.")
+                { PrefabName = p.Name, ArchetypeId = o.ArchetypeId, Tile = new(o.X, o.Z, o.Plane), Width = w, Height = h };
             r.Objects.Add(new TilePrefabObject
             {
                 ArchetypeId = o.ArchetypeId,
                 X = o.Z,
-                Z = w - o.X - sx,
+                Z = (int)rotatedZ,
                 Plane = o.Plane,
                 Rotation = (o.Rotation + 1) & 3,
                 SizeX = o.SizeX,

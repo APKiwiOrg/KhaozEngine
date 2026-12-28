@@ -18,5 +18,6 @@ struct region_input {
                                         refusal_detail& refusal);
 [[nodiscard]] khaoz_status decode_region_body(const fp::FpScope& scope, const region_input& input, std::int32_t planes,
                                               region_block& result, refusal_detail& refusal);
+[[nodiscard]] khaoz_status check_region_file_placement_edge(const region_input& input, refusal_detail& refusal);
 
 } // namespace khaoz::worlddata::tiles

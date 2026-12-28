@@ -6,6 +6,8 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -14,6 +16,69 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileWorldReadOnlyTests
 {
+    [NativeTheory]
+    [InlineData("load")]
+    [InlineData("stream")]
+    [InlineData("files")]
+    public void A_placement_at_an_unrepresentable_region_edge_keeps_the_decoding_cause(string entryPoint)
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile([]);
+        var edge = new RegionCoord(int.MaxValue / TileRegion.Size, 0);
+        byte[] region = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            edge.Rx,
+            edge.Rz,
+            planes = new object?[] { null },
+            objects = new[] { new { id = 1, x = edge.OriginX, z = 0, plane = 0 } },
+        }, TileWorldJson.Region));
+        string path = WriteRegion(fixture, edge, region, TileWorldHash.OfRegionBytes(region));
+
+        var error = Assert.Throws<TileWorldException>(() =>
+        {
+            _ = entryPoint switch
+            {
+                "load" => (object?)TileWorldFile.Load(fixture.Directory),
+                "stream" => TileWorldSource.Open(fixture.Directory).EnsureLoaded(edge),
+                _ => TileWorldFiles.Open(fixture.Directory).ReadRegionFile(edge),
+            };
+        });
+
+        Assert.Equal((TileWorldRefusal.RegionJsonMalformed, path, edge), (error.Reason, error.SourceName, error.Region));
+        Assert.IsType<InvalidOperationException>(error.InnerException);
+    }
+
+    [NativeFact]
+    public void A_region_hash_refusal_bounds_and_escapes_the_message_while_keeping_the_hash()
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile([]);
+        string expected = "\u001b\n" + new string('x', 1_000);
+        string path = WriteRegion(fixture, default, """{"rx":0,"rz":0,"planes":[null]}"""u8.ToArray(), expected);
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldFile.Load(fixture.Directory));
+
+        Assert.Equal(TileWorldRefusal.RegionHashMismatch, error.Reason);
+        Assert.Equal(path, error.SourceName);
+        Assert.Equal(expected, error.ExpectedHash);
+        Assert.DoesNotContain("\u001b", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('x', 201), error.Message, StringComparison.Ordinal);
+    }
+
+    private static string WriteRegion(TileFormatParityTests.ManifestFile fixture, RegionCoord coord, byte[] bytes, string hash)
+    {
+        string path = TileWorldFile.RegionPath(fixture.Directory, coord);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+        File.WriteAllText(fixture.Path, JsonSerializer.Serialize(new TileWorldManifest
+        {
+            Id = "region",
+            FormatVersion = 1,
+            PlaneCount = 1,
+            Regions = [new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash }],
+        }, TileWorldJson.Manifest));
+        return path;
+    }
+
     [NativeFact]
     public void AllReadPathsUseStagedBytesWithoutWritingToTheWorld()
     {

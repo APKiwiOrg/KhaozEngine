@@ -445,9 +445,13 @@ captures and admits the manifest once. Registered migrations run on that capture
 exception thrown by a callback reaches the caller. A full load retries once after a region read or hash refusal
 when a new capture proves the manifest changed. The retry can run migration callbacks again. Streaming keeps
 the original manifest and resolves its directory at open, so a later change to the working directory has no effect.
+When opening a world from someone else, use a copy with no concurrent writers. The engine confines reads to
+the world directory and the content root you name. A hostile world can still consume substantial memory and
+time, so open it in a process that can fail and handle any exception at that boundary.
 `TileWorldFiles.Open` exposes the original decoded `ManifestText` and an immutable snapshot of its ordered
 `Regions` after admission. `ReadRegionFile` returns owned bytes matching the captured hash, or null for an
-unlisted coordinate. A hash written as null in the manifest stays null in `Regions`, and reading a file with
+unlisted coordinate. It refuses a placement whose region edge exceeds the coordinate range, as full and streaming
+loads do. A hash written as null in the manifest stays null in `Regions`, and reading a file with
 that hash refuses with `RegionHashMismatch`. Full loads and streams attach native layer and row blocks to the
 document for its next handover.
 
@@ -602,7 +606,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMarkerPlaneOutsideRange` | A marker on a plane the document does not have | `Region`, `MarkerName`, `Plane`, `PlaneCount`, plus `SourceName` on parse |
 | `RegionCoordinateMismatch` | A region file whose coordinate differs from its manifest row | Expected `Region`, `ActualRegion`, `SourceName` |
 | `RegionFileEmpty` | A region file that deserializes to no region | `SourceName` |
-| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, or a null row or marker name | `SourceName`, `Field` when the parser supplies a JSON path or a refused parameter, projected cause in `InnerException`, plus `Region` for a null row or marker name |
+| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, a null row, or a placement whose region edge exceeds the coordinate range | `SourceName`, `Field` when available, projected cause in `InnerException`, plus `Region` when known |
 | `ObjectMissing` | Moving, editing or querying a required object id that is absent | `ObjectId` |
 | `ObjectIdDuplicate` | Inserting an object id already in use | `ObjectId` |
 | `ObjectIndexStale` | Moving an indexed object absent from its indexed region | `ObjectId`, indexed `Region` |
@@ -731,7 +735,9 @@ Malformed or duplicate content throws the exact `TileWorldException` type with a
 `FirstSourceName` plus the material or archetype id. `CatalogSchemaMismatch` carries `SchemaFields` as distinct
 failing instance locations and immutable `KhaozEngine.Content.JsonSchemaFinding` values in `SchemaFindings`.
 Locations are JSON Pointers, including unknown properties such as `/materials/0/steep/chain`. Both collections
-are owned read-only snapshots. `TileWorldSchema.GetCatalogJson()` returns the embedded catalog schema. If the
+are owned read-only snapshots. Catalog files report the first 1,000 schema findings in breadth-first order.
+Catalog and prefab files over 1 MiB retain the reported field without a second managed read for line and byte positions.
+`TileWorldSchema.GetCatalogJson()` returns the embedded catalog schema. If the
 resource is missing, it throws `SchemaResourceMissing` with `ResourceName`. `GroundMaterial` is
 `{ Id, Name, Color, Texture, NormalTexture, RoughnessTexture, HeightTexture, HeightBlendSharpness, Feather,
 AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved for void) and
@@ -746,7 +752,8 @@ populate membership, and edit an entry through its properties.
 For catalog paths from a saved world, call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`.
 It returns up to 4,096 absolute paths in manifest order. Relative paths use forward slashes and can include `..`
 and links that resolve within `contentRoot`. Rooted references, backslashes, devices and paths that escape the root are refused.
-`Load(paths)` continues to take paths chosen directly by the caller.
+`Load(paths)` continues to take paths chosen directly by the caller. Each empty file path is opened once per
+load. A repeated catalog with entries still fails on the duplicate id.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.
 `Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array

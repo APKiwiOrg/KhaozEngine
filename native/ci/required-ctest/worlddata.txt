@@ -121,3 +121,6 @@ worlddata.MapPrefabWalkAllocations
 worlddata.MapPrefabOwnership
 worlddata.MapPrefabOwnershipSeeds
 worlddata.MapPrefabOwnershipAllocations
+worlddata.MapPrefabChildRules
+worlddata.MapPrefabChildRuleSeeds
+worlddata.MapPrefabChildRuleAllocations

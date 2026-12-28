@@ -700,6 +700,14 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
+      "reason": "The system names the data folder here, not HOME.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.GpuCacheHomeTests.AnAccountWithoutAUsableHomeGetsOneWarningPerCache",
+        "KhaozEngine.Tests.Gpu.GpuCacheHomeTests.TheSecondDeviceStartsWarmWhereTheDataFolderWasMissing"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
       "reason": "The hosted Windows foliage dump is opt-in.",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly"

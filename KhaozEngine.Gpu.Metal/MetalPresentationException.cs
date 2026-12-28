@@ -26,4 +26,6 @@ internal sealed class MetalPresentationException(MetalPresentationRefusal reason
 
     bool IGpuCloseOutcome.CloseInconclusive => Command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose)
         && Reason is MetalPresentationRefusal.CloseInconclusive or MetalPresentationRefusal.QueueBusy;
+
+    bool IGpuCloseOutcome.GpuWorkPending => NativeOperation?.StartsWith("MTLCommandBuffer.", StringComparison.Ordinal) == true;
 }

@@ -162,8 +162,9 @@ window remains alive. Close drains render work and the matching drawable retirem
 returning the lease. Core Animation can keep the drawables of a window that is on screen for seconds. A close
 right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
 [repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). A foreign host
-must likewise order its window out, keep it alive, process events and retry on the owner thread. A definitive close
-reports any device fault after releasing the lease.
+must likewise order its window out, keep it alive, process events and retry on the owner thread. It must not order the
+window out while the refusal names an `MTLCommandBuffer` operation, because the drawable of a frame that finishes in a
+hidden window is not given back. A definitive close reports any device fault after releasing the lease.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

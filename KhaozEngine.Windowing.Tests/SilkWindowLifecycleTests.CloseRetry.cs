@@ -35,6 +35,29 @@ public sealed partial class SilkWindowLifecycleTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWindowStaysVisibleUntilTheGpuHasFinishedItsLastFrame(bool drain)
+    {
+        var host = new Host { CloseRetry = TimedRetry(out _) };
+        var window = host.Open();
+        window.Show();
+        MakeLate(host, drain, gpuWorks: true);
+        int turns = 0;
+        host.OnEvents = () =>
+        {
+            Assert.Equal(turns < 2, host.Visible);
+            if (++turns == 2) MakeLate(host, drain);
+            if (turns == 4) (host.DrainFailure, host.GpuCloseFailure) = (null, null);
+        };
+
+        window.Dispose();
+
+        Assert.Equal(4, turns);
+        Assert.False(host.Alive);
+    }
+
+    [Theory]
     [Trait("Issue", "2357")]
     [InlineData(true)]
     [InlineData(false)]
@@ -99,9 +122,9 @@ public sealed partial class SilkWindowLifecycleTests
         return new() { Clock = () => now, Pause = pause => now += pause };
     }
 
-    static PendingCloseException MakeLate(Host host, bool drain)
+    static PendingCloseException MakeLate(Host host, bool drain, bool gpuWorks = false)
     {
-        var pending = new PendingCloseException();
+        var pending = new PendingCloseException(gpuWorks);
         if (drain) host.DrainFailure = pending;
         else host.GpuCloseFailure = pending;
         return pending;

@@ -496,7 +496,8 @@ thread can still dispose the window.
 The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen
 for seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is
 inconclusive, disposal attempts to hide the window first, processes the system's events and repeats the close for up
-to two seconds. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
+to two seconds. While the GPU still works on the last frame, the window stays visible, because macOS does not give back
+a picture that a hidden window presents. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
 attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so
 a GPU that never finishes can block `Dispose` for about four seconds.
 

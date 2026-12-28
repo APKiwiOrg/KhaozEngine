@@ -22,12 +22,12 @@ internal static class TileEditContentPaths
 
     internal static string MeshReadError(string reference, TileWorldException refusal) =>
         refusal.InnerException is FileNotFoundException or DirectoryNotFoundException
-            ? $"mesh '{reference}' was not found."
-            : $"mesh '{reference}' could not be read. {refusal.InnerException?.Message}";
+            ? $"mesh '{TileRefusalDetails.Preview(reference)}' was not found."
+            : $"mesh '{TileRefusalDetails.Preview(reference)}' could not be read. {TileRefusalDetails.Preview(refusal.InnerException?.Message)}";
 
     private static TileWorldException WithOption(TileWorldException cause) =>
         new(TileWorldRefusal.WorldFilePathUnsafe,
-            $"{cause.SourceName}: use a relative content path with forward slashes within the root. For sibling content, start ke-tileedit with --content-root <directory>.",
+            $"{TileRefusalDetails.Preview(cause.SourceName)}: use a relative content path with forward slashes within the root. For sibling content, start ke-tileedit with --content-root <directory>.",
             cause)
         { SourceName = cause.SourceName, Field = cause.Field };
 }

@@ -15153,9 +15153,10 @@ still checks the destination region first. Use `RebuildObjectIndex` after bulk l
 
 `RegionCoordinateMismatch` carries the manifest's expected `Region`, the file's `ActualRegion` and
 `SourceName`. `RegionFileEmpty` carries `SourceName` for JSON that deserializes to no region.
-`RegionJsonMalformed` carries `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
-in `InnerException`. A null row or marker name carries the same reason with `Region` and a
-`NullReferenceException` or `ArgumentNullException` cause, respectively. The
+`RegionJsonMalformed` carries `SourceName`, the nullable JSON path in `Field` and a projected cause
+in `InnerException`. A null row keeps its `NullReferenceException`. A placement whose region edge exceeds
+the signed 32-bit coordinate range keeps its `InvalidOperationException`. Both identify the `Region`.
+A region marker with a null name loads and is refused when saved. The
 [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals) lists the identifiers for each reason.
 
 Region and prefab dense layers share `LayerBase64Malformed` and `LayerByteCountMismatch`. Both carry
@@ -15477,7 +15478,7 @@ before load with the same values, and code that opens its own worlds with its ow
 | Change | What to do |
 | --- | --- |
 | The native library | A tool or server that only reads worlds needs `khaoz_native` for its system now. A publish for a supported RID brings it. A save needs it too, also for a world without layers |
-| A `catch` of `ArgumentException`, `NullReferenceException` or `InvalidOperationException` around a load | Catch `TileWorldException` and look at `Reason`. The old exception is in `InnerException`. A missing library is still an `InvalidOperationException`, and so is a region too far out for 32-bit coordinates |
+| A `catch` of `ArgumentException`, `NullReferenceException` or `InvalidOperationException` around a load | Catch `TileWorldException` and look at `Reason`. The old exception is in `InnerException`. A missing library is still an `InvalidOperationException` |
 | Catalog names in a world from somebody else | Call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)` and give its result to `TileWorldCatalogs.Load`. The content folder has to hold the world and the shared catalogs. `Load` itself opens whatever path it gets |
 | `ke-tileedit` with catalogs or models beside the world folder | Start it with `--content-root <directory>`, the folder that holds both, or give `contentRoot` to `world_open` and `world_create` |
 | An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |

@@ -7,6 +7,50 @@ base/written by hand and unloaded/what a load says	refused TileWorldException Ac
 base/written by hand and unloaded/what a load says/saved again	no answer	saved
 base/written by hand and unloaded/what a load says/saved again/regions/r_0_0.json	no answer	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
 base/written by hand and unloaded/what a load says/saved again/world.json	no answer	new 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf
+# A region placement beyond the coordinate range carries the tile file refusal.
+base/format1/5067/loaded	refused InvalidOperationException	refused RegionJsonMalformed
+base/format1/5069/loaded	refused InvalidOperationException	refused RegionJsonMalformed
+# A non-finite header is refused before any region is published.
+rare/float/a high NaN/tile size	refused ArgumentException	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=NaN
+rare/float/a high NaN/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910	no answer
+rare/float/a high NaN/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b	no answer
+rare/float/a high NaN/origin and root/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b	new 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/tile size	refused ArgumentException	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=Infinity
+rare/float/infinity/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910	no answer
+rare/float/infinity/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b	no answer
+rare/float/infinity/origin and root/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b	new 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+stopped/by a marker without a name/stopped/regions/r_0_0.json	written 51474 bde74f0fbcf25fbe9d1cbe233167fd854f121645c904ec9ba7f4777282a72860	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a marker without a name/stopped/regions/r_0_1.json	deleted	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a marker without a name/the next save/regions/r_0_1.json	no answer	deleted
+stopped/by a marker without a name/what a load says	refused TileWorldException ActualHash=bde74f0fbcf25fbe9d1cbe233167fd854f121645c904ec9ba7f4777282a72860 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/by a marker without a name/what a load says/saved again	no answer	saved
+stopped/by a marker without a name/what a load says/saved again/regions/r_-1_0.json	no answer	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a marker without a name/what a load says/saved again/regions/r_0_0.json	no answer	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a marker without a name/what a load says/saved again/regions/r_0_1.json	no answer	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a marker without a name/what a load says/saved again/regions/r_1_0.json	no answer	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a marker without a name/what a load says/saved again/world.json	no answer	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+stopped/by a number the manifest cannot hold/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a number the manifest cannot hold/stopped/regions/r_0_1.json	deleted	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a number the manifest cannot hold/the next save/regions/r_0_1.json	no answer	deleted
+stopped/by a number the manifest cannot hold/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/by a number the manifest cannot hold/what a load says/saved again	no answer	saved
+stopped/by a number the manifest cannot hold/what a load says/saved again/regions/r_-1_0.json	no answer	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a number the manifest cannot hold/what a load says/saved again/regions/r_0_0.json	no answer	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a number the manifest cannot hold/what a load says/saved again/regions/r_0_1.json	no answer	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a number the manifest cannot hold/what a load says/saved again/regions/r_1_0.json	no answer	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a number the manifest cannot hold/what a load says/saved again/world.json	no answer	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/over a manifest/a marker without a name/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/over a manifest/a marker without a name/saved/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/a null marker/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/over a manifest/a null marker/saved/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+base/format1/5001/all/regions/r_-1_0.json	written 60613 1b989ad34abe12489aaa25835a7b0b46cffa949d4aa087aa1c8da1361f435a50	left 60981 6d0b59e090f271ee769dec6d6e3731aae84ddc96868d25fcf813b4a04dae5687
+# An unreadable manifest no longer drops carried marker rows.
+saving/over a manifest/a list/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/a number as text/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/cut off/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/empty/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/null/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/that nobody may read/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
 # The previous prefab scratch path is foreign to the writer now.
 prefabs/stopped/a folder where the file has to go/prefab.json.tmp	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	no answer
 prefabs/stopped/a folder where the first copy has to go	refused by the system	saved

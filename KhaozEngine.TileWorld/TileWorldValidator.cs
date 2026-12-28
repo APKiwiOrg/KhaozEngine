@@ -18,7 +18,7 @@ public sealed record TileWorldIssue(string Code, string Message, RegionCoord? Re
 /// so callers may branch on them: <c>header.planeCount</c>, <c>header.tileSize</c>, <c>header.planeHeight</c>,
 /// <c>region.planeCount</c>, <c>material.missing</c>, <c>overlay.shape</c>, <c>archetype.missing</c>,
 /// <c>object.plane</c>, <c>object.footprint</c>, <c>object.duplicateId</c>, <c>object.region</c>,
-/// <c>marker.plane</c>, <c>marker.duplicateName</c>, <c>marker.region</c>,
+/// <c>marker.plane</c>, <c>marker.name</c>, <c>marker.duplicateName</c>, <c>marker.region</c>,
 /// <c>foliage.archetype</c>, <c>foliage.underlay</c>, <c>material.steep</c>, <c>material.relief</c>. The clearance codes
 /// <c>clearance.overlap</c>, <c>clearance.mesh</c> and <c>clearance.rule</c> share this issue type but come only from
 /// <see cref="TileWorldClearance.Check"/>, never from <see cref="Validate"/>, which has no meshes to read.</summary>
@@ -31,8 +31,10 @@ public static class TileWorldValidator
         ArgumentNullException.ThrowIfNull(catalogs);
         var issues = new List<TileWorldIssue>();
         if (doc.PlaneCount < 1) issues.Add(new("header.planeCount", $"planeCount {doc.PlaneCount} must be at least 1", null, null));
-        if (!(doc.TileSize > 0f)) issues.Add(new("header.tileSize", $"tileSize {doc.TileSize} must be positive", null, null));
-        if (!(doc.PlaneHeight >= 0f)) issues.Add(new("header.planeHeight", $"planeHeight {doc.PlaneHeight} must not be negative", null, null));
+        if (!float.IsFinite(doc.TileSize) || doc.TileSize <= 0f)
+            issues.Add(new("header.tileSize", $"tileSize {doc.TileSize} must be finite and positive", null, null));
+        if (!float.IsFinite(doc.PlaneHeight) || doc.PlaneHeight < 0f)
+            issues.Add(new("header.planeHeight", $"planeHeight {doc.PlaneHeight} must be finite and nonnegative", null, null));
 
         // The loader already refused these per file. A catalog edited in memory since, or merged from parts built
         // in code, can still carry one, and the save path is where an editor has to hear about it.
@@ -73,7 +75,9 @@ public static class TileWorldValidator
                     issues.Add(new("marker.plane", $"marker '{m.Name}' is on plane {m.Plane}, the world has {doc.PlaneCount}", region.Coord, m.Coord));
                 if (!region.Coord.Rect.Contains(m.X, m.Z))
                     issues.Add(new("marker.region", $"marker '{m.Name}' at ({m.X}, {m.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(m.X, m.Z)}", region.Coord, m.Coord));
-                if (!seenMarkers.Add(m.Name))
+                if (m.Name is null)
+                    issues.Add(new("marker.name", $"marker at ({m.X}, {m.Z}) on plane {m.Plane} needs a name", region.Coord, m.Coord));
+                else if (!seenMarkers.Add(m.Name))
                     issues.Add(new("marker.duplicateName", $"marker name '{m.Name}' is used more than once", region.Coord, m.Coord));
             }
         }

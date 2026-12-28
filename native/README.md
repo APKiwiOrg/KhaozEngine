@@ -2283,6 +2283,7 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
 | Elements all checks visit, counted for each use | 268,435,456 |
 | Potential triangle corners of one geometry call | 8,388,608 |
+| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
 | Vertices copied by one skinned geometry call | 4,194,304 |
 | Keys read by one animation call | 8,388,608 |
 | Entries of a sparse part | the accessor's count |

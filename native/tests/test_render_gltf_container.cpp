@@ -113,7 +113,7 @@ TEST_SUITE("RenderGltfContainer") {
     }
 
     TEST_CASE("EveryLimitAllowsItsValueAndRefusesOneMoreWithItsOwnReason") {
-        const std::array<std::pair<limit, refusal_reason>, 18> cases{{
+        const std::array<std::pair<limit, refusal_reason>, 19> cases{{
             {limits::file_bytes, refusal_reason::file_too_large},
             {limits::json_bytes, refusal_reason::json_too_large},
             {limits::buffer_bytes, refusal_reason::buffers_too_large},
@@ -127,6 +127,7 @@ TEST_SUITE("RenderGltfContainer") {
             {limits::decoded_bytes, refusal_reason::decoded_bytes_over_budget},
             {limits::visited_elements, refusal_reason::visits_over_budget},
             {limits::skinned_vertices, refusal_reason::vertices_over_budget},
+            {limits::welded_vertices, refusal_reason::vertices_over_budget},
             {limits::animation_keys, refusal_reason::keys_over_budget},
             {limits::geometry_corners, refusal_reason::corners_over_budget},
             {limits::weld_probes, refusal_reason::weld_probes_over_budget},

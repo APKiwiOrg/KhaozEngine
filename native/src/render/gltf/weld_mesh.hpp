@@ -19,7 +19,7 @@ struct rigid_mesh {
 
 class weld_mesh {
   public:
-    explicit weld_mesh(work_count& work) : slots_(work) {}
+    weld_mesh(work_count& work, weld_budget& budget) : slots_(work, budget) {}
 
     void add(const std::array<mesh_corner, 3>& triangle);
     [[nodiscard]] rigid_mesh finish();

@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
+  compute the same digest on demand.
+
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
@@ -59,6 +62,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create
+  a clip with your own list.
+- Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in
+  `khaoz_native` when the library is loaded, through the new `animation` ABI area of the render domain.
+  - A blended rotation can change once in its last bits, because it no longer uses the platform's own `acos` and
+    `sin`. Without the library, or with a build without the domain, the C# code keeps its present numbers, so the
+    two can differ in the last bits.
+  - The key arrays of a track that the loader made count as fixed after their first use. A replaced channel, track
+    or list is noticed, a write of single values can go unnoticed.
+  - Unblended caller-built poses with one key per channel and a finite playback clock play without clip uploads,
+    while crossfades and clips with several keys still compare caller-owned keys on use.
+  - A clip that holds several NaN values with different bits can end with another one of them in its joint matrices
+    than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
+  - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
+    composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -456,7 +474,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 53 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 54 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

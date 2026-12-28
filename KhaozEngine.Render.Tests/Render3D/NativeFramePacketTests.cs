@@ -66,12 +66,15 @@ public sealed class NativeFramePacketTests
                 ReadOnlySpan<byte> packet = writer.Write(in view, in output, draws);
                 khaoz_render_prepare_results results;
                 khaoz_render_refusal refusal;
+                ulong digest;
                 fixed (byte* bytes = packet)
                 {
                     Assert.Equal((int)KHAOZ_OK,
                         KhaozNative.khaoz_render_prepare(renderer, bytes, (uint)packet.Length, &results, &refusal));
+                    Assert.Equal((int)KHAOZ_OK,
+                        KhaozNative.khaoz_render_packet_digest(bytes, (uint)packet.Length, &digest, &refusal));
                 }
-                Assert.Equal(writer.ComputeDigest(), results.packet_digest);
+                Assert.Equal(writer.ComputeDigest(), digest);
                 Assert.Equal(6u, results.block_count);
                 Assert.Equal(2u, results.rigid_instance_count);
 

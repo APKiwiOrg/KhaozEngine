@@ -340,7 +340,8 @@ TEST_SUITE("RenderSkinnedAssets") {
             khaoz_render_prepare_results results{};
             khaoz_render_refusal refusal{};
             ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, nullptr));
-            const auto digest = results.packet_digest;
+            uint64_t digest{};
+            ok(khaoz_render_packet_digest(&packet, sizeof(packet), &digest, nullptr));
 
             --packet.rows[1].bone_count;
             CHECK(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, &refusal) ==
@@ -352,7 +353,9 @@ TEST_SUITE("RenderSkinnedAssets") {
             // A stale key skips its draw, so nothing holds its row to a mesh.
             ok(khaoz_assets_release(scene.renderer, mesh, nullptr));
             ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, nullptr));
-            CHECK(results.packet_digest != digest);
+            uint64_t changed_digest{};
+            ok(khaoz_render_packet_digest(&packet, sizeof(packet), &changed_digest, nullptr));
+            CHECK(changed_digest != digest);
             ok(khaoz_assets_release(scene.renderer, material, nullptr));
         }
         device.verify_and_close();

@@ -71,7 +71,7 @@ def fixture(stage, repo=ROOT, *, domains=None):
     shipping = read_recipe(native)["shipping"]
     for rid, (name, symbol, isa, flags) in ASSETS.items():
         toolchain = fixture_toolchain(shipping[rid], rid)
-        if rid == "win-x64" and "worlddata" in domains:
+        if rid == "win-x64" and {"worlddata", "render"} & set(domains):
             llvm = shipping[rid]["build_tools"]["clang-cl"]
             toolchain["worldmath_llvm"] = {"version": llvm["version"], "archive_sha256": llvm["sha256"]}
         facts = {

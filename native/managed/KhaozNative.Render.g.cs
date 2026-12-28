@@ -3579,9 +3579,6 @@ internal partial struct khaoz_render_temporal_counts
 
 internal partial struct khaoz_render_prepare_results
 {
-    [NativeTypeName("uint64_t")]
-    public ulong packet_digest;
-
     [NativeTypeName("uint32_t")]
     public uint block_count;
 
@@ -3842,6 +3839,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_render_prepare([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const void *")] void* packet, [NativeTypeName("uint32_t")] uint packet_size, khaoz_render_prepare_results* results, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_packet_digest([NativeTypeName("const void *")] void* packet, [NativeTypeName("uint32_t")] uint packet_size, [NativeTypeName("uint64_t *")] ulong* digest, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

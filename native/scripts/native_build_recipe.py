@@ -28,8 +28,13 @@ def toolchain_mismatch(expected, recorded):
     return None
 
 
+def needs_pinned_llvm(rid, domains):
+    """Windows builds CORE-MATH with the recipe's clang-cl for worlddata and for render."""
+    return rid == "win-x64" and not {"worlddata", "render"}.isdisjoint(domains)
+
+
 def worldmath_llvm_identity(rid, domains, target):
-    if rid != "win-x64" or "worlddata" not in domains:
+    if not needs_pinned_llvm(rid, domains):
         return None
     specification = target["build_tools"]["clang-cl"]
     return {"version": specification["version"], "archive_sha256": specification["sha256"]}

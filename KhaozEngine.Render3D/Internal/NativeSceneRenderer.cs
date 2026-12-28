@@ -24,7 +24,25 @@ internal sealed class NativeSceneRenderer : IDisposable
     (int Width, int Height) _viewport;
     bool _hasRecordedFrame, _carriesBathymetry, _carriesOcean;
 
-    internal ulong? LastPacketDigest { get; private set; }
+    bool _packetPrepared;
+
+    /// <summary>Hashes the current packet on demand, or returns null until that write prepares successfully.</summary>
+    internal unsafe ulong? LastPacketDigest
+    {
+        get
+        {
+            if (!_packetPrepared) return null;
+
+            var packet = _writer.Packet;
+            ulong digest;
+            khaoz_render_refusal refusal;
+            int status;
+            fixed (byte* bytes = packet)
+                status = KhaozNative.khaoz_render_packet_digest(bytes, (uint)packet.Length, &digest, &refusal);
+            if (status != 0) throw new NativeRenderFailure(status, refusal, _renderer.Backend).ToException();
+            return digest;
+        }
+    }
     internal int PreparedParticles { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
 
@@ -65,15 +83,18 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water, NativeDebugEffects debugEffects) =>
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water, NativeDebugEffects debugEffects)
+    {
+        _packetPrepared = false;
         _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
             lights, in pointClusterView, effects, decals, water, debugEffects);
+    }
 
     /// <summary>Prepares the packet that was written last.</summary>
     internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water, int particleCount)
     {
         var prepared = _renderer.Prepare(_writer.Packet);
-        LastPacketDigest = prepared.packet_digest;
+        _packetPrepared = true;
         _carriesBathymetry = water.HasBathymetry;
         _carriesOcean = water.HasOcean;
         PreparedParticles = particleCount;

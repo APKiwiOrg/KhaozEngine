@@ -676,7 +676,7 @@ def check_split_job_verdict():
     for case, action, outputs, required in (
         ('every suite', 'synchronize', {'full': 'true', 'water': 'true'}, split),
         ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, {'linux', 'tooling'}),
-        ('the water tests alone', 'synchronize', {'segments': '["water"]', 'water': 'true'}, split - {'tooling'}),
+        ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true'}, split - {'tooling'}),
         ('prose', 'synchronize', {}, {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true'}, set()),
         ('label removal', 'unlabeled', {'full': 'true', 'water': 'true'}, set()),

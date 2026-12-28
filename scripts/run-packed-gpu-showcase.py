@@ -11,9 +11,9 @@ import sys
 
 from packed_gpu_assets import CellRefusal, check_hash, read_json, require, sha256
 from packed_gpu_showcase_build import APP, build
-from packed_gpu_showcase_receipt import check_receipt
+from packed_gpu_showcase_receipt import check_receipt, evidence_file, launches
 import packed_gpu_window
-from packed_gpu_window import PROFILES, WINDOW_HOSTS, host_suffix
+from packed_gpu_window import PROFILES, WINDOW_HOSTS
 from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, process_env
 
@@ -27,16 +27,6 @@ def record(error):
 
 def run_name(host, renderer):
     return host if renderer is None else f"{host}-{renderer}"
-
-
-def evidence_file(evidence, stem, host, extension="json", renderer=None):
-    suffix = host_suffix(host) + ("" if renderer is None else f"-{renderer}")
-    return evidence / f"{stem}{suffix}.{extension}"
-
-
-def launches():
-    """Each window host with the default renderer, and the stock host again with the C++ renderer."""
-    return [(host, None) for host in WINDOW_HOSTS] + [(packed_gpu_window.STOCK_HOST, "native")]
 
 
 def player_arguments(handoff, profile, window_host):

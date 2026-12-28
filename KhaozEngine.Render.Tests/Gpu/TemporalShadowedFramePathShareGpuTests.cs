@@ -1,3 +1,4 @@
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -39,8 +40,8 @@ namespace KhaozEngine.Tests.Gpu
             var yard = new TemporalShadowedFrameCostPerfGpuTests.Yard(w, h);
             var submitted = new TemporalSubmittedPrograms();
             using var exporting = new TemporalFixture(w, h, s => yard.Setup(s, preset),
-                null, submitted, recordProgramSets: true);
-            using var production = new TemporalFixture(w, h, s => yard.Setup(s, preset));
+                null, submitted, recordProgramSets: true, renderer: RendererKind.Managed);
+            using var production = new TemporalFixture(w, h, s => yard.Setup(s, preset), RendererKind.Managed);
             TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "reasons");
             using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
                 exporting.Device, exporting.Scene.TemporalHistory);

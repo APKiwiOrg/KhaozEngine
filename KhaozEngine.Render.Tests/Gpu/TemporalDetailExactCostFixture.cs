@@ -28,7 +28,8 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         internal View(IGpuDevice device, TemporalProgramResolver? programs = null,
             TemporalDetailStores stores = TemporalDetailStores.Folded)
         {
-            Frame = new TemporalFixture(Width, Height, s => Stage.Setup(s, AntiAliasing.Temporal), device);
+            Frame = new TemporalFixture(Width, Height, s => Stage.Setup(s, AntiAliasing.Temporal), device,
+                renderer: RendererKind.Managed);
             Stores = stores;
             Recorder = Frame.RecordSteps();
             Frame.Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;

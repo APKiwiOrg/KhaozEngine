@@ -144,6 +144,9 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     stock = roster.get("stock_hosts", {})
     hosts -= set(stock)
     devices = observations(directory, provider, digest, validation, hosts, problems)
+    if provider != "stock" and scope not in ("probe", "contracts") and any(
+            entry["device"].get("Renderer") != "managed" for entry in devices):
+        problems.append("COMPARISON_RENDERER_MISMATCH")
     if leg == WINDOWS and not pinned_driver(devices):
         problems.append("PINNED_DRIVER_MISMATCH")
     if any(device["assembly"] in stock for device in devices) or any(

@@ -54,7 +54,7 @@ namespace KhaozEngine.Tests.Gpu
             using var target = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(width, height,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using var framebuffer = device.Factory.CreateFramebuffer(null, target);
-            using var scene = new Scene3D(device, framebuffer.Outputs);
+            using var scene = new Scene3D(device, framebuffer.Outputs, renderer: RendererKind.Managed);
             using var commands = new RecordingGpuCommandList(device.Factory.CreateCommandList())
             {
                 CaptureComputeBindings = true,

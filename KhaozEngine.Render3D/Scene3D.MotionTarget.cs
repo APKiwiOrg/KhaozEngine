@@ -17,12 +17,13 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     /// <summary>The key of this frame's GPU-skinned draw record <paramref name="draw"/>. For tests.</summary>
-    internal MotionKey GpuSkinnedMotionForTests(int draw) => _gpuSkinnedDraws[draw].Motion;
+    internal MotionKey GpuSkinnedMotionForTests(int draw) => ManagedOnly()._gpuSkinnedDraws[draw].Motion;
 
     /// <summary>The key, mesh slot and vertex count of this frame's CPU-skinned draw record <paramref name="draw"/>.
     /// For tests.</summary>
     internal (MotionKey Motion, int MeshIndex, int VertexCount) CpuSkinnedMotionForTests(int draw)
     {
+        ManagedOnly();
         CpuSkinnedDraw record = _cpuSkinnedDraws[draw];
         return (record.Motion, record.MeshIndex, record.VertexCount);
     }
@@ -30,10 +31,10 @@ public sealed partial class Scene3D
     /// <summary>Whether this frame has a previous frame to measure motion against. <see cref="PreviousFrameView"/> is
     /// null on the first temporal frame and after every reset, and every temporal variant then writes exactly
     /// zero.</summary>
-    bool MotionHistoryValid => PreviousFrameView is not null;
+    bool MotionHistoryValid => ValidPreviousFrameView is not null;
 
     /// <summary>The history previous object state is read from this frame, or null when there is none to read.</summary>
-    MotionHistory? PreviousMotion => MotionHistoryValid ? ActiveMotionHistory : null;
+    MotionHistory? PreviousMotion => MotionHistoryValid && TemporalActive ? _motionHistory : null;
 
     // One motion key per grouped rigid slot, filled by GroupInstances while the target is temporal.
     readonly List<MotionKey> _instanceMotionKeys = new();
@@ -43,14 +44,14 @@ public sealed partial class Scene3D
 
     /// <summary>The model renderer's temporal resources, null while the model framebuffer has no motion attachment.
     /// For tests.</summary>
-    internal ModelMotionResources? MotionResourcesForTests => _model.Motion;
+    internal ModelMotionResources? MotionResourcesForTests => ManagedOnly()._model.Motion;
 
     /// <summary>The model framebuffer's sample count this frame. For tests.</summary>
-    internal int ModelSampleCountForTests => _res.SampleCount;
+    internal int ModelSampleCountForTests => ManagedOnly()._res.SampleCount;
 
     /// <summary>Whether any transparent pass that draws into the model framebuffer holds its temporal program. For
     /// tests.</summary>
-    internal bool TransparentMotionShadersHeldForTests => _texBillboards.HoldsMotionShadersForTests
+    internal bool TransparentMotionShadersHeldForTests => ManagedOnly()._texBillboards.HoldsMotionShadersForTests
         || _beams.HoldsMotionShadersForTests || _trails.HoldsMotionShadersForTests
         || _overlayMeshes.HoldsMotionShadersForTests || _silhouettes.HoldsMotionShadersForTests;
 
@@ -62,7 +63,7 @@ public sealed partial class Scene3D
     {
         if (!_res.MotionAllocated) return;
         FrameView current = CurrentFrameView;
-        FrameView? previous = PreviousFrameView;
+        FrameView? previous = ValidPreviousFrameView;
         _frameStats.AddInstanceUpload(_model.UploadMotionFrame(cl, new MotionFrameUbo
         {
             CurViewProj = current.ViewProjection,
@@ -83,7 +84,7 @@ public sealed partial class Scene3D
     }
 
     /// <summary>The raw motion attachment, so identity tests compare its stored half-float bits.</summary>
-    internal IGpuTexture? MotionTargetForTests => _res.MotionTex;
+    internal IGpuTexture? MotionTargetForTests => ManagedOnly()._res.MotionTex;
 
     /// <summary>Read the motion target back: one UV motion per internal pixel, row 0 at the top, the sentinel where no
     /// opaque geometry drew. Drains the device. For tests.</summary>
@@ -91,6 +92,7 @@ public sealed partial class Scene3D
     /// last rendered frame.</exception>
     internal MotionTargetReadback ReadMotionTargetForTests()
     {
+        ManagedOnly();
         IGpuTexture target = _res.MotionTex ?? throw new InvalidOperationException(
             "No motion target is allocated. Temporal rendering must be active for the frame that is read.");
         int width = (int)target.Width, height = (int)target.Height;

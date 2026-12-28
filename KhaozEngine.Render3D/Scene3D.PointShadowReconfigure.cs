@@ -127,11 +127,11 @@ namespace KhaozEngine.Render3D
             bool replaceBase = _pointShadowAtlas?.MatchesLayout(layout.FaceResolution, layout.Rows) != true;
             int transientDemand = _pointShadowTransientDemandRows;
             int transientRows = replaceBase && transientDemand == 0
-                ? 0 : Math.Min(layout.Rows, Math.Max(PointShadowTransientRows, transientDemand));
+                ? 0 : Math.Min(layout.Rows, Math.Max(ManagedTransientRows, transientDemand));
             var wanted = new PointShadowAtlasPair(layout, transientRows);
             if (_failedPointShadowLayout == wanted) return;
             _failedPointShadowLayout = null;
-            if (!replaceBase && transientRows == PointShadowTransientRows)
+            if (!replaceBase && transientRows == ManagedTransientRows)
             {
                 PublishResolvedPointShadows(true, false, null);
                 return;
@@ -161,15 +161,15 @@ namespace KhaozEngine.Render3D
 
         void PublishResolvedPointShadows(bool enabled, bool degraded, string? reason)
         {
-            _resolvedPointShadows = new PointShadowResolution(enabled, PointShadowFaceResolution, PointShadowRows,
-                degraded, reason, _pointShadowAtlas?.ByteSize ?? 0L, PointShadowTransientRows,
+            _resolvedPointShadows = new PointShadowResolution(enabled, ManagedFaceResolution, ManagedPointRows,
+                degraded, reason, _pointShadowAtlas?.ByteSize ?? 0L, ManagedTransientRows,
                 _pointShadowTransientAtlas?.ByteSize ?? 0L);
         }
 
         void AttemptPointShadowLayout(PointShadowAtlasPair wanted, bool replaceBase)
         {
             var layout = wanted.Base;
-            bool shrinking = layout.Rows < PointShadowRows;
+            bool shrinking = layout.Rows < ManagedPointRows;
             using var rollback = new ResourceConstruction(_gd.WaitForIdle);
             PointShadowReplacement? replacement = null;
             if (replaceBase)
@@ -244,7 +244,7 @@ namespace KhaozEngine.Render3D
             _failedPointShadowLayout = wanted;
             string reason = transient
                 ? TransientRefusalReason(new(wanted.Base.FaceResolution, wanted.TransientRows), what)
-                : BasePointShadowRefusalReason(wanted.Base, what, new(PointShadowFaceResolution, PointShadowRows));
+                : BasePointShadowRefusalReason(wanted.Base, what, new(ManagedFaceResolution, ManagedPointRows));
             PublishResolvedPointShadows(_pointShadowAtlas is not null, true, reason);
             _shadowReconfigureLogger.Error(reason);
         }
@@ -267,7 +267,7 @@ namespace KhaozEngine.Render3D
         {
             _pointShadowLayoutBeforeFaceRefusal ??= _resolvedPointShadows;
             if (log || _pointShadowFaceGrowthReason is null)
-                _pointShadowFaceGrowthReason = PointShadowFaceGrowthRefusalReason(new(PointShadowFaceResolution, rows));
+                _pointShadowFaceGrowthReason = PointShadowFaceGrowthRefusalReason(new(ManagedFaceResolution, rows));
             PublishResolvedPointShadows(true, true, _pointShadowFaceGrowthReason);
             if (log) _shadowReconfigureLogger.Error(_pointShadowFaceGrowthReason);
         }
@@ -321,7 +321,7 @@ namespace KhaozEngine.Render3D
 
         /// <summary>RendererPerfColdLifecycleTests exercises receiver replacement before adopting replacement atlases.</summary>
         internal PointShadowBindResult BindPointShadowAtlasesForTests(IGpuTexture? baseAtlas, IGpuTexture? transientAtlas) =>
-            BindPointShadowAtlasesToReceivers(baseAtlas, transientAtlas);
+            ManagedOnly().BindPointShadowAtlasesToReceivers(baseAtlas, transientAtlas);
 
         /// <summary>Rebuild every receiver set against <paramref name="baseAtlas"/> and
         /// <paramref name="transientAtlas"/> (or their 1x1 defaults when null).

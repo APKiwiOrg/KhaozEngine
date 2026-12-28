@@ -998,7 +998,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         output.write_text('')
         subprocess.run(
             ['bash', '-c', pick],
-            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'managed', 'BAKE': 'false',
+            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'ordinary', 'BAKE': 'false',
                  'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
             cwd=ROOT, check=True, capture_output=True,
         )
@@ -1041,17 +1041,20 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
         expected_events = () if name == 'terrain-format' else ('push', 'schedule', 'workflow_dispatch', 'merge_group')
         assert base_events == expected_events, (name, base_events)
         assert_external_routes(matcher, rules, requested, workflow, (*shared_build, *external))
-        role = 'compile' if name == 'windows-console' else 'test'
-        assert all(manifest[segment]['role'] == role for segment in requested), requested
-        roots = {path for segment in requested for path in manifest[segment]['roots']}
+        roles = {'test', 'compile'} if name == 'windows-console' else {'test'}
+        assert {manifest[segment]['role'] for segment in requested} == roles, requested
+        roots = {role: {path for segment in requested if manifest[segment]['role'] == role
+                        for path in manifest[segment]['roots']} for role in roles}
+        expected = {'test': set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))}
         if name == 'windows-console':
             smoke = (ROOT / 'scripts/tests/windows-console-smoke.ps1').read_text()
             targets = re.search(r"foreach \(\$head in @\(([^)]+)\)\)", smoke)[1]
-            expected = {f'tools/WindowsConsoleProbe/{target}.csproj'
-                        for target in re.findall(r"'([^']+)'", targets)}
-        else:
-            expected = set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))
-        assert expected and roots == expected, (name, roots, expected)
+            expected['compile'] = {f'tools/WindowsConsoleProbe/{target}.csproj'
+                                   for target in re.findall(r"'([^']+)'", targets)}
+            built = re.search(r"scripts/ci-product-build\.py false '([^']+)'", workflow)
+            assert built, 'Expected a managed Windows planner call'
+            assert set(json.loads(built[1])) == {segment for segment in requested if manifest[segment]['role'] == 'test'}
+        assert all(expected.values()) and roots == expected, (name, roots, expected)
         # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
         if name == 'terrain-format':
             product = (ROOT / '.github/workflows/product-ci.yml').read_text()
@@ -1071,7 +1074,7 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
             assert isinstance(build_segments, list) and len(build_segments) == len(requested)
             assert set(build_segments) == set(requested), (build_segments, requested)
             foliage = plan(False, build_segments, scratch)
-            assert set(projects(scratch / 'product.slnx')) == set(foliage['test_roots']) == expected
+            assert set(projects(scratch / 'product.slnx')) == set(foliage['test_roots']) == expected['test']
 
 
 def check_solutions(matcher, rules, manifest, canonical, scratch):

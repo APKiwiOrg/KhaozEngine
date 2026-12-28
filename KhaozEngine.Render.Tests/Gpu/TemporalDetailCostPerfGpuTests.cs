@@ -92,7 +92,7 @@ public sealed class TemporalDetailCostPerfGpuTests(ITestOutputHelper output)
                 scene.Post.AmbientColor = new Color(0.3f, 0.3f, 0.3f, 1f);
             }
             scene.TemporalResolveEntryForTests = splitDisplay ? null : TemporalResolveEntry.Fused;
-        });
+        }, renderer: RendererKind.Managed);
         if (TemporalResolveCostPerfGpuTests.IsSoftwareDevice(fixture.Device.Capabilities.DeviceName)) return;
         var draw = TemporalResolveCostPerfGpuTests.FieldScene(stage);
         fixture.Frames(Warm, draw);

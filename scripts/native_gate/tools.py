@@ -40,7 +40,7 @@ def result_environment(variables=RESULT_VARIABLES):
 
 
 def cache_folder():
-    """What worktrees share: the times of steps and classes, which never decide a verdict."""
+    """The host cache shared by native gate worktrees."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "khaozengine/native-gate"
 
 

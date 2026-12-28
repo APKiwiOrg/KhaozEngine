@@ -44,7 +44,7 @@ class NativeBuild:
 
     def stamps(self):
         """What stat knows of all that a build leaves for other steps. Ninja's log changes with every build."""
-        paths = [self.folder / name for name in ("build.ninja", ".ninja_log", DATABASE)]
+        paths = [self.folder / name for name in ("CMakeCache.txt", "build.ninja", ".ninja_log", DATABASE)]
         return {str(path): stamp(path) for path in (*paths, *self.products.values())}
 
     @functools.cached_property

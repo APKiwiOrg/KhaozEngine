@@ -77,14 +77,17 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
 | `linux-x64-asan` | The sanitizer and lint job |
 
-A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
 refuses the variable, and its receipt names the preset it used.
+
+The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,

@@ -59,10 +59,20 @@ base cached. Legacy rows without opted-in demand keep their ordinary static budg
 The conservative dirty flag may also require a transition after geometry returns to its rendered signature.
 Selection and rendering use the same transition rule, including that dirty state.
 
-Each gathered request records fresh moving-rigid and skinned membership before selection. Moving membership
-comes from the static signature's existing index query without changing the signature. Eligibility, transient
-assignment and final planning share those values, while only the final plan advances previous-demand history.
-Requests retain no spatial hit lists. Dynamic requests need only skinned membership before their selected draw.
+Each gathered request records fresh moving-rigid and skinned membership before selection. Eligibility,
+transient assignment and final planning share those values, while only the final plan advances previous-demand
+history. Requests retain no spatial hit lists. Dynamic requests need only skinned membership before their
+selected draw.
+
+The native caster collection retains the signature of each keyed static light it classified in the previous
+collection. It compares still rigid casters and plants in order and records both the old and new spheres for
+unmatched entries. A light can reuse its signature when its inputs have identical bits, the interior version
+matches and none of those spheres touches its shell. A large change falls back to classification through the
+full caster index, which is built on the first classification or draw that needs it. When a light reuses its
+signature, only the current moving casters are queried. The caster collection advances with each preparation,
+including dropped frames, so its signatures and its caster lists describe the same frame.
+The four-entry lookahead recovers the order after a small burst at the edge of the submitted scenery.
+The 32-sphere limit bounds what each light checks when a larger region changes.
 
 Fallback and pure-base transitions are mandatory correctness work outside `MaxStaticRebuildsPerFrame`. One
 shared plan deduplicates them with ordinary work, with at most one base render per affected owned light per

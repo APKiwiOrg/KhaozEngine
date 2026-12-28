@@ -215,6 +215,37 @@ public sealed class MapColdSpaceTraceTests
                     try { Single(membership.QueryExact(centres[1], held), null, "edge-extra-at:"); }
                     catch (MapBoundContextException) { Emit("edge-extra-at:unprepared"); }
             }
+            var fineStep = new MapExactValue(1, 1048576);
+            if (fault == "scope-heights")
+            {
+                var start = MapEffectiveGeometry.Presentation(view, centres[1]);
+                foreach (float y in new[] { -0.015625f, 0f, 1.2f, MathF.BitIncrement(1.2f) })
+                {
+                    var at = new MapFramePoint(start.Frame, new(start.Local.X, y, start.Local.Z));
+                    Single(membership.Query(at), null, "edge-heights:");
+                    Supported("edge-heights:", MapSupportSelection.Compute(support, new(at, null, "a-cave", null, 2, 2, null), null, false));
+                }
+                var highest = new MapExactValue(10066330, 8388608);
+                foreach (var y in new[] { new MapExactValue(0, 1).Subtract(fineStep), new MapExactValue(0, 1), highest, highest.Add(fineStep) })
+                {
+                    var world = Raised(centres[1], y);
+                    var at = membership.QueryExact(world, out var chosen);
+                    Single(at, chosen, "edge-heights-exact:");
+                    Supported("edge-heights-exact:", Choose(Ask(world, "a-cave"), world));
+                }
+            }
+            // The span holds from three to nine height units over its floor, the lower end included.
+            if (fault == "indoor-inside")
+            {
+                membership.Column(MapEffectiveGeometry.Presentation(view, centres[1]), out var listed);
+                var floor = listed.First(p => p.SpaceId == "a-cave").Lower;
+                MapExactValue low = floor.Add(new(3, 100)), high = floor.Add(new(9, 100));
+                foreach (var y in new[] { low.Subtract(fineStep), low, high.Subtract(fineStep), high })
+                {
+                    var at = membership.QueryExact(Raised(centres[1], y), out var chosen);
+                    Single(at, chosen, "edge-indoor:");
+                }
+            }
             if (fault is "vertical-portal" or "vertical-opening")
                 foreach (var point in Points(fixture))
                 {

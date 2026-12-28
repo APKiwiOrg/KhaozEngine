@@ -661,6 +661,46 @@ TEST_SUITE("map_support") {
                         single(there, "edge-extra-at:", false);
                 }
             }
+            const auto fine_step = fraction(1, 1048576);
+            const auto less = [](map::exact_value from, map::exact_value by) {
+                map::exact_value result;
+                REQUIRE(from.subtract(by, result) == map::exact_status::ok);
+                return result;
+            };
+            const auto more = [](map::exact_value from, map::exact_value by) {
+                map::exact_value result;
+                REQUIRE(from.add(by, result) == map::exact_status::ok);
+                return result;
+            };
+            if (fault == "scope-heights") {
+                auto where = framed(at(1));
+                for (const float y : {-0.015625F, 0.0F, 1.2F, std::nextafter(1.2F, 2.0F)}) {
+                    where.y = y;
+                    const auto seen = map::query_cold_membership(cold, where);
+                    single(seen.observation, "edge-heights:", false);
+                    worker.repeat(cold, seen, where, {}, nullptr, false);
+                    supported("edge-heights:", map::select_support(cold, {where, {}, "a-cave", {}, 2, 2, {}}));
+                }
+                const auto highest = fraction(10066330, 8388608);
+                for (const auto y :
+                     {less(fraction(0, 1), fine_step), fraction(0, 1), highest, more(highest, fine_step)}) {
+                    const auto world = raised(at(1), y);
+                    single(map::query_cold_membership(cold, framed(world), world).observation, "edge-heights-exact:");
+                    supported("edge-heights-exact:", choose(ask(world, "a-cave"), world));
+                }
+            }
+            // The span holds from three to nine height units over its floor, the lower end included.
+            if (fault == "indoor-inside") {
+                const auto listed = map::query_cold_membership(cold, framed(at(1)), {}, {}, nullptr, true);
+                const auto floor =
+                    std::ranges::find_if(listed.column, [](const auto& part) { return part.space == "a-cave"; });
+                REQUIRE(floor != listed.column.end());
+                const auto low = more(floor->lower, fraction(3, 100)), high = more(floor->lower, fraction(9, 100));
+                for (const auto y : {less(low, fine_step), low, less(high, fine_step), high}) {
+                    const auto world = raised(at(1), y);
+                    single(map::query_cold_membership(cold, framed(world), world).observation, "edge-indoor:");
+                }
+            }
             if (fault == "vertical-portal" || fault == "vertical-opening")
                 for (const auto point : {fixture.portal_points[1], fixture.portal_points[2], fixture.portal_points[3],
                                          fixture.centres[0], fixture.centres[1]}) {

@@ -1,0 +1,65 @@
+#include "map_root_trace.hpp"
+#include "worlddata/map/prefab_document_rules.hpp"
+
+#include <doctest/doctest.h>
+
+#include <fstream>
+#include <ostream>
+#include <string>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+
+std::string describe(const std::optional<prefab_child_refusal>& result) {
+    if (!result)
+        return "ok";
+    if (const auto* single = std::get_if<refusal>(&*result))
+        return map_root_trace::refusal_row(*single);
+    const auto& findings = std::get<findings_refusal>(*result);
+    REQUIRE_FALSE(findings.all.empty());
+    CHECK(map_root_trace::refusal_row(findings.first) == map_root_trace::refusal_row(findings.all.front()));
+    std::string row;
+    for (const auto& finding : findings.all) {
+        if (!row.empty())
+            row.push_back('!');
+        row += map_root_trace::refusal_row(finding);
+    }
+    return row;
+}
+
+void compare_structure(bool seeded) {
+    std::ifstream input("fixtures/map/prefab-document.tsv");
+    REQUIRE(input.good());
+    std::string line;
+    std::size_t rows = 0;
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const auto begin = line.find('\t');
+        const auto end = line.rfind('\t');
+        REQUIRE(begin < end);
+        if (std::string_view(line).starts_with("seed-") != seeded)
+            continue;
+        CAPTURE(line.substr(0, begin));
+        const std::string_view input_row(line);
+        const auto result = read_map_root(input_row.substr(begin + 1, end - begin - 1));
+        if (const auto* error = std::get_if<refusal>(&result))
+            FAIL(map_root_trace::refusal_row(*error));
+        const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
+        CHECK(describe(validate_prefab_document(root)) == input_row.substr(end + 1));
+        ++rows;
+    }
+    CHECK(rows > 0);
+}
+
+} // namespace
+
+TEST_CASE("authored prefab structural checks match the managed document" * doctest::test_suite("map_prefab_document")) {
+    compare_structure(false);
+}
+
+TEST_CASE("damaged authored instances preserve the first managed refusal" *
+          doctest::test_suite("map_prefab_document_seeds")) {
+    compare_structure(true);
+}

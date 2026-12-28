@@ -130,3 +130,6 @@ worlddata.MapPrefabChildRuleAllocations
 worlddata.MapPrefabRemap
 worlddata.MapPrefabRemapSeeds
 worlddata.MapPrefabRemapAllocations
+worlddata.MapPrefabDocument
+worlddata.MapPrefabDocumentSeeds
+worlddata.MapPrefabDocumentAllocations

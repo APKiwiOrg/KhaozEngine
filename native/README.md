@@ -3933,6 +3933,18 @@ accept individual typed records for document validation. Managed traces cover al
 kinds across 93 directed cases and 36 seeded inputs. Ten marked rows compare the prefix before
 slot binding and retain the managed slot refusal for integration.
 
+**Prefab document structure**
+
+The document check verifies resolver identity and the support recipe before the prefab set.
+It checks transfer keys before visiting instances, then validates bindings, overrides, attachments,
+building intent, standalone prism storeys and native poses. A removed instance uses ordered
+transfer rows indexed by child key. The storey pass uses patch key order and looks up live transfers
+by instance and world ID. Structured refusals preserve the managed identifiers and finding order.
+
+The root reader checks submitted collection sizes and topology dimensions. The document pass
+checks the canonical byte limit at the end of each respective section through the writer's count
+sink. It does not assemble the canonical JSON for that measurement.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

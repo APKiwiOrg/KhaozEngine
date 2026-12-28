@@ -1,0 +1,76 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Prefabs;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+public sealed class MapPrefabDocumentTraceTests
+{
+    static readonly string Fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
+
+    [Fact]
+    public void Authored_document_refusals_match_native_structure_checks()
+    {
+        var rows = new StringBuilder();
+        var cases = new MapPrefabDocumentCases(Fixture);
+        foreach (var (name, input) in cases.Directed().Concat(cases.Seeded()))
+        {
+            string text = input.ToJsonString();
+            var document = MapDocumentFile.ReadTextContents(text, new MapDocumentLoadOptions(), "prefab document trace");
+            var findings = MapPrefabValidation.ValidateFindings(document, null);
+            string result = findings.Count == 0 ? "ok" : string.Join('!', findings.Select(Fields));
+            rows.AppendJoin('\t', name, text, result).Append('\n');
+        }
+        const string file = "prefab-document.tsv";
+        if (Environment.GetEnvironmentVariable("KE_MAP_DOCUMENT_UPDATE") is { } folder)
+            File.WriteAllText(Path.Combine(folder, file), rows.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(Fixture, file)).ReplaceLineEndings("\n"), rows.ToString());
+    }
+
+    static string Fields(MapDocumentFinding finding)
+    {
+        var error = MapDocumentRefusalFactory.FromFinding(finding, finding.Message);
+        string[] basis = MapRootReference.Refused(error).Split('|');
+        var fields = basis.Skip(2).ToList();
+        Text("document_id", error.DocumentId);
+        Text("instance_id", error.InstanceId);
+        Text("world_id", error.WorldId);
+        Text("placement_id", error.PlacementId);
+        Text("marker_id", error.MarkerId);
+        Text("marker_name", error.MarkerName);
+        if (error.MarkerIds is { } markerIds)
+            fields.Add("marker_ids=" + string.Join(',', markerIds.Select(value => Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)))));
+        Text("expected_child_key_kind", error.ExpectedChild?.Kind.ToString());
+        Text("expected_child_key", error.ExpectedChild?.Key);
+        Text("expected_child_kind", error.ExpectedChildKind?.ToString());
+        Integer("reference_scope", (int?)error.ReferenceScope);
+        Integer("attachment_kind", (int?)error.AttachmentKind);
+        Integer("payload_version", error.PayloadVersion);
+        Integer("resolver_version", error.ResolverVersion);
+        Integer("expected_resolver_version", error.ExpectedResolverVersion);
+        Integer("support_recipe", (int?)error.SupportRecipe);
+        Integer("expected_support_recipe", (int?)error.ExpectedSupportRecipe);
+        Integer("numeric_id", error.NumericId);
+        Integer("minimum_number", error.MinimumNumber is { } min ? BitConverter.DoubleToInt64Bits(min) : null);
+        return string.Join('|', fields.Distinct().Order(StringComparer.Ordinal).Prepend(basis[1]).Prepend(basis[0]));
+
+        void Text(string key, string? value)
+        {
+            if (value is not null)
+                fields.Add(key + "=" + Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)));
+        }
+
+        void Integer(string key, long? value)
+        {
+            if (value is { } present)
+                fields.Add(key + "=" + present.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}

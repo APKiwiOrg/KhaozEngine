@@ -201,12 +201,19 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
 result<node_kind> handle_kind(const opened_file& file) {
     if (GetFileType(handle_of(file)) != FILE_TYPE_DISK)
         return node_kind::other;
-    FILE_ATTRIBUTE_TAG_INFO attributes{};
-    if (!GetFileInformationByHandleEx(handle_of(file), FileAttributeTagInfo, &attributes, sizeof(attributes)))
-        return system_failure(operation::open_file, GetLastError());
-    if ((attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    FILE_ATTRIBUTE_TAG_INFO tagged{};
+    DWORD attributes = 0;
+    if (GetFileInformationByHandleEx(handle_of(file), FileAttributeTagInfo, &tagged, sizeof(tagged))) {
+        attributes = tagged.FileAttributes;
+    } else {
+        BY_HANDLE_FILE_INFORMATION classic{};
+        if (!GetFileInformationByHandle(handle_of(file), &classic))
+            return system_failure(operation::open_file, GetLastError());
+        attributes = classic.dwFileAttributes;
+    }
+    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
         return node_kind::link;
-    if ((attributes.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         return node_kind::directory;
     return node_kind::regular;
 }

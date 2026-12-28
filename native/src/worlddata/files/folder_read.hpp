@@ -28,7 +28,8 @@ enum class io_reason : std::uint8_t {
     already_exists,
     disk_full,
     io,
-    out_of_memory
+    out_of_memory,
+    invalid_state
 };
 
 enum class operation : std::uint8_t {

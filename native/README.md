@@ -2712,6 +2712,16 @@ The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens 
 relative to a held parent. It follows up to 40 links within the caller-selected root, admits hard
 links and mounted files, and keeps only path and identity between reads. Content references use
 the same walk and return a resolved path within the selected content root.
+The separate [folder writer](src/worlddata/files/folder_write.hpp) holds a nonwaiting lock
+on the persistent lock file. It tells the caller when POSIX locking is unavailable and the save
+can proceed without exclusivity. It creates files exclusively, flushes and closes a fresh file
+before it can be renamed, and reports whether a rename took effect. Its visitor classifies one
+entry at a time without following links.
+Linux flushes files and directories with `fsync`. macOS flushes payloads with `fsync` and
+directory barriers with `F_FULLFSYNC`. First-save parent barriers cover the parents on the
+world's file system. Windows flushes file contents and requests a handle-relative replacement,
+with classic replacement on file systems that do not support POSIX rename flags. Its durability
+contract covers process exit.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core

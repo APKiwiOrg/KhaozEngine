@@ -21,10 +21,11 @@ bool budget_scene(std::string_view scene) { return scene.ends_with("-after-budge
 } // namespace
 
 /// A square patch of level cells at one metre, every one present unless the scene says otherwise.
-void reviewed_case::add_patch(std::string_view id, int across, std::uint16_t underlay, std::string_view scene) {
-    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 1 << 20);
-    const auto count = static_cast<std::size_t>(across * across);
-    const auto corners = static_cast<std::size_t>((across + 1) * (across + 1));
+void reviewed_case::add_patch(std::string_view id, int across, std::string_view scene, std::uint16_t underlay) {
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1024} * 1024);
+    const auto side = static_cast<std::size_t>(across);
+    const auto count = side * side;
+    const auto corners = (side + 1) * (side + 1);
     const auto words = (count + 63) / 64;
     auto* heights = storage->allocate<std::int32_t>(corners);
     std::fill_n(heights, corners, 100);
@@ -42,7 +43,7 @@ void reviewed_case::add_patch(std::string_view id, int across, std::uint16_t und
         std::size_t used = 0;
         for (int z = 0; z < across; ++z)
             for (int x = 0; x < across; ++x) {
-                const auto cell = static_cast<std::size_t>(z * across + x);
+                const auto cell = static_cast<std::size_t>(z) * side + static_cast<std::size_t>(x);
                 if ((x + z) % 2 != 0) {
                     presence[cell / 64] &= ~(std::uint64_t{1} << (cell % 64));
                     continue;
@@ -68,23 +69,23 @@ void reviewed_case::add_patch(std::string_view id, int across, std::uint16_t und
 
 reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
-    add_patch("floor", 16, 1, scene);
+    add_patch("floor", 16, scene, 1);
     surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, {}});
     if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
-        add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, 3, scene);
+        add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, scene, 3);
         const auto pose = scene == "posed-paint" ? std::optional{map::space_pose{0, 0, 0, 0, 1}} : std::nullopt;
         surfaces_.push_back({{"paint", frame, 2, 0, 0}, {}, pose, "floor"});
     }
     if (scene == "opening-after-budget" || scene == "patch-fault-after-budget") {
-        add_patch("second-floor", 16, 1, scene);
+        add_patch("second-floor", 16, scene, 1);
         surfaces_.push_back({{"second-floor", frame, 0, 0, 0}, {}, {}});
     }
     if (scene == "patch-fault-after-budget") {
-        add_patch("z-floor", 16, 1, scene);
+        add_patch("z-floor", 16, scene, 1);
         surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
     }
     if (scene == "bound-after-budget" || scene == "bound-alias-after-budget" || scene == "posed-participant") {
-        add_patch("roof", 16, 1, scene);
+        add_patch("roof", 16, scene, 1);
         const map::space_indoor_span span{"inside", {"room", {"floor", 0, 0}}, 1, 2, {}};
         const auto pose = scene == "posed-participant" ? std::optional{map::space_pose{0, 0, 0, 0, 1}} : std::nullopt;
         surfaces_.push_back({{"roof", frame, 1, 0, 0}, span, pose});

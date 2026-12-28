@@ -40,7 +40,7 @@ class reviewed_case {
     std::vector<std::pair<float, float>> points;
 
   private:
-    void add_patch(std::string_view id, int across, std::uint16_t underlay, std::string_view scene);
+    void add_patch(std::string_view id, int across, std::string_view scene, std::uint16_t underlay);
 
     khaoz::worlddata::map::foliage::layer layer_{};
     khaoz::worlddata::map::foliage::density full_{};

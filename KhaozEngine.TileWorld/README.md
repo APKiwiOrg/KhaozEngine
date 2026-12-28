@@ -588,9 +588,9 @@ region file and is null for these in-memory attachment, restoration and save che
 | `LayerBase64Malformed` | A dense layer with malformed base64 | `LayerName`, `SourceName` and `Plane` when loading a region or prefab, original `FormatException` in `InnerException` |
 | `LayerByteCountMismatch` | A dense layer whose decoded byte count differs from its shape | `LayerName`, `ActualByteCount`, `ExpectedByteCount`, plus `SourceName` and `Plane` when loading a region or prefab |
 | `SchemaResourceMissing` | An embedded catalog schema resource absent from the assembly | `ResourceName` |
-| `CatalogJsonMalformed` | Catalog JSON that cannot be parsed or deserialized | `SourceName`, nullable parser path in `Field`, original `JsonException` in `InnerException` |
+| `CatalogJsonMalformed` | Catalog JSON that cannot be parsed or deserialized, an invalid Unicode string, or a null row | `SourceName`, nullable parser path in `Field`, and the cause in `InnerException` (`JsonException`, `InvalidOperationException` for invalid Unicode, or `NullReferenceException` for a null row) |
 | `CatalogSchemaMismatch` | A catalog that fails its JSON schema | `SourceName`, owned read-only `SchemaFields` and `SchemaFindings` snapshots |
-| `CatalogReadFailed` | A catalog file that cannot be read | `SourceName`, original `InnerException` |
+| `CatalogReadFailed` | A catalog file that cannot be read | `SourceName`, projected file-read cause in `InnerException` |
 | `CatalogMaterialIdReserved` | A material using id 0, reserved for void | `SourceName`, `MaterialId` |
 | `CatalogMaterialDuplicate` | A material id already defined | `SourceName`, `FirstSourceName`, `MaterialId`, `MaterialName` |
 | `CatalogArchetypeIdMissing` | An archetype with a missing or blank id | `SourceName`, `ArchetypeId` as supplied |
@@ -628,7 +628,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabEmpty` | A prefab file that deserializes to no value | `SourceName` |
 | `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized, including null objects or markers | `SourceName`, nullable parser path in `Field`, parser or placement cause in `InnerException` |
-| `PrefabReadFailed` | A prefab file that cannot be read | `SourceName`, original `InnerException` |
+| `PrefabReadFailed` | A prefab file that cannot be read | `SourceName`, projected file-read cause in `InnerException` |
 | `ClearanceMeshRootRooted` | A rooted clearance mesh root | `MeshRoot` |
 | `ClearanceMeshRootBackslash` | A clearance mesh root containing a backslash | `MeshRoot` |
 | `ClearanceCellSizeOutsideRange` | A non-finite or out-of-range sampling cell edge | `CellSize`, `Minimum`, `Maximum` |
@@ -687,10 +687,15 @@ Region and prefab loaders pass dense-layer context directly to the codec. `Layer
 relative heights. `SourceName` is the file name or supplied content name, and `Plane` is the decoded plane's
 index. Neither identifier is reconstructed from message text.
 
+File-read refusals keep the caller's spelling in `SourceName` and provide the absolute filename in
+`FileNotFoundException.FileName`. A system path-length error produces `PathTooLongException`.
+Other system errors with a generic `IOException` preserve the operating system's message and error code.
+
 ## Catalogs and validation
 
 Catalogs are game content, referenced by id and never stored in the world. `TileWorldCatalogs.Load(paths)` uses
 native worlddata to read files of up to 64 MiB and merges each editable catalog before opening the next file.
+A malformed catalog includes the line and byte position when a bounded reread confirms the same JSON failure.
 `LoadJson` parses catalog JSON in memory without the native file reader. Its steep companion check uses
 native `PortableMath`. `Merge` combines already loaded catalogs and revalidates edited entries.
 `Greybox()` is the engine's six-material, twelve-archetype test catalog covering every

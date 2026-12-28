@@ -29,6 +29,37 @@ public sealed class TileCatalogResolutionTests
     }
 
     [NativeFact]
+    public void CatalogResolutionReturnsPathsBeyondTheInitialBuffer()
+    {
+        string component = new('a', 180);
+        string reference = string.Join("/", component, component, component, "catalog.json");
+        using var fixture = World([reference]);
+        string world = Path.Combine(fixture.Directory, "world");
+        string directory = Directory.CreateDirectory(Path.Combine(world, component, component, component)).FullName;
+        File.WriteAllText(Path.Combine(directory, "catalog.json"), "{}");
+
+        string path = Assert.Single(TileWorldFiles.ResolveCatalogs(world, world));
+
+        Assert.EndsWith("/" + reference, path.Replace('\\', '/'));
+        Assert.Equal("{}", File.ReadAllText(path));
+    }
+
+    [NativeFact]
+    public void AContentRootThatIsALinkResolvesByDirectoryIdentity()
+    {
+        using var fixture = World(["catalog.json"]);
+        string world = Path.Combine(fixture.Directory, "world");
+        string alias = Path.Combine(fixture.Directory, "alias");
+        Directory.CreateSymbolicLink(alias, world);
+        File.WriteAllText(Path.Combine(world, "catalog.json"), "{}");
+
+        string path = Assert.Single(TileWorldFiles.ResolveCatalogs(world, alias));
+
+        Assert.EndsWith("/world/catalog.json", path.Replace('\\', '/'));
+        Assert.Equal("{}", File.ReadAllText(path));
+    }
+
+    [NativeFact]
     public void CatalogLinkCannotCrossTheContentRoot()
     {
         using var fixture = World(["link.json"]);
@@ -46,7 +77,8 @@ public sealed class TileCatalogResolutionTests
     [NativeTheory]
     [InlineData("/catalog.json")]
     [InlineData(@"C:\catalog.json")]
-    public void CatalogReferencesRejectRootedNamesOnEveryPlatform(string reference)
+    [InlineData(null)]
+    public void CatalogReferencesRejectRootedAndNullEntries(string? reference)
     {
         using var fixture = World([reference]);
         string world = Path.Combine(fixture.Directory, "world");
@@ -55,7 +87,7 @@ public sealed class TileCatalogResolutionTests
         var error = Assert.Throws<TileWorldException>(() => TileWorldFiles.ResolveCatalogs(world, world));
 
         Assert.Equal(TileWorldRefusal.WorldFilePathUnsafe, error.Reason);
-        Assert.Equal((reference, "contentRoot"), (error.SourceName, error.Field));
+        Assert.Equal((reference ?? string.Empty, "contentRoot"), (error.SourceName, error.Field));
     }
 
     [NativeFact]
@@ -72,7 +104,7 @@ public sealed class TileCatalogResolutionTests
         Assert.Equal(4096L, error.Limit);
     }
 
-    private static TileFormatParityTests.ManifestFile World(string[] references)
+    private static TileFormatParityTests.ManifestFile World(string?[] references)
     {
         var fixture = new TileFormatParityTests.ManifestFile("{}"u8.ToArray());
         string world = Path.Combine(fixture.Directory, "world");

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -9,6 +10,20 @@ namespace KhaozEngine.Tests.TileWorld;
 
 public class TileWorldCatalogsTests
 {
+    [WindowsNativeFact]
+    public void ASharedCatalogReadFailureKeepsTheWindowsErrorCode()
+    {
+        using var tmp = new TempDir();
+        string path = tmp.Sub("catalog.json");
+        File.WriteAllText(path, "{}");
+        using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([path]));
+
+        Assert.Equal((TileWorldRefusal.CatalogReadFailed, path), (error.Reason, error.SourceName));
+        Assert.Equal(unchecked((int)0x80070020), Assert.IsType<IOException>(error.InnerException).HResult);
+    }
+
     const string Ground = """
         { "materials": [ { "id": 1, "name": "grass", "color": "#4d8a3a", "kind": "Ground" },
                          { "id": 4, "name": "water", "color": "#2a5a9a", "kind": "Water" } ] }

@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Content;
@@ -143,7 +144,7 @@ internal sealed class TileRefusalDetails
         return word;
     }
 
-    private Exception? Cause(int? plane, string? sourceName)
+    private Exception? Cause(int? plane, string? path)
     {
         if (!TryField(KHAOZ_TILES_FIELD_INNER_CAUSE, KHAOZ_TILES_WIRE_ROWS, out var payload)) return null;
         var cause = payload.Span;
@@ -199,23 +200,39 @@ internal sealed class TileRefusalDetails
             },
             4 => new ArgumentNullException(Text(KHAOZ_TILES_FIELD_PARAM_NAME)),
             5 => new FormatException(),
-            7 => new FileNotFoundException("The tile file was not found.", sourceName),
-            8 => new DirectoryNotFoundException($"{sourceName}: tile file directory was not found."),
-            9 => new UnauthorizedAccessException($"{sourceName}: access to the tile file was denied."),
-            10 => new IOException($"{sourceName}: could not read the tile file."),
-            11 => new EndOfStreamException($"{sourceName}: the tile file ended before all bytes were read."),
+            7 => new FileNotFoundException("The tile file was not found.", path),
+            8 => new DirectoryNotFoundException($"{path}: tile file directory was not found."),
+            9 => new UnauthorizedAccessException($"{path}: access to the tile file was denied."),
+            10 => FileIoCause(path, Long(KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR)),
+            11 => new EndOfStreamException($"{path}: the tile file ended before all bytes were read."),
             _ => throw new InvalidDataException(),
         };
     }
 
-    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null, JsonException? diagnostic = null)
+    private static IOException FileIoCause(string? path, long? systemError)
+    {
+        if (systemError is null) return new IOException($"{path}: could not read the tile file.");
+
+        int code = unchecked((int)systemError.Value);
+        bool windows = OperatingSystem.IsWindows();
+        int nameTooLong = windows ? 206 : OperatingSystem.IsMacOS() ? 63 : 36;
+        string message = $"{path}: {Marshal.GetPInvokeErrorMessage(code)}";
+        if (code == nameTooLong) return new PathTooLongException(message);
+
+        int hresult = windows ? unchecked((int)0x80070000) | code : code;
+        return new IOException(message, hresult);
+    }
+
+    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null,
+        JsonException? diagnostic = null, string? absolutePath = null)
     {
         var reason = (TileWorldRefusal)error.reason;
         int? plane = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
         static int Word(ReadOnlyMemory<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.Span[offset..]);
-        string? source = logicalSource ?? Text(KHAOZ_TILES_FIELD_SOURCE);
+        string? physicalSource = absolutePath ?? Text(KHAOZ_TILES_FIELD_SOURCE);
+        string? source = logicalSource ?? physicalSource;
         RegionCoord? region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null;
-        var cause = Cause(plane, source);
+        var cause = Cause(plane, physicalSource ?? source);
         if (diagnostic is not null)
             cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
         string message = Describe(reason, source, region, cause);

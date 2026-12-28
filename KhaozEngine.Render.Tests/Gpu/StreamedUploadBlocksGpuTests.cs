@@ -84,6 +84,8 @@ public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 sealed class UploadBlocksDataAttribute : DataAttribute
 {
+    const string Reason = "Requires the C++ Metal or C++ Vulkan provider.";
+
     readonly object[] _row;
 
     public UploadBlocksDataAttribute(bool gpuSkinning, int maxBuffers)
@@ -93,7 +95,7 @@ sealed class UploadBlocksDataAttribute : DataAttribute
         {
             GpuBackendKind.MetalNative when MetalTestProvider.RunsCpp => GpuTestGate.SkipReason(),
             GpuBackendKind.VulkanNative when VulkanTestProvider.RunsCpp => GpuTestGate.SkipReason(),
-            _ => "Requires the C++ Metal or C++ Vulkan provider.",
+            _ => Reason,
         };
     }
 

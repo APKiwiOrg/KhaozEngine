@@ -31,6 +31,7 @@ thread_local std::ptrdiff_t live = 0;
 thread_local std::ptrdiff_t bytes_live = 0;
 thread_local std::ptrdiff_t bytes_peak = 0;
 thread_local std::optional<std::size_t> left_before_failure;
+thread_local khaoz::test::allocation_request interrupted_request = khaoz::test::allocation_request::none;
 
 // The size asked for stands before its block, in a space that keeps the alignment that operator new promises.
 constexpr std::size_t size_space = 16;
@@ -47,7 +48,12 @@ std::ptrdiff_t khaoz::test::peak_bytes() noexcept { return bytes_peak; }
 
 void khaoz::test::reset_peak_bytes() noexcept { bytes_peak = bytes_live; }
 
-void khaoz::test::fail_allocation_after(std::size_t count) noexcept { left_before_failure = count; }
+void khaoz::test::fail_allocation_after(std::size_t count) noexcept {
+    interrupted_request = allocation_request::none;
+    left_before_failure = count;
+}
+
+khaoz::test::allocation_request khaoz::test::failed_request() noexcept { return interrupted_request; }
 
 bool khaoz::test::allocation_failure_pending() noexcept { return left_before_failure.has_value(); }
 
@@ -56,6 +62,7 @@ void khaoz::test::cancel_allocation_failure() noexcept { left_before_failure.res
 void* operator new(std::size_t bytes) {
     ++allocations;
     if (left_before_failure && (*left_before_failure)-- == 0) {
+        interrupted_request = khaoz::test::allocation_request::throwing;
         left_before_failure.reset();
         throw std::bad_alloc();
     }
@@ -76,9 +83,12 @@ void* operator new(std::size_t bytes) {
 
 // A stable sort takes its buffer this way. The address sanitizer has a form of its own, which no delete here matches.
 void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
+    const bool injected = left_before_failure && *left_before_failure == 0;
     try {
         return ::operator new(bytes);
     } catch (const std::bad_alloc&) {
+        if (injected)
+            interrupted_request = khaoz::test::allocation_request::nothrow;
         return nullptr;
     }
 }

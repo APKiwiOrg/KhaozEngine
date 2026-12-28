@@ -25,14 +25,13 @@ template <typename Status> swept_answer swept(const map::refused_status<Status>&
             answer.out_of_memory(), answer.status() == Status::capacity_exceeded};
 }
 
-/// Whether a question also asks for memory that it can do without, such as the buffer of a sort.
-enum class sweep_buffers : bool { needed, optional };
+struct required_allocation {
+    bool operator()(khaoz::test::allocation_request) const noexcept { return false; }
+};
 
-/// Fails each allocation of a question in turn. The interrupted answer names the missing memory under a full capacity,
-/// also where another refusal would have won. Only without an optional buffer is it the whole answer. The next answer
-/// of the same subject is whole.
-template <typename Make, typename Ask, typename Read>
-void sweep_allocations(Make make, Ask ask, Read read, sweep_buffers buffers = sweep_buffers::needed) {
+/// Fails each allocation once, checks the refusal or permitted fallback, then retries on the same subject.
+template <typename Make, typename Ask, typename Read, typename Optional = required_allocation>
+void sweep_allocations(Make make, Ask ask, Read read, Optional optional = {}) {
     namespace counted = khaoz::test;
     const auto fresh = make();
     const auto begin = counted::scalar_allocations();
@@ -46,13 +45,15 @@ void sweep_allocations(Make make, Ask ask, Read read, sweep_buffers buffers = sw
         const auto subject = make();
         counted::fail_allocation_after(allowed);
         const auto interrupted = ask(*subject);
+        const auto request = counted::failed_request();
         counted::cancel_allocation_failure();
+        REQUIRE(request != counted::allocation_request::none);
         const auto seen = read(interrupted);
         if (seen.out_of_memory) {
             ++refused;
             CHECK(seen.full_capacity);
         } else {
-            CHECK(buffers == sweep_buffers::optional);
+            CHECK(optional(request));
             CHECK(seen.text == expected.text);
         }
         CHECK(read(ask(*subject)).text == expected.text);

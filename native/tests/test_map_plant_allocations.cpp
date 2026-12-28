@@ -11,9 +11,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <memory>
 #include <new>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +34,79 @@ swept_answer read_plant(map::plant_status status, const std::optional<map::refus
             status == map::plant_status::capacity_exceeded};
 }
 
+namespace counted = khaoz::test;
+using counted::allocation_request;
+
+bool sort_buffer(allocation_request request) { return request == allocation_request::nothrow; }
+
+bool same_float(float a, float b) {
+    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
+}
+
+bool same_vector(map::float3 a, map::float3 b) {
+    return same_float(a.x, b.x) && same_float(a.y, b.y) && same_float(a.z, b.z);
+}
+
+bool same_point(const map::plant_surface_point& a, const map::plant_surface_point& b) {
+    if (a.face.has_value() != b.face.has_value())
+        return false;
+    if (a.face) {
+        const auto& left = map::filled(a.face);
+        const auto& right = map::filled(b.face);
+        if (left.patch != right.patch || left.slot_cell != right.slot_cell || left.parent != right.parent ||
+            left.child != right.child)
+            return false;
+    }
+    return a.status == b.status && a.reason == b.reason && a.refusal == b.refusal && a.owner == b.owner &&
+           a.space == b.space && same_float(a.height, b.height) && same_vector(a.normal, b.normal) &&
+           same_float(a.density, b.density) && a.material == b.material;
+}
+
+bool same_instance(const map::plant_instance& a, const map::plant_instance& b) {
+    for (std::size_t i = 0; i < a.transform.rows.size(); ++i)
+        if (!std::ranges::equal(a.transform.rows[i], b.transform.rows[i], same_float))
+            return false;
+    return same_vector(a.position, b.position) && same_float(a.rank, b.rank) && a.x == b.x && a.z == b.z &&
+           a.support == b.support && a.model == b.model;
+}
+
+swept_answer check_point(const map::plant_surface_point& answer, const map::plant_surface_point& reference) {
+    auto read = read_plant(answer.status, answer.refusal);
+    if (!read.out_of_memory)
+        CHECK(same_point(answer, reference));
+    return read;
+}
+
+swept_answer check_batch(const map::plant_batch& batch, const map::plant_batch& reference) {
+    const auto read = read_plant(batch.status, batch.refusal);
+    if (batch.status != map::plant_status::complete) {
+        CHECK(batch.instances.empty());
+        CHECK(batch.models.empty());
+        CHECK(batch.supports.empty());
+    }
+    if (!read.out_of_memory) {
+        CHECK(batch.status == reference.status);
+        CHECK(batch.refusal == reference.refusal);
+        CHECK(batch.models == reference.models);
+        CHECK(batch.supports == reference.supports);
+        CHECK(std::ranges::equal(batch.instances, reference.instances, same_instance));
+    }
+    return read;
+}
+
+using prepared_ground = std::variant<map::plant_ground, map::plant_failure>;
+
+map::plant_surface_point sample(const khaoz::fp::FpScope& scope, const prepared_ground& ground,
+                                map::plant_cell_metrics* metrics = nullptr) {
+    map::plant_worker worker;
+    worker.cell_metrics = metrics;
+    return std::get<map::plant_ground>(ground).sample(scope, 4.25F, 4.25F, worker);
+}
+
+bool used_proof(const map::plant_cell_metrics& metrics) {
+    return std::ranges::any_of(metrics.checks, [](auto checks) { return checks != 0; });
+}
+
 } // namespace
 
 TEST_SUITE("map_plant_allocations") {
@@ -42,7 +119,9 @@ TEST_SUITE("map_plant_allocations") {
         REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
         const auto& ground = std::get<map::plant_ground>(prepared);
         auto actual = map::plant_clearance::prepare(scope, ground);
-        auto reference = map::plant_clearance::prepare(scope, ground);
+        auto uncached = map::plant_ground::prepare(scope, fixture.view, false);
+        REQUIRE(std::holds_alternative<map::plant_ground>(uncached));
+        auto reference = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(uncached));
         REQUIRE(std::holds_alternative<map::plant_clearance>(actual));
         REQUIRE(std::holds_alternative<map::plant_clearance>(reference));
         const auto& clearance = std::get<map::plant_clearance>(actual);
@@ -58,11 +137,10 @@ TEST_SUITE("map_plant_allocations") {
         REQUIRE(failed.status == map::plant_status::capacity_exceeded);
 
         const auto retried = clearance.evaluate(scope, point, x, z, worker);
-        const auto expected = fresh.evaluate(scope, point, x, z, worker);
+        map::plant_worker fresh_worker;
+        const auto expected = fresh.evaluate(scope, sample(scope, uncached), x, z, fresh_worker);
         REQUIRE(expected.status == map::plant_status::complete);
-        CHECK(retried.status == expected.status);
-        CHECK(retried.reason == expected.reason);
-        CHECK(retried.density == expected.density);
+        CHECK(same_point(retried, expected));
     }
 
     TEST_CASE("an allocation refusal does not become the proved cell decision") {
@@ -88,9 +166,11 @@ TEST_SUITE("map_plant_allocations") {
         CHECK(metrics.checks[static_cast<std::size_t>(map::plant_cell_check::constant)] == 1);
         const auto reused = ground.sample(scope, x, z, worker);
         CHECK(metrics.hits == 1);
-        CHECK(reused.status == retried.status);
-        CHECK(reused.space == retried.space);
-        CHECK(reused.face.has_value() == retried.face.has_value());
+        auto uncached = map::plant_ground::prepare(scope, fixture.view, false);
+        REQUIRE(std::holds_alternative<map::plant_ground>(uncached));
+        const auto reference = sample(scope, uncached);
+        CHECK(same_point(retried, reference));
+        CHECK(same_point(reused, reference));
     }
 
     TEST_CASE("every plant question names a failed allocation and answers whole the next time") {
@@ -98,17 +178,54 @@ TEST_SUITE("map_plant_allocations") {
         for (const std::string_view name : {"plain", "posed-floor", "room-without-alias", "opening-after-budget"}) {
             INFO(name);
             const map_plant_tests::reviewed_case fixture(name);
-            sweep_allocations([&] { return &fixture.view; },
-                              [&](const map::plant_chunk_view& of) {
-                                  // The cell proof is optional and its memory may be refused without a word.
-                                  return map::plant_ground::prepare(scope, of, false);
-                              },
-                              [](const std::variant<map::plant_ground, map::plant_failure>& prepared) {
-                                  const auto* failure = std::get_if<map::plant_failure>(&prepared);
-                                  return failure == nullptr ? read_plant(map::plant_status::complete, {})
-                                                            : read_plant(failure->status, failure->refusal);
-                              },
-                              map_space_tests::sweep_buffers::optional);
+            const auto reference = map::plant_ground::prepare(scope, fixture.view, false);
+            sweep_allocations(
+                [&] { return &fixture.view; },
+                [&](const map::plant_chunk_view& of) { return map::plant_ground::prepare(scope, of, false); },
+                [&](const prepared_ground& prepared) {
+                    if (const auto* failure = std::get_if<map::plant_failure>(&prepared)) {
+                        const auto read = read_plant(failure->status, failure->refusal);
+                        if (!read.out_of_memory) {
+                            REQUIRE(std::holds_alternative<map::plant_failure>(reference));
+                            CHECK(failure->refusal == std::get<map::plant_failure>(reference).refusal);
+                        }
+                        return read;
+                    }
+                    REQUIRE(std::holds_alternative<map::plant_ground>(reference));
+                    CHECK(same_point(sample(scope, prepared), sample(scope, reference)));
+                    return read_plant(map::plant_status::complete, {});
+                },
+                sort_buffer);
+        }
+    }
+
+    TEST_CASE("the cell proof and cache can each fall back to the uncached ground") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case fixture("plain");
+        const auto start = counted::scalar_allocations();
+        const auto uncached = map::plant_ground::prepare(scope, fixture.view, false);
+        const auto required = counted::scalar_allocations() - start;
+        REQUIRE(std::holds_alternative<map::plant_ground>(uncached));
+        const auto expected = sample(scope, uncached);
+        const auto begin = counted::scalar_allocations();
+        const auto cached = map::plant_ground::prepare(scope, fixture.view);
+        const auto allocations = counted::scalar_allocations() - begin;
+        REQUIRE(std::holds_alternative<map::plant_ground>(cached));
+        map::plant_cell_metrics baseline;
+        CHECK(same_point(sample(scope, cached, &baseline), expected));
+        REQUIRE(used_proof(baseline));
+        // Proof construction and the array of decisions are the final phase of ground preparation.
+        REQUIRE(allocations >= required + 2);
+        for (auto allowed = required; allowed < allocations; ++allowed) {
+            CAPTURE(allowed);
+            counted::fail_allocation_after(allowed);
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+            counted::cancel_allocation_failure();
+            REQUIRE(counted::failed_request() != allocation_request::none);
+            REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+            map::plant_cell_metrics fallback;
+            CHECK(same_point(sample(scope, prepared, &fallback), expected));
+            CHECK_FALSE(used_proof(fallback));
         }
     }
 
@@ -116,6 +233,14 @@ TEST_SUITE("map_plant_allocations") {
         const khaoz::fp::FpScope scope;
         const map_plant_tests::reviewed_case fixture("edge-of-fade");
         constexpr float x = 4.25F, z = 4.25F;
+        const auto reference = map::plant_ground::prepare(scope, fixture.view, false);
+        REQUIRE(std::holds_alternative<map::plant_ground>(reference));
+        const auto clearance_reference = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(reference));
+        REQUIRE(std::holds_alternative<map::plant_clearance>(clearance_reference));
+        map::plant_worker reference_worker;
+        const auto expected = std::get<map::plant_clearance>(clearance_reference)
+                                  .evaluate(scope, sample(scope, reference), x, z, reference_worker);
+        REQUIRE(expected.status == map::plant_status::complete);
         struct prepared_edge {
             map::plant_ground ground;
             std::optional<map::plant_clearance> clearance;
@@ -136,43 +261,53 @@ TEST_SUITE("map_plant_allocations") {
                 const auto point = of.ground.sample(scope, x, z, of.worker);
                 return map::filled(of.clearance).evaluate(scope, point, x, z, of.worker);
             },
-            [](const map::plant_surface_point& answer) {
-                auto read = read_plant(answer.status, answer.refusal);
-                read.text.append(";").append(std::to_string(static_cast<int>(answer.reason)));
-                read.text.append(";").append(std::to_string(answer.density));
-                return read;
-            });
+            [&](const map::plant_surface_point& answer) { return check_point(answer, expected); });
     }
 
     TEST_CASE("a chunk that grows plants names missing memory up to its last instance") {
         const khaoz::fp::FpScope scope;
-        for (const std::string_view name : {"plain", "edge-of-fade"})
-            for (const bool cached : {false, true}) {
-                INFO(name << " " << cached);
-                const map_plant_tests::reviewed_case fixture(name);
-                auto layer = *fixture.view.layer;
-                layer.models = {{"tuft", 1.0F}, {"fern", 1.0F}};
-                layer.scale_min = layer.scale_max = 1.0F;
-                auto chunk = fixture.view;
-                chunk.layer = &layer;
-                map::plant_instance_options options;
-                options.cache_cells = cached;
-                const auto whole = map::plant_instances(scope, chunk, {}, options);
-                REQUIRE(whole.models.size() == 2);
-                REQUIRE(whole.instances.size() > 2);
-                sweep_allocations(
-                    [&] { return &chunk; },
-                    [&](const map::plant_chunk_view& of) { return map::plant_instances(scope, of, {}, options); },
-                    [](const map::plant_batch& batch) {
-                        auto read = read_plant(batch.status, batch.refusal);
-                        for (const auto& instance : batch.instances)
-                            read.text.append(";").append(std::to_string(instance.position.x));
-                        for (const auto& model : batch.models)
-                            read.text.append(";").append(model);
-                        return read;
-                    },
-                    cached ? map_space_tests::sweep_buffers::optional : map_space_tests::sweep_buffers::needed);
+        for (const std::string_view name : {"plain", "edge-of-fade"}) {
+            INFO(name);
+            const map_plant_tests::reviewed_case fixture(name);
+            auto layer = *fixture.view.layer;
+            layer.models = {{"tuft", 1.0F}, {"fern", 1.0F}};
+            layer.scale_min = layer.scale_max = 1.0F;
+            if (name == "plain") {
+                // Enough present cells to exercise the buffered stable sort on libc++.
+                layer.cell_size = 0.375F;
+                layer.spacing = 3.0F;
             }
+            auto chunk = fixture.view;
+            chunk.layer = &layer;
+            const auto uncached = [&](const map::plant_chunk_view& of) {
+                return map::plant_instances(scope, of, {}, {.cache_cells = false});
+            };
+            const auto whole = uncached(chunk);
+            REQUIRE(whole.status == map::plant_status::complete);
+            REQUIRE(whole.models.size() == 2);
+            REQUIRE(whole.instances.size() > 2);
+            const auto read = [&](const map::plant_batch& batch) { return check_batch(batch, whole); };
+            sweep_allocations([&] { return &chunk; }, uncached, read, sort_buffer);
+
+            map::plant_cell_metrics metrics;
+            const auto cached = [&](const map::plant_chunk_view& of) {
+                metrics = {};
+                return map::plant_instances(scope, of, {}, {.cell_metrics = &metrics});
+            };
+            const auto baseline = cached(chunk);
+            REQUIRE(used_proof(metrics));
+            CHECK_FALSE(read(baseline).out_of_memory);
+            std::size_t fallbacks = 0;
+            sweep_allocations([&] { return &chunk; }, cached, read, [&](allocation_request request) {
+                if (sort_buffer(request))
+                    return true;
+                if (metrics.questions == 0 || used_proof(metrics))
+                    return false;
+                ++fallbacks;
+                return true;
+            });
+            CHECK(fallbacks >= 2);
+        }
     }
 
     TEST_CASE("a cell centre out of range is no centre, but missing memory is no answer") {
@@ -213,6 +348,7 @@ TEST_SUITE("map_plant_allocations") {
                 const auto* failure = std::get_if<map::plant_failure>(&made);
                 return failure == nullptr ? swept_answer{"prepared", false, false}
                                           : read_plant(failure->status, failure->refusal);
-            });
+            },
+            sort_buffer);
     }
 }

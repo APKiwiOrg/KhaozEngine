@@ -2704,6 +2704,11 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
+The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path
+or reads an admitted handle. It measures the opened regular file before allocating and probes one
+byte past the measured extent. A changed extent reports the original length and bytes consumed.
+The finished-path entry point follows links with the caller's authority.
+
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
 status codes. Detail reads report the required byte count without copying a prefix into a short buffer.

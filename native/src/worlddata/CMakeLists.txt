@@ -34,6 +34,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     common/sha256.cpp
     common/sha256_arm.cpp
     common/sha256_x86.cpp
+    files/file_read.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
     json/json_reader.cpp
@@ -143,6 +144,11 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/tile_math.cpp
     tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(WIN32)
+    target_sources(khaoz_native_worlddata_objects PRIVATE files/file_read_windows.cpp)
+else()
+    target_sources(khaoz_native_worlddata_objects PRIVATE files/file_read_posix.cpp)
+endif()
 target_include_directories(khaoz_native_worlddata_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -323,6 +329,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worlddata_file_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
@@ -399,6 +406,7 @@ if(BUILD_TESTING)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.FileRead 4 --test-suite=file_read)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)

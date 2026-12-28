@@ -131,8 +131,8 @@ the `Foundation` umbrella and puts its whole test suite in a headless project.
 - `PlaneHeight` (metres, default 3.0): the derived lift of a plane that carries no authored heights.
 - `CatalogPaths` (relative to `world.json`): the ground material and object archetype catalogs this world
   was authored against. The catalogs are game content and are never stored in the document (section 5.4),
-  but the world is self-describing about which ones it needs, so `world_open(path)`, the editor head, the
-  client and the server all open a world with one argument.
+  and the manifest lists the catalogs the world needs. The editor resolves them within the configured
+  content root.
 - `Regions`: sparse, keyed by `RegionCoord(rx, rz)`. A region is 64x64 tiles (`TileRegion.Size = 64`,
   OSRS's map-square granularity, and the streaming unit on every head).
 - `NextObjectId` (long): the document-wide allocator for object ids.
@@ -737,11 +737,9 @@ the session is a name the engine has more than one of. Two seams:
   `TileEditingDocument`, so `undo(steps)` and `redo(steps)` exist in MCP and an AI edit and a human edit are
   byte-identical mutations. Shipped as written, with the command layer in `TileWorld.Editing` rather than in
   `TileEditor` (section 4).
-- **The world is self-describing** (`CatalogPaths`), so `world_open(path)` is one argument. Those catalog
-  paths, and every other path argument any verb takes, resolve against the WORLD directory, never the process
-  working directory: an MCP server is launched by a client whose working directory is its own business, so a
-  world resolved against it would be a world that only loaded for one client. The two verbs that OPEN a world
-  are the exception, having no world to be relative to yet, and want an absolute path.
+- **The manifest lists its catalogs** in `CatalogPaths`. The editor resolves those references from the
+  world directory within its content root. `world_open`, `world_create` and `world_finish_save` take a directory
+  path relative to the process working directory or an absolute path.
 - **One verb is one undo step.** The session seals the gesture after every command, so the command layer's
   drag coalescing never fires over MCP, where each call is a discrete instruction rather than one sample of a
   held mouse button. The R5 GUI drives `TileEditingDocument` directly and keeps the coalescing.
@@ -753,7 +751,7 @@ Verb families:
 
 | Family | Verbs |
 |---|---|
-| World | `world_open`, `world_create(path, id, displayName, catalogPaths, planeCount, tileSize)`, `world_save`, `world_summary`, `world_validate`, `catalog_list(kind)`, `region_create`, `region_delete`, `region_list`, `undo`, `redo` |
+| World | `world_open`, `world_create`, `world_save`, `world_finish_save`, `world_summary`, `world_validate`, `catalog_list(kind)`, `region_create`, `region_delete`, `region_list`, `undo`, `redo` |
 | Tiles | `tile_get(x, z, plane)` (all layers + decoded collision), `tile_set`, `tiles_fill(rect, plane, underlay?, overlay?, shape?, rotation?, settings?)`, `tiles_get_rect(rect, plane, layer)` (one char per tile) |
 | Heights | `height_set`, `height_raise(rect, plane, delta, falloff?)`, `height_flatten(rect, plane, to?)`, `height_smooth(rect, plane, iterations)`, `height_get_rect`, `height_import(pgmPath, rect, plane, minCm, maxCm)` |
 | Objects | `object_place`, `object_move`, `object_rotate`, `object_remove`, `object_set_tags`, `object_get`, `objects_in_rect`, `object_find(archetype?, tag?)`, `objects_line(archetype, from, to, plane)`, `objects_scatter(archetype, rect, plane, spacing, jitter, seed)` |

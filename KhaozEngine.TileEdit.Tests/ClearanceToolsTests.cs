@@ -46,7 +46,7 @@ public class ClearanceToolsTests
         {
             Directory.CreateDirectory(World);
             File.WriteAllText(Path.Combine(World, "props.json"), Catalog);
-            Session.Create(World, "clearance", "Clearance", 1, 1f, new[] { "props.json" });
+            Session.Create(World, "clearance", "Clearance", 1, 1f, new[] { "props.json" }, contentRoot: Temp.Path);
             var query = new QueryService(Session);
             Mutate = new MutationService(Session);
             Clearance = new ClearanceTools(query, Mutate);

@@ -67,6 +67,31 @@ public class CatalogWriterTests
     static readonly IReadOnlyDictionary<string, float> Nothing = new Dictionary<string, float>();
 
     [Fact]
+    public void Adding_a_height_that_exceeds_the_catalog_limit_preserves_the_original()
+    {
+        using var temp = new TempDir();
+        string path = temp.Sub("at-the-limit.json");
+        byte[] catalog = new byte[64 * 1024 * 1024];
+        Array.Fill(catalog, (byte)' ');
+        byte[] text = Encoding.UTF8.GetBytes(OneLine);
+        text.CopyTo(catalog, 0);
+        File.WriteAllBytes(path, catalog);
+        DateTime before = File.GetLastWriteTimeUtc(path);
+
+        var refused = Assert.Throws<TileWorldException>(() =>
+            CatalogWriter.WriteCollisionHeights(path, new Dictionary<string, float> { ["wall"] = 2 }));
+
+        Assert.Equal(TileWorldRefusal.WorldFileLimitExceeded, refused.Reason);
+        Assert.Equal("bytes", refused.Field);
+        Assert.Equal(catalog.LongLength, new FileInfo(path).Length);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(path));
+        using var contents = File.OpenRead(path);
+        byte[] originalPrefix = new byte[text.Length];
+        contents.ReadExactly(originalPrefix);
+        Assert.Equal(text, originalPrefix);
+    }
+
+    [Fact]
     public void AnUnchangedCatalogWritesBackByteIdentical()
     {
         using var temp = new TempDir();

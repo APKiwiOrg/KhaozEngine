@@ -15090,8 +15090,8 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-You can create a world in memory without the native library. Opening a world file requires its worlddata domain,
-including for worlds without tile layers. Each open captures the
+You can create a world in memory without the native library. Opening or saving a world folder requires its
+worlddata domain, including for worlds without tile layers. Each open captures the
 manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
 original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
 `ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
@@ -15101,6 +15101,7 @@ read or hash failure if the manifest changed, which can run migration callbacks 
 directory resolved at open and the source's current hash for each region. A native region read attaches its
 blocks for the next handover. `UsedStagedRegion` becomes true once the source attaches a region from staging
 or the raw view returns staged bytes. Loading, streaming and reading the raw view leave the world folder untouched.
+Call `TileWorldFiles.FinishSave(dir)` before copying or committing a world that used staging.
 
 These refusals keep the exact `TileWorldException` type. Inspect `Reason` as a `TileWorldRefusal`, with
 `RegionMissing` for a required region that does not exist, `RegionNotLoaded` for a known but unloaded region,
@@ -16310,21 +16311,17 @@ A source run needs a native library, and renders need its gpu domain. The comman
 [tool's README](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
-`TileEditingDocument`, the directory it came from, and the catalog paths it resolved. The world is
-self-describing, so `world_open(path)` is one argument, and there is no dirty guard, since the client's git
-diff is the safety net and `world_summary` reports the dirty flag. ONE VERB IS ONE UNDO STEP: the session
-seals the gesture after every command, because over MCP each call is a discrete instruction rather than one
-sample of a held mouse button, and two `object_move` calls that quietly became one undo step would leave a
-client unable to step back through its own edits. Collision is rebaked over each edit's dirty rects before the
-next query reads it.
+`TileEditingDocument`, the directory it came from, and the catalog paths it resolved. `world_open` replaces
+the open world and `world_summary` reports the dirty flag. Each edit call seals its undo step. Collision is
+rebaked over each edit's dirty rects before the next query reads it.
 
-**Catalog paths, and every other path argument, resolve against the WORLD directory**, never the process
-working directory, because an MCP server is started by a client whose working directory is its own business.
-The two verbs that OPEN a world (`world_open`, `world_create`) are the exception, since there is no world to be
-relative to yet: pass them an absolute path.
+**Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use
+`contentRoot` on `world_open` or `world_create`, or set the startup default with `--content-root <directory>`.
+The world directory is the fallback root. Relative directory arguments to `world_open`, `world_create` and
+`world_finish_save` use the process working directory.
 
-**Verb families (55 tools).** World lifecycle, catalogs, regions and history (`world_open`, `world_create`,
-`world_save`, `world_summary`, `world_validate`, `catalog_list`, `region_create`, `region_delete`,
+**Verb families (56 tools).** World lifecycle, catalogs, regions and history (`world_open`, `world_create`,
+`world_save`, `world_finish_save`, `world_summary`, `world_validate`, `catalog_list`, `region_create`, `region_delete`,
 `region_list`, `undo`, `redo`), tiles (`tile_get`, `tile_set`, `tiles_fill`, `tiles_get_rect`), heights
 (`height_set`, `height_raise`, `height_flatten`, `height_smooth`, `height_get_rect`, `height_import`), objects
 (`object_place`, `object_move`, `object_rotate`, `object_remove`, `object_set_tags`, `object_get`,

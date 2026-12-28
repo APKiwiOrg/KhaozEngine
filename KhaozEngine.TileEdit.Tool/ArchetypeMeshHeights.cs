@@ -8,7 +8,6 @@ namespace KhaozEngine.TileEdit;
 
 internal sealed class ArchetypeMeshHeights(string root)
 {
-    readonly GltfMeshResolver _paths = new(root);
     readonly Dictionary<string, (float? Height, string? Error)> _byPath = new(StringComparer.Ordinal);
 
     internal (float? Height, string? Error) Measure(string meshRef)
@@ -16,8 +15,8 @@ internal sealed class ArchetypeMeshHeights(string root)
         if (string.IsNullOrWhiteSpace(meshRef)) return (null, "the archetype names no meshRef.");
 
         string path;
-        try { path = _paths.PathFor(meshRef); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        try { path = TileContentPath.Resolve(root, root, meshRef); }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
         {
             return (null, $"mesh '{meshRef}' does not name a usable path: {ex.Message}");
         }

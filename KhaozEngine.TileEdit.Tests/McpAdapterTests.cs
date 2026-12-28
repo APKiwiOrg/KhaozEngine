@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileEdit.Tools;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.TileWorld;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -41,7 +42,7 @@ public class McpAdapterTests
     static readonly string[] ExpectedVerbs =
     {
         // World lifecycle, catalogs, regions, history
-        "world_open", "world_create", "world_save", "world_summary", "world_validate", "catalog_list",
+        "world_open", "world_create", "world_save", "world_finish_save", "world_summary", "world_validate", "catalog_list",
         "region_create", "region_delete", "region_list", "undo", "redo",
         // Tile layers
         "tile_get", "tile_set", "tiles_fill", "tiles_get_rect",
@@ -77,6 +78,30 @@ public class McpAdapterTests
 
         Assert.Equal(ExpectedVerbs.Length, ExpectedVerbs.ToHashSet(StringComparer.Ordinal).Count);
         Assert.Equal(ExpectedVerbs.ToHashSet(StringComparer.Ordinal), names);
+    }
+
+    [Fact]
+    public async Task Finish_save_promotes_a_staged_region_without_opening_a_world()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = new TempDir();
+        string directory = temp.Sub("world");
+        var doc = new TileWorldDocument { Id = "staged", PlaneCount = 1 };
+        RegionCoord region = doc.GetOrCreateRegion(default).Coord;
+        TileWorldFile.Save(doc, directory);
+        var file = Assert.Single(TileWorldFiles.Open(directory).Regions);
+        string normal = TileWorldFile.RegionPath(directory, region);
+        string staged = $"{normal}.{file.Hash}.new";
+        File.Move(normal, staged);
+        await using var harness = await McpHarness.StartAsync(cts.Token);
+
+        var reply = await harness.CallAsync("world_finish_save", cts.Token, ("path", directory));
+
+        Assert.NotEqual(true, reply.IsError);
+        Assert.Equal(1, Deserialize<TileWorldFinishSaveResult>(reply).PromotedRegions);
+        Assert.False(harness.Services.GetRequiredService<TileEditSession>().HasDocument);
+        Assert.True(File.Exists(normal));
+        Assert.False(File.Exists(staged));
     }
 
     [Fact]

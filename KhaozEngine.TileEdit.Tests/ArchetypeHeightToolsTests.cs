@@ -41,7 +41,8 @@ public class ArchetypeHeightToolsTests
             Tools = new ArchetypeHeightTools(new ArchetypeHeightService(Session));
         }
 
-        public string CatalogPath(string name) => Path.Combine(World, name);
+        public string CatalogPath(string name) =>
+            Session.CatalogPaths.Single(path => Path.GetFileName(path) == Path.GetFileName(name));
 
         public void Dispose() => Temp.Dispose();
     }
@@ -94,10 +95,11 @@ public class ArchetypeHeightToolsTests
     }
 
     [Fact]
-    public void MeasureReportsAMissingMeshAsAnError()
+    public void MeasureReportsMissingAndOutOfKitMeshesAsErrors()
     {
-        using var f = new Fixture(("props.json", Props));
+        using var f = new Fixture(("props.json", Props.Replace("kit/pit.glb", "../outside.glb", StringComparison.Ordinal)));
         WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: 2.75f);
+        WriteTriangleGlb(Path.Combine(f.Kit, "..", "outside.glb"), minY: 0f, maxY: 2f);
 
         MeasureHeightsResult result = f.Tools.MeasureHeights(f.Kit);
 
@@ -106,6 +108,9 @@ public class ArchetypeHeightToolsTests
         Assert.Null(tree.Height);
         Assert.NotNull(tree.Error);
         Assert.Contains("kit/tree.glb", tree.Error, StringComparison.Ordinal);
+        MeasuredArchetypeHeight outside = result.Archetypes.Single(a => a.Id == "pit");
+        Assert.Null(outside.Height);
+        Assert.NotNull(outside.Error);
         Assert.Equal(2.75f, result.Archetypes.Single(a => a.Id == "wall").Height);
     }
 

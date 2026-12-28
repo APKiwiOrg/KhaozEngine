@@ -9,6 +9,19 @@ prefabs/stopped/loaded, saved again/again-prefab.json	new 132 12284200512056a5f2
 prefabs/stopped/loaded, saved again/prefab.json	left 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	left 131 797a2b8429f30a7835dd5498fa84ba2975282652b614735c727330e55d91935f
 # An existing non-directory prevents acquiring the writer lock.
 refused/arguments/a file where the folder has to go	refused by the system	refused TileWorldException Reason=WorldSaveLockUnavailable SourceName=/world/.tileworld-save.lock caused by the system
+# A read-only world refuses at the lock, so the original folder still loads before retry.
+stopped/the old manifest cannot be replaced/stopped	refused by the system	refused TileWorldException Reason=WorldSaveLockUnavailable SourceName=/world/.tileworld-save.lock caused by the system
+stopped/the old manifest cannot be replaced/stopped/regions/r_-1_0.json	written 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/the old manifest cannot be replaced/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/the old manifest cannot be replaced/stopped/regions/r_1_0.json	deleted	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/the old manifest cannot be replaced/the next save/regions/r_1_0.json	no answer	deleted
+stopped/the old manifest cannot be replaced/what a load says	refused TileWorldException ActualHash=c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da ExpectedHash=ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350 Reason=RegionHashMismatch Region=(-1, 0) SourceName=/world/regions/r_-1_0.json	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/the old manifest cannot be replaced/what a load says/saved again	no answer	saved
+stopped/the old manifest cannot be replaced/what a load says/saved again/regions/r_-1_0.json	no answer	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/the old manifest cannot be replaced/what a load says/saved again/regions/r_0_0.json	no answer	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/the old manifest cannot be replaced/what a load says/saved again/regions/r_0_1.json	no answer	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/the old manifest cannot be replaced/what a load says/saved again/regions/r_1_0.json	no answer	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/the old manifest cannot be replaced/what a load says/saved again/world.json	no answer	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 # Malformed tile files keep legacy argument, decoding and null-row errors inside a typed file refusal.
 base/format1/2005/opened	refused ArgumentException	refused ManifestJsonMalformed
 base/format1/2006/opened	refused ArgumentException	refused ManifestJsonMalformed

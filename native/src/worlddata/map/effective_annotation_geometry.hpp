@@ -38,9 +38,9 @@ inline exact_value exact_annotation_value(float local) {
 template <typename T> T annotation_geometry(lattice_result<T> result) {
     if (const auto* error = std::get_if<refusal>(&result))
         reject(*error);
-    if (const auto* status = std::get_if<exact_status>(&result))
-        require_annotation_exact(*status);
-    return std::get<T>(result);
+    if (const auto* value = std::get_if<T>(&result))
+        return *value;
+    reject(refusal(refusal_reason::geometry_not_representable));
 }
 
 } // namespace khaoz::worlddata::map

@@ -34,7 +34,7 @@ void sample_marker(const fp::FpScope& scope, effective_marker& resolved, prefab_
             return sample_effective_support(scope, resolved.point, binding, query);
         } catch (const refusal_error& error) {
             if (error.detail.reason != reason::geometry_not_representable)
-                throw;
+                reject(error.detail);
             reject(refusal(reason::geometry_not_representable)
                        .marker_id(intent.id)
                        .support_status(static_cast<std::uint8_t>(support_status::not_representable))

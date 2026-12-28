@@ -127,7 +127,7 @@ void append_light(const fp::FpScope& scope, std::vector<effective_annotation_lig
     if (!ids.insert(light.id).second)
         reject(refusal(reason::prefab_state_unreadable));
     light.position = {point.x.to_single(), point.y.to_single(), point.z.to_single()};
-    result.push_back({std::move(light), point});
+    result.push_back({light, point});
 }
 
 } // namespace

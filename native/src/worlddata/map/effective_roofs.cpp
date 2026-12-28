@@ -67,9 +67,10 @@ auto ordered_roof_rows(std::span<const T> authored, std::span<const effective_ch
         rows.emplace_back(&item, rows.size());
     for (const auto& child : children)
         if (child.key.kind == kind) {
-            if (!child.payload || !std::holds_alternative<T>(child.payload->value))
+            const auto* value = child.payload ? std::get_if<T>(&child.payload->value) : nullptr;
+            if (!value)
                 reject(refusal(reason::prefab_state_unreadable));
-            rows.emplace_back(&std::get<T>(child.payload->value), rows.size());
+            rows.emplace_back(value, rows.size());
         }
     std::ranges::sort(rows, [](const auto& a, const auto& b) {
         const auto order = ordinal_compare(a.first->id, b.first->id);

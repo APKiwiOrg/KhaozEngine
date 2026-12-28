@@ -4222,8 +4222,9 @@ payload-2 markers. Support witnesses are retained beside the marker and placemen
 The product compiles sorted partial paint targets from one window when a native source is
 present, or from the complete effective context when all patches are local. Resident membership,
 roof policy and plant queries receive the existing intent, paint and blocker views.
-The managed trace covers 32 whole, tiled, directed and seeded products. The allocation suite
-interrupts preparation and checks that the same context can produce a complete answer again.
+The managed trace covers 32 whole, tiled, directed and seeded products. Seeded products run in
+the native seeds program. The allocation suite interrupts preparation and checks that the same
+context can produce a complete answer again.
 
 **Map foliage**
 

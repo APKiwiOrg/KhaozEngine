@@ -1270,9 +1270,11 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product_memory.cpp")
     khaoz_add_doctest(worlddata.MapEffectiveProduct 3 --test-suite=map_effective_product)
+    khaoz_add_doctest(worlddata.MapEffectiveProductSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_effective_product_seeds)
     khaoz_add_doctest(worlddata.MapEffectiveProductAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_effective_product_allocations)
-    set_tests_properties(worlddata.MapEffectiveProduct worlddata.MapEffectiveProductAllocations
+    set_tests_properties(worlddata.MapEffectiveProduct worlddata.MapEffectiveProductSeeds worlddata.MapEffectiveProductAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-products.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)

@@ -40,8 +40,9 @@ void effective_product::prepare_membership_and_plants() {
         const auto selected =
             std::ranges::lower_bound(seating_.supports, placement.id, ordinal_less{}, &effective_placement_support::id);
         std::string_view seat;
-        if (selected != seating_.supports.end() && selected->id == placement.id && selected->answer.result.face)
-            seat = selected->answer.result.face->owner;
+        if (selected != seating_.supports.end() && selected->id == placement.id)
+            if (const auto& face = selected->answer.result.face; face)
+                seat = face->owner;
         plant_blockers_.push_back({placement.asset.value_or(std::string_view{}),
                                    placement.tags,
                                    {{pose.position.x, pose.position.y, pose.position.z, pose.yaw_radians, pose.scale},

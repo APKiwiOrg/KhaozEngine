@@ -61,13 +61,14 @@ TEST_CASE("generated water and authored lights use the current resource frames" 
         build_effective_annotation_geometry({effective_authored_water{media, {}}, authored, children, poses});
     REQUIRE(std::holds_alternative<effective_annotation_geometry>(built));
     const auto& result = std::get<effective_annotation_geometry>(built);
-    REQUIRE(result.water);
-    REQUIRE(result.water->media.size() == 1);
-    CHECK(result.water->media.front().key == "fresh");
-    REQUIRE(result.water->bodies.size() == 1);
-    CHECK(result.water->bodies.front().surface_y == 9);
-    REQUIRE(result.water->corners.size() == 1);
-    const auto& corners = result.water->corners.front().points;
+    const auto* water = result.water ? &*result.water : nullptr;
+    REQUIRE(water);
+    REQUIRE(water->media.size() == 1);
+    CHECK(water->media.front().key == "fresh");
+    REQUIRE(water->bodies.size() == 1);
+    CHECK(water->bodies.front().surface_y == 9);
+    REQUIRE(water->corners.size() == 1);
+    const auto& corners = water->corners.front().points;
     REQUIRE(corners.size() == 6);
     const auto axes = [](const exact_point& point) {
         return std::array{point.x.to_single(), point.y.to_single(), point.z.to_single()};
@@ -140,12 +141,12 @@ TEST_CASE("marker capture retains selected order and reports all duplicate label
     REQUIRE(rows.size() == 3);
     CHECK(rows[0].value->id == "z");
     REQUIRE(rows[0].instance);
-    CHECK(*rows[0].instance == "source");
+    CHECK(rows[0].instance.value_or("") == "source");
     REQUIRE(rows[0].frame);
-    CHECK(rows[0].frame->x == 9);
+    CHECK(rows[0].frame.value_or(effective_transform{}).x == 9);
     CHECK_FALSE(rows[1].frame);
     REQUIRE(rows[2].instance);
-    CHECK(*rows[2].instance == "building");
+    CHECK(rows[2].instance.value_or("") == "building");
     const auto found = require_unique_effective_markers(rows);
     REQUIRE(std::holds_alternative<findings_refusal>(found));
     const auto& report = std::get<findings_refusal>(found);

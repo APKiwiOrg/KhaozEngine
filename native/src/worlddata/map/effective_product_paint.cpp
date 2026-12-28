@@ -27,12 +27,16 @@ std::int16_t frame_index(exact_value value) noexcept {
                                                 static_cast<float>(std::numeric_limits<std::int16_t>::max())));
 }
 
-float outward(std::int64_t value, std::int16_t frame, bool lower) {
-    exact_value coordinate;
+exact_value anchor_of(std::int16_t frame) {
     exact_value anchor;
+    require_annotation_exact(exact_value::make(frame * grid, 1, anchor));
+    return anchor;
+}
+
+float outward(std::int64_t value, exact_value anchor, bool lower) {
+    exact_value coordinate;
     exact_value shift;
     require_annotation_exact(exact_value::make(value, 1, coordinate));
-    require_annotation_exact(exact_value::make(frame * grid, 1, anchor));
     require_annotation_exact(coordinate.subtract(anchor, shift));
     const auto number = shift.to_single();
     const auto order = exact_annotation_value(number) <=> shift;
@@ -47,7 +51,8 @@ space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& v
     space_scope result{{}, {}, {}, {}, {}, paint_roles, {}, limits};
     if (view.reads.empty())
         return result;
-    std::optional<membership_rect> bounds;
+    membership_rect bounds{};
+    bool first = true;
     for (const auto& read : view.reads) {
         const auto* surface = view.surface(read.key.surface_id);
         if (!surface)
@@ -62,20 +67,21 @@ space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& v
         for (const auto address : corners) {
             const auto point =
                 annotation_geometry(surface_vertex(scope, surface->ground.frame, pose ? &*pose : nullptr, address));
-            if (!bounds) {
+            if (first) {
+                first = false;
                 bounds = {point, point};
                 result.frame = {frame_index(point.x), frame_index(point.z)};
             }
-            bounds->minimum.x = std::min(bounds->minimum.x, point.x);
-            bounds->minimum.z = std::min(bounds->minimum.z, point.z);
-            bounds->maximum.x = std::max(bounds->maximum.x, point.x);
-            bounds->maximum.z = std::max(bounds->maximum.z, point.z);
+            bounds.minimum.x = std::min(bounds.minimum.x, point.x);
+            bounds.minimum.z = std::min(bounds.minimum.z, point.z);
+            bounds.maximum.x = std::max(bounds.maximum.x, point.x);
+            bounds.maximum.z = std::max(bounds.maximum.z, point.z);
         }
     }
-    result.minimum = {outward(bounds->minimum.x.floor(), result.frame.x, true),
-                      outward(bounds->minimum.z.floor(), result.frame.z, true)};
-    result.maximum = {outward(bounds->maximum.x.ceiling(), result.frame.x, false),
-                      outward(bounds->maximum.z.ceiling(), result.frame.z, false)};
+    result.minimum = {outward(bounds.minimum.x.floor(), anchor_of(result.frame.x), true),
+                      outward(bounds.minimum.z.floor(), anchor_of(result.frame.z), true)};
+    result.maximum = {outward(bounds.maximum.x.ceiling(), anchor_of(result.frame.x), false),
+                      outward(bounds.maximum.z.ceiling(), anchor_of(result.frame.z), false)};
     return result;
 }
 
@@ -133,8 +139,10 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
             regions.push_back(std::move(*set));
         else if (auto* error = std::get_if<paint_capacity_refusal>(&result))
             return std::move(*error);
+        else if (auto* failure = std::get_if<refusal>(&result))
+            return std::move(*failure);
         else
-            return std::move(std::get<refusal>(result));
+            return refusal(refusal_reason::prefab_state_unreadable);
     }
     return regions;
 }
@@ -177,9 +185,12 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
             const auto window = acquire_effective(*composed, {complete.scope, lens, 2, 2}, {std::span(selected)});
             if (const auto* error = std::get_if<refusal>(&window))
                 return *error;
-            const auto& acquired = *std::get<std::shared_ptr<const scoped_acquisition>>(window);
-            return compile_targets(acquired.view(), targets, limits,
-                                   acquired.capacity() ? &*acquired.capacity() : nullptr);
+            const auto* read = std::get_if<std::shared_ptr<const scoped_acquisition>>(&window);
+            if (!read)
+                return refusal(refusal_reason::prefab_state_unreadable);
+            const auto& acquired = **read;
+            const auto& capacity = acquired.capacity();
+            return compile_targets(acquired.view(), targets, limits, capacity ? &*capacity : nullptr);
         }
         return compile_targets(complete, targets, limits);
     } catch (refusal_error& error) {

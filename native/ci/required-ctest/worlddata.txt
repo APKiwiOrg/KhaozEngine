@@ -171,4 +171,5 @@ worlddata.MapEffectiveChildrenSeeds
 worlddata.MapEffectiveChildrenAllocations
 worlddata.MapEffectiveAnnotations
 worlddata.MapEffectiveProduct
+worlddata.MapEffectiveProductSeeds
 worlddata.MapEffectiveProductAllocations

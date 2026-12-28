@@ -15,7 +15,9 @@ using reason = refusal_reason;
 template <typename T> T require(std::variant<T, refusal> input) {
     if (const auto* error = std::get_if<refusal>(&input))
         reject(*error);
-    return std::get<T>(std::move(input));
+    if (auto* result = std::get_if<T>(&input))
+        return std::move(*result);
+    reject(refusal(reason::prefab_state_unreadable));
 }
 
 effective_product_source make_source(const std::shared_ptr<const effective_context>& context,
@@ -33,10 +35,16 @@ std::vector<std::string_view> live_ids(const effective_seats& seats) {
     return result;
 }
 
+template <typename T> std::span<const T> selected(const std::optional<std::span<const T>>& rows) noexcept {
+    return rows.value_or(std::span<const T>{});
+}
+
 std::optional<effective_authored_water> selected_water(const effective_authored_rows& rows, bool empty_set) {
-    if (rows.water_media->empty() && rows.water_bodies->empty() && !empty_set)
+    const auto media = selected(rows.water_media);
+    const auto bodies = selected(rows.water_bodies);
+    if (media.empty() && bodies.empty() && !empty_set)
         return std::nullopt;
-    return effective_authored_water{*rows.water_media, *rows.water_bodies};
+    return effective_authored_water{media, bodies};
 }
 
 } // namespace
@@ -56,7 +64,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         auto context = std::move(initial);
         if (!seating.supports.empty()) {
             transforms = seating.seated_transforms;
-            context = require(rebuild_effective_context(std::move(context), transforms));
+            context = require(rebuild_effective_context(context, transforms));
             source = make_source(context, request.native);
         }
         auto product = std::unique_ptr<effective_product>(new effective_product(context, std::move(source)));
@@ -64,14 +72,15 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto& authored = enumeration.authored;
         output.annotations_ =
             require(build_effective_annotation_geometry({selected_water(authored, request.authored_water_present),
-                                                         *authored.lights, enumeration.children, transforms}));
-        const auto candidates = require(capture_effective_markers(*authored.markers, *authored.transforms,
-                                                                  *authored.transfers, enumeration.children));
+                                                         selected(authored.lights), enumeration.children, transforms}));
+        const auto candidates =
+            require(capture_effective_markers(selected(authored.markers), selected(authored.transforms),
+                                              selected(authored.transfers), enumeration.children));
         output.markers_ = require(resolve_effective_markers(candidates, output.source_, hashes, request.limits));
         const auto live = live_ids(seating);
         output.roof_ = require(build_effective_roof_intent(
-            {enumeration.roofs, *authored.roof_links, *authored.roof_groups, context->storeys(), *authored.instances,
-             *authored.transfers, live, enumeration.children, transforms}));
+            {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
+             selected(authored.instances), selected(authored.transfers), live, enumeration.children, transforms}));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
                                                       output.markers_.intent, live, context->source().patches);
@@ -86,7 +95,10 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
             return std::move(*error);
         if (auto* error = std::get_if<refusal>(&paint))
             return std::move(*error);
-        output.paint_ = std::move(std::get<std::vector<paint_region_set>>(paint));
+        auto* paint_rows = std::get_if<std::vector<paint_region_set>>(&paint);
+        if (!paint_rows)
+            return refusal(reason::prefab_state_unreadable);
+        output.paint_ = std::move(*paint_rows);
         output.seating_ = std::move(seating);
         output.prepare_membership_and_plants();
         return std::shared_ptr<const effective_product>(std::move(product));

@@ -101,8 +101,9 @@ template <typename T, typename... Other> T accepted(const std::variant<T, refusa
     return std::get<T>(row);
 }
 
-std::shared_ptr<const effective_context> initial_context(std::shared_ptr<const map_root> root, std::string_view scene,
-                                                         std::shared_ptr<const map_lease> native = {}) {
+std::shared_ptr<const effective_context> initial_context(const std::shared_ptr<const map_root>& root,
+                                                         std::string_view scene,
+                                                         const std::shared_ptr<const map_lease>& native = {}) {
     const auto assets = accepted(verify_assets(source(*root, scene)));
     effective_enumeration_options options;
     options.root_digest = "product-trace";
@@ -118,15 +119,14 @@ std::shared_ptr<const effective_context> initial_context(std::shared_ptr<const m
     return accepted(build_effective_context(accepted(enumerate_effective_children(root, assets, options))));
 }
 
-} // namespace
-
-TEST_CASE("effective products keep managed annotations digests and support results" *
-          doctest::test_suite("map_effective_product")) {
+void compare_products(bool seeded) {
     std::ifstream trace("fixtures/map/effective-products.tsv");
     REQUIRE(trace.good());
     std::size_t count = 0;
     for (std::string line; std::getline(trace, line);) {
         const auto fields = columns<4>(line, '\t');
+        if (fields[0].starts_with("seed-") != seeded)
+            continue;
         CAPTURE(fields[0]);
         const auto root = accepted(read_map_root(fields[2]));
         std::shared_ptr<const map_lease> native;
@@ -156,7 +156,19 @@ TEST_CASE("effective products keep managed annotations digests and support resul
         }
         ++count;
     }
-    CHECK(count == 32);
+    CHECK(count == (seeded ? 12 : 20));
+}
+
+} // namespace
+
+TEST_CASE("effective products keep managed annotations digests and support results" *
+          doctest::test_suite("map_effective_product")) {
+    compare_products(false);
+}
+
+TEST_CASE("seeded annotation products retain exact managed values" *
+          doctest::test_suite("map_effective_product_seeds")) {
+    compare_products(true);
 }
 
 TEST_CASE("a seated context shares patch and storey storage while its poses and digest change" *
@@ -178,10 +190,10 @@ TEST_CASE("a seated context shares patch and storey storage while its poses and 
     const auto after = accepted(rebuild_effective_context(before, transforms));
     const auto next = after->source();
     REQUIRE(next.surfaces.front().pose);
-    CHECK(next.surfaces.front().pose->y == 3);
+    CHECK(next.surfaces.front().pose.value_or(space_pose{}).y == 3);
     CHECK(bool(original.surfaces.front().pose) == bool(previous));
     if (previous)
-        CHECK(original.surfaces.front().pose->y == previous->y);
+        CHECK(original.surfaces.front().pose.value_or(space_pose{}).y == previous->y);
     CHECK(next.patches.data() == original.patches.data());
     CHECK(next.patches.front().patch == original.patches.front().patch);
     CHECK(next.patches.front().digest.data() == original.patches.front().digest.data());

@@ -28,7 +28,7 @@ class effective_context {
 
   private:
     friend effective_context_result build_effective_context(std::shared_ptr<const effective_enumeration>) noexcept;
-    friend effective_context_result rebuild_effective_context(std::shared_ptr<const effective_context>,
+    friend effective_context_result rebuild_effective_context(const std::shared_ptr<const effective_context>&,
                                                               std::span<const standalone_transform>) noexcept;
     friend struct effective_context_draft;
     std::shared_ptr<const effective_context> backing_;
@@ -51,7 +51,7 @@ build_effective_context(std::shared_ptr<const effective_enumeration> enumeration
 
 /// Replaces poses and the digest while retaining the initial context's geometry.
 [[nodiscard]] effective_context_result
-rebuild_effective_context(std::shared_ptr<const effective_context> initial,
+rebuild_effective_context(const std::shared_ptr<const effective_context>& initial,
                           std::span<const standalone_transform> transforms) noexcept;
 
 } // namespace khaoz::worlddata::map

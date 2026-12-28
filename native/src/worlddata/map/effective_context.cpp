@@ -139,8 +139,9 @@ struct effective_context_draft {
         });
         const auto& root = *enumeration.root;
         const auto& authored = enumeration.authored;
-        output.storeys_.assign(authored.storeys->begin(), authored.storeys->end());
-        for (const auto& body : *authored.water_bodies)
+        const auto storeys = authored.storeys.value_or(std::span<const prefab_storey>{});
+        output.storeys_.assign(storeys.begin(), storeys.end());
+        for (const auto& body : authored.water_bodies.value_or(std::span<const water_body>{}))
             output.water_.push_back(&body);
         for (const auto* child : children) {
             if (child->payload == nullptr)
@@ -174,7 +175,7 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        for (const auto& row : *authored.geometry.surfaces) {
+        for (const auto& row : authored.geometry.surfaces.value_or(std::span<const root_surface>{})) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
@@ -219,7 +220,7 @@ effective_context_result build_effective_context(std::shared_ptr<const effective
     }
 }
 
-effective_context_result rebuild_effective_context(std::shared_ptr<const effective_context> initial,
+effective_context_result rebuild_effective_context(const std::shared_ptr<const effective_context>& initial,
                                                    std::span<const standalone_transform> transforms) noexcept {
     try {
         if (!initial)

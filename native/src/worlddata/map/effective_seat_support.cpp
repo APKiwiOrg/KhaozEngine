@@ -114,15 +114,18 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
                 return std::move(*error);
             if (std::holds_alternative<exact_status>(session))
                 return refusal(refusal_reason::geometry_not_representable).operation("LocalScope");
-            return acquire_effective(*std::get<std::unique_ptr<acquisition_source>>(session), request,
-                                     {source.snapshot_id(), source.root_sha256()}, source.record_poses(),
-                                     source.storeys());
+            if (const auto* opened = std::get_if<std::unique_ptr<acquisition_source>>(&session))
+                return acquire_effective(**opened, request, {source.snapshot_id(), source.root_sha256()},
+                                         source.record_poses(), source.storeys());
+            return refusal(refusal_reason::prefab_state_unreadable);
         },
         input.source);
     if (const auto* error = std::get_if<refusal>(&acquired))
         reject(*error);
-    const auto& window = *std::get<std::shared_ptr<const scoped_acquisition>>(acquired);
-    const membership_cold_view prepared(window.view());
+    const auto* window = std::get_if<std::shared_ptr<const scoped_acquisition>>(&acquired);
+    if (window == nullptr)
+        reject(refusal(refusal_reason::prefab_state_unreadable));
+    const membership_cold_view prepared((*window)->view());
     const auto surface = binding.kind == "Surface";
     const support_request support{{frame, x, point.y.to_single(), z},
                                   binding.surface_id,
@@ -135,7 +138,7 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
     if (answer.out_of_memory())
         reject(refusal(refusal_reason::out_of_memory));
     if (answer.status() != support_status::supported) {
-        auto capacity = window.capacity();
+        auto capacity = (*window)->capacity();
         if (!capacity && answer.status() == support_status::capacity_exceeded && answer.reason())
             capacity = answer.reason()->detail;
         reject(unresolved(input, answer.status(), capacity));

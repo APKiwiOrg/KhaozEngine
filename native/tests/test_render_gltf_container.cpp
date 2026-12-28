@@ -113,7 +113,9 @@ TEST_SUITE("RenderGltfContainer") {
     }
 
     TEST_CASE("EveryLimitAllowsItsValueAndRefusesOneMoreWithItsOwnReason") {
-        const std::array<std::pair<limit, refusal_reason>, 12> cases{{
+        const std::array<std::pair<limit, refusal_reason>, 18> cases{{
+            {limits::file_bytes, refusal_reason::file_too_large},
+            {limits::json_bytes, refusal_reason::json_too_large},
             {limits::buffer_bytes, refusal_reason::buffers_too_large},
             {limits::external_bytes, refusal_reason::external_files_too_large},
             {limits::json_depth, refusal_reason::json_too_deep},
@@ -124,6 +126,10 @@ TEST_SUITE("RenderGltfContainer") {
             {limits::accessor_elements, refusal_reason::accessor_too_long},
             {limits::decoded_bytes, refusal_reason::decoded_bytes_over_budget},
             {limits::visited_elements, refusal_reason::visits_over_budget},
+            {limits::skinned_vertices, refusal_reason::vertices_over_budget},
+            {limits::animation_keys, refusal_reason::keys_over_budget},
+            {limits::geometry_corners, refusal_reason::corners_over_budget},
+            {limits::weld_probes, refusal_reason::weld_probes_over_budget},
             {limits::string_bytes, refusal_reason::string_too_long},
             {limits::sparse_entries(7), refusal_reason::sparse_over_accessor},
         }};

@@ -44,6 +44,7 @@ using membership_footprint_result = std::variant<membership_footprint, membershi
 
 [[nodiscard]] membership_footprint_result
 prepare_footprint(const fp::FpScope& scope, const map_effective_view& view, const membership_bound_demand& demand,
-                  const membership_cells& cells, std::span<const membership_opening> openings, std::size_t& bytes);
+                  const membership_cells& cells, std::span<const membership_opening> openings, std::size_t& bytes,
+                  membership_byte_refusal* byte_refusal = nullptr, membership_geometry_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

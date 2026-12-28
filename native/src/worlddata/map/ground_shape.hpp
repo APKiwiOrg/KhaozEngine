@@ -92,6 +92,7 @@ class ground_shape {
     ground_shape& operator=(ground_shape&& other) noexcept;
     ~ground_shape();
     [[nodiscard]] const ground_shape_view& data() const noexcept { return view_; }
+    [[nodiscard]] std::size_t storage_bytes() const noexcept { return size_; }
 
   private:
     friend class ground_shape_builder;
@@ -104,11 +105,17 @@ class ground_shape {
     ground_shape_view view_{};
 };
 
+struct ground_compile_storage {
+    std::size_t limit;
+    std::size_t requested = 0;
+};
+
 struct ground_compile {
     cell_mask cells = cell_mask::all();
     std::uint32_t max_faces = max_faces_per_patch;
     /// Also gives faces to the cells that physical ground leaves to the old tile recipe.
     bool logical = false;
+    ground_compile_storage* storage = nullptr;
 };
 
 using ground_shape_result = std::variant<ground_shape, refusal>;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ground_shape.hpp"
+#include "membership_byte_request.hpp"
 #include "space_effective_view.hpp"
 #include "space_refusal.hpp"
 
@@ -76,6 +77,7 @@ struct membership_demands {
     std::size_t cells = 0;
     std::size_t associations = 0;
     std::size_t extra_faces = 0;
+    std::size_t chart_faces = 0;
 };
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;
@@ -97,6 +99,7 @@ struct membership_demand_counts {
 [[nodiscard]] membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                                std::span<const topology_record* const> records,
                                                                std::size_t byte_limit,
-                                                               membership_demand_counts* counts = nullptr);
+                                                               membership_demand_counts* counts = nullptr,
+                                                               membership_byte_refusal* byte_refusal = nullptr);
 
 } // namespace khaoz::worlddata::map

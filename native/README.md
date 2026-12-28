@@ -4054,6 +4054,28 @@ ancestor pruning. Observation keeps the acquired witness and exact observer poin
 The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
+The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
+geometry. The header uses the C# byte formula. The planner, compiler and intent index spend the remaining
+allowance using native storage sizes, so borderline byte allowances can produce different capacity decisions
+across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
+the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
+allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+the completed geometry counts. Complete-policy prism coverage reports a dedicated unavailable stage.
+
+A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
+prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
+and the results. Sorted room and group references let the buffer visit only the links reachable from a
+resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
+Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
+The two explicit modes select the same visible or concealed channels independently of membership.
+
+`MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
+same update setting. `worlddata.MapRoofSeeds` compares 709 admission and observation rows over 62 scenes,
+including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
+uses the storage accounting of each runtime and compares the refusal kind.
+`worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. A point budget
 counts only the demanded cells of acquired patches outside the shared context. The raw

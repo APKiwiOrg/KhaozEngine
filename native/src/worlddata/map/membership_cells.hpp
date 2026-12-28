@@ -3,6 +3,7 @@
 #include "filled.hpp"
 #include "membership_cell_index.hpp"
 #include "membership_coordinates.hpp"
+#include "membership_geometry_counts.hpp"
 #include "membership_preflight.hpp"
 #include "membership_triangle.hpp"
 #include "posed_surface.hpp"
@@ -53,17 +54,23 @@ class membership_cells {
     [[nodiscard]] static std::variant<membership_cells, membership_prepare_failure>
     build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
           const membership_demands& demands, membership_prepare_limits limits,
-          membership_face_allowance* faces = nullptr);
+          membership_face_allowance* faces = nullptr, membership_geometry_counts* counts = nullptr);
 
     [[nodiscard]] std::size_t find(membership_cell_demand demand) const noexcept;
     [[nodiscard]] std::size_t find(const fp::FpScope& scope, const map_effective_view& view,
                                    const effective_surface& surface, exact_xz point) const noexcept;
     [[nodiscard]] std::span<const membership_cell_product> rows() const noexcept { return cells_; }
     [[nodiscard]] const membership_patch_product& patch(std::size_t read) const noexcept { return patches_[read]; }
+    [[nodiscard]] const membership_prepared_triangles* charts(std::size_t cell) const noexcept;
     [[nodiscard]] std::size_t patch_count() const noexcept { return patch_count_; }
     [[nodiscard]] membership_prepare_limits remaining() const noexcept { return remaining_; }
 
   private:
+    struct legacy_chart {
+        std::size_t cell;
+        membership_prepared_triangles triangles;
+    };
+    std::vector<legacy_chart> legacy_charts_;
     std::vector<membership_patch_product> patches_;
     std::vector<membership_cell_product> cells_;
     membership_cell_index placed_index_;
@@ -73,6 +80,7 @@ class membership_cells {
 
 [[nodiscard]] membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                                           std::span<const std::array<exact_point, 3>> triangles,
-                                                          std::size_t& bytes, membership_prepared_triangles& result);
+                                                          std::size_t& bytes, membership_prepared_triangles& result,
+                                                          membership_byte_refusal* byte_refusal = nullptr);
 
 } // namespace khaoz::worlddata::map

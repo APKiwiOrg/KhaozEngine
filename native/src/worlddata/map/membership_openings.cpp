@@ -17,45 +17,18 @@ const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 
-struct mask_by_opening {
-    struct entry {
-        const topology_record* record;
-        std::size_t read;
-        cell_mask mask;
-    };
-
-    std::vector<entry> rows;
-
-    [[nodiscard]] entry* find(const topology_record* record) noexcept {
-        const auto found = std::ranges::lower_bound(rows, record, std::less{}, &entry::record);
-        return found != rows.end() && found->record == record ? &*found : nullptr;
-    }
-
-    void collect(const map_effective_view& view, const membership_demands& demands) {
-        std::ranges::sort(rows, std::less{}, &entry::record);
-        for (const auto& space : demands.bounds) {
-            const auto& footprint = std::get<space_footprint>(space.footprint->value);
-            const std::array bounds{footprint.lower.opening, footprint.upper.opening};
-            for (std::size_t i = 0; i < bounds.size(); ++i) {
-                if (!bounds[i])
-                    continue;
-                auto* row = find(view.record(*bounds[i]).record);
-                if (row == nullptr)
-                    continue;
-                for (const auto& demand : space.cells[i])
-                    if (row->read == demand.read)
-                        static_cast<void>(row->mask.add(demand.slot));
-            }
-        }
-    }
-};
-
 struct opening_demand {
     const topology_record* record;
     std::size_t read;
     cell_mask slots;
-    std::size_t count;
 };
+
+std::size_t slot_count(const cell_mask& mask) noexcept {
+    std::size_t count = 0;
+    for (const auto bits : mask.rows)
+        count += static_cast<std::size_t>(std::popcount(bits));
+    return count;
+}
 
 } // namespace
 
@@ -63,58 +36,74 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                                            std::span<const topology_record* const> records,
                                            const membership_inventory& inventory, const membership_demands& demands,
                                            const membership_cells& cells, membership_prepare_limits& limits,
-                                           membership_face_allowance* faces) {
+                                           membership_face_allowance* faces, membership_geometry_counts* counts) {
     const auto total = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* row) { return std::holds_alternative<horizontal_opening>(row->value); }));
-    constexpr auto workspace = sizeof(opening_demand) + sizeof(mask_by_opening::entry);
-    if (total > limits.bytes / workspace)
+    auto available = limits.bytes;
+    if (!reserve_membership_bytes(total, sizeof(opening_demand), available, limits.byte_refusal))
         return capacity;
-    mask_by_opening requested;
-    requested.rows.reserve(total);
+    std::vector<opening_demand> selected;
+    selected.reserve(total);
     for (const auto* row : records) {
         const auto* opening = std::get_if<horizontal_opening>(&row->value);
         if (opening == nullptr)
             continue;
-        const auto* read = view.read(opening->patch);
-        if (read == nullptr)
+        const auto* patch = view.read(opening->patch);
+        if (patch == nullptr)
             return bad;
-        requested.rows.push_back({row, static_cast<std::size_t>(read - view.reads.data()), {}});
+        const auto read = static_cast<std::size_t>(patch - view.reads.data());
+        if (cells.patch(read).rank != no_membership_cell)
+            selected.push_back({row, read, {}});
     }
-    requested.collect(view, demands);
-    std::vector<opening_demand> selected;
-    selected.reserve(total);
+
+    std::ranges::sort(selected, std::less{}, &opening_demand::record);
+    for (const auto& space : demands.bounds) {
+        const auto& footprint = std::get<space_footprint>(space.footprint->value);
+        const std::array bounds{footprint.lower.opening, footprint.upper.opening};
+        for (std::size_t i = 0; i < bounds.size(); ++i) {
+            if (!bounds[i])
+                continue;
+            const auto* opening = view.record(*bounds[i]).record;
+            const auto row = std::ranges::lower_bound(selected, opening, std::less{}, &opening_demand::record);
+            if (row == selected.end() || row->record != opening)
+                continue;
+            for (const auto& demand : space.cells[i])
+                if (row->read == demand.read)
+                    static_cast<void>(row->slots.add(demand.slot));
+        }
+    }
+
     std::size_t sets = 0;
-    for (const auto* row : records) {
-        const auto* record = std::get_if<horizontal_opening>(&row->value);
-        if (record == nullptr)
-            continue;
-        const auto* request = requested.find(row);
-        const auto read = request->read;
-        if (cells.patch(read).rank == no_membership_cell)
-            continue;
+    for (auto& row : selected) {
+        const auto& record = std::get<horizontal_opening>(row.record->value);
         cell_mask allowed;
-        for (const auto slot : record->slot_cells)
+        for (const auto slot : record.slot_cells)
             if (!allowed.add(slot))
                 return bad;
-        cell_mask mask;
-        for (std::size_t i = 0; i < mask.rows.size(); ++i)
-            mask.rows[i] = allowed.rows[i] & request->mask.rows[i];
-        std::size_t count = 0;
-        for (const auto bits : mask.rows)
-            count += static_cast<std::size_t>(std::popcount(bits));
-        sets += count;
-        selected.push_back({row, read, mask, count});
+        for (std::size_t i = 0; i < row.slots.rows.size(); ++i)
+            row.slots.rows[i] &= allowed.rows[i];
+        sets += slot_count(row.slots);
     }
-    if (sets > (limits.bytes - total * workspace) / sizeof(membership_opening) || sets > limits.faces / 4)
+    std::ranges::sort(selected, [](const auto& a, const auto& b) {
+        const auto order = ordinal_compare(a.record->id, b.record->id);
+        return order == 0 ? a.read < b.read : order < 0;
+    });
+    if (!reserve_membership_bytes(sets, sizeof(membership_opening), available, limits.byte_refusal) ||
+        (faces == nullptr && sets > limits.faces / 4))
         return capacity;
-    limits.bytes -= sets * sizeof(membership_opening);
-    limits.faces -= 4 * sets;
+    if (faces == nullptr) {
+        limits.faces -= 4 * sets;
+        available += total * sizeof(opening_demand);
+    }
     std::vector<membership_opening> result;
     result.reserve(sets);
     for (const auto& plane : selected) {
-        if (faces != nullptr && plane.count != 0)
-            if (const auto failure = faces->reserve(4 * plane.count))
-                return *failure;
+        if (faces != nullptr) {
+            const auto count = slot_count(plane.slots);
+            if (count != 0)
+                if (const auto failure = faces->reserve(4 * count))
+                    return *failure;
+        }
         const auto& validated = filled(inventory.patches[plane.read]);
         const auto pose = pose_for(view.surface(validated.surface().id)->pose);
         const auto anchored = submission_anchor_of(validated);
@@ -148,13 +137,20 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                         return precision;
                 }
                 auto& prepared = result.emplace_back(membership_opening{plane.record, cell, {}});
-                const auto status =
-                    prepare_triangles(scope, std::span{triangles}.first(count), limits.bytes, prepared.triangles);
+                const auto status = prepare_triangles(scope, std::span{triangles}.first(count), available,
+                                                      prepared.triangles, limits.byte_refusal);
                 if (status != complete)
                     return membership_prepare_failure{status, {}};
+                if (counts != nullptr) {
+                    counts->opening_faces += count;
+                    counts->opening_triangles += count;
+                    counts->face_key_rows += count;
+                    counts->triangles += count;
+                }
             }
         }
     }
+    limits.bytes = faces == nullptr ? available : available + total * sizeof(opening_demand);
     return result;
 }
 

@@ -1,6 +1,7 @@
 #include "membership_observer_input.hpp"
 
 #include "filled.hpp"
+#include "ground_legacy.hpp"
 #include "ground_query.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -48,7 +49,20 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
         const auto& patch = *scene_.source().reads[cell.demand.read].payload;
         if (const auto pose = pose_for(cell.surface->pose)) {
             const auto& ground = filled(scene_.cells().patch(cell.demand.read).validated);
-            const auto sampled = posed_legacy_height(fp_, ground, *pose, cell.demand.slot, point_);
+            const auto sampled = [&]() -> lattice_result<exact_value> {
+                const auto* charts = scene_.cells().charts(bound.cell);
+                if (charts == nullptr)
+                    return posed_legacy_height(fp_, ground, *pose, cell.demand.slot, point_);
+                const auto side = charts->faces[0].contains(fp_, point_) ? 0U : 1U;
+                const auto x = static_cast<float>(charts->faces[side].value_double(fp_, point_));
+                const auto z = static_cast<float>(charts->faces[side + 2].value_double(fp_, point_));
+                const auto coords = patch_coordinates(ground.patch(), cell.demand.slot);
+                const auto metres = legacy_bilinear(fp_, heights_of(ground.patch(), coords.x, coords.z), x, z);
+                exact_value local;
+                if (exact_value::from_single(metres, local) != exact_status::ok)
+                    return exact_status::overflow;
+                return pose->height(fp_, local);
+            }();
             const auto* placed = std::get_if<exact_value>(&sampled);
             if (placed == nullptr)
                 return exact_status::overflow;

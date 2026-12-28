@@ -7,12 +7,14 @@
 
 namespace khaoz::worlddata::map {
 
-bool membership_cell_index::build(std::span<const membership_cell_product> cells, std::size_t& bytes) {
+bool membership_cell_index::build(std::span<const membership_cell_product> cells, std::size_t& bytes,
+                                  membership_byte_refusal* refusal) {
     const auto count = static_cast<std::size_t>(
         std::ranges::count_if(cells, [](const auto& cell) { return cell.surface->pose.has_value(); }));
     if (count == 0)
         return true;
-    if (count > bytes / (sizeof(std::size_t) + sizeof(root) + 2 * sizeof(node)))
+    auto transient = bytes;
+    if (!reserve_membership_bytes(count, sizeof(std::size_t) + sizeof(root) + 2 * sizeof(node), transient, refusal))
         return false;
     std::vector<std::size_t> ranks;
     ranks.reserve(count);

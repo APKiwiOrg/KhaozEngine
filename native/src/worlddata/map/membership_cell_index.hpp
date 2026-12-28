@@ -1,5 +1,6 @@
 #pragma once
 
+#include "membership_byte_request.hpp"
 #include "membership_coordinates.hpp"
 
 #include <cstddef>
@@ -12,7 +13,8 @@ struct membership_cell_product;
 
 class membership_cell_index {
   public:
-    [[nodiscard]] bool build(std::span<const membership_cell_product> cells, std::size_t& bytes);
+    [[nodiscard]] bool build(std::span<const membership_cell_product> cells, std::size_t& bytes,
+                             membership_byte_refusal* refusal = nullptr);
     [[nodiscard]] std::size_t find(const fp::FpScope& scope, const effective_surface& surface,
                                    std::span<const membership_cell_product> cells, exact_xz point) const noexcept;
 

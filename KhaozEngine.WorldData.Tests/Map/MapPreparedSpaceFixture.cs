@@ -36,7 +36,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         if (wide) Array.Fill(floor.Heights, 30);
         if (fault == "floor-hole") floor.Presence = [62];
         if (fault is "equal-floor" or "borders") Array.Fill(floor.Heights, 100);
-        var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
+        var ceiling = fault == "pose-byte-grid" ? DenseIndoorPatch(ceilingKey)
+            : Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
         if (faceMiss) Array.Fill(ceiling.Cells, default);
         if (wide) Array.Fill(ceiling.Heights, 320);
         var surfaces = new MapSurfaceSet();
@@ -51,7 +52,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             legacy ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null,
             index % 3 == 1 && !legacy ? new MapIndoorSpan("span", cave, 3, 9, ["span-tag"]) : null, ""));
         surfaces.Refs.Add(new("ceiling", frame, MapSurfaceRole.Ceiling,
-            faceMiss ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null, null, ""));
+            faceMiss ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null,
+            fault == "pose-byte-grid" ? new MapIndoorSpan("inside-ceiling", cave, -4, 8, []) : null, ""));
         surfaces.Patches.Add(floorKey, floor);
         surfaces.Patches.Add(ceilingKey, ceiling);
         long lx = x * 64 + column, lz = z * 64 + row;
@@ -325,6 +327,19 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
     }
 
     private static long Floor(long value, long size) => value / size - (value % size < 0 ? 1 : 0);
+
+    private static MapSurfacePatch DenseIndoorPatch(MapPatchKey key)
+    {
+        const int side = 64;
+        var cell = new MapSurfaceCell(1, 0, default, 0, MapCellFlags.Indoor, default);
+        return new MapSurfacePatch
+        {
+            Key = key, Width = side, Depth = side,
+            Heights = Enumerable.Repeat(320, (side + 1) * (side + 1)).ToArray(),
+            Cells = Enumerable.Repeat(cell, side * side).ToArray(),
+            Presence = Enumerable.Repeat(ulong.MaxValue, side * side / 64).ToArray(),
+        };
+    }
 
     private const int CrowdWidth = 40, CrowdDepth = 16;
 

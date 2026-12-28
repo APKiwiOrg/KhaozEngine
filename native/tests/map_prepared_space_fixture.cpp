@@ -47,6 +47,19 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
     return storage;
 }
 
+std::unique_ptr<map::patch_storage> dense_indoor_patch(map::patch_key_view key) {
+    constexpr std::size_t side = 64, cells = side * side, corners = (side + 1) * (side + 1);
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 18U);
+    auto* heights = storage->allocate<std::int32_t>(corners);
+    auto* rows = storage->allocate<map::surface_cell>(cells);
+    auto* presence = storage->allocate<std::uint64_t>(cells / 64);
+    std::fill_n(heights, corners, 320);
+    std::fill_n(rows, cells, map::surface_cell{1, 0, 0, 0, 2, 0});
+    std::fill_n(presence, cells / 64, ~std::uint64_t{0});
+    storage->view = {key, {0, 0, 64, 64}, {heights, corners}, {rows, cells}, {presence, cells / 64}, {}, {}, {}};
+    return storage;
+}
+
 enum class crowd_size : std::uint8_t { full, at_limit, above_limit };
 
 // A checkerboard isolates edges so the fixture controls each cell's face count.
@@ -144,7 +157,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         flatten(*floor, 30);
     if (fault == "equal-floor" || fault == "borders")
         std::fill_n(writable<std::int32_t>(floor->view.heights.data()), 12, 100);
-    auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
+    auto ceiling = fault == "pose-byte-grid"
+                       ? dense_indoor_patch(ceiling_key)
+                       : patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
     if (wide)
         flatten(*ceiling, 320);
     if (face_miss)
@@ -155,6 +170,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                alias = floor_ref("b-alias");
     surfaces_[0] = {{"ceiling", frame, 1, static_cast<std::uint8_t>(face_miss)}, {}, {}};
     surfaces_[1] = {{"floor", frame, 0, static_cast<std::uint8_t>(legacy)}, {}, {}};
+    if (fault == "pose-byte-grid")
+        surfaces_[0].indoor = map::space_indoor_span{"inside-ceiling", cave, -4, 8, {}};
     if (index % 3 == 1 && !legacy)
         surfaces_[1].indoor = map::space_indoor_span{"span", cave, 3, 9, span_tags_};
 

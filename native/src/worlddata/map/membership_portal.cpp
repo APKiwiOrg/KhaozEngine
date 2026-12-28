@@ -18,14 +18,13 @@ const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 
 std::optional<membership_prepare_failure> prepare_line(membership_portal_segment& line, exact_xz a, exact_xz b,
-                                                       std::size_t& bytes) {
+                                                       std::size_t& bytes, membership_byte_refusal* byte_refusal) {
     line.start = a;
     line.end = b;
     auto status = exact_affine::edge(a, b, {}, line.line);
     if (status == exact_status::capacity) {
-        if (exact_affine::storage_bytes > bytes)
+        if (!reserve_membership_bytes(1, exact_affine::storage_bytes, bytes, byte_refusal))
             return capacity;
-        bytes -= exact_affine::storage_bytes;
         line.coefficients.resize(exact_affine::storage_bytes);
         status = exact_affine::edge(a, b, line.coefficients, line.line);
     }
@@ -106,15 +105,16 @@ portal_point source_point(const map_effective_view& view, record_ref reference, 
 std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scope, const map_effective_view& view,
                                                          record_ref reference, const membership_inventory& inventory,
                                                          const membership_cells& cells, std::size_t& bytes,
-                                                         std::vector<membership_portal_segment>& segments) {
+                                                         std::vector<membership_portal_segment>& segments,
+                                                         membership_byte_refusal* byte_refusal,
+                                                         membership_geometry_counts* counts) {
     const auto read = view.record(reference);
     const auto* chain = read.record == nullptr ? nullptr : std::get_if<boundary_chain>(&read.record->value);
     if (chain == nullptr)
         return membership_prepare_failure{invalid, record_refusal(reference, read, "MapBoundaryChain")};
     const auto length = chain->vertices.size() - 1;
-    if (length > bytes / sizeof(membership_portal_segment))
+    if (!reserve_membership_bytes(length, sizeof(membership_portal_segment), bytes, byte_refusal))
         return capacity;
-    bytes -= length * sizeof(membership_portal_segment);
     segments.resize(length);
     std::optional<membership_patch_geometry> source;
     if (chain->source_patch) {
@@ -143,6 +143,9 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         return placed == nullptr ? portal_point{precision} : portal_point{*placed};
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
+    if (byte_refusal != nullptr &&
+        !reserve_membership_bytes(chain->vertices.size(), sizeof(exact_point), bytes, byte_refusal))
+        return capacity;
     std::vector<exact_point> points;
     points.reserve(chain->vertices.size());
     for (std::size_t i = 0; i < chain->vertices.size(); ++i) {
@@ -154,7 +157,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     for (std::size_t i = 0; i < length; ++i) {
         const auto a = points[i], b = points[i + 1];
         auto& segment = segments[i];
-        if (const auto failure = prepare_line(segment, horizontal(a), horizontal(b), bytes))
+        if (const auto failure = prepare_line(segment, horizontal(a), horizontal(b), bytes, byte_refusal))
             return failure;
         const auto requested = membership_chain_cells(view, *chain, chain->vertices.subspan(i, 2));
         if (const auto* failure = std::get_if<membership_prepare_failure>(&requested))
@@ -184,10 +187,16 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         const auto third = a.x != b.x ? exact_point{a.x, a.y, a.z == exact_value{} ? one : exact_value{}}
                                       : exact_point{a.x == exact_value{} ? one : exact_value{}, a.y, a.z};
         const auto triangle = std::array{a, b, third};
-        const auto status = prepare_triangles(scope, {&triangle, 1}, bytes, segment.height);
+        const auto status = prepare_triangles(scope, {&triangle, 1}, bytes, segment.height, byte_refusal);
         if (status != complete)
             return membership_prepare_failure{status, {}};
+        if (counts != nullptr) {
+            ++counts->portal_triangles;
+            ++counts->triangles;
+        }
     }
+    if (byte_refusal != nullptr)
+        bytes += points.size() * sizeof(exact_point);
     return std::nullopt;
 }
 
@@ -214,13 +223,13 @@ const membership_portal_segment* membership_prepared_portal::select(const fp::Fp
 membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effective_view& view,
                                         const topology_record& record, std::span<const topology_record* const> records,
                                         const membership_inventory& inventory, const membership_cells& cells,
-                                        std::size_t& bytes) {
+                                        std::size_t& bytes, membership_byte_refusal* byte_refusal,
+                                        membership_geometry_counts* counts) {
     const auto& portal = std::get<cave_portal>(record.value);
     membership_prepared_portal result{&record, portal_uses_prism(portal, records), {}, {}, {}};
     const auto segment_count = portal.interval.size() - 1;
-    if (segment_count > bytes / sizeof(membership_portal_segment))
+    if (!reserve_membership_bytes(segment_count, sizeof(membership_portal_segment), bytes, byte_refusal))
         return capacity;
-    bytes -= segment_count * sizeof(membership_portal_segment);
     result.interval.resize(segment_count);
     const auto endpoint = [&](const lattice_vertex& vertex) -> lattice_result<exact_xz> {
         const auto* surface = view.surface(vertex.surface_id);
@@ -236,16 +245,17 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
         const auto* b = std::get_if<exact_xz>(&last);
         if (a == nullptr || b == nullptr)
             return precision;
-        if (const auto failure = prepare_line(result.interval[i], *a, *b, bytes))
+        if (const auto failure = prepare_line(result.interval[i], *a, *b, bytes, byte_refusal))
             return *failure;
         first = std::move(last);
     }
     if (!result.ignored) {
-        if (const auto failure =
-                chain_segments(scope, view, portal.band_bottom, inventory, cells, bytes, result.bottom))
+        if (const auto failure = chain_segments(scope, view, portal.band_bottom, inventory, cells, bytes, result.bottom,
+                                                byte_refusal, counts))
             return *failure;
         if (portal.band_top)
-            if (const auto failure = chain_segments(scope, view, *portal.band_top, inventory, cells, bytes, result.top))
+            if (const auto failure = chain_segments(scope, view, *portal.band_top, inventory, cells, bytes, result.top,
+                                                    byte_refusal, counts))
                 return *failure;
     }
     return result;

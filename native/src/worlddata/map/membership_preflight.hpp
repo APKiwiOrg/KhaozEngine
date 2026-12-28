@@ -14,6 +14,7 @@ namespace khaoz::worlddata::map {
 struct membership_prepare_limits {
     std::size_t faces = 262144;
     std::size_t bytes = std::size_t{64} * 1024 * 1024;
+    membership_byte_refusal* byte_refusal = nullptr;
 };
 
 struct membership_inventory {
@@ -35,5 +36,10 @@ using membership_inventory_result = std::variant<membership_inventory, membershi
 preflight_membership(const fp::FpScope& scope, const map_effective_view& view,
                      std::span<const topology_record* const> records, const membership_space_index& spaces,
                      const membership_inventory& inventory);
+
+[[nodiscard]] std::optional<membership_prepare_failure>
+preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
+                              std::span<const topology_record* const> records, const membership_space_index& spaces,
+                              const membership_inventory& inventory);
 
 } // namespace khaoz::worlddata::map

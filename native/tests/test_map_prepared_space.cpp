@@ -11,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -225,6 +226,44 @@ BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(),
 } // namespace
 
 TEST_SUITE("map_spaces") {
+
+    TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {
+        const map_space_tests::prepared_fixture fixture(3);
+        const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
+        const auto& records = std::get<map::membership_record_index>(index);
+        const auto view = records.bind(fixture.view);
+        const auto opening = std::ranges::find_if(records.witness_order(), [](const map::topology_record* record) {
+            return std::holds_alternative<map::horizontal_opening>(record->value);
+        });
+        REQUIRE(opening != records.witness_order().end());
+        const std::array selected{*opening};
+        const khaoz::fp::FpScope scope;
+        map::membership_demands demands;
+        demands.patches.resize(view.reads.size());
+        map::membership_inventory inventory;
+        inventory.patches.resize(view.reads.size());
+        const auto cells = map::membership_cells::build(scope, view, inventory, demands, {});
+        const auto& prepared = std::get<map::membership_cells>(cells);
+        constexpr auto mask_bytes = sizeof(map::cell_mask) + sizeof(std::size_t) + sizeof(const map::topology_record*);
+        map::membership_prepare_limits limits{0, mask_bytes};
+        const auto openings = map::prepare_openings(scope, view, selected, inventory, demands, prepared, limits);
+        CHECK(std::get<std::vector<map::membership_opening>>(openings).empty());
+    }
+
+    TEST_CASE("the part limit does not hide the first missing prism owner") {
+        map::map_effective_view view{};
+        view.witness.complete = true;
+        const map::topology_record footprint{"footprint", map::space_footprint{}};
+        map::prism_domain domain{};
+        domain.upper_y = 1;
+        const map::topology_record prism{"prism", domain};
+        constexpr std::size_t side = 46341;
+        std::vector<const map::topology_record*> records(side, &footprint);
+        records.resize(2 * side - 1, &prism);
+        const map::membership_space_index spaces(view, records);
+        const auto result = map::measure_membership(view, records, spaces, {});
+        CHECK(std::get<map::membership_prepare_failure>(result).status == map::membership_prepare_status::invalid);
+    }
 
     TEST_CASE("extra point demands refuse an invalid read or slot") {
         map_space_tests::prepared_fixture fixture(2);

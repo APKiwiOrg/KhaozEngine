@@ -35,10 +35,10 @@ std::optional<lattice_rect> patch_cells(const surface_patch_view& patch) noexcep
     return lattice_rect{low_int64(x0), low_int64(z0), low_int64(x1), low_int64(z1)};
 }
 
-std::optional<membership_prepare_failure> select_cells(const fp::FpScope& scope, const map_effective_view& view,
-                                                       const space_footprint& footprint, const bound_ref& bound,
-                                                       membership_demands& plan,
-                                                       std::vector<membership_cell_demand>& out, std::size_t max_rows) {
+std::optional<membership_prepare_failure>
+select_cells(const fp::FpScope& scope, const map_effective_view& view, const space_footprint& footprint,
+             const bound_ref& bound, membership_demands& plan, std::vector<membership_cell_demand>& out,
+             std::size_t association_bytes, membership_byte_refusal* byte_refusal) {
     if (bound.kind == bound_kind::open_top)
         return std::nullopt;
     auto id = bound.surface_id;
@@ -114,8 +114,12 @@ std::optional<membership_prepare_failure> select_cells(const fp::FpScope& scope,
                     if (!extent.touches(polygon_extent(*quad)) ||
                         ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
                         continue;
-                    if (count == max_rows - plan.associations)
+                    constexpr auto stride = sizeof(membership_cell_demand);
+                    if (count == association_bytes / stride - plan.associations) {
+                        if (byte_refusal != nullptr)
+                            *byte_refusal = membership_byte_request{stride, association_bytes % stride};
                         return capacity;
+                    }
                     static_cast<void>(selected[index].add(cell));
                     ++count;
                 }
@@ -211,6 +215,7 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
         counts.chart_faces += plan.patches[read].chart_faces;
     }
     plan.extra_faces = counts.span_faces + counts.chart_faces;
+    plan.chart_faces = counts.chart_faces;
     return std::nullopt;
 }
 
@@ -228,17 +233,16 @@ bool certified_membership_range(const fp::FpScope& scope, const effective_surfac
 
 membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                  std::span<const topology_record* const> records,
-                                                 std::size_t byte_limit, membership_demand_counts* counts) {
+                                                 std::size_t byte_limit, membership_demand_counts* counts,
+                                                 membership_byte_refusal* byte_refusal) {
     const fp::FpScope scope;
     constexpr auto patch_size = sizeof(membership_patch_demand) + sizeof(cell_mask);
-    if (view.reads.size() > byte_limit / patch_size)
+    if (!reserve_membership_bytes(view.reads.size(), patch_size, byte_limit, byte_refusal))
         return capacity;
-    byte_limit -= view.reads.size() * patch_size;
     const auto count = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* record) { return std::holds_alternative<space_footprint>(record->value); }));
-    if (count > byte_limit / sizeof(membership_bound_demand))
+    if (!reserve_membership_bytes(count, sizeof(membership_bound_demand), byte_limit, byte_refusal))
         return capacity;
-    const auto rows = (byte_limit - count * sizeof(membership_bound_demand)) / sizeof(membership_cell_demand);
     membership_demands plan;
     membership_demand_counts measured;
     plan.patches.resize(view.reads.size());
@@ -248,9 +252,11 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         if (footprint == nullptr)
             continue;
         auto& bounds = plan.bounds.emplace_back(membership_bound_demand{record, {}});
-        if (auto failure = select_cells(scope, view, *footprint, footprint->lower, plan, bounds.cells[0], rows))
+        if (auto failure = select_cells(scope, view, *footprint, footprint->lower, plan, bounds.cells[0], byte_limit,
+                                        byte_refusal))
             return *failure;
-        if (auto failure = select_cells(scope, view, *footprint, footprint->upper, plan, bounds.cells[1], rows))
+        if (auto failure = select_cells(scope, view, *footprint, footprint->upper, plan, bounds.cells[1], byte_limit,
+                                        byte_refusal))
             return *failure;
     }
     if (counts != nullptr)

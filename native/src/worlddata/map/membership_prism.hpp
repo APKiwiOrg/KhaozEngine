@@ -27,7 +27,8 @@ using prism_polygon_result = std::variant<std::vector<membership_ring_storage>, 
 
 [[nodiscard]] prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain,
                                                        std::size_t byte_limit, bool cold_checks = false,
-                                                       const resource_pose* pose = nullptr);
+                                                       const resource_pose* pose = nullptr,
+                                                       membership_byte_refusal* byte_refusal = nullptr);
 
 using prism_height_pair = std::pair<exact_value, exact_value>;
 [[nodiscard]] lattice_result<prism_height_pair>

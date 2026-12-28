@@ -6,9 +6,11 @@ worlddata.MapGround
 worlddata.MapResourcePose
 worlddata.MapPosedSurface
 worlddata.MapSpaces
+worlddata.MapRoofs
 worlddata.MapPlants
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
@@ -112,3 +114,4 @@ worlddata.MapResourcePoseSeeds
 worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds
 worlddata.MapSupportSeeds
+worlddata.MapRoofSeeds

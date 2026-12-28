@@ -961,3 +961,5 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_slots.cpp)

@@ -145,6 +145,48 @@ public sealed class MapPayloadTraceTests
             patches.Insert(1, early);
         });
 
+        yield return With(support, "slots-null-list", root => root["references"] = null);
+        yield return With(support, "slots-null-row", root => root["references"]![0] = null);
+        yield return With(support, "slots-null-path", root => root["references"]![0]!["path"] = null);
+        yield return With(support, "slots-null-target", root => root["references"]![0]!["target"] = null);
+        yield return With(support, "slots-duplicate-before-count", root =>
+            root["references"]!.AsArray().Add(root["references"]![0]!.DeepClone()));
+        yield return With(support, "slots-count-before-kind", root =>
+        {
+            Slot(root, "/patches/0/key/surfaceId")["target"]!["kind"] = "Record";
+            root["references"]!.AsArray().Remove(Slot(root, "/space/id"));
+        });
+        yield return With(support, "slot-missing", root => Slot(root, "/patches/0/key/surfaceId")["path"] = "/unexpected");
+        yield return With(support, "slot-kind-before-id", root =>
+        {
+            Slot(root, "/patches/0/key/surfaceId")["target"]!["kind"] = "Record";
+            Slot(root, "/patches/0/key/surfaceId")["target"]!["id"] = "other";
+        });
+        yield return With(support, "slot-id-before-scope", root =>
+        {
+            Slot(root, "/patches/0/key/surfaceId")["target"]!["id"] = "other";
+            Slot(root, "/patches/0/key/surfaceId")["target"]!["scope"] = "World";
+        });
+        yield return With(support, "slot-owned-patch", root => Slot(root, "/patches/0/key/surfaceId")["target"]!["scope"] = "World");
+        yield return With(support, "slot-record-scope", root => Slot(root, "/space/anchor/surfaceId")["target"]!["scope"] = "World");
+        yield return With(support, "slot-local-record", root =>
+        {
+            root["space"]!["id"] = "absent";
+            Slot(root, "/space/id")["target"]!["id"] = "absent";
+        });
+        yield return With(support, "slot-wrong-record-anchor", root => root["space"]!["anchor"]!["slotZ"] = 33);
+        yield return With(support, "slot-world-record", root =>
+        {
+            root["space"]!["anchor"]!["slotZ"] = 33;
+            Slot(root, "/space/id")["target"]!["scope"] = "World";
+            Slot(root, "/space/anchor/surfaceId")["target"]!["scope"] = "World";
+        });
+        yield return With(support, "slot-parent-anchor", root =>
+        {
+            root["space"]!["id"] = "$parent";
+            Slot(root, "/space/id")["target"]!["id"] = "$parent";
+        });
+
         foreach (string folder in Directory.GetDirectories(Path.Combine(Files, "maps")).Order(StringComparer.Ordinal))
             foreach (var (name, role) in new[] { ("light", Role.Light), ("surface", Role.Support) })
             {
@@ -153,6 +195,9 @@ public sealed class MapPayloadTraceTests
                     yield return new(Path.GetFileName(folder), role, name, File.ReadAllBytes(file), Detect: true);
             }
     }
+
+    static JsonNode Slot(JsonObject root, string path) =>
+        root["references"]!.AsArray().Single(row => (string?)row!["path"] == path)!;
 
     static IEnumerable<Payload> Seeded(int seed)
     {
@@ -371,7 +416,9 @@ public sealed class MapPayloadTraceTests
                 error.EnumType?.Name ?? "-", error.ActualText ?? "-", Key(error.Patch), Key(error.ExpectedPatch),
                 Number(error.Width), Number(error.Depth), Number(error.ActualCount), Number(error.LineNumber),
                 error.FieldPath is null ? Number(error.BytePositionInLine) : "-", Number(error.ActualNumber),
-                Number(error.MinimumNumber), error.SupportedVersions is { } versions ? string.Join(",", versions) : "-");
+                Number(error.MinimumNumber), error.SupportedVersions is { } versions ? string.Join(",", versions) : "-",
+                error.ReferencePath ?? "-", error.ReferenceScope is { } scope ? Number((int)scope) : "-",
+                error.ExpectedChildKind?.ToString() ?? "-", Number(error.ExpectedCount), Key(error.ActualAnchor));
         }
     }
 

@@ -2783,6 +2783,44 @@ checks every region under its normal name. Both flush the manifest and its folde
 files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
 counts promoted, removed and leftover scratch files.
 
+`khaoz_tiles_plan_version_save` reserves the lock for one operation. The plan compares the
+destination's manifest against the caller's known revisions, verifies retained region bytes and
+encodes and reads back the replacement in memory. A carried region needs a matching entry and
+payload in the destination, and must decode under the new layout. The caller can read the old and
+new manifest snapshots and the region receipt before committing. Releasing the plan ends the
+reservation. A commit spends the plan and ends its reservation. The caller releases its token
+once after any outcome.
+
+The native commit first flushes the selected manifest and its folders before recovering any
+stage it needs. An interrupted publication can be visible before it is durable. The barrier
+preserves the prior revision's payloads until the published revision is durable. Each changed
+region is written to a new exclusive scratch file, flushed, closed,
+then renamed to its digest-qualified stage. A matching stage from an earlier attempt supplies no
+durability evidence. The regions directory barrier records the stages before publication. On a
+first save, the world folder and parent barriers record the path to the regions folder, even
+when an earlier attempt already created it. A new regions folder also needs its entry in the
+world folder recorded before publication.
+
+The manifest scratch file is flushed and closed before it replaces `world.json`. This rename
+selects the new revision. POSIX then flushes the published manifest and world directory before
+promoting any new region or deleting a departed region. Windows uses the handle-relative rename
+as the process-exit boundary. Cleanup flushes the directories it changed. A normal region file
+can be removed only when a manifest known to this save named it. Exact obsolete stage and scratch
+names can be cleaned once the new manifest barrier has completed.
+
+`Refused` leaves the prior revision selected and removes this attempt's scratch files and
+unselected stages where the filesystem permits. When the revision changed, it removes only
+its scratch files. `Uncertain` reports a publication whose durability
+could not be established and stops before cleanup. A retry can accept either known revision.
+`SavedWithLeftovers` records a durable new revision with pending cleanup. `Saved` completes both.
+The process-exit guarantee applies on supported platforms. Power-loss durability applies on
+local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
+the same ordering with no power-loss guarantee.
+
+`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
+visible and durable state distinct. It checks region selection after each stop, each modeled
+power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

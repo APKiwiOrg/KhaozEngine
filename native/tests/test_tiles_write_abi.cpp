@@ -1,4 +1,5 @@
 #include "fp_test_environment.hpp"
+#include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
@@ -259,6 +260,45 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(written.text == region);
         CHECK(written.lineage == small.context.expected_lineage);
         CHECK(ask(manifest_call(small.lease.token)).text == manifest);
+
+        test::file_fixture target;
+        test::file_token_owner lock, next, previous;
+        khaoz_tiles_folder_id identity{};
+        uint32_t exclusive = 0;
+        REQUIRE(khaoz_tiles_lock_world(&target.path, 0, &lock.token, &identity, &exclusive, &target.refusal) ==
+                KHAOZ_OK);
+        REQUIRE_FALSE(target.refusal.present);
+        khaoz_tiles_save_version_input input{};
+        input.byte_size = sizeof(input);
+        input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        input.lease = small.lease.token;
+        input.expected_lineage = small.context.expected_lineage;
+        input.flags = KHAOZ_TILES_SAVE_CREATE;
+        khaoz_tiles_save_prepared prepared{};
+        REQUIRE(khaoz_tiles_plan_version_save(lock.token, &input, &prepared, &target.refusal) == KHAOZ_OK);
+        test::file_token_owner plan;
+        plan.token = prepared.plan;
+        next.token = prepared.next_world;
+        previous.token = prepared.previous_world;
+        CAPTURE(target.refusal.reason);
+        REQUIRE_FALSE(target.refusal.present);
+        REQUIRE(plan.token);
+        khaoz_tiles_save_reply reply{};
+        REQUIRE(khaoz_tiles_commit_save(plan.token, &reply) == KHAOZ_OK);
+        target.refusal = reply.refusal;
+        REQUIRE(reply.outcome == static_cast<uint32_t>(KHAOZ_TILES_SAVE_SAVED));
+        REQUIRE_FALSE(target.refusal.present);
+        CHECK(khaoz_tiles_commit_save(plan.token, &reply) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_tiles_release_file(plan.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_release_file(std::exchange(plan.token, 0)) == KHAOZ_ERROR_STALE_HANDLE);
+
+        test::file_token_owner disk;
+        target.capture(disk);
+        CHECK(test::file_data(disk.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == manifest);
+        std::ifstream saved_region(target.folder.path / "regions" / "r_0_-1.json", std::ios::binary);
+        REQUIRE(saved_region.is_open());
+        const std::string saved_bytes{std::istreambuf_iterator<char>(saved_region), std::istreambuf_iterator<char>()};
+        CHECK(saved_bytes == region);
 
         prefab corner;
         corner.name = std::string("corner");

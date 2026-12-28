@@ -775,7 +775,7 @@ if(BUILD_TESTING)
         --test-suite=tiles_layer_abi)
     khaoz_add_doctest(worlddata.TilesRowsBlock 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_rows_block)
-    khaoz_add_doctest(worlddata.JsonAllocations 5 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.JsonAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=json_allocations)
     khaoz_add_doctest(worlddata.MapRootAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)

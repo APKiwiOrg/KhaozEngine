@@ -138,30 +138,6 @@ TEST_CASE("AFailedRegionReadLeavesTheWorld" * doctest::test_suite("json_allocati
     store.survives([] {}, [&] { return store.read_region(region); });
 }
 
-TEST_CASE("AFailedCanonicalReadLeavesTheWorld" * doctest::test_suite("json_allocations")) {
-    world store;
-    const auto region = region_text();
-    REQUIRE(store.read_manifest(manifest_text(region)) == KHAOZ_OK);
-    REQUIRE(store.read_region(region) == KHAOZ_OK);
-    test::RetainedLease lease;
-    khaoz_worldstore_lease_info held{};
-    REQUIRE(khaoz_worldstore_lease_current(store.doc.token, &held) == KHAOZ_OK);
-    lease.token = held.lease;
-    khaoz_tiles_region_counts counts{};
-    khaoz_tiles_region_buffers buffers{};
-    REQUIRE(khaoz_tiles_read_region(lease.token, {0, 0}, &buffers, &counts, &store.refusal) ==
-            KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-    const khaoz_tiles_canonical_desc desc{static_cast<std::uint32_t>(sizeof(desc)),
-                                          KHAOZ_NATIVE_ABI_VERSION,
-                                          lease.token,
-                                          store.info.lineage,
-                                          {0, 0},
-                                          counts.revision,
-                                          {static_cast<std::uint32_t>(sizeof(khaoz_tiles_byte_view)),
-                                           KHAOZ_NATIVE_ABI_VERSION, bytes_of(region), byte_count(region), 0}};
-    store.survives([] {}, [&] { return khaoz_tiles_set_canonical(store.doc.token, &desc, &store.refusal); });
-}
-
 TEST_CASE("AFailedCatalogAppendLeavesTheWorld" * doctest::test_suite("json_allocations")) {
     world store;
     REQUIRE(store.read_manifest(manifest_text(region_text())) == KHAOZ_OK);

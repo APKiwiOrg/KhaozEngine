@@ -1,0 +1,397 @@
+name: glTF materials branch check
+
+# Temporary, for one work branch. It never reaches main.
+on:
+  push:
+    branches: [feature/native-core-m2-hosted-geometry]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gltf-materials-branch-check
+  cancel-in-progress: false
+
+env:
+  DOMAINS: gpu;render;worlddata;image
+  CHECKS: '^(render|worlddata|abi|image)[.]|^khaoz_native_abi$'
+  BASE: 0d3292f31fdfd8354521261ba5c3c9c3089a222d
+
+jobs:
+  managed_lists:
+    name: Managed lists on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Write the managed material list
+        shell: bash
+        run: |
+          mkdir -p local-feed "$RUNNER_TEMP/material-facts"
+          cp hosted-tool/GeometryFacts.csproj.in hosted-tool/GeometryFacts.csproj
+          dotnet build hosted-tool/GeometryFacts.csproj -c Release -p:KhaozShaderManifest=
+          tool=hosted-tool/bin/Release/net10.0/KhaozEngine.Render.Tests.dll
+          generated="$RUNNER_TEMP/material-facts/materials.txt"
+          dotnet "$tool" "$PWD" "$generated"
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            DOTNET_EnableAVX=0 dotnet "$tool" "$PWD" "$RUNNER_TEMP/material-facts/materials-plain.txt"
+            cmp "$generated" "$RUNNER_TEMP/material-facts/materials-plain.txt"
+          fi
+          reference=native/tests/fixtures/gltf/materials.txt
+          if [[ "$(wc -l < "$reference")" -gt 1 ]]; then
+            cmp "$reference" "$generated"
+          fi
+      - name: Upload the list
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gltf-materials-${{ matrix.runner }}-facts
+          path: ${{ runner.temp }}/material-facts/*.txt
+          if-no-files-found: warn
+
+  windows:
+    name: Windows x64
+    needs: managed_lists
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      RID: win-x64
+      PRESET: windows-x64
+      BUILD_DIR: native/out/build/windows-x64
+      CC: cl
+      CXX: cl
+      KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gltf-materials-ubuntu-24.04-facts
+          path: ${{ runner.temp }}/managed-list
+      # The qualified builds export the committed source, so the list has to be committed in this checkout.
+      - name: Take this run's managed list while the checked-in one is a stub
+        shell: bash
+        run: |
+          reference=native/tests/fixtures/gltf/materials.txt
+          if [[ "$(wc -l < "$reference")" -le 1 ]]; then
+            cp "$RUNNER_TEMP/managed-list/materials.txt" "$reference"
+            git -c user.name=hosted -c user.email=hosted@localhost commit -q -m "ci: this run's managed list" -- "$reference"
+          fi
+      - name: Restore recipe build tool archives
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        shell: bash
+        run: |
+          python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        shell: pwsh
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $row = (python -B native/scripts/native_build_recipe.py shipping | ConvertFrom-Json).include | Where-Object rid -eq 'win-x64'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires $row.msvc_component -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+            -DevCmdArguments "-arch=$($row.msvc_arch) -host_arch=$($row.msvc_arch) -vcvars_ver=$($row.msvc_toolset)"
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
+          $build = Join-Path $PWD $env:BUILD_DIR
+          $results = Join-Path $build "ctest.xml"
+          Push-Location (Join-Path $build "source/native")
+          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
+          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
+            --test-compile-commands (Join-Path $build "compile_commands.json")
+          & $env:CTEST_EXE -LE gpu-driver -R $env:CHECKS --preset $env:PRESET --test-dir $build --no-tests=error --output-on-failure --output-junit $results
+          Pop-Location
+          python -B native/scripts/check-required-tests.py $results --suite ctest "--domains=render;worlddata;image"
+
+  lint:
+    name: Linux x64 (Clang and sanitizers)
+    needs: managed_lists
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gltf-materials-ubuntu-24.04-facts
+          path: ${{ runner.temp }}/managed-list
+      # The qualified builds export the committed source, so the list has to be committed in this checkout.
+      - name: Take this run's managed list while the checked-in one is a stub
+        shell: bash
+        run: |
+          reference=native/tests/fixtures/gltf/materials.txt
+          if [[ "$(wc -l < "$reference")" -le 1 ]]; then
+            cp "$RUNNER_TEMP/managed-list/materials.txt" "$reference"
+            git -c user.name=hosted -c user.email=hosted@localhost commit -q -m "ci: this run's managed list" -- "$reference"
+          fi
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Read the recipe
+        run: |
+          llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
+          {
+            echo "CC=$(jq -r .cc <<< "$llvm")"
+            echo "CLANG=$(jq -r .cc <<< "$llvm")"
+            echo "CXX=$(jq -r .cxx <<< "$llvm")"
+            echo "CLANG_FORMAT_PACKAGE=$(jq -r .format_package <<< "$llvm")"
+            echo "CLANG_TIDY_PACKAGE=$(jq -r .tidy_package <<< "$llvm")"
+            echo "CLANG_RUNTIME_PACKAGE=$(jq -r .runtime_package <<< "$llvm")"
+            echo "SANITIZER_PRESET=$(jq -r .preset <<< "$llvm")"
+          } >> "$GITHUB_ENV"
+          git diff --name-only --no-renames --diff-filter=d "$BASE" HEAD -- 'native/*.cpp' ':!native/*metal*' | sed 's|^native/||' | tee "$RUNNER_TEMP/changed-units"
+      - name: Restore recipe build tool archives
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Provision pinned sanitizer image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: native
+          file: native/ci/sanitizer.Dockerfile
+          build-contexts: host-ca=/etc/ssl/certs
+          build-args: |
+            DOMAINS=${{ env.DOMAINS }}
+            CC=${{ env.CC }}
+            CLANG_RUNTIME_PACKAGE=${{ env.CLANG_RUNTIME_PACKAGE }}
+            CLANG_FORMAT_PACKAGE=${{ env.CLANG_FORMAT_PACKAGE }}
+            CLANG_TIDY_PACKAGE=${{ env.CLANG_TIDY_PACKAGE }}
+          tags: khaoz-native-sanitizer
+          load: true
+          cache-from: type=gha,scope=native-lint
+      - id: configure
+        name: Configure the sanitizer build
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
+            -w /src/native -e CC -e CXX -e CLANG -e DOMAINS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          OFFLINE
+      - name: 'Test: conventions'
+        run: |
+          sh scripts/check-dashes.sh --tree
+          sh scripts/check-prose.sh --tree
+          sh scripts/check-home-paths.sh --tree
+          sh scripts/check-file-size.sh --tree
+          sh scripts/check-scratch.sh --tree
+          sh scripts/check-agent-instructions.sh --tree
+          bash scripts/check-doc-versions.sh
+          git diff --check "$BASE" HEAD
+          python3 -B scripts/tests/ci-product-build.test.py --matcher hosted-tool/matcher/ci-scope/scope.py
+          mkdir -p local-feed
+          dotnet tool restore
+          sh native/scripts/generate-bindings.sh --check
+      - id: lint
+        name: Lint the changed sources
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CHANGED: ${{ runner.temp }}/changed-units
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -v "$CHANGED:/changed:ro" \
+            -w /src/native -e CC -e CXX -e CLANG -e DOMAINS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE -e BASE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          python3 scripts/check-native-abi.py --source
+          python3 -B scripts/test_native_ci.py
+          python3 -B scripts/test_native_fp_scope.py
+          python3 -B -m unittest discover -s scripts -p "test_native_build_flags.py"
+          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
+          python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS" --tests
+          python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
+          lint_status=0
+          git diff --relative --name-only -z --diff-filter=d "$BASE" HEAD -- 'src/*.cpp' 'src/*.hpp' 'tests/*.cpp' 'tests/*.hpp' |
+            xargs -0 -r clang-format --dry-run --Werror -- || lint_status=1
+          python3 -I /src/hosted-tool/m2-msvc-tests-scan.py /src "out/build/$SANITIZER_PRESET" "$BASE" || lint_status=1
+          python3 -I /src/hosted-tool/m2-msvc-enum-scan.py /src "out/build/$SANITIZER_PRESET" "$BASE" || lint_status=1
+          xargs -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy" < /changed || lint_status=1
+          exit "$lint_status"
+          OFFLINE
+      - id: sanitizers
+        name: 'Test: native with sanitizers'
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e CHECKS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE -e BASE \
+            -e KHAOZ_REPOSITORY_ROOT=/src \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          build="$PWD/out/build/$SANITIZER_PRESET"
+          cmake --build --preset "$SANITIZER_PRESET"
+          ctest -LE gpu-driver -R "$CHECKS" --preset "$SANITIZER_PRESET" --no-tests=error --output-on-failure \
+            --output-junit "$build/ctest.xml"
+          python3 -B scripts/check-required-tests.py "$build/ctest.xml" --suite ctest "--domains=render;worlddata;image"
+          OFFLINE
+      - name: 'Test: planted glTF faults'
+        if: ${{ !cancelled() && steps.sanitizers.outcome == 'success' }}
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          python3 -B /src/hosted-tool/break-materials.py /src --preset "$SANITIZER_PRESET" \
+            --program "$PWD/out/build/$SANITIZER_PRESET/khaoz_native_tests"
+          git -C /src diff --exit-code -- native/src/render/gltf
+          OFFLINE
+
+  linux:
+    name: Linux x64
+    # Alone, so that no more than two jobs run at a time.
+    needs: [windows, lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RID: linux-x64
+      PRESET: linux-x64
+      BUILD_DIR: native/out/build/linux-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gltf-materials-ubuntu-24.04-facts
+          path: ${{ runner.temp }}/managed-list
+      # The qualified builds export the committed source, so the list has to be committed in this checkout.
+      - name: Take this run's managed list while the checked-in one is a stub
+        shell: bash
+        run: |
+          reference=native/tests/fixtures/gltf/materials.txt
+          if [[ "$(wc -l < "$reference")" -le 1 ]]; then
+            cp "$RUNNER_TEMP/managed-list/materials.txt" "$reference"
+            git -c user.name=hosted -c user.email=hosted@localhost commit -q -m "ci: this run's managed list" -- "$reference"
+          fi
+      - name: Restore recipe build tool archives
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          row=$(python3 -B native/scripts/native_build_recipe.py shipping | jq -c '.include[] | select(.rid == "linux-x64")')
+          docker build --build-arg BASE_IMAGE="$(jq -r .image <<< "$row")" --build-arg DOMAINS \
+            --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON="$(jq -r .python <<< "$row")" -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
+            -e CHECKS -e KHAOZ_REPOSITORY_ROOT=/src \
+            khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
+          build="$PWD/out/build/$PRESET"
+          audit=$(mktemp -d)
+          "$CMAKE_EXE" --preset "$PRESET" -B "$audit" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" -DBUILD_TESTING=ON -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+          "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$audit/compile_commands.json" "--domains=$DOMAINS" --tests
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$audit/compile_commands.json" "--domains=$DOMAINS" \
+            --test-compile-commands "$audit/compile_commands.json"
+          rm -rf "$audit"
+          "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
+          cd "$build/source/native"
+          "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
+            --test-compile-commands "$build/compile_commands.json"
+          "$CTEST_EXE" -LE gpu-driver -R "$CHECKS" --preset "$PRESET" --test-dir "$build" --no-tests=error \
+            --output-on-failure --output-junit "$build/ctest.xml"
+          OFFLINE
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=render;worlddata;image"
+
+  loader:
+    name: Loader refusals on ${{ matrix.runner }}
+    needs: linux
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install spirv-val
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-tools
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - name: Build and test the loader refusals
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet build "$project" -c Release -p:ShouldUnsetParentConfigurationAndPlatform=false
+          dotnet test "$project" -c Release --no-build \
+            --filter "FullyQualifiedName~GltfLoaderRefusalTests|FullyQualifiedName~GltfIndexValidationTests"

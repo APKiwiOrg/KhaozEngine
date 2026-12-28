@@ -294,6 +294,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
@@ -512,6 +513,23 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesSavePlan 8 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesSaveCommit 3 --test-suite=tiles_save_commit)
     khaoz_add_doctest(worlddata.TilesSaveModel 10 --test-suite=tiles_save_model)
+    add_executable(khaoz_native_save_kill_child "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp")
+    set_target_properties(khaoz_native_save_kill_child PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_native_save_kill_child PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_save_kill_child PRIVATE khaoz_native_objects khaoz_native_warnings)
+    target_compile_options(khaoz_native_save_kill_child PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_save_kill_child PRIVATE /EHsc)
+    endif()
+    add_dependencies(khaoz_native_tests khaoz_native_save_kill_child)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME worlddata.TilesSaveKills COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_kills.py" "$<TARGET_FILE:khaoz_native_save_kill_child>")
+    else()
+        add_test(NAME worlddata.TilesSaveKills COMMAND khaoz_native_save_kill_child)
+    endif()
+    set_tests_properties(worlddata.TilesSaveKills PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

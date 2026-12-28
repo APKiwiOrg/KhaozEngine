@@ -2830,6 +2830,8 @@ the same ordering with no power-loss guarantee.
 `worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
 visible and durable state distinct. It checks region selection after each stop, each modeled
 power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+`worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.

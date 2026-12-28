@@ -255,7 +255,7 @@ TEST_CASE("seeded foliage roots and shared damages agree with the managed loader
 
 TEST_CASE("5 * 2^-150 reads as the even binary32 neighbour, not as Utf8JsonReader reads it (#2373)") {
     const auto input = map_foliage_cases::load();
-    const auto origin = [&](std::string value) {
+    const auto origin = [&](const std::string& value) {
         const map_foliage_cases::recipe row{"origin", "inline", 1, {R"("originX":0)", R"("originX":)" + value}};
         return direct_answer(map_foliage_cases::make(input, row, 0, false), false, foliage::max_section_bytes);
     };

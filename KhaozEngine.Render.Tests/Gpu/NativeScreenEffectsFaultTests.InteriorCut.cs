@@ -20,7 +20,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         var scene = rig.Scene;
         var den = new Den(scene);
         var recorded = field == "replaced" ? Den.Room(0f) : null;
-        // The device keeps upload buffers up to 256 KiB, so only a larger field asks for one of its own.
+        // The device has no free upload block this large, so only this field asks for one of its own.
         var next = Den.Room(-.5f, cells: 260);
         Settle(recorded);
         var before = rig.Pixels();

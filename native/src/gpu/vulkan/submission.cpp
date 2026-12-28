@@ -413,13 +413,15 @@ std::optional<VkResult> device::retire_recordings(uint64_t cutoff, gate_access a
                 continue;
             }
         }
-        const bool last = pending_.front().sequence == cutoff;
+        const auto sequence = pending_.front().sequence;
+        const bool last = sequence == cutoff;
         auto work = std::move(pending_.front().work);
         const auto deferred = pending_.front().deferred_patches;
         if (deferred != 0)
             counters_->retire(deferred);
         pending_.pop_front();
         retirement.unlock();
+        uploads_.advance(sequence);
         // A present sync can publish the timeline value of a rejected recording's empty slot.
         if (work)
             work->recycle_uploads();

@@ -641,7 +641,8 @@ def check_native_gpu_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     sanitized = 'native-gpu-sanitized-linux-x64'
     faults = 'native-gpu-faults-linux-x64'
-    every = {'native-gpu-linux-x64', faults, sanitized, 'native-gpu-osx-arm64'}
+    output = 'gpu-test-output'
+    every = {output, 'native-gpu-linux-x64', faults, sanitized, 'native-gpu-osx-arm64'}
     verify, = [step for step in jobs['ci-passed']['steps'] if step.get('name') == 'Verify renderer fault parts']
     for case, scope, build, required in (
         ('native built', {'candidate', 'native'}, 'success', every),
@@ -653,16 +654,40 @@ def check_native_gpu_verdict():
     ):
         run = ScopedRun({
             'github.event_name': 'push', 'needs.scope.result': 'success', 'needs.native-build.result': build,
-            'needs.linux.result': 'skipped' if 'reuse' in scope else 'success',
+            'needs.scope.outputs.segments': '[]',
             **{f'needs.scope.outputs.{name}': str(name in scope).lower() for name in ('reuse', 'candidate', 'native')},
         })
+        run.values[f'needs.{output}.result'] = 'success' if run.holds(run.condition(jobs[output]['if'])) else 'skipped'
         ran = {job for job in every if run.holds(run.condition(jobs[job]['if']))}
         assert ran == (set() if build == 'failure' else required), (case, ran)
-        # A format string one slot short drops the last entry, tooling-pr.
-        assert (every | {'tooling-pr'}) - set(run.value(allow).split()) == required, (case, run.value(allow))
+        # A format string one slot short drops the last entry, tooling.
+        assert (every | {'tooling'}) - set(run.value(allow).split()) == required, (case, run.value(allow))
     for result in ('success', 'failure', 'cancelled', 'skipped'):
         run = ScopedRun({f'needs.{faults}.result': result})
         assert run.holds(run.condition(verify['if'])) == (result != 'skipped'), result
+
+
+def check_split_job_verdict():
+    """CI passed waits for every job, and lets one of the split jobs skip in exactly the runs whose own condition skips it."""
+    jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
+    allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
+    assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
+    split = {'linux', 'tooling', 'water-x64', 'water-arm64'}
+    for case, action, outputs, required in (
+        ('every suite', 'synchronize', {'full': 'true', 'water': 'true'}, split),
+        ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, {'linux', 'tooling'}),
+        ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true'}, split - {'tooling'}),
+        ('prose', 'synchronize', {}, {'linux'}),
+        ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true'}, set()),
+        ('label removal', 'unlabeled', {'full': 'true', 'water': 'true'}, set()),
+    ):
+        outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
+                   'native': 'false', 'candidate': 'false', **outputs}
+        run = ScopedRun({
+            'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/product-only',
+            'needs.scope.result': 'success', **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
+        assert {job for job in split if run.holds(run.condition(jobs[job]['if']))} == required, case
+        assert split - set(run.value(allow).split()) == required, (case, run.value(allow))
 
 
 def merge_group_scope(scratch):
@@ -759,16 +784,18 @@ def check_merge_group_jobs(scratch):
     full = finish.split('          full: >-\n', 1)[1].split('\n          segments:', 1)[0]
     assert full.strip().startswith("${{ (needs.scope.outputs.reuse == 'true' || "
                                    "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full
-    for job, gate in (('linux', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
+    for job, gate in (('linux', "group-reuse != 'true'"), ('tooling', "group-reuse != 'true'"),
+                      ('gpu-test-output', "group-reuse != 'true'"),
+                      ('water-x64', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
                       ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
                       ('native-physics', "needs.native-build.result != 'skipped'"),
                       ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
-                      ('native-gpu-linux-x64', "needs.linux.result == 'success'"),
-                      ('native-gpu-faults-linux-x64', "needs.linux.result == 'success'"),
-                      ('native-gpu-sanitized-linux-x64', "needs.linux.result == 'success'"),
-                      ('native-gpu-osx-arm64', "needs.linux.result == 'success'")):
+                      ('native-gpu-linux-x64', "needs.gpu-test-output.result == 'success'"),
+                      ('native-gpu-faults-linux-x64', "needs.gpu-test-output.result == 'success'"),
+                      ('native-gpu-sanitized-linux-x64', "needs.gpu-test-output.result == 'success'"),
+                      ('native-gpu-osx-arm64', "needs.gpu-test-output.result == 'success'")):
         assert gate in workflow_job(workflow, job), job
     gpu = workflow_job(workflow, 'gpu-pr')
     assert "legs: ${{ needs.scope.outputs.group-reuse == 'true' && 'metal-native' || 'all' }}" in gpu
@@ -1186,6 +1213,7 @@ def main():
     check_native_reference_growth(matcher, rules, manifest)
     check_secret_scan()
     check_native_gpu_verdict()
+    check_split_job_verdict()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

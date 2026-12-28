@@ -40,6 +40,15 @@ class Selection(GateCase):
         self.fixture.append("native/managed/KhaozNative.Render.g.cs", "// changed\n")
         self.assertEqual(self.selected() & SUITES, SUITES - {"Plain.Tests ordinary"})
 
+    def test_a_wide_change_keeps_the_changed_tests_and_the_shortest_within_the_budget(self):
+        self.cache("timings.json", {"Audio.Tests ordinary": 500, "Tests ordinary": 300, "Physics.Tests ordinary": 100, "Physics.Tests native": 100})
+        self.fixture.append("native/src/gpu/gpu.cpp", "int more = 1;\n")
+        self.fixture.append("KhaozEngine.Audio.Tests/Tests.cs", "// More.\n")
+        plan = self.plan()
+        steps = {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}
+        self.assertEqual(steps & SUITES, SUITES - {"Plain.Tests ordinary", "Tests ordinary"})
+        self.assertRegex("\n".join(plan.notes.hosted), r"the tests of 1 managed projects, .*, KhaozEngine\.Tests: Linux x64 product")
+
     def test_a_change_that_no_suite_builds_is_left_to_product_ci(self):
         # A file that Git ran nothing for before counts by its mode as well.
         (self.fixture.root / "scripts/example.sh").chmod(0o755)

@@ -111,7 +111,6 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
             owner.allocator, owner.memory(),
             buffer_allocation{.size = checked_size(layer_pitch * layers),
                               .usage = abi_u32(KHAOZ_GPU_BUFFER_STAGING),
-                              .upload = false,
                               .texture_payload = texel_payload(single_sample, layers, texel_bytes_)});
         return;
     }

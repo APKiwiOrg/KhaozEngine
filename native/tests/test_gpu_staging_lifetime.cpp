@@ -1,4 +1,5 @@
 #include "gpu/abi_u32.hpp"
+#include "gpu_upload_block_case.hpp"
 #include "gpu_wait_control.hpp"
 
 #include <array>
@@ -34,6 +35,60 @@ khaoz_gpu_texture_desc staging_depth_description() {
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("VulkanUploadBlocksReturnAfterCompletionOrDiscard") {
+        const wait_control control;
+        headless gpu(sync_staging_request());
+        const upload_block_case uploads(gpu.id);
+        const auto base = uploads.capacity();
+        constexpr auto blocks = upload_block_case::in_flight * upload_block_case::capacity_per_block;
+        const auto finish = [&] {
+            control.complete_submitted_work();
+            uint32_t complete{};
+            ok(khaoz_gpu_device_wait(gpu.id, forever, &complete, nullptr));
+            REQUIRE(complete == 1);
+        };
+
+        // One frame boundary after each frame, as a game presents. The fixture holds every submission.
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame) {
+            if (frame != 0)
+                ok(khaoz_gpu_device_frame_boundary(gpu.id, nullptr));
+            const auto list = uploads.begin();
+            uploads.record_write(list, frame, 19 + frame);
+            uploads.submit(list, frame);
+        }
+        CHECK(uploads.capacity() - base == blocks);
+
+        control.complete_first_submission();
+        // The next frame takes the slot of the first.
+        ok(khaoz_gpu_device_frame_boundary(gpu.id, nullptr));
+        CHECK(uploads.completed(0));
+        CHECK_FALSE(uploads.completed(1));
+        CHECK_FALSE(uploads.completed(2));
+        const auto next = uploads.begin();
+        CHECK(uploads.capacity() - base == blocks);
+        uploads.record_write(next, upload_block_case::in_flight, 19 + upload_block_case::in_flight);
+        CHECK(uploads.capacity() - base == blocks);
+        uploads.submit(next, upload_block_case::in_flight);
+        finish();
+        for (uint32_t frame = 0; frame < upload_block_case::frames; ++frame)
+            uploads.expect_bytes(frame, 19 + frame);
+
+        for (const auto list : uploads.record_open(30))
+            uploads.discard(list);
+        const auto open = uploads.record_open(40);
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
+            uploads.submit(open.at(frame), frame);
+        finish();
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
+            uploads.expect_bytes(frame, 40 + frame);
+        CHECK(uploads.capacity() - base == blocks);
+
+        uploads.expect_release_when_unused(base, finish);
+        // The fixture holds every submission until the test completes them.
+        uploads.expect_room_after_load([](khaoz_gpu_handle) {}, finish);
+        gpu.verify_and_close();
+    }
+
     TEST_CASE("RevokedStagingTextureReleasesItsBufferOutsideDeviceLock") {
         const wait_control control;
         headless gpu(sync_staging_request());

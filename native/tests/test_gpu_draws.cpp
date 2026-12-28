@@ -719,7 +719,8 @@ TEST_SUITE("GpuWait") {
         };
         ok(khaoz_gpu_commands_set_pipeline(owner, commands, writer, nullptr));
         fixture.bind(commands, 0);
-        bind(1, storage_set(owner, {writes, second}));
+        const auto first_write = storage_set(owner, {writes, second});
+        bind(1, first_write);
         fixture.draw(commands);
 
         ok(khaoz_gpu_commands_set_pipeline(owner, commands, reader, nullptr));
@@ -738,7 +739,15 @@ TEST_SUITE("GpuWait") {
             fixture.draw(commands);
         }) > 3);
         const std::array expected{red, red, red, red, red, red};
-        fixture.verify_pixels(commands, expected);
+        fixture.copy_to_staging(commands, fixture.output);
+        ok(khaoz_gpu_commands_end(owner, commands, nullptr));
+        ok(khaoz_gpu_submit(owner, commands, nullptr, 0, nullptr));
+        ok(khaoz_gpu_resource_destroy(owner, first_write, nullptr));
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(owner, forever, &completed, nullptr));
+        REQUIRE(completed == 1);
+        fixture.check_pixels(fixture.output, expected);
+        fixture.device.verify_and_close();
     }
 
     TEST_CASE("LaterSubmissionCannotOverwriteAnEarlierDrawUniform") {

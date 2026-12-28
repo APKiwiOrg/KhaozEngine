@@ -4058,10 +4058,12 @@ the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` r
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
 geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
-planner and compiler spend the remaining allowance using fixed native row sizes. Measurement, lookup and
-sweep storage is admitted before allocation. Raised span and chart faces are reserved before physical
-patches and openings are compiled against the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
-allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+planner and compiler spend the remaining allowance using fixed native row sizes. Refusal byte demands
+are stable across platforms, and scoped scenes admitted by C# also fit the same byte limit here.
+Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
+against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
+before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
 allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
 coverage reports a dedicated unavailable stage.

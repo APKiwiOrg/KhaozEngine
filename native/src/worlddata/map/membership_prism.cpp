@@ -301,9 +301,9 @@ std::optional<membership_prepare_failure> check_prism_domain(const fp::FpScope& 
             if (intersects(scope, vertices[0], vertices[1], vertices[j - 1], vertices[j]))
                 return bad;
         }
-        if (const auto failure = cold_ring(scope, vertices, work, i, workspace)) {
+        if (auto failure = cold_ring(scope, vertices, work, i, workspace)) {
             if (allocation_failed(failure->reason))
-                return *failure;
+                return failure;
             return failure->status == capacity_exceeded ? capacity : bad;
         }
     }
@@ -377,10 +377,9 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
             if (const auto* box = piece.rectangle();
                 box != nullptr && (box->min_x >= box->max_x || box->min_z >= box->max_z)) {
                 const auto index = static_cast<std::int32_t>(i);
-                auto failure =
-                    domain_failure(invalid, refusal_reason::bounds_invalid, indexed_path("Rects", index).view());
-                failure.reason->detail.index(index).subject_kind("rect");
-                return failure;
+                space_refusal reason{refusal_reason::bounds_invalid};
+                reason.detail.field_path(indexed_path("Rects", index).view()).index(index).subject_kind("rect");
+                return membership_prepare_failure{invalid, std::move(reason)};
             }
             if (piece.size() < 3)
                 return domain_failure(

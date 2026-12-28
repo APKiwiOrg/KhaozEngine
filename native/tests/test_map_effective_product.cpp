@@ -261,15 +261,19 @@ TEST_CASE("roof intent reads reservations from a merged multi-owner scene" *
     REQUIRE(insert_at != std::string::npos);
     bytes.insert(insert_at, R"({"child":{"kind":"Placement","key":"retired-roof"},
                                 "worldId":"west/retired-roof","numericId":null,"removed":true},)");
-    auto map = std::get<std::unique_ptr<open_map>>(open_map::from_memory(bytes));
+    auto opened = open_map::from_memory(bytes);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    auto map = std::get<std::unique_ptr<open_map>>(std::move(opened));
     const auto root = map->lease().picture().root;
     const auto assets = accepted(verify_assets(source(*root, "rooms")));
-    const auto generation =
-        std::get<std::shared_ptr<const scene_generation>>(scene_generation::capture(*map, assets));
+    const auto captured = scene_generation::capture(*map, assets);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+    const auto generation = std::get<std::shared_ptr<const scene_generation>>(captured);
     constexpr std::array<std::string_view, 2> owners{"Prefab:west", "Prefab:east"};
     const auto selection = accepted(merge_scene_owners(generation, owners));
 
     const auto build = [&](effective_authored_rows authored) {
+        authored.geometry = {};
         const auto input = accepted(enumerate_effective_children(
             root, assets, {.root_digest = selection.root_digest, .authored = std::move(authored)}));
         auto enumeration = std::make_shared<effective_enumeration>(*input);

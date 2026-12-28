@@ -653,7 +653,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
-    khaoz_add_doctest(worlddata.MapPaintRegions 2 --test-suite=map_paint_regions)
+    khaoz_add_doctest(worlddata.MapPaintRegions 3 --test-suite=map_paint_regions)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
     khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 7 --test-suite=map_space_growth)
@@ -723,7 +723,7 @@ if(BUILD_TESTING)
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
-            paint-regions.tsv payload-cases.tsv
+            paint-regions.tsv paint-prepared-bytes.tsv payload-cases.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
             open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv generation-identities.tsv refusal-record.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv

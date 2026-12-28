@@ -1,6 +1,7 @@
 #include "map_paint_region_fixture.hpp"
 #include "worlddata/map/paint_target_cells.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <ostream>
 #include <sstream>
@@ -141,4 +142,53 @@ TEST_CASE("fallback rounding admits the last whole metre inside the signed range
     CHECK(paint::enclosing_bound(math, below, true).numerator() == lowest);
     CHECK_THROWS_AS(paint::enclosing_bound(math, above, true), paint::precision_error);
     CHECK_THROWS_AS(paint::enclosing_bound(math, below, false), paint::precision_error);
+}
+
+TEST_CASE("paint preparation keeps the managed peak, retained inventory and first byte refusal" *
+          doctest::test_suite("map_paint_regions")) {
+    std::ifstream ledger("fixtures/map/paint-prepared-bytes.tsv");
+    REQUIRE(ledger.good());
+    std::ifstream inputs("fixtures/map/paint-regions.tsv");
+    REQUIRE(inputs.good());
+    std::vector<scene> selected;
+    for (std::string line; std::getline(inputs, line);) {
+        const auto row = fields(line);
+        if (row[0] == "C" && (row[2] == "single" || row[2] == "scaled-quarter-turn" || row[2] == "priority")) {
+            auto& fixture = selected.emplace_back(row);
+            while (std::getline(inputs, line)) {
+                const auto part = fields(line);
+                if (part[0] == "X")
+                    break;
+                fixture.add(part);
+            }
+        }
+    }
+    REQUIRE(selected.size() == 3);
+    std::size_t comparisons = 0;
+    for (std::string line; std::getline(ledger, line); ++comparisons) {
+        const auto row = fields(line);
+        CAPTURE(row[1]);
+        const auto fixture = std::ranges::find(selected, row[1], &scene::name);
+        REQUIRE(fixture != selected.end());
+        const auto view = fixture->view();
+        if (row[0] == "P") {
+            const auto peak = integer<std::size_t>(row[2]);
+            const auto result = compile_paint_regions(view, fixture->target, fixture->limits, {.prepared_bytes = peak});
+            REQUIRE(std::holds_alternative<paint_region_set>(result));
+            CHECK(std::get<paint_region_set>(result).peak_bytes == peak);
+            CHECK(std::get<paint_region_set>(result).retained_bytes == integer<std::size_t>(row[3]));
+        } else {
+            const auto limit = integer<std::size_t>(row[4]);
+            CAPTURE(limit);
+            const auto result =
+                compile_paint_regions(view, fixture->target, fixture->limits, {.prepared_bytes = limit});
+            const auto* error = std::get_if<refusal>(&result);
+            REQUIRE(error != nullptr);
+            CHECK(error->reason == refusal_reason::work_capacity_exceeded);
+            CHECK(error->budget().view() == row[2]);
+            CHECK(error->actual_count() == integer<std::int64_t>(row[3]));
+            CHECK(error->limit() == integer<std::int64_t>(row[4]));
+        }
+    }
+    CHECK(comparisons == 9);
 }

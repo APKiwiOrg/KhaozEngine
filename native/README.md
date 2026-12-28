@@ -4207,10 +4207,13 @@ original face keys and a digest over their exact coordinates.
 The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
 or pair producer keeps the requested demand on its capacity cause when it has no measured count.
 Temporary polygons stay wide. Published points narrow only after the target plane supplies
-their exact height. Native prepared bytes are charged to the remaining allowance.
+their exact height. Preparation charges the managed live inventory before compiling patches,
+building the bounds sweep or partitioning a face. Each completed target holds its region bytes
+against the same allowance while later targets compile.
 
-The managed trace compares 37 directed and 24 seeded cases. The native allocation suite interrupts
-compilation and checks that the same view can produce a complete answer again.
+The managed trace compares 37 directed and 24 seeded cases. Three preparations compare the peak,
+retained bytes and first refusals below the peak and at a zero allowance. The native allocation
+suite interrupts compilation and checks that the same view can produce a complete answer again.
 
 **Effective prefab owners and geometry**
 

@@ -122,10 +122,14 @@ class paint_target_rows {
 
 effective_product_paint_result compile_targets(const map_effective_view& view,
                                                const std::set<std::string_view, ordinal_less>& targets,
-                                               const space_query_limits& limits, const refusal* capacity = nullptr) {
+                                               const space_query_limits& limits, std::size_t prepared_bytes,
+                                               const refusal* capacity = nullptr) {
     std::vector<paint_region_set> regions;
     regions.reserve(targets.size());
     std::optional<paint_target_rows> index;
+    const auto present = std::ranges::count(view.reads, surface_patch_status::present, &space_patch_read::status);
+    const auto input_rows = view.surfaces.size() + static_cast<std::size_t>(present);
+    std::size_t retained = 0;
     for (const auto target : targets) {
         std::vector<effective_surface> surfaces;
         std::vector<space_patch_read> reads;
@@ -133,11 +137,12 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
         if (!regions.empty() && !index)
             index.emplace(view);
         const auto selected = index ? index->select(target, surfaces, reads) : view;
-        auto result =
-            compile_paint_regions(selected, target, limits.refinement.value_or(space_refinement_limits{}), {capacity});
-        if (auto* set = std::get_if<paint_region_set>(&result))
+        auto result = compile_paint_regions(selected, target, limits.refinement.value_or(space_refinement_limits{}),
+                                            {capacity, prepared_bytes, retained, input_rows});
+        if (auto* set = std::get_if<paint_region_set>(&result)) {
+            retained += set->retained_bytes;
             regions.push_back(std::move(*set));
-        else if (auto* error = std::get_if<paint_capacity_refusal>(&result))
+        } else if (auto* error = std::get_if<paint_capacity_refusal>(&result))
             return std::move(*error);
         else if (auto* failure = std::get_if<refusal>(&result))
             return std::move(*failure);
@@ -151,7 +156,8 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
 
 effective_product_paint_result compile_effective_paint(const effective_context& context,
                                                        const effective_product_source& source,
-                                                       const space_query_limits& limits) noexcept {
+                                                       const space_query_limits& limits,
+                                                       std::size_t prepared_bytes) noexcept {
     try {
         const auto input = context.source();
         std::set<std::string_view, ordinal_less> targets;
@@ -190,9 +196,9 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
                 return refusal(refusal_reason::prefab_state_unreadable);
             const auto& acquired = **read;
             const auto& capacity = acquired.capacity();
-            return compile_targets(acquired.view(), targets, limits, capacity ? &*capacity : nullptr);
+            return compile_targets(acquired.view(), targets, limits, prepared_bytes, capacity ? &*capacity : nullptr);
         }
-        return compile_targets(complete, targets, limits);
+        return compile_targets(complete, targets, limits, prepared_bytes);
     } catch (refusal_error& error) {
         return std::move(error.detail);
     } catch (const std::bad_alloc&) {

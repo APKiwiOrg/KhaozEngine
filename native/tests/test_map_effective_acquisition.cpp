@@ -242,7 +242,7 @@ struct context_rows {
             patches.push_back({&patch, text});
         }
         std::ranges::sort(patches, surface_detail::key_less{},
-                          [](const effective_patch_input& row) { return row.patch->data().key; });
+                          [](const effective_patch_input& patch) { return patch.patch->data().key; });
     }
 
     effective_source_input input() const noexcept { return {surfaces, patches, record_poses, digest, storeys}; }

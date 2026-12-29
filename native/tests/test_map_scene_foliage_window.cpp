@@ -80,8 +80,9 @@ void check_demand(const scene_source& source, std::span<const std::string_view, 
     CHECK(digest == row[6]);
     CHECK(window.chunk_descriptors == integer<std::size_t>(row[7]));
     CHECK(window.owner_candidates == integer<std::uint64_t>(row[8]));
-    CHECK(joined(window.chunks, [](const auto& row) {
-              return std::string(row.layer_id) + "/" + std::to_string(row.key.x) + "/" + std::to_string(row.key.z);
+    CHECK(joined(window.chunks, [](const auto& chunk) {
+              return std::string(chunk.layer_id) + "/" + std::to_string(chunk.key.x) + "/" +
+                     std::to_string(chunk.key.z);
           }) == row[9]);
     CHECK(joined(window.owners, [](const auto& key) { return std::string(key.kind) + ":" + std::string(key.id); }) ==
           row[10]);

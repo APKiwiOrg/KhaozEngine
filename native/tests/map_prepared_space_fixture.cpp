@@ -497,8 +497,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         floor->records.push_back(
             {"z-opening", map::horizontal_opening{floor_key, std::span{footprint_slots_}.first(1)}});
     const auto parent_of = [&](std::string_view id, map::record_ref parent) {
-        auto row = std::ranges::find(floor->records, id, &map::topology_record::id);
-        std::get<map::space_record>(row->value).parent = parent;
+        auto parent_record = std::ranges::find(floor->records, id, &map::topology_record::id);
+        std::get<map::space_record>(parent_record->value).parent = parent;
     };
     // The parent space is an alias of the room itself, so only the prisms go round.
     if (fault == "prism-cycle") {

@@ -945,9 +945,11 @@ synchronized certificate cache without physics and is safe for concurrent caller
 or tick budget. During preparation, links reuse clipped column geometry and exact floor heights.
 The column proof compares binary64 coordinates against axis-aligned borders, computes crossings with exact
 fractions and uses one exact height plane per clipped floor face. Each link checks its own height band and
-body clearance. Links with the same steep faces also share an immutable
-fringe index. The temporary lookup tables are released after the call. The persistent certificate cache
-holds immutable topology. The live preview and actual Hold still run.
+body clearance. The cache keeps up to 32 obstacle records per column and 1,024 per preparation to bound
+memory on dense geometry. Columns that exceed either limit are checked afresh on each visit.
+Links with the same steep faces also share an immutable fringe index. The temporary lookup tables are
+released after the call. The persistent certificate cache holds immutable topology. The live preview and
+actual Hold still run.
 An `ExcludingAreas` view prepares that same source cache. Terrain ownership is read through the source rather
 than copied, so later attachment or evidence rebinding remains visible. Internal attach and rebind calls on a
 view forward to the source, preserving its single owner and original profile footprint.

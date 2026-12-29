@@ -74,14 +74,18 @@ internal static class ReferenceDescentGeometry
     internal static ReferenceDescentNumber Cross(ReferenceDescentPoint a, ReferenceDescentPoint b, ReferenceDescentPoint p) =>
         (b.X - a.X) * (p.Z - a.Z) - (b.Z - a.Z) * (p.X - a.X);
     internal static List<ReferenceDescentPoint> Clip(List<ReferenceDescentPoint> input, ReferenceDescentPoint a, ReferenceDescentPoint b)
+        => Clip(input, point => Cross(a, b, point));
+
+    internal static List<ReferenceDescentPoint> Clip(List<ReferenceDescentPoint> input,
+        Func<ReferenceDescentPoint, ReferenceDescentNumber> distance)
     {
         var output = new List<ReferenceDescentPoint>();
         if (input.Count == 0) return output;
         var previous = input[^1];
-        var last = Cross(a, b, previous);
+        var last = distance(previous);
         foreach (var point in input)
         {
-            var current = Cross(a, b, point);
+            var current = distance(point);
             if ((last.Sign < 0) != (current.Sign < 0)) output.Add(ReferenceDescentPoint.Mix(previous, point, last / (last - current)));
             if (current.Sign >= 0) output.Add(point);
             previous = point; last = current;
@@ -96,6 +100,27 @@ internal static class ReferenceDescentGeometry
         polygon = Clip(polygon, new(x + size, z + size), new(x, z + size));
         return Clip(polygon, new(x, z + size), new(x, z));
     }
+    internal static List<ReferenceDescentPoint> Overlap(List<ReferenceDescentPoint> first, List<ReferenceDescentPoint> second)
+    {
+        if (second.Count < 3) return [];
+        ReferenceDescentNumber signedArea = default;
+        for (int i = 0; i < second.Count; i++)
+        {
+            var a = second[i];
+            var b = second[(i + 1) % second.Count];
+            signedArea += a.X * b.Z - b.X * a.Z;
+        }
+
+        var result = first;
+        for (int i = 0; i < second.Count; i++)
+        {
+            var a = second[i];
+            var b = second[(i + 1) % second.Count];
+            result = signedArea.Sign < 0 ? Clip(result, b, a) : Clip(result, a, b);
+        }
+        return result;
+    }
+
     internal static ReferenceDescentNumber Height(ReadOnlySpan<PhysicsEvidencePoint> points, ReferenceDescentPoint p)
     {
         var a = points[0]; var b = points[1]; var c = points[2];

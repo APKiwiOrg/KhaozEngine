@@ -4,7 +4,7 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
 
-internal struct ContactTerrainColumnObstacles
+internal sealed class ContactTerrainColumnObstacles(int retentionLimit)
 {
     readonly record struct Interval(double Minimum, double Maximum)
     {
@@ -19,8 +19,11 @@ internal struct ContactTerrainColumnObstacles
 
     List<Interval>? _intervals;
     List<Overlap>? _overlaps;
+    int _remaining = retentionLimit;
 
-    internal readonly bool Allows(double lower, double upper)
+    internal int? RetainedCount => _remaining < 0 ? null : (_intervals?.Count ?? 0) + (_overlaps?.Count ?? 0);
+
+    internal bool Allows(double lower, double upper)
     {
         if (_intervals is not null)
             foreach (var interval in _intervals)
@@ -33,7 +36,7 @@ internal struct ContactTerrainColumnObstacles
 
     internal bool Certify(PhysicsNavDescentEvidence evidence, ReadOnlySpan<DescentColumnFace> column,
         List<ContactTerrainColumn.Floor> floors, double left, double bottom, DescentNumber minimumBed,
-        double lower, double upper, bool retain)
+        double lower, double upper)
     {
         foreach (var entry in column)
         {
@@ -45,7 +48,7 @@ internal struct ContactTerrainColumnObstacles
             {
                 var solid = evidence.SolidInterval(entry.Face);
                 if (new DescentNumber(solid.Maximum) < minimumBed) continue;
-                if (!Add(new(solid.Minimum, solid.Maximum), lower, upper, retain)) return false;
+                if (!Add(new(solid.Minimum, solid.Maximum), lower, upper)) return false;
             }
             if (face.Normal.Y == 0)
             {
@@ -55,7 +58,7 @@ internal struct ContactTerrainColumnObstacles
                     minimum = Math.Min(minimum, point.Y);
                     maximum = Math.Max(maximum, point.Y);
                 }
-                if (new DescentNumber(maximum) >= minimumBed && !Add(new(minimum, maximum), lower, upper, retain)) return false;
+                if (new DescentNumber(maximum) >= minimumBed && !Add(new(minimum, maximum), lower, upper)) return false;
                 continue;
             }
             var polygon = DescentGeometry.Cell(points, left, bottom, evidence.Options.CellSize);
@@ -65,16 +68,25 @@ internal struct ContactTerrainColumnObstacles
                 if (DescentGeometry.Area2(overlap).Sign == 0) continue;
                 var contact = new Overlap(face, evidence.Face(floor.Face), overlap);
                 if (contact.Intersects(lower, upper)) return false;
-                if (retain) (_overlaps ??= []).Add(contact);
+                if (Reserve()) (_overlaps ??= []).Add(contact);
             }
         }
         return true;
     }
 
-    bool Add(Interval interval, double lower, double upper, bool retain)
+    bool Add(Interval interval, double lower, double upper)
     {
         if (interval.Intersects(lower, upper)) return false;
-        if (retain) (_intervals ??= []).Add(interval);
+        if (Reserve()) (_intervals ??= []).Add(interval);
         return true;
+    }
+
+    bool Reserve()
+    {
+        if (_remaining < 0) return false;
+        if (_remaining-- > 0) return true;
+        _intervals = null;
+        _overlaps = null;
+        return false;
     }
 }

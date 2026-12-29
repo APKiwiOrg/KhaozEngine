@@ -26,9 +26,10 @@
     <InternalsVisibleTo Include="KhaozEngine.Foundation.Tests" />
     <!-- Coverage readers share cold bounded admission helpers without exposing them as public API. -->
     <InternalsVisibleTo Include="KhaozEngine.Attachments" />
+    <InternalsVisibleTo Include="Coverage.Verify" />
+    <!-- Water geometry and terrain descent share exact fractions, which the isolated FP tests verify. -->
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.Movement" />
     <InternalsVisibleTo Include="KhaozEngine.FloatingPoint.Tests" />
-    <InternalsVisibleTo Include="Coverage.Verify" />
   </ItemGroup>
 </Project>

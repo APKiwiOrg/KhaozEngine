@@ -53,9 +53,10 @@ internal sealed class ContactTerrainColumn(List<ContactTerrainColumn.Floor> floo
         var size = new DescentNumber(o.CellSize);
         if (!total.Equals(new DescentNumber(2) * size * size)) return false;
 
-        var obstacles = new ContactTerrainColumnObstacles();
-        if (!obstacles.Certify(evidence, column, floors, left, bottom, minimumBed, lower, upper + bodyHeight, cache is not null)) return false;
-        cache?.Store(x, z, new(floors, obstacles));
+        var obstacles = new ContactTerrainColumnObstacles(cache?.ObstacleLimit ?? -1);
+        if (!obstacles.Certify(evidence, column, floors, left, bottom, minimumBed, lower, upper + bodyHeight)) return false;
+        if (cache is not null && obstacles.RetainedCount is { } obstacleCount)
+            cache.Store(x, z, new(floors, obstacles), obstacleCount);
         return true;
     }
 

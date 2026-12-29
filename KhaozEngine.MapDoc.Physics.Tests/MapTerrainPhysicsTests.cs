@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Physics;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.MapDoc.Scene;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -10,6 +12,28 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 /// <summary>How R2's compiled terrain faces become bounded, one-sided physics mesh chunks.</summary>
 public class MapTerrainPhysicsTests
 {
+    [Theory]
+    [Trait("Issue", "2439")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TerrainPhysicsAndSupportBoundsReuseTheSourceOfBothWalls(bool supportBounds)
+    {
+        using var fixture = NativeSceneFixtures.Create("terrain-wall");
+        NativeSceneFixtures.AddSecondWallOnSameSource(fixture.Document.Surfaces);
+        var resources = MapPrefabResolver.Expand(fixture.Document, fixture.Assets);
+        long before = MapBoundarySurface.ThreadPatchWalks;
+        if (supportBounds)
+        {
+            Assert.Equal(4.25, MapPrefabSupportBounds.Bounds(resources).MaxY);
+        }
+        else
+        {
+            using var terrain = MapTerrainPhysics.Compile(resources.CompleteView(), new());
+            Assert.Equal(8, terrain.Chunks.SelectMany(chunk => chunk.TriangleRoles).Count(role => role == MapFaceRole.Wall));
+        }
+        Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
+    }
+
     [Fact]
     public void StackedCaveFloorsAndCeilings_PhysicalHalf()
     {

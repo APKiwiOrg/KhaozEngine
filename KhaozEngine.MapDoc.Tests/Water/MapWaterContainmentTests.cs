@@ -187,6 +187,48 @@ public class MapWaterContainmentTests
     }
 
     [Theory]
+    [Trait("Issue", "2439")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AperturesAndWaterWalkTheSourceOfBothPortalsOnce(bool water)
+    {
+        MapDocument doc = WaterFixtures.SeaConnectedCave(-10f);
+        var refs = WaterFixtures.SeaCaveRefs(doc);
+        var patch = doc.Surfaces.Patches[refs.Portal.Anchor];
+        var portal = patch.Records.OfType<MapCavePortal>().Single();
+        var chain = doc.Surfaces.Patches[portal.BandBottom.Anchor].Records.OfType<MapBoundaryChain>()
+            .Single(record => record.Id == portal.BandBottom.Id);
+        patch.Records[patch.Records.IndexOf(chain)] = chain with
+        {
+            Kind = MapChainKind.SurfaceEdge,
+            SourcePatch = patch.Key,
+            Vertices = chain.Vertices.Select(vertex => vertex with { HeightUnits = null }).ToArray(),
+        };
+        var second = portal with { Id = "second-mouth" };
+        patch.Records.Add(second);
+        var view = MapScopedSurfaces.CompleteView(doc.Surfaces);
+        long before = MapBoundarySurface.ThreadPatchWalks;
+        if (water)
+        {
+            var result = MapWaterContainment.Validate(view, doc.Water!);
+            Assert.True(result.Complete);
+            Assert.Empty(result.Findings);
+        }
+        else
+        {
+            var sources = new MapBoundarySources(view);
+            sources.Plan<MapCavePortal>();
+            foreach (var mouth in new[] { portal, second })
+            {
+                var aperture = MapRelationApertures.Compile(view, new(mouth.Id, patch.Key), mouth.FromSpace, mouth.ToSpace, null, sources);
+                Assert.Equal(new MapExactValue(-10, 1), MapRelationApertures.BottomOf(aperture));
+                sources.Finish(mouth);
+            }
+        }
+        Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
+    }
+
+    [Theory]
     [InlineData(-10f, true)]
     [InlineData(0f, false)]
     [InlineData(1f, false)]

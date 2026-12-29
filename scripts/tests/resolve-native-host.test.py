@@ -239,6 +239,27 @@ sys.exit(main())
         shutil.copytree(self.stage, cache)
         self.assertEqual(self.resolve(KHAOZ_NATIVE_STAGE=str(self.part)), self.part / "lib" / RID)
 
+    def test_stage_reuse_requires_an_explicit_opt_in(self):
+        for reuse in ({}, {"reused_objects": 3}):
+            with self.subTest(reuse=reuse):
+                inventory = read_inventory(self.part)
+                inventory[RID].pop("reused_objects", None)
+                inventory[RID].update(reuse)
+                write_inventory(self.part, inventory)
+                environment = {"KHAOZ_NATIVE_STAGE": str(self.part)}
+                self.resolve(code=21, **environment)
+                self.assertEqual(self.resolve("--allow-reused-objects", **environment), self.part / "lib" / RID)
+
+    def test_hosted_release_skips_stages_without_a_fresh_compile(self):
+        for reuse in ({}, {"reused_objects": 3}):
+            with self.subTest(reuse=reuse):
+                entries = read_inventory(self.stage)
+                entries[RID].pop("reused_objects", None)
+                entries[RID].update(reuse)
+                write_inventory(self.stage, entries)
+                self.publish()
+                self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true")
+
     def test_existing_full_stage_cache_supplies_host_rid(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)

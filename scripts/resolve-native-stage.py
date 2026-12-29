@@ -26,7 +26,8 @@ sys.path.insert(0, str(NATIVE_SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 from native_archive import canonical_entries
 from native_source import NATIVE, git_command, pack_source_identity
-from native_stage import LIBRARIES, StageRefusal, domain_set, read_inventory, sha256, validate
+from native_stage import (LIBRARIES, StageRefusal, domain_set, read_inventory, require_fresh_objects,
+                          sha256, validate)
 from gpu_suite_stage import qualification
 from github_checkout_log import checkout_log_sha, job_log_rows
 
@@ -480,7 +481,7 @@ def recorded_stage_job(run_id, attempt, head_sha, name):
     raise ValueError(f"No {name} producer in this run")
 
 
-def recorded_physics_stage(stage, rid, receipt, *, retained):
+def recorded_physics_stage(stage, rid, receipt, *, retained, allow_reused_objects=False):
     from native_host_stage import shipping_library
 
     run_id = int(os.environ["GITHUB_RUN_ID"])
@@ -508,7 +509,8 @@ def recorded_physics_stage(stage, rid, receipt, *, retained):
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
-    path = shipping_library(stage, rid, domains, source, NATIVE, same_run=not retained)
+    path = shipping_library(stage, rid, domains, source, NATIVE, same_run=not retained,
+                            allow_reused_objects=allow_reused_objects)
     if retained:
         proof_artifact = logged_upload(job, rows, "physics-retained-stage-qualification")
         with tempfile.TemporaryDirectory(prefix=".qualification-", dir=receipt.parent) as temp:
@@ -527,7 +529,8 @@ def resolve_physics_stage(args, stage, *, retained):
     from native_host_stage import resolve_host
 
     try:
-        return recorded_physics_stage(stage, args.rid, args.physics_qualification, retained=retained)
+        return recorded_physics_stage(stage, args.rid, args.physics_qualification, retained=retained,
+                                      allow_reused_objects=args.allow_reused_objects)
     except ArtifactUnavailable:
         if int(os.environ["GITHUB_RUN_ATTEMPT"]) <= 1:
             raise
@@ -553,12 +556,13 @@ def matching_inventory(package, native_inputs):
 
 
 def check_stage(stage, domains, source):
-    validate(stage, domains, set(LIBRARIES), source)
+    inventory = validate(stage, domains, set(LIBRARIES), source)
+    require_fresh_objects(inventory)
     return stage
 
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
-                           pinned_jobs=None, authenticate_upload=None):
+                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False):
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
     pack_job = producer(jobs, PACKAGE_JOB)
@@ -587,6 +591,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
                                actual={rid: entry["source"] for rid, entry in entries.items()})
         return None
 
+    if not allow_reused_objects:
+        require_fresh_objects(match[0] if rid is None else {rid: match[0][rid]})
     parts = scratch / "parts"
     parts.mkdir()
     artifacts = {}
@@ -640,7 +646,8 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
-                 physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None):
+                 physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
+                 allow_reused_objects=False):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
@@ -658,7 +665,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             try:
                 provenance = {}
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
-                                               provenance=provenance)
+                                               provenance=provenance, allow_reused_objects=allow_reused_objects)
                 if match is None:
                     continue
                 inventory, origin = match
@@ -692,7 +699,9 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             except OSError:
                 if not cache.is_dir():
                     raise
-                validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
+                cached = validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
+                if not allow_reused_objects:
+                    require_fresh_objects(cached)
             if gpu_suite:
                 suite_rid, output = gpu_suite
                 if gpu_product_run:
@@ -748,6 +757,8 @@ def main():
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
     parser.add_argument("--render", action="store_true", help="Require the render domain for host tests")
+    parser.add_argument("--allow-reused-objects", action="store_true",
+                        help="Allow host tests to use stages with reused objects or a legacy inventory")
     parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
@@ -765,7 +776,7 @@ def main():
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
-            or args.allow_ci_build or args.world_data or args.render or stage) and not args.host:
+            or args.allow_ci_build or args.allow_reused_objects or args.world_data or args.render or stage) and not args.host:
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")

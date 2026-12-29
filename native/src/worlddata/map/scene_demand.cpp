@@ -98,8 +98,9 @@ bool draw_kind(std::string_view kind, scene_channels channels) noexcept {
 
 class scene_discovery {
   public:
-    scene_discovery(const scene_generation& capture, scene_demand_result& result, scene_demand_limits limits)
-        : capture_(capture), result_(result), limits_(limits) {}
+    scene_discovery(const scene_generation& capture, scene_demand_result& result, scene_demand_limits limits,
+                    scene_acquisition_admission* shared, scene_acquisition_admission::workspace* workspace)
+        : capture_(capture), result_(result), limits_(limits), shared_(shared), workspace_(workspace) {}
 
     void run(const fp::FpScope& fp, const open_map& map, scene_scope scope, std::optional<scene_foliage_demand> foliage,
              scene_merge_mode mode) {
@@ -167,6 +168,8 @@ class scene_discovery {
     }
 
     void reserve(std::uint64_t amount) {
+        if (workspace_)
+            workspace_->reserve(amount);
         const auto attempted = prepared_ + amount;
         if (attempted > static_cast<std::uint64_t>(limits_.prepared_bytes) || attempted < prepared_)
             limit("MaxPreparedBytes", {attempted, limits_.prepared_bytes});
@@ -174,6 +177,8 @@ class scene_discovery {
     }
 
     void before_key(scene_dependency_key key) {
+        if (shared_)
+            shared_->before_resource(key.kind, key.id);
         if (required_.size() >= static_cast<std::size_t>(limits_.selected_resources))
             limit("MaxSelectedResources", {required_.size() + 1, limits_.selected_resources});
         if (limits_.foliage) {
@@ -348,6 +353,8 @@ class scene_discovery {
     const scene_generation& capture_;
     scene_demand_result& result_;
     scene_demand_limits limits_;
+    scene_acquisition_admission* shared_;
+    scene_acquisition_admission::workspace* workspace_;
     std::uint64_t prepared_ = 0;
     scene_foliage_discovery_work foliage_work_;
     std::set<scene_dependency_key, scene_key_less> required_;
@@ -374,7 +381,9 @@ std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) no
 
 scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                    const scene_scope& scope, scene_demand_limits limits,
-                                   std::optional<scene_foliage_demand> foliage, scene_merge_mode mode) noexcept {
+                                   std::optional<scene_foliage_demand> foliage, scene_merge_mode mode,
+                                   scene_acquisition_admission* shared,
+                                   scene_acquisition_admission::workspace* workspace) noexcept {
     scene_demand_result result{};
     result.backing = std::move(source);
     if (!result.backing) {
@@ -383,7 +392,7 @@ scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const sc
     }
     try {
         const fp::FpScope fp;
-        scene_discovery work(*result.backing, result, limits);
+        scene_discovery work(*result.backing, result, limits, shared, workspace);
         try {
             work.run(fp, map, scope, foliage, mode);
         } catch (scene_refused& error) {

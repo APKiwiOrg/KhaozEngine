@@ -63,9 +63,10 @@ void validate_scene_limits(const scene_scan_limits& limits) {
 
 scene_box checked_scene_world(const map_root& root) {
     constexpr auto infinity = std::numeric_limits<double>::infinity();
-    if (!root.bounds())
+    const auto& bounds = root.bounds();
+    if (!bounds)
         throw scene_refused{scene_status::invalid, refusal(reason::bounds_invalid).operation("SceneResource.Bounds")};
-    const auto value = *root.bounds();
+    const auto value = *bounds;
     if (!std::isfinite(value.min_x) || !std::isfinite(value.min_z) || !std::isfinite(value.max_x) ||
         !std::isfinite(value.max_z) || value.min_x > value.max_x || value.min_z > value.max_z)
         throw scene_refused{scene_status::invalid, refusal(reason::bounds_invalid).operation("SceneResource.Bounds")};

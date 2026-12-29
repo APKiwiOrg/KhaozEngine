@@ -56,6 +56,10 @@ class effective_authored_instances {
     std::span<const prefab_instance* const> refs_;
 };
 
+template <typename Rows> [[nodiscard]] Rows effective_rows_or_empty(const std::optional<Rows>& rows) noexcept {
+    return rows.value_or(Rows{});
+}
+
 struct effective_authored_patch {
     const surface_patch* patch;
     std::optional<digest256> digest;

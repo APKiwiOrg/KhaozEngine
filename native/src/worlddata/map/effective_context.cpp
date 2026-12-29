@@ -139,7 +139,7 @@ struct effective_context_draft {
         });
         const auto& root = *enumeration.root;
         const auto& authored = enumeration.authored;
-        const auto storeys = authored.storeys.value_or(std::span<const prefab_storey>{});
+        const auto storeys = effective_rows_or_empty(authored.storeys);
         output.storeys_.assign(storeys.begin(), storeys.end());
         for (const auto* child : children) {
             if (child->payload == nullptr)

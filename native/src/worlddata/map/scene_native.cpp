@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "map_text.hpp"
+#include "scene_preparation_inventory.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -54,14 +55,15 @@ space_scope key_scope(patch_key_view key, const ground_frame& lattice, const spa
 }
 
 scoped_acquisition_result acquire_key(const std::shared_ptr<const map_lease>& lease, const map_surface& surface,
-                                      const space_scope& scope) {
+                                      const space_scope& scope, scene_acquisition_admission* shared,
+                                      scene_acquisition_admission::workspace* workspace) {
     const auto row = static_cast<std::size_t>(&surface - lease->picture().surfaces.data());
     const auto rows = std::span(&row, 1);
     // Scene admission looks up only the selected descriptor before entering discovery.
-    auto opened = surface_session::open(map_lease::of(lease), scope, {{}, rows, false});
+    auto opened = surface_session::open(map_lease::of(lease), scope, {{}, rows, false, shared});
     if (auto* failure = std::get_if<refusal>(&opened))
         return std::move(*failure);
-    return scoped_acquisition::acquire(*std::get<std::unique_ptr<surface_session>>(opened), {scope});
+    return scoped_acquisition::acquire(*std::get<std::unique_ptr<surface_session>>(opened), {.scope = scope, .scene_workspace = workspace});
 }
 
 scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
@@ -82,9 +84,13 @@ scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
 } // namespace
 
 scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed,
-                                         const scene_native_limits& limits, scene_native_work& work) noexcept {
+                                         const scene_native_limits& limits, scene_native_work& work,
+                                         scene_acquisition_admission* shared,
+                                         scene_acquisition_admission::workspace* workspace) noexcept {
     using reason = refusal_reason;
     try {
+        if (workspace)
+            workspace->reserve(128);
         std::vector keys(needed.begin(), needed.end());
         std::ranges::sort(keys, surface_detail::key_less{});
         keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
@@ -107,8 +113,13 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                                                 .actual_count(static_cast<std::int64_t>(work.patch_scopes) + 1)
                                                 .limit(limits.patch_scopes)};
             }
+            if (shared)
+                shared->before_scope();
             ++work.patch_scopes;
-            auto answer = acquire_key(result.lease, *surface, scope);
+            std::optional<scene_acquisition_admission::workspace> query;
+            if (shared)
+                query.emplace(shared->begin());
+            auto answer = acquire_key(result.lease, *surface, scope, shared, query ? &*query : nullptr);
             if (auto* failure = std::get_if<refusal>(&answer))
                 return std::move(*failure);
             const auto& window = *std::get<std::shared_ptr<const scoped_acquisition>>(answer);
@@ -116,13 +127,22 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 return failure_of(window);
             for (const auto& descriptor : window.view().surfaces) {
                 const auto* pinned = result.lease->surface(descriptor.ground.id);
-                if (descriptors.insert(pinned->ground.id).second)
+                if (descriptors.insert(pinned->ground.id).second) {
+                    if (workspace)
+                        workspace->reserve(256U + (descriptor.indoor ? 8U * descriptor.indoor->domain_tags.size() : 0U));
                     result.surfaces.push_back(pinned);
+                }
             }
             for (const auto& read : window.view().reads) {
                 if (read.status != surface_patch_status::present || present.contains(read.key))
                     continue;
+                if (workspace)
+                    workspace->reserve(64);
                 auto patch = window.patch_owner(read.key);
+                if (workspace && query) {
+                    const auto bytes = scene_patch_inventory(patch->data());
+                    query->transfer_to(*workspace, bytes);
+                }
                 const auto retained_key = patch->data().key;
                 present.emplace(retained_key, scene_native_patch{std::move(patch), std::string(read.digest)});
             }
@@ -131,6 +151,10 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
         for (auto& [key, patch] : present)
             result.patches.push_back(std::move(patch));
         return result;
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const refusal_error& error) {
+        return error.detail;
     } catch (const not_exact&) {
         return scene_native_failure{scene_native_status::not_representable, {}};
     } catch (...) {

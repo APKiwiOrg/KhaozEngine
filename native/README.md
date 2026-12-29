@@ -3899,6 +3899,12 @@ the JSON array of those entry strings. Float fields are eight lowercase hex digi
 or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
 ordinal order. Work columns retain their numeric values, and finding text is excluded.
 
+`scene-shared-admission.tsv` also traces replacement across three acquisitions. One admission holds
+patch scope, prepared face and selected resource counts across calls. Preparation reserves native
+inventory and workspace until the returned scene or the temporary scope is released. A replacement
+prepares with the previous scene still charged. The trace compares the logical counts and refusal
+fields, and checks native preparation against the managed byte allowance.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
@@ -3968,6 +3974,55 @@ form it covers 1,000 valid roots, 2,000 roots with one to three member edits, an
 one to three byte edits. The directed fixture covers 50 kinds in each form. The allocation suite
 checks the retained block's live heap against a linear input bound and injects failure at every
 allocation of a whole-root read with water.
+
+The private water work meter checks pieces before vertices and counts traversal slots and cells
+together before a read. It preserves attempted domain, pair and traversal counts on a refusal.
+Footprint and triangle counts retain the last accepted charge. A wide traversal keeps its exact
+requested capacity through decimal range and its finding count through Int64 range.
+`worlddata.MapWaterWork` compares 17 directed charge and validation sequences against C#.
+
+The exact polygon kernel keeps half-open ring ownership and the reference vertex order for convex
+clips, hole subtraction, chords and horizontal splits. Semantic polygon coordinates remain wide.
+The drawing adapter narrows exactly when both coordinates fit and uses the posed-coordinate freeze
+for both coordinates when either fails. Retained limbs belong to their preparation part.
+`worlddata.MapWaterPolygon` compares 28 directed geometry and drawing rows against C#.
+
+The water domain prepares rectangles before rings, preserves piece order, and normalizes each
+world ring counterclockwise. Ring simplicity charges each candidate during the shared edge sweep.
+The overlap sweep admits both sides in source order and charges its candidates even when they
+belong to the same domain. Convex decompositions are cached only after successful triangulation.
+`worlddata.MapWaterDomain` compares 16 directed and 32 generated domain sequences against C#.
+
+Water footprints charge the full cell list of each matching record before merging its rows.
+Adjacent row runs extend across slots only when their X spans match. The first source of each
+cell supplies the rectangle owner, including at a duplicate cell. The lowest representable
+lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
+merge sequences and four scoped reads against C#.
+
+Water containment reads cover records in their authored order. Hydraulic connectivity follows
+alias owners to the canonical apertures and joins only where the exact aperture bottom is below
+the level. Unavailable and invalid apertures preserve their order and read facts.
+`worlddata.MapWaterConnectivity` compares six aperture and six cover cases against C#.
+
+Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
+coverage areas and separation. It checks source faces before clipping, charges candidate pairs
+before intersecting, and checks output faces before unique vertices. `worlddata.MapWaterRefinement`
+compares nine refinement and refusal cases against C#.
+
+Water bound reads reuse the planned patch context. The bound reader returns exact surface and
+opening faces in face-key order. Their keys borrow the immutable acquisition and remain valid when
+the patch compilation context is released. `worlddata.MapWaterBoundSource` compares nine native
+and posed reads and capacity cases against C#.
+
+The water sweep preflights lattice slots and cells before reading across them. Within a patch it
+combines complete rows that fit the per-read allowance and splits an oversized row into runs.
+A face-free run keeps its compatibility read for the legacy recipe. Five additional bound-source
+trace rows check the chunked reads and the retained counts on a refusal.
+
+Occupied water prepares bound contexts across the acquired footprints, then plans each included
+cell again when reading its faces. Both passes charge the water meter at the reference sites.
+Room pieces preserve the parent path and canonical boundary at equal heights.
+`worlddata.MapWaterOccupied` compares five directed occupied partitions against C#.
 
 **Standalone resource transforms**
 

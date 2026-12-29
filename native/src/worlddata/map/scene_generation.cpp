@@ -55,12 +55,19 @@ std::string resident_digest(std::string_view root, const map_picture& picture, s
 }
 
 template <typename T> T metadata_value(std::variant<T, scene_metadata_failure> value) {
+    if (auto* ready = std::get_if<T>(&value))
+        return std::move(*ready);
     if (auto* failed = std::get_if<scene_metadata_failure>(&value))
         throw scene_failure(std::move(*failed));
-    if (auto* selected = std::get_if<T>(&value))
-        return std::move(*selected);
     reject(refusal(reason::prefab_state_unreadable));
 }
+
+struct resident_tile_rows {
+    resident_tile_rows(map_tile_lists rows, map_tile_grid grid) : lists(std::move(rows)), buckets(lists, grid) {}
+
+    map_tile_lists lists;
+    map_tile_buckets buckets;
+};
 
 } // namespace
 
@@ -81,15 +88,14 @@ class scene_capture {
     void run() {
         validate_scene_limits(scan_.limits());
         const auto stored = picture_.form == root_form::manifest;
-        std::optional<map_tile_lists> resident;
-        std::optional<map_tile_buckets> buckets;
+        std::optional<resident_tile_rows> resident;
         if (stored) {
             require(scan_.admit_tiles(root_.tiles().size()));
             attest_scene_manifest(map_, output_.lease(), scan_);
         } else {
-            resident.emplace(scene_value(read_map_document_lists(root_)));
-            buckets.emplace(*resident, map_tile_grid{root_.tile_size(), root_.sculpt_cell_size()});
-            require(scan_.admit_tiles(buckets->tiles.size()));
+            const map_tile_grid grid{root_.tile_size(), root_.sculpt_cell_size()};
+            resident.emplace(scene_value(read_map_document_lists(root_)), grid);
+            require(scan_.admit_tiles(resident->buckets.tiles.size()));
             admit_resident_scene_patches(root_, scan_);
         }
         require_scene_roots(root_, output_.assets().graph());
@@ -108,7 +114,16 @@ class scene_capture {
                                    scan_, foliage);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
-        if (stored) {
+        if (resident) {
+            tile_hashes.reserve(resident->buckets.tiles.size());
+            for (auto& [coord, selected] : resident->buckets.tiles) {
+                scan_.read_tile();
+                for (const auto* placed : selected.placements)
+                    add_placement(owners, *registry, resident->lists, *placed, coord);
+                tile_hashes.push_back(
+                    {coord.x, coord.z, scene_value(hash_map_tile(resident->lists, std::move(selected)))});
+            }
+        } else {
             for (const auto& row : root_.tiles()) {
                 const map_tile_coord coord{row.x, row.z};
                 const auto content = metadata_value(read_scene_tile(files, coord, scan_));
@@ -118,14 +133,6 @@ class scene_capture {
                     reject(refusal(reason::prefab_state_unreadable));
                 for (const auto& placed : *placements)
                     add_placement(owners, *registry, lists, placed, coord);
-            }
-        } else {
-            tile_hashes.reserve(buckets->tiles.size());
-            for (auto& [coord, selected] : buckets->tiles) {
-                scan_.read_tile();
-                for (const auto* placed : selected.placements)
-                    add_placement(owners, *registry, *resident, *placed, coord);
-                tile_hashes.push_back({coord.x, coord.z, scene_value(hash_map_tile(*resident, std::move(selected)))});
             }
         }
         if (auto error = registry->finish())

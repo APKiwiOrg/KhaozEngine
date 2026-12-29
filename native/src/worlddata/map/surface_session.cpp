@@ -1,5 +1,7 @@
 #include "surface_session.hpp"
 
+#include "scene_acquisition_admission.hpp"
+
 #include "answer_errors.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
@@ -75,7 +77,7 @@ surface_session::surface_session(generation_files files, const space_scope& scop
                                  const surface_session_options& options)
     : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
       local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget),
-      charge_skipped_rows_(options.charge_skipped_rows) {
+      charge_skipped_rows_(options.charge_skipped_rows), scene_admission_(options.scene_admission) {
     if (options.discovery_rows)
         discovery_rows_.emplace(options.discovery_rows->begin(), options.discovery_rows->end());
     scope_.roles = roles_;
@@ -153,6 +155,8 @@ void surface_session::reserve(patch_key_view key) {
     if (reserved_.contains(key))
         return;
     require_room(reserved_, scope_.limits.candidate_patches);
+    if (scene_admission_)
+        scene_admission_->before_patch(key);
     reserved_.insert({std::string(key.surface_id), key.slot_x, key.slot_z});
 }
 

@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using KhaozEngine.MapDoc.Interiors;
+using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.MapDoc.Water;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+public sealed class MapWaterBodyTraceTests
+{
+    const string FileName = "water-body-compile.tsv";
+
+    [Fact]
+    public void Water_bodies_publish_ordered_regions_and_the_reference_digest()
+    {
+        var text = new StringBuilder();
+        Add("flat-open", "water", false, new());
+        Add("empty-domain", "water", true, new());
+        Add("unknown-medium", "lost", false, new());
+        Add("pieces-before-medium", "lost", false, new(MaxPieces: 0));
+        Add("footprint-before-bounds", "water", false, new(MaxFootprintCells: 0));
+        Add("faces-before-emission", "water", false, new(MaxBoundFaces: 1));
+        Add("triangle-cap", "water", false, new(MaxTriangles: 1));
+        Add("prism-volume", "water", false, new(), occupied: true);
+        string actual = text.ToString();
+        if (Environment.GetEnvironmentVariable("KE_WATER_BODY_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, FileName), actual);
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", FileName)), actual);
+
+        void Add(string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false)
+        {
+            var key = new MapPatchKey("floor", 0, 0);
+            var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
+            var set = new MapSurfaceSet();
+            set.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, new string('a', 64)));
+            var patch = new MapSurfacePatch
+            {
+                Key = key, Width = 1, Depth = 1, Heights = [-200, -200, -200, -200],
+                Cells = [new(1, 0, default, 0, default, default)], Presence = [1]
+            };
+            var space = new MapRecordRef("pond", key);
+            patch.Records.Add(new MapSpaceDoc("pond", MapSpaceKind.Exterior, null, null, [], [], [], []));
+            patch.Records.Add(new MapSpaceFootprint("footprint", space, key, [0],
+                new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.OpenTop, null, null)));
+            if (occupied)
+            {
+                var room = new MapRecordRef("room", key);
+                patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, space, null, [], [], [], []));
+                patch.Records.Add(new MapPrismDomain("volume", 1, room, space, "", "storey",
+                    new(frame, [new(0, 0, 1, 1)], []), -0.5f, 0.5f));
+            }
+            set.Patches.Add(key, patch);
+            var view = occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
+                new Dictionary<string, MapEffectiveTransform>(), new string('c', 64),
+                [new MapStoreyDoc(1, "storey", "Storey", null)])) : MapScopedSurfaces.CompleteView(set);
+            var water = new MapWaterSet();
+            water.Media.Add(new MapWaterMediumDoc("water", MapWaterMediumKind.Water, 0.75f));
+            water.Bodies.Add(new MapWaterBodyDoc("pool", 0f, medium, "water-mat",
+                new(frame, empty ? [] : [new(0, 0, 1, 1)], []), [space]));
+            var answer = MapWaterCompiler.Compile(view, water, limits).Single();
+            text.Append(name).Append('\t').Append(view.Witness.Present.Single(p => p.Key == key).Value).Append('\t');
+            text.Append(answer.Status).Append('\t').Append(answer.Detail ?? "-").Append('\t').Append(answer.Digest).Append('\t');
+            text.Append(answer.DeepestBedY is { } bed ? BitConverter.SingleToUInt32Bits(bed).ToString("x8", CultureInfo.InvariantCulture) : "-").Append('\t');
+            var finding = answer.Finding;
+            text.Append(finding is null ? "-" : ((int)finding.Reason).ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(finding?.OwnerId ?? "-").Append(',').Append(finding?.Budget ?? "-").Append(',')
+                .Append(finding?.ActualCount?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(',')
+                .Append(finding?.Limit?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('\t');
+            var work = answer.Work;
+            text.Append(work.Pieces).Append(',').Append(work.PieceVertices).Append(',').Append(work.FootprintRects).Append(',')
+                .Append(work.FootprintCells).Append(',').Append(work.BoundReads).Append(',').Append(work.UpperFaces).Append(',')
+                .Append(work.LowerFaces).Append(',').Append(work.PairChecks).Append(',').Append(work.Triangles).Append(',')
+                .Append(work.BoundSlots).Append(',').Append(work.BoundCells);
+            foreach (var region in answer.Regions)
+            {
+                text.Append('|').Append(region.SpaceId).Append(',').Append(region.Kind);
+                foreach (var triangle in region.Triangles)
+                    text.Append(':').Append(Point(triangle.A)).Append(';').Append(Point(triangle.B)).Append(';').Append(Point(triangle.C));
+            }
+            text.Append('\n');
+        }
+    }
+
+    static string Point(MapExactPoint p) => $"{p.X},{p.Y},{p.Z}";
+}

@@ -1,18 +1,45 @@
 #include "common/fp_scope.hpp"
 #include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_save_disk_model.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/file_limits.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/region_write.hpp"
-#include "worlddata/tiles/save_read_back.hpp"
 #include "worlddata/tiles/world_file.hpp"
 
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <ostream>
+
+namespace khaoz::worlddata::tiles {
+
+constexpr std::string_view region_fault = "save-probe-region";
+constexpr std::string_view manifest_fault = "save-probe-manifest";
+
+khaoz_status prepare_save_with_readback_probe(const fp::FpScope& scope, const save_plan_request& request,
+                                              save_file_ops& fs, std::optional<prepared_commit>& result,
+                                              refusal_detail& refusal);
+
+khaoz_status probe_readback_region(const fp::FpScope& scope, const region_input& input, std::int32_t planes,
+                                   region_block& result, refusal_detail& refusal) {
+    const auto status = decode_region_body(scope, input, planes, result, refusal);
+    if (status == KHAOZ_OK && input.source_name.starts_with(region_fault))
+        ++result.coord.rz;
+    return status;
+}
+
+khaoz_status probe_readback_manifest(const fp::FpScope& scope, manifest_input input, manifest& result,
+                                     refusal_detail& refusal) {
+    const auto status = parse_manifest(scope, input, result, refusal);
+    if (status == KHAOZ_OK && input.source_name.starts_with(manifest_fault) && result.display_name)
+        result.display_name = std::string("changed after decoding");
+    return status;
+}
+
+} // namespace khaoz::worlddata::tiles
 
 namespace {
 
@@ -485,48 +512,52 @@ TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs
     CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
 }
 
-TEST_CASE("Save readback rejects a changed decoded value and accepts normalized text" *
+TEST_CASE("A save plan refuses changed decoded values and accepts normalized text" *
           doctest::test_suite("tiles_save_plan")) {
     const khaoz::fp::FpScope scope;
+    const region_coord key{2, -1};
     test::product_document document;
     auto input = save_document(true);
     input.header.display_name = std::u16string{u'a', static_cast<char16_t>(0xd800)};
+    input.residents.front().coord = key;
     const auto world = document.publish(input);
+
+    std::string_view probe_directory = "save-probe-clean";
+    SUBCASE("The decoded region differs") { probe_directory = region_fault; }
+    SUBCASE("The decoded manifest differs") { probe_directory = manifest_fault; }
+    SUBCASE("The normalized manifest agrees") {}
+
+    const std::u16string directory(probe_directory.begin(), probe_directory.end());
+    const auto name = engine_file_name(u"world.json");
+    test::save_disk_image disk;
+    disk.put(files::folder_part::root, name.text(), minimal_manifest);
+    test::save_disk_model fs(std::move(disk));
+    const auto save = request(world);
+    std::optional<prepared_commit> plan;
     refusal_detail refusal;
-    const region_coord key{0, 0};
-    const auto canonical = write_region_file(*world.snapshot, key, refusal);
-    save_rows rows;
-    rows.hashes.push_back({key.rx, key.rz, raw_digest(canonical)});
-    destination target;
-    target.files.write_manifest(minimal_manifest);
-    SUBCASE("One region value differs after decoding") {
-        region_block decoded;
-        REQUIRE(decode_region_body(scope, {canonical, "region", key, true}, 1, decoded, refusal) == KHAOZ_OK);
-        const auto* authored = find_region(*world.snapshot, key);
-        REQUIRE(authored);
-        CHECK(check_saved_region(*authored, decoded, "region", refusal) == KHAOZ_OK);
-        ++decoded.coord.rz;
-        CHECK(check_saved_region(*authored, decoded, "region", refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    const auto status = prepare_save_with_readback_probe(
+        scope, {*world.snapshot, directory, {}, files::durability::local_power_loss, save, {}, {}}, fs, plan, refusal);
+    if (probe_directory == region_fault || probe_directory == manifest_fault) {
+        CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK_FALSE(plan);
         CHECK(refusal.reason == KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
-        CHECK(refusal.rx == key.rx);
-        CHECK(refusal.rz == key.rz);
-    }
-    SUBCASE("One normalized manifest text differs after decoding") {
-        const auto bytes = write_manifest_file(*world.snapshot, rows, refusal);
-        manifest decoded;
-        REQUIRE(parse_manifest(scope, {manifest_input_tag::original, bytes, "manifest", true}, decoded, refusal) ==
-                KHAOZ_OK);
+        if (probe_directory == region_fault) {
+            CHECK(refusal.rx == key.rx);
+            CHECK(refusal.rz == key.rz);
+        }
+    } else {
+        REQUIRE(status == KHAOZ_OK);
+        REQUIRE(plan);
+        const auto& decoded = required_row(required_row(plan).next.content);
         CHECK(file_text(required_row(decoded.display_name)) == "a\xef\xbf\xbd");
-        CHECK(check_saved_manifest(*world.snapshot, rows, decoded, "manifest", refusal) == KHAOZ_OK);
-        decoded.display_name = std::string("another name");
-        CHECK(check_saved_manifest(*world.snapshot, rows, decoded, "manifest", refusal) ==
-              KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
     }
-    test::file_token_owner captured;
-    target.files.capture(captured);
-    CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
-    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
+
+    const auto captured = fs.read(files::folder_part::root, name, {file_limits::manifest_bytes});
+    const auto* previous = std::get_if<files::file_bytes>(&captured);
+    REQUIRE(previous);
+    CHECK(file_byte_text(previous->bytes) == minimal_manifest);
+    CHECK(fs.disk.visible_root.size() == 1);
+    CHECK_FALSE(fs.disk.visible_regions);
 }
 
 TEST_CASE("World cleanup leaves a prefab's closed scratch file available to publish" *

@@ -364,17 +364,34 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         using var view = View(scene, Ponds(Origin), witness: witness);
         int empty = scene.AliveMeshCount;
         view.LoadRegion(Origin);
-        if (uploads) scene.ThrowOnMeshLoad = scene.MeshLoads.Count + 1;
-        else witness.Refuse = static _ => true;
+        var ended = new InvalidOperationException("Refused load.");
+        if (uploads) scene.BeforeMeshLoad = () => throw ended;
+        else witness.Refuse = _ => throw ended;
 
         Exception? failure;
         using (scene.ReleasesThrow()) failure = Record.Exception(() => view.LoadRegion(Origin));
 
         Assert.NotEmpty(scene.ReleaseFailures);
-        Assert.IsType<InvalidOperationException>(failure);
-        Assert.DoesNotContain(failure, scene.ReleaseFailures);
+        Assert.Same(ended, failure);
         Assert.Null(view.AcceptedGroundSurface(Origin, 0));
         Assert.Equal((0, empty, 0), (scene.TriangleFields.Count, scene.AliveMeshCount, scene.StaleReleases));
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void ALoadFailureThatACallbackHandlesStaysInside()
+    {
+        var scene = new RecordingTileWorldScene();
+        var witness = new ProfileBuildWitness { Refuse = static key => key.Region == FarEast };
+        using var view = View(scene, Ponds(Origin, FarEast), new TileWorldViewOptions(), witness: witness);
+        view.LoadRegion(Origin);
+        Exception? handled = null;
+        scene.OnDrawMesh = () => handled = Record.Exception(() => view.LoadRegion(FarEast));
+
+        view.Draw(Focus);
+
+        Assert.IsType<InvalidOperationException>(handled);
+        Assert.Single(scene.Drawn);
     }
 
     [Fact]

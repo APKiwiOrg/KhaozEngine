@@ -532,7 +532,14 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     }
 
     /// <summary>Records one mesh draw at its world transform.</summary>
-    public void DrawMesh(MeshHandle handle, Matrix4x4 world) => Drawn.Add((handle, world));
+    public void DrawMesh(MeshHandle handle, Matrix4x4 world)
+    {
+        Drawn.Add((handle, world));
+        OnDrawMesh?.Invoke();
+    }
+
+    /// <summary>What the scene does inside a mesh draw.</summary>
+    public Action? OnDrawMesh { get; set; }
 
     /// <summary>Every silhouette draw, in submission order, with the transform, colour and width it rode.</summary>
     public List<(MeshHandle Handle, Matrix4x4 World, KhaozEngine.Primitives.Color Color, float Width)> Silhouettes { get; } = new();

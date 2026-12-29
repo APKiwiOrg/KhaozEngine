@@ -33,6 +33,12 @@ internal sealed class TileSceneRelease
             _release._calls++;
         }
 
+        /// <summary>Keeps the failure that leaves the outermost call. A call inside of it can still be handled.</summary>
+        internal void Fail(Exception failure)
+        {
+            if (_release._calls == 1) _release.Fail(failure);
+        }
+
         public void Dispose()
         {
             while (_release._detached.TryDequeue(out Action? next))

@@ -26,13 +26,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
     `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
     views with and without an authored bed. With an authored bed they do so during the whole `Draw`.
-  - When the scene throws while it releases a handle, the call of the view finishes its work first, releases every other
-    handle once and then throws the first of these failures. A load or an upload that fails in the same call comes out
-    instead. That holds for loads, unloads, flushes, `Draw` and `Dispose`, in views with and without an authored bed, but
+  - When the scene throws while it releases a handle, the view still tries every other queued release once. When only
+    releases throw, the call completes and then throws the first of these failures. A failure of `LoadRegion` itself, or
+    of the upload of new ground or water, comes out instead. That holds in views with and without an authored bed, but
     not for the merged mesh of a prop cluster that a rebuild replaces.
   - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
-    every field covers it, where water used to disappear until then. A calmer swell applies at once and proves nothing,
-    where every field used to be proven again. The wider fields and their memory stay until their ground changes.
+    every field covers it, where water used to disappear until then. A calmer swell that the fields cover applies at once
+    and proves nothing, where every field used to be proven again. The wider fields and their memory stay until their
+    ground changes.
   - `ITileWorldWaterTriangleOpticsScene.TryResolveWaterLook` lets a scene state the look it draws. Its default body
     returns false, and such a view hides water that wider waves outgrow until the wider proof lands, under a look that
     widens in every frame until it stops. `Scene3D.ResolveWaterLook` and `WaterLook.CopyFrom` do it for the shipped

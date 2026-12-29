@@ -189,6 +189,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/terrain_overrides_value.cpp
     map/typed_value.cpp
     map/water_aperture.cpp
+    map/water_bound_chunks.cpp
+    map/water_bound_plan.cpp
+    map/water_bound_source.cpp
     map/water_connectivity.cpp
     map/water_containment.cpp
     map/water_domain.cpp
@@ -718,6 +721,13 @@ if(BUILD_TESTING)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-refinement.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-refinement.tsv" COPYONLY)
     set_tests_properties(worlddata.MapWaterRefinement PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_bound_source.cpp")
+    khaoz_add_doctest(worlddata.MapWaterBoundSource 1 --test-suite=map_water_bound_source)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-bound-source.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-bound-source.tsv" COPYONLY)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_bound_source.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    set_tests_properties(worlddata.MapWaterBoundSource PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)

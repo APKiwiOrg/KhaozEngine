@@ -3964,6 +3964,11 @@ coverage areas and separation. It checks source faces before clipping, charges c
 before intersecting, and checks output faces before unique vertices. `worlddata.MapWaterRefinement`
 compares nine refinement and refusal cases against C#.
 
+Water bound reads reuse the planned patch context. The bound reader returns exact surface and
+opening faces in face-key order. Their keys borrow the immutable acquisition and remain valid when
+the patch compilation context is released. `worlddata.MapWaterBoundSource` compares nine native
+and posed reads and capacity cases against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

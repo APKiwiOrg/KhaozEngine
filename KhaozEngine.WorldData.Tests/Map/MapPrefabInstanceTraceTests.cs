@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Identity;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Tests.MapDoc;
 using Xunit;
@@ -343,6 +344,7 @@ public sealed class MapPrefabInstanceTraceTests
         }
         Append(rows, "implicit-support-record-light-binding", "packed-implicit", root, assets);
         packed.Add("packed-implicit", source.Files);
+        PlacedSum(rows, packed, root, source);
 
         var collision = Copy(root);
         var collisionSource = source.Fork();
@@ -394,6 +396,114 @@ public sealed class MapPrefabInstanceTraceTests
 
         byte[] Payload(string kind, string name) =>
             Convert.FromHexString(records.First(row => row[0] == "directed" && row[1] == kind && row[2] == name)[6]);
+    }
+
+    static void PlacedSum(StringBuilder rows, Dictionary<string, object> packed, JsonObject root, MapPrefabInventorySource source)
+    {
+        var authored = Copy(root);
+        var expanded = source.Fork();
+        var manifest = expanded.Object("assets/root-scene");
+        var resources = manifest["resources"]!.AsArray();
+        var house = resources.Single(row => (string?)row!["reference"]!["id"] == "house")!;
+        var placed = Model("second-placed-house");
+        for (int i = 0; i < 16; i++) _ = Model($"unplaced-house-{i:00}");
+        WriteRoot(authored, expanded, "root-scene", manifest);
+        var second = Instances(authored)[1]!;
+        second["resourceId"] = placed.Id;
+        second["resourceSha256"] = placed.Sha256;
+        var doc = Read(authored.ToJsonString());
+        var assets = MapAssetClosure.Load(doc.NativeAssets, expanded.Reader);
+        const string key = "packed-placed-sum";
+        packed.Add(key, expanded.Files);
+        Row("placed-sum-at-limit", authored, 10);
+        Row("placed-sum-one-over", authored, 9, placed.Id);
+        IdentityProfile(doc, assets, placed.Id);
+        var repeated = Copy(authored);
+        var first = First(repeated);
+        first["overrides"] = new JsonArray();
+        Instances(repeated)[1]!["resourceId"] = first["resourceId"]!.DeepClone();
+        Instances(repeated)[1]!["resourceSha256"] = first["resourceSha256"]!.DeepClone();
+        Row("placed-sum-shared-definition", repeated, 9, "house");
+
+        var retired = Copy(authored);
+        Instances(retired)[1]!["removed"] = true;
+        Row("placed-sum-retired", retired, 5);
+
+        var unused = Copy(authored);
+        Instances(unused).RemoveAt(1);
+        var single = Read(unused.ToJsonString());
+        int maximum = checked((int)MapPrefabPreflight.Count(single, assets, new()).Children);
+        _ = MapPrefabResolver.Expand(single, assets, new(MaxChildren: maximum));
+        Row("placed-sum-unplaced-definitions", unused, 5, expansionMaximum: maximum);
+
+        MapAssetRef Model(string id)
+        {
+            var definition = expanded.Object("assets/house");
+            definition["id"] = id;
+            var reference = expanded.Add(id, "assets/" + id, Encoding.UTF8.GetBytes(definition.ToJsonString()));
+            var declared = house.DeepClone();
+            declared["reference"]!["id"] = reference.Id;
+            declared["reference"]!["path"] = reference.Path;
+            declared["reference"]!["sha256"] = reference.Sha256;
+            resources.Add(declared);
+            return reference;
+        }
+
+        void Row(string name, JsonObject input, int limit, string? crossing = null, int? expansionMaximum = null)
+        {
+            string text = input.ToJsonString();
+            var findings = MapPrefabValidation.ValidateFindings(Read(text), assets, new MapPrefabExpansionLimits(MaxChildren: limit));
+            if (crossing is null)
+                Assert.Empty(findings);
+            else
+            {
+                var finding = Assert.Single(findings);
+                Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+                Assert.Equal("MaxChildren", finding.Budget);
+                Assert.Equal("$.prefabs.instances", finding.FieldPath);
+                Assert.Equal(10L, finding.ActualCount);
+                Assert.Equal(limit, finding.Limit);
+                Assert.Equal(crossing, finding.AssetId);
+            }
+            string detail = expansionMaximum is { } count ? $"aggregate:{limit}:{count}" : $"aggregate:{limit}";
+            string verdict = findings.Count == 0 ? "ok" : string.Join('!', findings.Select(MapPrefabDocumentTraceTests.Fields));
+            rows.AppendJoin('\t', name, key, text, verdict, detail).Append('\n');
+        }
+    }
+
+    static void IdentityProfile(MapDocument document, MapAssetClosure assets, string crossing)
+    {
+        var options = new MapResolveOptions("prefab-instance-trace", 1, "prefab-instance/1", 2)
+        {
+            ExpansionLimits = new(MaxChildren: 9),
+        };
+        string folder = Directory.CreateTempSubdirectory("map-prefab-identity-").FullName;
+        try
+        {
+            MapDocumentFile.SaveTiled(document, folder);
+            var stored = MapStoredSurfaceSource.Open(folder);
+            Assert.Multiple(
+                () => Refused(() => MapAuthoredIdentityV2.Compute(stored, assets, options)),
+                () => Refused(() => MapNativeResolution.Resolve(document, assets, options)));
+            var admitted = options with { ExpansionLimits = new(MaxChildren: 10) };
+            var higher = options with { ExpansionLimits = new(MaxChildren: 1_048_577) };
+            string hash = MapAuthoredIdentityV2.Compute(document, assets, admitted);
+            Assert.Equal(hash, MapAuthoredIdentityV2.Compute(stored, assets, admitted));
+            Assert.Equal(hash, MapAuthoredIdentityV2.Compute(document, assets, higher));
+            Assert.Equal(hash, MapAuthoredIdentityV2.Compute(stored, assets, higher));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+
+        void Refused(Action operation)
+        {
+            var error = Assert.Throws<MapDocumentException>(operation);
+            Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+            Assert.Equal("$.prefabs.instances", error.FieldPath);
+            Assert.Equal("MaxChildren", error.Budget);
+            Assert.Equal(10L, error.ActualCount);
+            Assert.Equal(9L, error.Limit);
+            Assert.Equal(crossing, error.AssetId);
+        }
     }
 
     static MapDocumentException AppendVerificationRefusal(StringBuilder rows, Dictionary<string, object> packed,

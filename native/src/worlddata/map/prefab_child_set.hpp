@@ -5,6 +5,10 @@
 
 #include <set>
 
+namespace khaoz::worlddata::map {
+class prefab_placed_child_sum;
+}
+
 namespace khaoz::worlddata::map::prefab_document {
 
 struct local_child_id {
@@ -29,7 +33,8 @@ struct prefab_child_set {
 /// Resolves live binding identities without constructing implicit child payloads.
 [[nodiscard]] prefab_child_set
 compute_child_set(const prefab_asset& asset, const verified_assets& assets, std::span<const prefab_override> overrides,
-                  std::int64_t maximum_implicit_children = prefab_wire::limits{}.children);
+                  std::int64_t maximum_implicit_children = prefab_wire::limits{}.children,
+                  prefab_placed_child_sum* placed_sum = nullptr);
 void require_live_bindings(const prefab_instance& instance, const prefab_child_set& targets);
 
 } // namespace khaoz::worlddata::map::prefab_document

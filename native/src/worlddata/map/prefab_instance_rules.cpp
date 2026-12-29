@@ -164,9 +164,11 @@ instance_rules::base_rules& instance_rules::base(const prefab_instance& instance
 }
 
 void instance_rules::check_base(base_rules& source, const prefab_instance& instance) {
-    if (!source.checked) {
+    if (source.checked) {
+        placed_sum_.admit(source.original.id, static_cast<std::int64_t>(source.checked->targets.implicit.size()));
+    } else {
         auto reconciled = std::make_shared<const reconciled_prefab>(reconcile(ordered_prefab(source.original), {}));
-        auto targets = compute_child_set(source.original, assets_, {});
+        auto targets = compute_child_set(source.original, assets_, {}, prefab_wire::limits{}.children, &placed_sum_);
         const bool needs_parent = std::ranges::any_of(reconciled->effective.children, parent_required);
         source.checked.emplace(checked_base{std::move(reconciled), std::move(targets), needs_parent});
     }
@@ -195,7 +197,8 @@ void instance_rules::check_modified(base_rules& source, const prefab_instance& i
         source.facts = std::make_shared<const prefab_definition_facts>(capture_prefab_definition(original));
     const auto reuse = reuse_prefab_children(original, instance.overrides, *source.facts);
     auto reconciled = reconcile(ordered_prefab(original), instance.overrides, &reuse);
-    const auto targets = compute_child_set(original, assets_, instance.overrides);
+    const auto targets =
+        compute_child_set(original, assets_, instance.overrides, prefab_wire::limits{}.children, &placed_sum_);
     require_live_bindings(instance, targets);
     auto live = live_prefab(reconciled);
     replay_retained(reconciled, instance.overrides);

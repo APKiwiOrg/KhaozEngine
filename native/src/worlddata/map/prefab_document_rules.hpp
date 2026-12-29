@@ -2,6 +2,7 @@
 
 #include "effective_authored.hpp"
 #include "prefab_child_rules.hpp"
+#include "prefab_input.hpp"
 
 namespace khaoz::worlddata::map {
 
@@ -16,6 +17,7 @@ struct prefab_document_options {
     const verified_assets* assets = nullptr;
     bool partial = false;
     std::optional<std::span<const effective_authored_patch>> patches{};
+    std::int64_t maximum_placed_implicit_children = prefab_wire::limits{}.children;
 };
 
 /// Validates authored prefab sections and resolves instance rules when a verified closure is supplied.
@@ -25,6 +27,7 @@ validate_prefab_document(const map_root& document, prefab_document_options optio
 /// Validates the document and keeps its immutable, unchanged reconciliations for enumeration.
 [[nodiscard]] prefab_base_result
 prepare_prefab_document(const map_root& document, std::shared_ptr<const verified_assets> assets, bool partial = false,
-                        std::optional<std::span<const effective_authored_patch>> patches = {}) noexcept;
+                        std::optional<std::span<const effective_authored_patch>> patches = {},
+                        std::int64_t maximum_placed_implicit_children = prefab_wire::limits{}.children) noexcept;
 
 } // namespace khaoz::worlddata::map

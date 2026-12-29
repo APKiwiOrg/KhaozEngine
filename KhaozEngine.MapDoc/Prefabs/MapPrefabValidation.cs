@@ -19,9 +19,13 @@ public static class MapPrefabValidation
 
     /// <summary>Returns the ordered immutable findings behind the existing prose validation API.</summary>
     public static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapDocument document, MapAssetClosure? assets)
+        => ValidateFindings(document, assets, null);
+
+    internal static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapDocument document, MapAssetClosure? assets,
+        MapPrefabExpansionLimits? limits)
     {
         var findings = new List<MapDocumentFinding>();
-        _ = Validate(document, assets, findings);
+        _ = Validate(document, assets, findings, out _, limits?.MaxChildren);
         return findings.AsReadOnly();
     }
 
@@ -29,12 +33,12 @@ public static class MapPrefabValidation
         => Validate(document, assets, findings, out _);
 
     static IReadOnlyList<string> Validate(MapDocument document, MapAssetClosure? assets, List<MapDocumentFinding>? findings,
-        out Exception? cause)
+        out Exception? cause, long? maximumPlacedImplicitChildren = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         cause = null;
         var errors = new List<string>();
-        try { ValidateDocument(document, assets); }
+        try { ValidateDocument(document, assets, maximumPlacedImplicitChildren ?? MapPrefabJson.Limits.MaxChildren); }
         catch (MapDocumentException ex)
         {
             cause = ex;
@@ -57,14 +61,14 @@ public static class MapPrefabValidation
         return errors;
     }
 
-    internal static void RequireDocument(MapDocument document, MapAssetClosure assets)
+    internal static void RequireDocument(MapDocument document, MapAssetClosure assets, long? maximumPlacedImplicitChildren = null)
     {
         var findings = new List<MapDocumentFinding>();
-        var errors = Validate(document, assets, findings, out Exception? cause);
+        var errors = Validate(document, assets, findings, out Exception? cause, maximumPlacedImplicitChildren);
         if (errors.Count != 0) throw MapDocumentRefusalFactory.FromFinding(findings[0], string.Join("\n", errors), cause, findings);
     }
 
-    static void ValidateDocument(MapDocument doc, MapAssetClosure? assets)
+    static void ValidateDocument(MapDocument doc, MapAssetClosure? assets, long maximumPlacedImplicitChildren)
     {
         bool present = doc.Prefabs is not null || doc.BuildingIntent is not null || doc.NativeResourceTransforms is not null;
         if (present && (doc.ResolverIdentity is not { PayloadVersion: 1, ResolverVersion: 2 } || doc.SupportRecipe != MapSupportRecipe.AuthoredBindingsV2))
@@ -113,6 +117,7 @@ public static class MapPrefabValidation
             // Removed sources read transfers by key before the instance loop ends, so duplicates refuse first.
             Unique(set.Transfers, t => (t.InstanceId, t.Binding.Child), "transfer");
             var checkedDefinitions = new HashSet<MapPrefabAsset>(ReferenceEqualityComparer.Instance);
+            var placedChildren = assets is null ? null : new MapPrefabImplicitChildren.PlacedSum(maximumPlacedImplicitChildren);
             foreach (MapPrefabInstance instance in set.Instances)
             {
                 MapPrefabRequiredMembers.Instance(instance);
@@ -159,7 +164,7 @@ public static class MapPrefabValidation
                     { InstanceId = instance.Id, Child = value.Child, SubjectKind = "override target" };
                 var reuse = instance.Overrides.Count == 0 ? null : MapPrefabReuse.ForVerifiedAsset(asset, instance.Overrides);
                 var reconciled = MapPrefabMaterializationOverrides.Reconcile(asset, instance.Overrides, reuse);
-                var childSet = MapPrefabChildSet.Compute(asset, assets, instance.Overrides);
+                var childSet = MapPrefabChildSet.Compute(asset, assets, instance.Overrides, placedSum: placedChildren);
                 RequireBindings(instance, childSet);
                 var effective = reconciled.EffectiveAsset.Children.ToDictionary(c => c.Key);
                 foreach (MapPrefabOverride retained in Intents(instance.Overrides))

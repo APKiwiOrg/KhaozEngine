@@ -69,5 +69,23 @@ internal static class MapPrefabImplicitChildren
         { AssetId = prefab, Operation = nameof(MapPrefabCapacity), Budget = "MaxChildren", FieldPath = "$.children", ActualCount = count, Limit = limit };
     }
 
+    internal sealed class PlacedSum(long limit)
+    {
+        long _total;
+
+        internal void Admit(string prefab, long count)
+        {
+            long total = count > long.MaxValue - _total ? long.MaxValue : _total + count;
+            if (total > limit)
+                throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded,
+                    "The sum of implicit children across placed prefab instances exceeds MaxChildren.")
+                {
+                    AssetId = prefab, Operation = nameof(MapPrefabCapacity), Budget = "MaxChildren",
+                    FieldPath = "$.prefabs.instances", ActualCount = total, Limit = limit,
+                };
+            _total = total;
+        }
+    }
+
     sealed record LeafCount(long Total, Dictionary<(MapPrefabAttachmentKind, string), long> Attachments);
 }

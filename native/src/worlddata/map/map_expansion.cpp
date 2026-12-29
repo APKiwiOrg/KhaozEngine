@@ -139,7 +139,8 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
     auto rows = std::make_shared<expansion_rows>(load_expansion_input(std::move(lease), request.partial));
     const auto& root = rows->root();
     rows->count(*assets, request.prefab_limits);
-    auto prepared = prepare_prefab_document(root, assets, request.partial, rows->tiled_patches());
+    auto prepared = prepare_prefab_document(root, assets, request.partial, rows->tiled_patches(),
+                                            request.prefab_limits.maximum.children);
     if (auto* error = std::get_if<prefab_child_refusal>(&prepared)) {
         if (auto* first = std::get_if<refusal>(error))
             return std::move(*first);

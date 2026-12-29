@@ -1,5 +1,8 @@
+#include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
+#include "worlddata/map/map_expansion.hpp"
+#include "worlddata/map/map_text.hpp"
 #include "worlddata/map/prefab_asset_admission.hpp"
 #include "worlddata/map/prefab_child_set.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
@@ -17,6 +20,12 @@
 namespace {
 
 using namespace map_prefab_inventory_trace;
+
+std::int64_t count_field(std::string_view input) {
+    std::int64_t value = 0;
+    REQUIRE(parse_integer(input, value));
+    return value;
+}
 
 std::string describe(const std::optional<prefab_child_refusal>& result) {
     if (!result)
@@ -110,6 +119,24 @@ void compare_instances(bool repeated) {
         if (const auto* errors = std::get_if<findings_refusal>(&result))
             FAIL(map_root_trace::refusal_row(errors->first));
         const auto& assets = *std::get<std::shared_ptr<const verified_assets>>(result);
+        if (row[4].starts_with("aggregate:")) {
+            const auto settings = clamped_substr(row[4], 10, row[4].size() - 10);
+            const auto separator = settings.find(':');
+            const auto placed = count_field(clamped_substr(settings, 0, separator));
+            CHECK(describe(validate_prefab_document(
+                      root, {.assets = &assets, .maximum_placed_implicit_children = placed})) == row[3]);
+            if (separator != std::string_view::npos) {
+                auto map = map_trace::opened(open_map::from_memory(row[2]));
+                complete_map_expansion_options options;
+                options.prefab_limits.maximum.children =
+                    count_field(clamped_substr(settings, separator + 1, settings.size() - separator - 1));
+                const auto expanded = expand_map_document(
+                    map->lease(), std::get<std::shared_ptr<const verified_assets>>(result), options);
+                CHECK(std::holds_alternative<complete_map_expansion>(expanded));
+            }
+            ++rows;
+            continue;
+        }
         const auto verdict = describe(validate_prefab_document(root, {&assets, false}));
         CHECK(verdict == row[3]);
         if (verdict == "ok" && root.prefabs() != nullptr && row[4] != "-")

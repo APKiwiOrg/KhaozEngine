@@ -22,7 +22,7 @@ control 9 needs a 256 KiB input and 2 MiB output, and control 10 needs 256 KiB p
 Controls 4 through 6 bind individual 4-byte buffers, even when 36 outputs are allocated.
 The other controls have no storage-buffer bindings. No buffer or readback is reduced to fit.
 Control 7 fixes the same workload on every leg at the portable 128 MiB storage range advertised by
-lavapipe and guaranteed by Direct3D 11 for WARP. It remains four times control 8's stream size.
+lavapipe. It remains four times control 8's stream size.
 
 | Control | Fixed work | Retention evidence |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Arithmetic controls hash every uploaded seed byte. Generation, cold upload and o
 the same private read-only seed data. A change to any input bit changes the authorized work identity.
 
 `RendererPerfControlShaderTests` validates SPIR-V, HLSL and MSL without a device and checks retained
-stores and arithmetic. The Windows test runs FXC against the bundled HLSL. Device tests check one untimed dispatch or graphics frame per shader-backed control family.
+stores and arithmetic. Device tests check one untimed dispatch or graphics frame per shader-backed control family.
 The corpus describes intermediate compiler work, not physical registers, runtime occupancy or native
 instruction scheduling. Native correctness and achieved rates require the separately approved pilot.
 

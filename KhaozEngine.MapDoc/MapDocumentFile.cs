@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -30,6 +31,8 @@ public sealed class MapDocumentLoadOptions
     public bool VerifyTileHashes { get; set; }
 
     internal readonly SortedDictionary<int, Func<JsonObject, JsonObject>> Migrations = new();
+
+    internal MapFileLimits Limits { get; init; } = MapFileLimits.Shipped;
 
     /// <summary>Creates load options with the built-in format migrations pre-registered, so an on-disk
     /// document at any prior format version loads without the caller wiring the engine's own steps. A game
@@ -122,14 +125,15 @@ public static class MapDocumentFile
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (DetectForm(path) == MapDocumentForm.Tiled) return MapTiledFile.Load(path, window: null, options);
 
+        options ??= new MapDocumentLoadOptions();
         string json;
-        try { json = File.ReadAllText(path); }
+        try { json = MapFileReader.Text(path, options.Limits.RootBytes, bytes => options.Limits.OneFileRead(bytes, path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new MapDocumentException(MapDocumentRefusal.DocumentReadFailed, $"{path}: cannot read map document. {ex.Message}", ex)
             { SourceName = path, Path = path };
         }
-        return LoadText(json, options, path);
+        return LoadNamedText(json, options, path);
     }
 
     /// <summary>Loads the manifest plus every occupied tile.</summary>
@@ -145,7 +149,12 @@ public static class MapDocumentFile
     public static MapDocument LoadText(string json, MapDocumentLoadOptions? options = null, string? sourcePath = null)
     {
         options ??= new MapDocumentLoadOptions();
-        string where = sourcePath ?? "(inline)";
+        if (MapFileReader.IsLonger(json, options.Limits.RootBytes, out long bytes)) throw options.Limits.OneFileRead(bytes, sourcePath ?? "(inline)");
+        return LoadNamedText(json!, options, sourcePath ?? "(inline)");
+    }
+
+    static MapDocument LoadNamedText(string json, MapDocumentLoadOptions options, string where)
+    {
         try { return LoadTextCore(json, options, where); }
         catch (MapDocumentException ex) when (ex.SourceName is null)
         {
@@ -167,22 +176,9 @@ public static class MapDocumentFile
     internal static MapDocument ReadTextContents(string json, MapDocumentLoadOptions options, string where,
         JsonSerializerOptions? serializer = null)
     {
-        JsonObject root;
-        try
-        {
-            JsonNode? node = Jsonc.ParseNode(json);
-            root = node as JsonObject
-                ?? throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: document root must be a JSON object.")
-                { SourceName = where, FieldPath = "$" };
-            MapDocumentMembers.RequireUniqueMembers(root, where);
-        }
-        catch (JsonException ex)
-        {
-            throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}");
-        }
-
-        root = Migrate(root, options, where);
-        MapDocumentMembers.Validate(root, where);
+        using JsonDocument read = ParseRoot(json, options.Limits, where);
+        JsonObject root = MigrateRoot(read, json, options, where, out JsonElement migrated);
+        MapDocumentMembers.Validate(migrated, where);
         var patches = new MapSurfaceSet();
         MapSurfaceEmbedding.Read(root, patches);
         foreach (string name in root.Select(p => p.Key).Where(n => string.Equals(n, "surfacePatches", StringComparison.OrdinalIgnoreCase)).ToArray())
@@ -201,6 +197,49 @@ public static class MapDocumentFile
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
 
         return doc;
+    }
+
+    /// <summary>Parses the root of a document or a manifest, counts its objects and lists and refuses a name that an object has twice.</summary>
+    internal static JsonDocument ParseRoot(string json, MapFileLimits limits, string where, bool manifest = false)
+    {
+        JsonDocument? document = null;
+        try
+        {
+            document = Jsonc.ParseDocument(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: {(manifest ? "manifest" : "document")} root must be a JSON object.")
+                { SourceName = where, FieldPath = "$" };
+            if (MapJsonContainers.Of(json) is var count && count > limits.RootContainers) throw limits.ContainersRead(count, where, manifest);
+            MapDocumentMembers.RequireUniqueMembers(document.RootElement, where);
+            return document;
+        }
+        catch (Exception ex)
+        {
+            document?.Dispose();
+            if (ex is JsonException) throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>Migrates a parsed root. <paramref name="migrated"/> is the parsed text itself where no step ran, so a map
+    /// of the current version is checked without a copy.</summary>
+    internal static JsonObject MigrateRoot(JsonDocument read, string json, MapDocumentLoadOptions options, string where, out JsonElement migrated)
+    {
+        JsonObject root = JsonObject.Create(read.RootElement, Jsonc.NodeOptions)!;
+        int? version = root["formatVersion"] is JsonValue value && value.TryGetValue(out int number) ? number : null;
+        // The steps copy the whole map, so an older one may be smaller only.
+        if (version is { } older && older < CurrentFormatVersion && options.Migrations.ContainsKey(older) &&
+            MapFileReader.IsLonger(json, options.Limits.ConvertedRootBytes, out long bytes)) throw options.Limits.ConvertedRead(bytes, older, where);
+        root = Migrate(root, options, where);
+        if (version == CurrentFormatVersion)
+        {
+            migrated = read.RootElement;
+            return root;
+        }
+        // A step may have changed any node, so an older map is checked on a copy of its text.
+        try { migrated = JsonSerializer.SerializeToElement(root); }
+        catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}"); }
+        return root;
     }
 
     /// <summary>The version gate and the migration chain, shared by the monolithic loader and the tiled
@@ -231,42 +270,58 @@ public static class MapDocumentFile
         return root;
     }
 
-    /// <summary>Writes the monolithic form, reimplemented over <see cref="SaveTo"/>: the whole-document write
-    /// path no longer builds a multi-gigabyte string.</summary>
-    public static void Save(MapDocument doc, string path, MapDocRegistry? registry = null)
+    /// <summary>Writes the monolithic form. A map above a limit of <see cref="MapDocumentLimits"/> is refused
+    /// before the file is opened.</summary>
+    public static void Save(MapDocument doc, string path, MapDocRegistry? registry = null) =>
+        SaveWithin(MapFileLimits.Shipped, doc, path, registry);
+
+    internal static void SaveWithin(MapFileLimits limits, MapDocument doc, string path, MapDocRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        registry ??= MapDocRegistry.CreateDefault();
-        // Prepared (validated, guarded) BEFORE the file is opened: a refusal must not truncate the target.
-        MapDocument writable = PrepareWholeWrite(doc, registry);
+        // The text is complete BEFORE the file is opened: a refusal must not truncate the target.
+        MapJsonBuffer text = WholeBuffer(doc, registry, limits);
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        WriteWhole(writable, stream, registry);
+        text.CopyTo(stream);
     }
 
-    /// <summary>Serializes straight into the stream through a <see cref="Utf8JsonWriter"/>, so no
-    /// intermediate string exists at any point. Peak managed memory is the writer's buffer, not the
-    /// document's serialized size, which moves the monolithic ceiling off the .NET single-object element
-    /// count and onto disk.</summary>
-    public static void SaveTo(MapDocument doc, Stream stream, MapDocRegistry? registry = null)
+    /// <summary>Writes the monolithic form as UTF-8 into a stream. The whole text is built first, in small
+    /// pieces, so a map above <see cref="MapDocumentLimits.MaxRootBytes"/> is refused before the first byte
+    /// reaches the stream.</summary>
+    public static void SaveTo(MapDocument doc, Stream stream, MapDocRegistry? registry = null) =>
+        SaveToWithin(MapFileLimits.Shipped, doc, stream, registry);
+
+    internal static void SaveToWithin(MapFileLimits limits, MapDocument doc, Stream stream, MapDocRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(stream);
-        registry ??= MapDocRegistry.CreateDefault();
-        WriteWhole(PrepareWholeWrite(doc, registry), stream, registry);
+        WholeBuffer(doc, registry, limits).CopyTo(stream);
     }
 
-    static void WriteWhole(MapDocument writable, Stream stream, MapDocRegistry registry)
+    static MapJsonBuffer WholeBuffer(MapDocument doc, MapDocRegistry? registry, MapFileLimits limits)
     {
-        using var writer = new Utf8JsonWriter(stream, MapJsonTextOptions.IndentedWriter);
-        JsonSerializer.Serialize(writer, writable, CreateOptions(registry, write: true));
+        registry ??= MapDocRegistry.CreateDefault();
+        MapDocument writable = PrepareWholeWrite(doc, registry);
+        MapJsonBuffer text = MapJsonBuffer.Of(
+            writer => JsonSerializer.Serialize(writer, writable, CreateOptions(registry, write: true)), limits.RootBytes);
+        if (text.Length > limits.RootBytes) throw limits.OneFileWrite(text.Length, doc.Id);
+        return text.Containers <= limits.RootContainers ? text : throw limits.OneFileContainersWrite(text.Containers, doc.Id);
     }
 
     /// <summary>The monolithic form as one string. Kept because deep comparison in tests and existing
     /// consumers use it, and documented as SMALL DOCUMENTS ONLY: it is no longer the way to obtain bytes to
-    /// hash (<see cref="MapDocumentHash.OfWorld"/> is), and it is subject to the single-object ceiling
-    /// <see cref="SaveTo"/> exists to clear.</summary>
-    public static string SaveText(MapDocument doc, MapDocRegistry? registry = null) =>
+    /// hash (<see cref="MapDocumentHash.OfWorld"/> is). It has the limit of <see cref="Save"/>.</summary>
+    public static string SaveText(MapDocument doc, MapDocRegistry? registry = null)
+    {
+        string text = WholeText(doc, registry);
+        MapFileLimits limits = MapFileLimits.Shipped;
+        if (MapFileReader.IsLonger(text, limits.RootBytes, out long bytes)) throw limits.OneFileWrite(bytes, doc.Id);
+        if (MapJsonContainers.Of(text) is var count && count > limits.RootContainers) throw limits.OneFileContainersWrite(count, doc.Id);
+        return text;
+    }
+
+    /// <summary>The monolithic text of a document that is not going to a file, without the limit of one.</summary>
+    internal static string WholeText(MapDocument doc, MapDocRegistry? registry = null) =>
         SaveTextCore(doc, registry, MapSurfaceEmbedding.MaxPatches, MapSurfaceEmbedding.MaxEncodedBytes);
 
     /// <summary>Runs the real text save with per-call embedding limits, without changing shared defaults.</summary>

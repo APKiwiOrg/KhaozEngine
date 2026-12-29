@@ -1,26 +1,7 @@
 namespace KhaozEngine.Gpu
 {
-    /// <summary>
-    /// What an <see cref="IGpuBackendProvider"/> hands back from a creation call: the device itself, plus the two
-    /// diagnostic values only the provider is in a position to produce.
-    /// <para>
-    /// The threading pair is carried rather than re-derived because the GPU package holds no device object of
-    /// its own for <c>D3D11ThreadingProbe</c> to read a raw <c>ID3D11Device</c> pointer off. The
-    /// provider owns that pointer, so it runs the probe's raw-pointer entry itself and passes both halves through:
-    /// <paramref name="ThreadingCaps"/> null means "no answer", and <paramref name="ThreadingProbeFailure"/> is the
-    /// reason when the probe was ATTEMPTED and did not answer (null when it answered, and null when there was
-    /// nothing to ask). Those are exactly the two values <see cref="GpuDeviceContext"/> needs to log the same
-    /// threading line, with the same WARN, that the Veldrid path logged.
-    /// </para>
-    /// </summary>
-    /// <param name="Device">The created device. A provider that cannot create one THROWS instead of returning
-    /// nothing, so the failure carries a reason the fallback can log.</param>
-    /// <param name="ThreadingCaps">The driver threading capabilities, or null when there was no answer.</param>
-    /// <param name="ThreadingProbeFailure">Why the threading probe produced no answer, or null.</param>
-    public readonly record struct GpuProviderDevice(
-        IGpuDevice Device,
-        GpuThreadingCaps? ThreadingCaps,
-        string? ThreadingProbeFailure);
+    /// <summary>What an <see cref="IGpuBackendProvider"/> hands back from a creation call, which throws rather than returning no device.</summary>
+    public readonly record struct GpuProviderDevice(IGpuDevice Device);
 
     /// <summary>
     /// Everything a provider needs to create a WINDOWED device: the platform-native window handle the windowing
@@ -43,17 +24,14 @@ namespace KhaozEngine.Gpu
 
     /// <summary>
     /// One graphics backend that lives OUTSIDE <c>KhaozEngine.Gpu</c>, in its own opt-in package. Implemented by
-    /// the package (<c>KhaozEngine.Gpu.D3D11</c> is the first) and handed to
+    /// the package (<c>KhaozEngine.Gpu.Vulkan</c>, say) and handed to
     /// <see cref="GpuBackendProviders.Register"/> by the consuming app at startup, which is what lets
     /// <see cref="GpuDeviceContext"/> create a backend it cannot reference: the seam package cannot depend on a
     /// backend package without a cycle, so the backend arrives as data instead.
     /// <para>
-    /// See section 4.1 of <c>docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md</c>. Registration is EXPLICIT
-    /// on purpose. A <c>[ModuleInitializer]</c> in the backend package was rejected because the CLR loads an
-    /// assembly lazily on first type reference, so a package reference with no static type use does not guarantee
-    /// the initializer ever runs, and that failure is silent and machine-dependent. Reflection probing by assembly
-    /// name was rejected too: trim and AOT hostile, invisible to the architecture tests, and it turns a missing
-    /// reference into a runtime string mismatch.
+    /// Registration is EXPLICIT on purpose. A <c>[ModuleInitializer]</c> in the backend package was rejected because
+    /// the CLR loads an assembly lazily on first type reference, so the initializer may never run, silently and
+    /// machine by machine. Reflection probing by assembly name was rejected too: trim and AOT hostile.
     /// </para>
     /// </summary>
     public interface IGpuBackendProvider
@@ -68,15 +46,6 @@ namespace KhaozEngine.Gpu
         /// and "no" are the same answer to the settings screen and the fallback that consume it. Implementations
         /// answer for the machine only. A missing registration is a different fact entirely, is never asked here,
         /// and is answered by <see cref="GpuBackendProviders.Require"/> throwing (decision I2).
-        /// </para>
-        /// <para>
-        /// For the native Direct3D11 backend this checks the two HARD device requirements it cannot work without:
-        /// <c>ConstantBufferOffsetting</c>, because every constant-buffer bind goes through
-        /// <c>*SetConstantBuffers1</c> with an explicit first constant and constant count (R7), and
-        /// <c>MapNoOverwriteOnDynamicConstantBuffer</c>, because the per-frame uniform ring is mapped
-        /// <c>MAP_WRITE_NO_OVERWRITE</c> for the whole record phase (U2). A machine missing either one cannot run
-        /// the backend at all, and finding that out here is what routes it through the reported fallback rather
-        /// than through a crash on the first frame.
         /// </para>
         /// </summary>
         bool IsSupported();

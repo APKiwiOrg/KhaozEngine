@@ -12,8 +12,7 @@ namespace KhaozEngine.MapEdit.Tools;
 /// <see cref="ToolGuard.Guard{T}"/> and returns a short text block naming the framing followed by the PNG image, so
 /// the client can map screen pixels back to world coordinates. Coordinates are the engine's world frame: X and Z
 /// span the ground plane and Y is up, all lengths in meters, angles in degrees. A session opened without asset
-/// manifests renders terrain only (no prop or building meshes). Renders need a headless GPU device (Metal, D3D11,
-/// or Vulkan); on a machine without one the verb fails with a precise error.</summary>
+/// manifests renders terrain only (no prop or building meshes). Renders need a headless Metal or Vulkan device.</summary>
 [McpServerToolType]
 public sealed class RenderTools(RenderService render)
 {

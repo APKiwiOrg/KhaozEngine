@@ -426,8 +426,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 + "colour target. Nothing in the engine passes a non-zero one, and honouring it would mean "
                 + "enabling multiViewport and matching every pipeline's "
                 + "viewport count to its attachment count for a shape no shipped renderer has. It is refused by "
-                + "name rather than ignored, which is what the native Direct3D 11 backend does with the same "
-                + "index for the same reason.");
+                + "name rather than ignored.");
         }
 
         /// <summary>One attachment's pending clear: whether it is owed one and the value it folds into

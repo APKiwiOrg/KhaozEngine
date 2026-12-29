@@ -131,12 +131,12 @@ bloom that is a screen-sized flare. We peak-normalize the lobe to 1 instead, whi
 mean the same brightness as the legacy Blinn-Phong path, so the two are directly A/B-able on one knob, and (b)
 is the right call for a stylized glint that is controlled by an artist knob rather than by energy conservation.
 
-The roughness widening is #292's ask, and it implements both of that issue's suggestions rather than one:
-distance widening (the blunt version) OR pixel-footprint widening via `fwidth` against the ripple wavelength
-(the correct version), whichever is worse. The footprint measure is what makes it right under a wide FOV, under
-the ortho iso camera where footprint barely changes with distance, and at a resolution other than the one a
-distance default was tuned at. `fwidth` is taken at the top of `main`, in uniform control flow, because a
-derivative inside a per-fragment branch is undefined on some backends.
+Glint roughness widens by the greater of the distance fade and the pixel footprint relative to the ripple
+wavelength. The footprint is the world-space width of one pixel on two level planes, one at the wave height
+and one at the still-water height. It comes from how fast the camera ray changes per pixel, or how far its
+origin shifts under an orthographic camera, so it follows field of view and resolution. A floor on the
+grazing angle keeps it finite near the horizon. `fwidth` of the water position is not used, because an Apple
+GPU does not repeat that value at the edges of the wave triangles from one draw to the next.
 
 `DetailFadeDistance`'s normal-amplitude fade is kept, but it is no longer the anti-aliasing mechanism, it is a
 look knob. A consumer can now set `DistantDetailScale = 1` and let roughness widening handle aliasing on its

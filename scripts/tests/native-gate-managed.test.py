@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_TESTS, GateCase, cases, without
+from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_CPP, RENDER_TESTS, GateCase, cases, without
 from native_gate.managed_steps import ManagedBuild
 from native_gate.receipts import read_json
 
@@ -76,6 +76,17 @@ class Managed(GateCase):
         self.assertCountEqual([case for name in divided for case in run.steps[name]["data"]["cases"]],
                               [["F.One.A", "Passed"], [extra, "Passed"]])
         self.assertIn("Vulkan renderer faults roster", run.states("passed"))
+
+    def test_the_steps_that_draw_and_no_others_get_a_shader_cache(self):
+        self.fixture.append(RENDER_TESTS, "class More { }\n")
+        self.fixture.append(RENDER_CPP, "int more = 1;\n")
+        self.fixture.gate(*HERE, *without("native-tests", "managed", "gpu"), KE_GPU_TESTS="1")
+        tests = [caches for caches, arguments in zip(self.fixture.called("dotnet", "caches"), self.fixture.called("dotnet"))
+                 if arguments[0] == "vstest"]
+        self.assertEqual({draws for draws, _ in tests}, {True, False})
+        self.assertEqual([draws for draws, _ in tests], [own for _, own in tests])
+        self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
+        self.assertEqual({call[call.index("-j") + 1] for call in self.fixture.called("ctest")}, {"1"}, "its cases share one cache")
 
     def test_only_completed_failures_teach_class_times(self):
         path = self.fixture.times / "classes/Plain.Tests-ordinary.json"

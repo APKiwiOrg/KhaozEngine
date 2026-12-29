@@ -2,6 +2,9 @@
 
 Format khaozengine.renderer-baseline/1.
 
+Archived evidence for the original Direct3D 11 run. The current Vulkan control verifier does not
+recheck this summary.
+
 Series windows-d3d11. Unit full-windows-t4-baseline.
 
 Run [https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46121221283/attempts/1](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46121221283/attempts/1). Attempt 1.

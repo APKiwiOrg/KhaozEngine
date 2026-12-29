@@ -1,0 +1,59 @@
+sh scripts/tests/check-home-paths.test.sh
+sh scripts/tests/check-scratch.test.sh
+sh scripts/tests/tree-guards.test.sh
+sh scripts/tests/check-doc-versions.test.sh
+sh scripts/tests/check-test-health.test.sh
+sh scripts/tests/check-fp-control-tests.test.sh
+python3 -B scripts/tests/check-managed-renderer-tests.test.py
+python3 -B scripts/tests/check-vulkan-skips.test.py
+python3 -B scripts/tests/check-required-test-names.test.py
+sh scripts/tests/check-agent-instructions.test.sh
+sh scripts/tests/ci-prior-gate.test.sh
+python3 -B scripts/tests/ci-prior-pr-verdict.test.py
+sh scripts/tests/build-release-tests.test.sh
+python3 scripts/tests/renderer-tooling-selection.test.py
+python3 scripts/tests/outside-solution-projects.test.py
+sh scripts/tests/gpu-test-shards.test.sh
+sh scripts/tests/hooks-file-change-guard.test.sh
+sh scripts/tests/hooks-filesize-guard.test.sh
+sh scripts/tests/ledger.test.sh
+sh scripts/tests/pack-local-feed.test.sh
+python3 -B scripts/tests/packed-gpu-cell.test.py
+python3 -B scripts/tests/packed-gpu-window.test.py
+python3 -B scripts/tests/packed-gpu-stock-window.test.py
+python3 -B scripts/tests/packed-gpu-goldens.test.py
+python3 -B scripts/tests/packed-gpu-showcase.test.py
+python3 -B scripts/tests/packed-gpu-sizes.test.py
+python3 -B scripts/tests/packed-gpu-gate-roster.test.py
+python3 -B scripts/tests/workflow-permissions.test.py
+python3 -B scripts/tests/windows-water-comparison.test.py
+python3 -B scripts/tests/linux-check.test.py
+python3 -B scripts/tests/dump-uploads.test.py
+python3 -B scripts/tests/windows-page-heap-records.test.py
+pwsh -NoProfile -File scripts/tests/windows-page-heap.test.ps1
+python3 -B scripts/tests/packed-gpu-gate.test.py
+python3 -B scripts/tests/vulkan-hardware.test.py
+python3 -B scripts/tests/vulkan-crash-stack.test.py
+CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
+CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
+python3 -B scripts/tests/native-break-csharp.test.py
+python3 -B scripts/tests/native-break-csharp-changes.test.py
+python3 -B scripts/tests/native-break-csharp-refusals.test.py
+sh scripts/tests/pack-packages.test.sh
+sh scripts/tests/release-lock.test.sh
+sh scripts/tests/tag-collision-guard.test.sh
+sh scripts/tests/version-push-guard.test.sh
+python3 -B scripts/tests/resolve-native-host.test.py
+python3 -B scripts/tests/native-gate.test.py
+python3 -B scripts/tests/native-gate-verdicts.test.py
+python3 -B scripts/tests/native-gate-failures.test.py
+python3 -B scripts/tests/native-gate-selection.test.py
+python3 -B scripts/tests/native-gate-receipts.test.py
+python3 -B scripts/tests/native-gate-builds.test.py
+python3 -B scripts/tests/native-gate-driver.test.py
+python3 -B scripts/tests/native-gate-final.test.py
+python3 -B scripts/tests/native-gate-managed.test.py
+python3 -B scripts/tests/ci-product-trx.test.py
+python3 -B scripts/tests/tests-without-a-run.test.py
+python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
+python3 -B scripts/tests/run-script-tests.test.py

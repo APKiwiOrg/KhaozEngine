@@ -37,10 +37,13 @@ def pinned_jobs(resolver, run, attempt):
     names = {job["name"] for job in successful}
     build_jobs = set(resolver["RID_ARTIFACTS"])
     required = {"Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
-                "Test: native-lint", "CI passed", "Build: GPU test output",
+                "Test: native-lint", "Test: native-sanitized-linux-x64", "CI passed", "Build: GPU test output",
+                *(f"Test: product ({part})" for part in (1, 2, 3)),
+                *(f"Test: native-tidy ({part})" for part in (1, 2, 3)),
                 "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
                 *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
                 "Test: native-smoke-unsupported",
+                *(f"Test: native-managed-{rid}" for rid in resolver["LIBRARIES"]),
                 *(f"Test: native-smoke-{rid}" for rid in resolver["LIBRARIES"])}
     if missing := sorted(build_jobs - names):
         raise FeedRefusal("PARTIAL_STAGE", run=run_id, attempt=attempt, missing=missing)

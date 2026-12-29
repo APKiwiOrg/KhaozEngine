@@ -65,14 +65,6 @@ namespace KhaozEngine.Tests.Gpu
         // GpuBackendKindAppendAuditTests.TheFamilyPredicates_NeverClaimTheSameKindTwice rather than being copied
         // into a third file with one term added.
 
-        // --- rows 1 and 2: GpuDeviceContext.LogThreadingCaps and D3D11ThreadingProbe.IsApplicable. NO CHANGE,
-        // and this is the first of the four rows that answer differently than they did for Direct3D11Native.
-        // Both gate on IsDirect3D11, which correctly excludes both Vulkan implementations, and there is no
-        // D3D11_FEATURE_DATA_THREADING analogue to log. ThreadingCaps and ThreadingProbeFailure are both null on
-        // this backend, which the record already documents as "there was nothing to ask". Pinned by the row added
-        // to GpuBackendKindAppendAuditTests.ThreadingProbe_AppliesToBothDirect3D11Implementations, which is one
-        // theory over one probe and gains an InlineData rather than a copy. ---
-
         // --- row 3: the CreateForWindow / CreateHeadless Veldrid switches. In the registry class below. ---
 
         // The fourteenth site needs no edit: GpuBackendProviders.RequiresProvider is unconditionally true since
@@ -307,24 +299,19 @@ namespace KhaozEngine.Tests.Gpu
             var selection = new GpuBackendSelection(
                 GpuBackendKind.VulkanNative, GpuBackendSource.EnvironmentOverride, "vulkan-native");
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "llvmpipe", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "llvmpipe", null);
 
             Assert.Equal("VulkanNative", info.GpuBackend);
             Assert.Equal("EnvironmentOverride", info.GpuBackendSource);
             Assert.Equal("vulkan-native", info.GpuRequestedOverride);
-            // And the two driver-threading fields stay ABSENT, which is rows 1 and 2's answer showing up in the
-            // artifact they feed: there is no D3D11_FEATURE_DATA_THREADING analogue on this backend, so "there
-            // was nothing to ask" has to read as null rather than as a default.
-            Assert.Null(info.DriverCommandLists);
-            Assert.Null(info.DriverConcurrentCreates);
         }
     }
 
     /// <summary>
     /// Rows 3, 6 and 8 of the Vulkan append audit, split out of
     /// <see cref="GpuBackendKindVulkanAppendAuditTests"/> because they touch the process-wide provider registry
-    /// under the real <see cref="GpuBackendKind.VulkanNative"/> kind. The full reasoning for the split, and for
-    /// the collection, is on <see cref="GpuBackendKindAppendAuditRegistryTests"/> and is not repeated.
+    /// under the real <see cref="GpuBackendKind.VulkanNative"/> kind. The registry and the support cache behind it
+    /// are process-wide, so these rows run in their own non-parallel collection.
     /// <para>
     /// The ambient state here is a REGISTERED provider because <c>GpuTestGate</c> registers it through GPU
     /// attribute discovery, with the Render.Tests module initializer covering filtered plain-Fact tests.

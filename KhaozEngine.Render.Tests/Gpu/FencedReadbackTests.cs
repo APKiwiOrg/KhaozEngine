@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Silk.NET.Vulkan;
@@ -9,14 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// <see cref="IGpuFencedReadback.MapForRead"/> without a GPU. The device-level facts drive a real
-    /// <see cref="VulkanGpuDevice"/> over the fakes in <see cref="VulkanDeviceFixture"/>, which is the only native
-    /// device with a device-over-fakes hook. Native Metal needs a real <c>MTLDevice</c> to create a staging
-    /// texture, and the Direct3D 11 device is Windows only, so neither can be driven here. Both are covered by
-    /// <see cref="FencedReadbackGpuTests"/> on their own legs, and the Direct3D 11 map path underneath is
-    /// <c>D3D11StagingAccess</c>, which <see cref="D3D11StagingMapTests"/> already drives.
-    /// </summary>
+    /// <summary><see cref="IGpuFencedReadback.MapForRead"/> without a GPU, over the Vulkan device fixture.</summary>
     public sealed class FencedReadbackTests
     {
         [Fact]
@@ -130,7 +122,6 @@ namespace KhaozEngine.Tests.Gpu
         {
             Assert.True(typeof(IGpuFencedReadback).IsAssignableFrom(typeof(VulkanGpuDevice)));
             Assert.True(typeof(IGpuFencedReadback).IsAssignableFrom(typeof(MetalGpuDevice)));
-            Assert.True(typeof(IGpuFencedReadback).IsAssignableFrom(typeof(D3D11GpuDevice)));
         }
 
         // ---- Vulkan host visibility in the copy path ----------------------------------------------------------

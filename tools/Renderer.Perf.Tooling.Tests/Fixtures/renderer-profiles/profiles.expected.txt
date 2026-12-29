@@ -61,9 +61,9 @@ Unit profiles-linux. [Run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs
 | outdoors M2 ON to M5 ON | S4 | S5 | PerPass | combined descriptive | gpu.frame | 108.5 ns | 108.5 ns | 116 ns | 116 ns | 19.745222929936308 percent |
 | outdoors M2 ON to M5 ON | S4 | S5 | PerPass | combined descriptive | gpu.pass.opaque.0 | 10 ns | 10 ns | 10 ns | 10 ns | 16.80672268907563 percent |
 
-## windows-d3d11
+## windows-vulkan
 
-Unit profiles-windows. [Run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/123/attempts/1). [Summary](windows-d3d11-profiles-windows.md).
+Unit profiles-windows. [Run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/123/attempts/1). [Summary](windows-vulkan-profiles-windows.md).
 
 | Profile pair | Baseline scene | Candidate scene | Layout | Iteration | Metric | Mean delta | Median delta | p95 delta | p99 delta | Mean percent |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

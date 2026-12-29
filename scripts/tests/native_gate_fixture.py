@@ -30,13 +30,15 @@ SPEC.loader.exec_module(COMMAND)
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
-          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets")
+          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
+          "scripts/required_test_lists.py", "scripts/csharp_test_source.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
 *--version) echo "{name} ${{{version}:-1}}" ;;
 *--show-only=json-v1) echo render.Cpu ;;
 --show-sdk-version) echo 26.0 ;;
+DARWIN_USER_CACHE_DIR) echo "$HOME/" ;;
 "-t deps") exec cat deps.txt ;;
 "-t targets all") exec sed -n 's/^build \\([^ ]* [^ ]*\\).*/\\1/p' build.ninja ;;
 *) exec {python} -B -E -S {toolchain} {name} "$@" ;;
@@ -50,7 +52,7 @@ done
 """
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
-TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun")
+TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun", "getconf")
 GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
 
 # A check fails when a native file names it, or it and its first argument, after the word FAULT.
@@ -144,6 +146,7 @@ def files():
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
         "scripts/gpu-test-shards.py": SHARDS, "native/scripts/native_gpu_fault_parts.py": FAULT_PARTS,
+        "scripts/check-required-test-names.py": 'import sys\nassert sys.argv[1:] == ["--index"]\n',
         "scripts/native-gate-moltenvk.json": json.dumps(LISTS), "scripts/example.sh": "exit 0\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),
@@ -330,9 +333,9 @@ class Repository:
             gate.trust_build()
             return Planner(gate).make()
 
-    def called(self, tool):
+    def called(self, tool, detail="arguments"):
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
-        return [call["arguments"] for call in calls if call["tool"] == tool]
+        return [call[detail] for call in calls if call["tool"] == tool]
 
 
 class Inside(InOrder):

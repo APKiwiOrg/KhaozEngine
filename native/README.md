@@ -79,14 +79,17 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
-| `linux-x64-asan` | The sanitizer and lint job |
+| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
 refuses the variable, and its receipt names the preset it used.
+
+The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -220,8 +223,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -635,9 +639,11 @@ after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CL
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
 Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
-drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
-restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
-under host control.
+drawables for good, so order it out once the refusal names `CAMetalDrawable.retirement`. They then come back within
+milliseconds. Before that a frame can still be unfinished, and macOS does not give back the drawable of a frame that
+finishes in a hidden window. The close of a lost device waits for no drawable, so its window can be ordered out as soon
+as `driver_result` carries the Metal error. Successful cleanup restores only an engine-installed layer still owned by
+the device. A layer the host has removed or replaced stays under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
@@ -2096,8 +2102,8 @@ than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose ba
 submission.
 
 Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
-under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
-offsets in 256.
+under the unculled flag, and gives each uniform row a 512-byte slot (image kind 88) aligned to the
+renderer's 256-byte dynamic uniform offset boundary.
 
 A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
 pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
@@ -3884,11 +3890,11 @@ comparison or an intentional fixture refresh.
 
 `read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
 the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
-no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
-read, which C# does not do. Then it refuses in C#'s order:
+no tree of the file, and no exception leaves it. A file above 128 MiB is refused by its size before it is
+read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
-2. A root that is no object.
+2. A root that is no object, and then more than 4,194,304 objects and lists in the whole file.
 3. Two member names of one object that differ only in case, outer objects first. The ordinal
    comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
    has each name folded once instead, before the names are sorted.
@@ -4009,8 +4015,9 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 64 MiB budget, which the parser has as well.
-C# has no such limit. Like .NET, it resolves
+a file once and checks the size on that handle against the 128 MiB budget, which the parser has as well.
+The rows of the four lists are counted before one is made, and more than 1,048,576 are refused. C# has both
+limits in `MapDocumentLimits`. Like .NET, the loader resolves
 the dot segments of the directory by text before it opens the file, and a refusal keeps the
 path as given.
 A checked read validates the tile and can opt into canonical digest verification.
@@ -4160,7 +4167,9 @@ with input parts, status, exact-path flag and result words. Floating-point resul
 `refusals.tsv` records the managed document refusal names and numeric values.
 The private native map readers use those values and allocate storage only for identifiers that are set.
 A failed allocation reports out of memory, and copying a refusal makes an independent record.
-Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation. A list of
+names, such as the resources of a dependency cycle, keeps every name whole. A check that collects its findings
+returns `findings_refusal`, the first one promoted and all of them in C#'s order.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 
@@ -4245,6 +4254,196 @@ there, for a text diff.
 Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
+
+**Map foliage chunk preparation**
+
+The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
+supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
+entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
+World paint targets come from the acquired surface records. Posed paint is handled by the supplied
+partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+grid locates samples in local cell units and interpolates height and normal in binary32 before applying
+the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
+size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
+refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
+input order by row position. Only the cell proof and cache may fall back to uncached selection on
+allocation failure. All other interruptions report missing memory, including diagnostic storage.
+
+A single unit-metre support grid can share a proved support decision per present cell. The flat array
+records either a constant occupied space or the reason exact selection must continue. Only a matching
+physical face can start a proof. The proof checks the prepared window, touching rooms, aligned
+footprints, other floor faces, the cell's triangles and the height interval in managed order. A posed
+sample grid goes through exact selection. On a plain grid, the proof checks a posed room's bounds and
+rejects cells touching the certified bounds of other posed lattices. Allocation and capacity refusals
+are retryable.
+Both binding kinds and the cardinal fade neighbours use this path.
+
+The plant trace fixtures compare ground, clearance and instance themes against managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
+28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
+sampled on each side of their boundaries.
+The same decision fixtures also run with both implementations' cell caches disabled.
+
+**Ground shapes and answers**
+
+`map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
+`MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
+lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
+memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
+heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
+`map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+Exact arithmetic uses the native wide integer operations where the compiler supplies them. The general divider
+normalizes the divisor and uses two half-word quotient digits when a full word instruction is unavailable.
+MSVC x64 uses its word division intrinsic in the same algorithm. Directed number rows compare that algorithm with
+the bitwise reference, including one and two corrections in the half-word estimates.
+
+`map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
+lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
+parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
+the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
+A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
+Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+of the foliage support grid. Turned and scaled surfaces are not covered.
+
+The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
+`Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
+build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
+options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
+operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
+Pairwise interval bounds keep the first of equal candidates, including their zero sign.
+
+`ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
+the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.
+`ground-groups.tsv` pins for each group the case count, the number of faces or points, the kinds and the SHA-256. The
+shape groups are 9 themes with 21,204 patches, and their kinds are refusal numbers. The point groups are 5 themes times
+9 places with 530,457 points: 0 outside, 1 inside a face, 2 inside a fan, 3 a cell corner, 4 a side that two cells
+share, 5 a side on the outline, 6 a line inside a cell, 7 a vertex on a cell side and 8 a vertex inside a cell. Kind 9
+marks the points put 2^-40 beside a place, which also count under one of the 9. The frame, old tile height and table
+groups have 20,000 cases each.
+
+Both drivers make the seeded surfaces, payloads and points from the same integer generator. To refresh the two files,
+run the managed test with the update setting, rebuild the managed project so that it copies them, reconfigure the
+native build and run both sides without the setting.
+
+```sh
+KE_MAP_GROUND_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapGroundTraceTests'
+ctest --test-dir "$build" -R '^worlddata\.MapGround$'
+```
+
+
+**Map spaces**
+
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
+witness records and the query scope. The effective-context bit is independent of the per-surface and
+per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
+and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+lower-cell classification still use the authored patch and slot.
+
+The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
+planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
+owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
+A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
+allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
+Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
+uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
+Failed bound associations retain
+their point-time status. Footprint cells
+exclude the authored high column and row
+edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
+vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses
+the first closed hit.
+
+`space-primitive-groups.tsv` compares eight observer placements, 38 polygon placements, 33 triangle placements
+and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps the first four seeds readable.
+Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
+refresh the files. Run `worlddata.MapSpaces` and the managed primitive test without that setting to compare. Set
+`KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
+
+`space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
+and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
+and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
+windings and a turned legacy floor. The 33 directed preparation rows include the patch face limit and
+the four-quantum range certificate.
+`MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
+update setting. The C++ prepared comparison runs as `worlddata.MapSpacesSeeds`.
+
+The prepared observer answers points or batches with caller-owned scratch. It queues footprint, portal and
+indoor demands before selecting an interval. Per-query stamps charge each patch, physical cell and opening
+once. The shared point kernel selects portals first, then clips and carves prisms and applies effective
+ancestor pruning. Observation keeps the acquired witness and exact observer point even on a refusal.
+
+`space-observation-groups.tsv` compares 6,789 observations across 73 scenes and all seven membership statuses.
+The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
+the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
+
+The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
+geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
+planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
+are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
+Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
+against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
+before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
+coverage reports a dedicated unavailable stage.
+
+A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
+prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
+and the results. Sorted room and group references let the buffer visit only the links reachable from a
+resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
+Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
+The two explicit modes select the same visible or concealed channels independently of membership.
+
+`MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
+same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
+including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
+uses the storage accounting of each runtime and compares the refusal kind.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
+the first query and scratch reuse across a change of membership.
+
+The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
+physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
+deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
+boundary or prism cache available for a later attempt. Missing memory in a part of a question ends the
+whole question, since the refusal it replaced may have been one that the managed code reads on past. A point budget
+counts only the demanded cells of acquired patches outside the shared context. A portal source patch past
+that budget refuses only when the context is prepared, so an earlier rule still wins, while a footprint cell
+past it refuses at once. The raw
+column preserves portal order and carved room intervals. Reused results keep room paths across outside
+answers, refusals and shorter columns. Support inspects all captured floors, groups
+reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
+
+`space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
+managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
+replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
+text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`. `space-point-refusals.tsv` holds the
+refusal that a point gives first, with every field. `MapSpacePointRefusalTests` refreshes it.
+
+
 
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
@@ -5597,6 +5796,21 @@ Each compound value occupies fields in a single row.
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
 
+`worlddata.MapResourcePoseSeeds` and the managed pose trace check 200,000 seeded
+poses and points in eight groups. The digest covers validated and composed poses,
+transformed exact points, rotated normals and the fields of any refusal. A present
+pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
+outside the inclusive one-million-metre limit. Height makes the same freeze and
+then passes through binary32.
+
+`worlddata.MapPosedSurfaceSeeds` reuses the ground generator with five poses across
+240 patches. The 108 complete cases cover 432 cell probes. The other cases
+preserve the coordinate and collapsed-triangle refusals. The digest checks the
+turned vertices, normals, cell range, candidate order and sampled legacy and
+indoor span heights. A proved interior uses one candidate. The slow search visits
+nine cells in row and column order and builds the corners before excluding an
+unread patch. Authored edges 1 and 2 are open in either row direction.
+
 #### World-data hash streams
 
 Every variable-length list begins with its decimal count, in the header or
@@ -6444,8 +6658,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -6454,15 +6668,12 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
-the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
-while minimized. The required-results checker verifies the completion record written after close, including the selected
-adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
-The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
-replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
-beside other test classes.
+replay and the [Vulkan window life replay](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+Product CI requires the Vulkan replay on the pinned software driver in its Windows managed native job.
+Each visible step records a fresh present. The required-results checker verifies the completion record
+written after close, including the active adapter and pinned lavapipe driver and compiler.
+The host state and window life replays stay in the serial `NativeDeviceLifecycle` collection. The other
+window replays start a child on a driver that opens no window and leave the test host's state alone.
 
 A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
 the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
@@ -6472,11 +6683,13 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `native-managed` row runs the listed projects against the shipping
+library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
@@ -6487,11 +6700,11 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
-test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+test jobs can qualify an in-job host library when a retained stage is
 unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
 they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
 artifact.
@@ -6561,15 +6774,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
+shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -6650,7 +6861,9 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
+same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
@@ -6671,12 +6884,28 @@ image copies the script, and any change to it rebuilds the sanitizer image from 
 The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
+[cache workflow](#sanitizer-cache) keeps the image layers, so other runs can skip downloads from the Ubuntu
+snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
-job allows 90 minutes for the build and the lint run after it.
+and sanitizer jobs allow 90 minutes for the image and the work after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+#### Sanitizer cache
+
+[`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
+compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
+direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds a digest of the arguments and of the text before and
+after macro expansion to what ccache compares. The expanded text can stay the same while a column moves, and ccache
+skips lines that start with ten underscores. Tests always run.
+Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
+
+Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
+the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
+tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
+compiles from nothing until a run on `main` saves new ones.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

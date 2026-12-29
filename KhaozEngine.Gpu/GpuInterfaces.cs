@@ -200,9 +200,7 @@ namespace KhaozEngine.Gpu
         /// <para>
         /// THE PORTABLE CONTRACT IS ONE OPEN RECORDING PER DEVICE. Between a <see cref="Begin"/> and its
         /// <see cref="End"/>, do not open a second list on the same device, and do not call any engine API that
-        /// opens one of its own. Backends do not agree on what a second recording means: with Direct3D11 in
-        /// immediate-context mode a command list IS the device's immediate context, so opening one resets the
-        /// state the first list already recorded. Work that needs a
+        /// opens one of its own. Backends do not agree on what a second recording means. Work that needs a
         /// list of its own belongs in the frame's pre-record phase, before the frame's list is opened.
         /// </para>
         /// <para>
@@ -216,14 +214,7 @@ namespace KhaozEngine.Gpu
         /// watched, so a consumer opening a list of its own gets whatever the backend below does.
         /// </para>
         /// <para>
-        /// A BACKEND MAY BE MORE PERMISSIVE, AND THAT IS NOT PART OF THIS CONTRACT. The engine's own native
-        /// Direct3D11 backend is more permissive on its DEFAULT driver, which records into an engine-owned
-        /// command stream and touches no device state here, so N lists may record concurrently there and submit
-        /// order is the observable order. That holds for one of its two drivers rather than for the backend:
-        /// under <c>KE_D3D11_RECORD=immediate</c> the same backend emits as it records, so this method clears
-        /// the device state when it is called, record order is the observable order, and a second concurrent
-        /// recording wipes what the first already emitted. Concurrent recording is therefore not tolerated
-        /// there either. Neither shape is a promise of this interface, code written against either does not
+        /// A BACKEND MAY BE MORE PERMISSIVE, AND THAT IS NOT PART OF THIS CONTRACT. Code written against it does not
         /// port, and the one-open-recording rule above is the only thing to rely on.
         /// </para>
         /// <para>
@@ -231,12 +222,9 @@ namespace KhaozEngine.Gpu
         /// reason it holds rather than a second happy accident. N lists there record concurrently and genuinely:
         /// each list owns its own <c>VkCommandPool</c>s, which is the externally-synchronised object Vulkan's own
         /// threading model asks a caller to keep per thread, and image-layout tracking is LIST-LOCAL against a
-        /// canonical resting layout, so nothing shared is read or written during recording at all. That is the
-        /// same property the Direct3D 11 stream buys by touching no device state, obtained here from the API plus
-        /// the barrier design instead. It is still a backend property and still not a promise of this interface:
-        /// the same code on the immediate Direct3D 11 driver is a half-recorded frame or a corrupted one, and a
-        /// machine that falls back after a failed device creation swaps the backend under the code without
-        /// telling it.
+        /// canonical resting layout, so nothing shared is read or written during recording at all. It is still a
+        /// backend property and still not a promise of this interface, and a machine that falls back after a failed
+        /// device creation swaps the backend under the code without telling it.
         /// </para>
         /// <para>
         /// THE ENGINE'S OWN NATIVE METAL BACKEND IS PERMISSIVE TOO, AND IT COSTS THAT BACKEND NOTHING TO BE.
@@ -274,7 +262,7 @@ namespace KhaozEngine.Gpu
         /// <summary>Bind a resource set whose dynamic-offset buffer binding is rebased by <paramref name="dynamicOffset"/>
         /// bytes for this draw. The set must have exactly one element declared dynamic (see
         /// <see cref="GpuResourceLayoutElement.Dynamic"/>); the offset must satisfy the backend's uniform-buffer
-        /// offset alignment (256 bytes is safe across Metal/D3D11/Vulkan).</summary>
+        /// offset alignment (256 bytes is safe across Metal and Vulkan).</summary>
         void SetGraphicsResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset);
         /// <summary>Bind a vertex buffer to slot <paramref name="slot"/>.</summary>
         void SetVertexBuffer(uint slot, IGpuBuffer b);
@@ -373,7 +361,7 @@ namespace KhaozEngine.Gpu
         //
         // THE MECHANISMS BELOW ARE NAMED PER IMPLEMENTATION RATHER THAN PER API, and that is not pedantry. Every
         // API the engine renders on had two backends behind it until 18.0.0 (Veldrid's and the engine's own
-        // KhaozEngine.Gpu.Direct3D11, .Vulkan and .Metal), and the pairs did NOT handle either rule the same way.
+        // KhaozEngine.Gpu packages), and the pairs did NOT handle either rule the same way.
         // What does NOT vary is the rule: write to the rule, never to the mechanism, because the mechanism is the
         // part a second implementation of the same API is free to change.
         //
@@ -381,7 +369,7 @@ namespace KhaozEngine.Gpu
         //      list, and create the texture with Storage | Sampled (see GpuTextureUsage.Storage). Every backend
         //      then handles the handoff. The native Vulkan backend tracks image layouts list-locally and
         //      transitions at the DRAW, from what the bound sets name. The Metal backend ends the compute encoder
-        //      when the render encoder begins, and the Direct3D 11 backend unbinds the UAV as the SRV is bound.
+        //      when the render encoder begins.
         //      Split across two command lists, the handoff is NOT safe on this seam.
         //
         //   2. A dispatch or a draw that READS a storage buffer an earlier dispatch in the SAME command list
@@ -394,8 +382,7 @@ namespace KhaozEngine.Gpu
         //      read-only reader of a buffer no dispatch wrote owes nothing.
         //      The native Vulkan backend emits one global memory barrier before the first command that binds a
         //      buffer an earlier dispatch in the recording wrote, ending an open rendering scope first when that
-        //      command is a draw. The Direct3D 11 backend unbinds the UAV as the SRV is bound and the runtime
-        //      orders the pair. The Metal backend dispatches on a serial compute encoder and creates its buffers
+        //      command is a draw. The Metal backend dispatches on a serial compute encoder and creates its buffers
         //      hazard-tracked, so the driver orders both edges.
         //      Ordering BETWEEN command lists stays explicit: End plus IGpuDevice.Submit plus a wait (a drain or
         //      a completion fence) before a second list reads what the first wrote.
@@ -421,7 +408,7 @@ namespace KhaozEngine.Gpu
         /// <summary>Bind a compute resource set whose dynamic-offset buffer binding is rebased by
         /// <paramref name="dynamicOffset"/> bytes for this dispatch. The set must have exactly one element declared
         /// dynamic (see <see cref="GpuResourceLayoutElement.Dynamic"/>); the offset must satisfy the backend's
-        /// uniform-buffer offset alignment (256 bytes is safe across Metal/Direct3D11/Vulkan). Lets a run of
+        /// uniform-buffer offset alignment (256 bytes is safe across Metal and Vulkan). Lets a run of
         /// dispatches read their own per-stage parameter block out of one shared uniform buffer.</summary>
         void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset);
 
@@ -580,7 +567,7 @@ namespace KhaozEngine.Gpu
         /// was closed before returning.
         /// <para>
         /// SEPARATE FROM <see cref="GpuReadback"/> AND FROM <see cref="Map(IGpuBuffer, GpuMapMode)"/>, which are
-        /// synchronous: a read map drains the device on Metal and Vulkan and waits on the resource on Direct3D 11.
+        /// synchronous: a read map drains the device on Metal and Vulkan.
         /// This member never drains, flushes, submits or waits for a submit lock. Map bookkeeping can use a separate
         /// lock that holds no driver operation. The bytes are the ones
         /// an <see cref="IGpuCommandList.CopyBuffer"/> recorded into <paramref name="staging"/> wrote, inside the

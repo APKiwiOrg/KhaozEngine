@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Metal;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -13,9 +14,9 @@ public sealed class VulkanCreationRefusalTests
     [Fact]
     public void ForeignSettingsAndUnknownSurfacesRefuseBeforeNativeCreation()
     {
-        var settings = new D3D11BackendProvider(environment: _ => null).ResolveHeadlessSettings(new(false, false));
+        var settings = new MetalBackendProvider(environment: _ => null).ResolveHeadlessSettings(new(false, false));
         using var device = new FakeGpuDevice(GpuBackendKind.VulkanNative);
-        var provider = new VulkanBackendProvider(environment: _ => null, headless: _ => new(device, null, null));
+        var provider = new VulkanBackendProvider(environment: _ => null, headless: _ => new(device));
         var refusal = Assert.Throws<GpuBackendCreationArgumentException>(() => provider.CreateHeadless(settings));
         Assert.Equal(GpuBackendCreationRefusal.ForeignDiagnosticSettings, refusal.Reason);
         Assert.Equal(settings.GetType(), refusal.ActualType);

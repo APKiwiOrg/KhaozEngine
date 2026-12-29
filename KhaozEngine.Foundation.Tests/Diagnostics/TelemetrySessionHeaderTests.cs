@@ -127,7 +127,7 @@ public sealed class TelemetrySessionHeaderTests
         foreach (string field in new[]
                  {
                      "backend", "backendSource", "requestedBackend", "requestedOverride", "adapter",
-                     "injectedModules", "threading",
+                     "injectedModules",
                  })
             Assert.True(gpu.TryGetProperty(field, out _), $"gpu.{field} missing");
 
@@ -163,7 +163,7 @@ public sealed class TelemetrySessionHeaderTests
     }
 
     [Fact]
-    public void Header_carries_the_gpu_facts_and_the_direct3d11_threading_caps()
+    public void Header_carries_the_gpu_facts()
     {
         var info = new TelemetrySessionInfo
         {
@@ -171,8 +171,6 @@ public sealed class TelemetrySessionHeaderTests
             GpuBackendSource = "FallbackAfterFailure",
             AdapterDescription = "NVIDIA GeForce RTX 4070",
             InjectedModules = new[] { "RTSSHooks64.dll" },
-            DriverCommandLists = false,
-            DriverConcurrentCreates = true,
         };
 
         JsonElement gpu = Session(TelemetrySessionHeader.Build(info, NoEnvironment())).GetProperty("gpu");
@@ -183,10 +181,6 @@ public sealed class TelemetrySessionHeaderTests
         JsonElement modules = gpu.GetProperty("injectedModules");
         Assert.Equal(JsonValueKind.Array, modules.ValueKind);
         Assert.Equal("RTSSHooks64.dll", modules[0].GetString());
-
-        JsonElement threading = gpu.GetProperty("threading");
-        Assert.False(threading.GetProperty("driverCommandLists").GetBoolean());
-        Assert.True(threading.GetProperty("driverConcurrentCreates").GetBoolean());
     }
 
     [Fact]
@@ -228,15 +222,6 @@ public sealed class TelemetrySessionHeaderTests
 
         JsonElement gpu = Session(TelemetrySessionHeader.Build(info, NoEnvironment())).GetProperty("gpu");
         Assert.Equal(" Vulcan \"", gpu.GetProperty("requestedOverride").GetString());
-    }
-
-    [Fact]
-    public void Threading_caps_are_null_when_the_backend_never_reported_them()
-    {
-        var info = new TelemetrySessionInfo { GpuBackend = "Metal" };
-
-        JsonElement gpu = Session(TelemetrySessionHeader.Build(info, NoEnvironment())).GetProperty("gpu");
-        Assert.Equal(JsonValueKind.Null, gpu.GetProperty("threading").ValueKind);
     }
 
     [Fact]

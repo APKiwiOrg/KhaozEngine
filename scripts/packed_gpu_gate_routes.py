@@ -41,16 +41,28 @@ class Row:
 
 
 def product():
-    yield Row("product", "tests", "Linux x64 product", "linux-x64", tier="Release",
-              steps=("Build", "Test: product"))
+    yield Row("product", "build", "Linux x64 product", "linux-x64", tier="Release", steps=("Build",))
+    for part in (1, 2, 3):
+        yield Row("product", f"tests/{part}", f"Test: product ({part})", "linux-x64", tier="Release",
+                  artifacts=(f"product-ci-linux-x64-{part}",), steps=("Build", "Test: product"))
     yield Row("product", "tooling", "Test: tooling", "linux-x64", tier="scripts", steps=("Test: tooling",))
     yield Row("product", "water", "Linux x64 water", "linux-x64", tier="Release",
               steps=("Build", "Test: water-kernel", "Test: water-census"))
-    yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="sanitizers",
-              steps=("Check and test native sources offline", "Test: native pack contract", "Check generated bindings"))
+    yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="lint",
+              steps=("Check native sources offline", "Test: native pack contract", "Check generated bindings"))
+    for part in (1, 2, 3):
+        yield Row("product", f"native-tidy/{part}", f"Test: native-tidy ({part})", "linux-x64", tier="lint",
+                  steps=("Run clang-tidy offline",))
+    yield Row("product", "native-sanitized", "Test: native-sanitized-linux-x64", "linux-x64", tier="sanitizers",
+              steps=("Build and test with ASan and UBSan offline",))
     for rid in LIBRARIES:
-        yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI and managed native",
-                  artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI", "Test: managed native"))
+        yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI",
+                  artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI",))
+        managed = ("Test: managed native",)
+        if rid == "osx-arm64":
+            managed += ("Test: native physics",)
+        yield Row("product", f"managed/{rid}", f"Test: native-managed-{rid}", rid, tier="managed native",
+                  steps=managed)
         smoke = ("Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime")
         if rid.startswith("linux-"):
             smoke += ("Test: native package JIT on headless Linux SDK",)
@@ -88,11 +100,10 @@ def matrix():
               runner="macos-26")
     for api, rid, label, runner, tier in (
             ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
-            ("metal", "osx-arm64", "macos-26", "macos-26", "push"),
-            ("direct3d11", "win-x64", "windows-latest", "windows-latest", "WARP")):
+            ("metal", "osx-arm64", "macos-26", "macos-26", "push")):
         backend = api + "-native"
-        for provider in (("control",) if api == "direct3d11" else PROVIDERS):
-            suffix = "" if api == "direct3d11" else "-" + provider
+        for provider in PROVIDERS:
+            suffix = "-" + provider
             base = f"{label} / {backend}{suffix}"
             key = f"{api}/{provider}"
             for scope in SHARDS["shards"](backend):
@@ -105,15 +116,14 @@ def matrix():
                     artifacts.append(f"vulkan-suite-strict-{provider}-{scope}")
                     if scope == "rest" and provider == "candidate":
                         steps.append("Run native candidate contracts without driver fixtures")
-                elif api == "metal":
+                else:
                     steps.append("Validate the Metal suite receipt")
+                    # The portability comparison reads the golden deltas of the provider that runs every golden.
+                    if provider == "control" and scope.startswith("render-"):
+                        artifacts.append(f"golden-deltas-{backend}{suffix}-{scope}")
                     artifacts.append(f"metal-suite-{provider}-{scope}")
                     if scope == "render-2":
                         steps.append("Test: Metal Cocoa window contracts")
-                else:
-                    if scope in ("render-3", "render-4"):
-                        artifacts.append(f"golden-deltas-{backend}-{scope}")
-                    artifacts.append(f"shard-trx-{backend}-{scope}")
                 yield Row("all", f"{key}/{scope}", f"{base} / {scope}", rid, provider, tier,
                           tuple(artifacts), tuple(steps), runner)
             if api == "vulkan":
@@ -121,8 +131,7 @@ def matrix():
                           rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
-        if api != "direct3d11":
-            yield from native_renderer(backend, f"{label} / {backend}", rid, tier, runner)
+        yield from native_renderer(backend, f"{label} / {backend}", rid, tier, runner)
     leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
     base = f"{runner} / vulkan-native"
     for scope in SHARDS["shards"](leg):
@@ -131,8 +140,6 @@ def matrix():
                   ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
     yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
     yield from native_renderer(leg, base, "win-x64", "strict", runner)
-    yield Row("all", "fxc", f"{runner} / FXC shader validation", "win-x64", tier="FXC",
-              steps=("Shader FXC validation and Vortice struct sizes (no device)",), runner=runner)
 
 
 def native_renderer(leg, base, rid, tier, runner):

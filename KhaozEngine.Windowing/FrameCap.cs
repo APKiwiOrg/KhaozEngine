@@ -24,7 +24,7 @@ namespace KhaozEngine.Windowing
             /// <summary>Let the engine pick a backend-aware default (see the type remarks). The zero value, so the
             /// default <see cref="FrameCap"/> is <see cref="Auto"/>.</summary>
             Auto = 0,
-            /// <summary>Free-run intentionally: never cap the loop, whatever the backend.</summary>
+            /// <summary>Free-run intentionally. Frames that a C++ backend does not present stay at the display's rate.</summary>
             Uncapped = 1,
             /// <summary>Pace to a fixed <see cref="Value"/> Hz.</summary>
             Fixed = 2,
@@ -51,7 +51,7 @@ namespace KhaozEngine.Windowing
         /// value.</summary>
         public static FrameCap Auto => default;
 
-        /// <summary>Free-run intentionally (never cap), whatever the backend. This is the explicit "0 = uncapped" intent.</summary>
+        /// <summary>Presents frames as fast as the backend takes them, the explicit "0 = uncapped" intent.</summary>
         public static FrameCap Uncapped => new() { Kind = CapKind.Uncapped };
 
         /// <summary>Pace to a fixed <paramref name="hz"/> Hz. A non-positive value is treated as <see cref="Uncapped"/>.</summary>
@@ -77,8 +77,8 @@ namespace KhaozEngine.Windowing
         /// for 15.175 ms against a 16.669 ms median frame (91 percent of every frame), a human windowed pass on a
         /// display pinned to 120 Hz sat at 120 fps, and toggling vsync OFF mid-session jumped to 700 fps and
         /// beyond with visible tearing, which rules out any other bottleneck as the source of the pacing. A
-        /// <see cref="GpuBackendKind.Direct3D11Native"/> or <see cref="GpuBackendKind.VulkanNative"/> present
-        /// throttles from vsync as its incumbent's did (decision M-W3 of
+        /// <see cref="GpuBackendKind.VulkanNative"/> present throttles from vsync as its incumbent's did
+        /// (decision M-W3 of
         /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>). This is the arm #380's present-pacing
         /// work will revisit.
         /// </para>

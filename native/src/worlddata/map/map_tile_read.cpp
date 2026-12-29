@@ -218,8 +218,11 @@ void map_tile_reader::sculpt(const json_value& value, bool exact_names) {
                 if (field.kind() != json_kind::array)
                     refuse_value(reading_.path);
                 field.for_each_element([&](std::size_t delta, const json_value& entry) {
-                    const path_step entry_path(reading_, delta);
-                    lists.deltas.push_back(number(entry));
+                    if (entry.kind() != json_kind::number) {
+                        const path_step entry_path(reading_, delta);
+                        refuse_value(reading_.path);
+                    }
+                    lists.deltas.push_back(binary32_of(reading_, entry));
                 });
             }
         });

@@ -3,7 +3,7 @@
     <PackageId>KhaozEngine.Gpu</PackageId>
     <!-- Shared engine version line: <KhaozEngineVersion> in Directory.Build.props. -->
     <Version>$(KhaozEngineVersion)</Version>
-    <Description>GPU backend selection, device and command interfaces, resource retirement, compute dispatch, shader validation and diagnostics. Native Metal, Direct3D 11 and Vulkan devices are supplied by the sibling backend packages.</Description>
+    <Description>GPU backend selection, device and command interfaces, resource retirement, compute dispatch, shader validation and diagnostics. Native Metal and Vulkan devices are supplied by the sibling backend packages.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Compiled into the embedded shader bundle by build/KhaozEngine.Shaders.targets, see docs/SHADERS.md. -->
@@ -16,10 +16,6 @@
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The D3D11 binding, so the driver-threading probe (Internal/D3D11ThreadingProbe) can call
-         ID3D11Device::CheckFeatureSupport on the raw device pointer the native Direct3D 11 backend hands it.
-         Loaded only on Windows, only on Direct3D 11. -->
-    <PackageReference Include="Vortice.Direct3D11" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <ItemGroup>
@@ -27,6 +23,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <!-- Render3D closes its unpublished retirement queues after constructor rollback. -->
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />
@@ -39,7 +36,6 @@
          off an Internal/WaitTotals. Both are internal here, so the adapters cannot name them without this. It
          reads nothing else of this package's internals. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
-    <InternalsVisibleTo Include="KhaozEngine.Gpu.D3D11" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Metal" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />

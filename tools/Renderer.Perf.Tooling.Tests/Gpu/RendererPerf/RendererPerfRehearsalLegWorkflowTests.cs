@@ -30,11 +30,10 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
         Assert.True(result.Code == 0, result.Output);
         var line = result.Output.Split('\n').Single(s => s.StartsWith("matrix=", StringComparison.Ordinal));
         var row = Assert.Single(JsonNode.Parse(line[7..])!["include"]!.AsArray())!;
-        Assert.Equal(leg == "linux-vulkan" ? "ubuntu-24.04" : "windows-2025-vs2026", row["runner"]!.GetValue<string>());
+        Assert.Equal("ubuntu-24.04", row["runner"]!.GetValue<string>());
         Assert.Equal("rehearsal", row["executionClass"]!.GetValue<string>());
-        Assert.Equal(leg == "linux-vulkan" ? "vulkan-native" : "direct3d11-native", row["backend"]!.GetValue<string>());
-        Assert.Equal(leg == "linux-vulkan" ? "llvmpipe" : "", row["vulkanDevice"]!.GetValue<string>());
-        Assert.Equal(leg == "windows-d3d11" ? "warp" : "", row["d3dAdapter"]!.GetValue<string>());
+        Assert.Equal("vulkan-native", row["backend"]!.GetValue<string>());
+        Assert.Equal("llvmpipe", row["vulkanDevice"]!.GetValue<string>());
         Assert.Equal(preset == "rehearsal" ? 120 : 350, row["jobMinutes"]!.GetValue<int>());
     }
 
@@ -44,7 +43,7 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
     {
         using var fixture = Fixture(preset, leg);
         var original = fixture.Manifest.DeepClone().AsObject();
-        foreach (string runner in new[] { "gpu-t4-linux", "gpu-t4-windows", "windows-latest", leg == "linux-vulkan" ? "windows-2025-vs2026" : "ubuntu-24.04" })
+        foreach (string runner in new[] { "gpu-t4-linux", "gpu-t4-windows", "windows-latest", "windows-2025-vs2026" })
         {
             fixture.Manifest = original.DeepClone().AsObject();
             fixture.Manifest["execution"]!["runner"] = runner;
@@ -53,7 +52,7 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
             fixture.Refuse("Authorize");
         }
         fixture.Manifest = original.DeepClone().AsObject();
-        fixture.Manifest["execution"]!["adapterPolicy"] = leg == "linux-vulkan" ? "microsoft-warp-software" : "mesa-lavapipe-software";
+        fixture.Manifest["execution"]!["adapterPolicy"] = "microsoft-warp-software";
         fixture.SaveManifest();
         fixture.Refuse("Select");
         fixture.Manifest = original.DeepClone().AsObject();
@@ -80,15 +79,14 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
     }
 
     [Fact]
-    public void Windows_rehearsal_omits_GRID_and_keeps_the_pinned_SDK_and_fixed_fact()
+    public void Renderer_job_keeps_the_Windows_steps_pinned_and_the_fixed_fact()
     {
         string job = RendererPerfWorkflowText.Read().Job("renderer-bench");
         string Step(string name) => job.Split("      - ").Single(s => s.StartsWith("name: " + name + "\n", StringComparison.Ordinal));
         Assert.Contains("runner.os == 'Windows' && matrix.executionClass != 'rehearsal'", Step("GPU, driver model and the GRID driver (Windows)"), StringComparison.Ordinal);
         Assert.Contains("dotnet-sdk-10.0.402-win-x64.zip", Step("Install isolated renderer SDK (Windows)"), StringComparison.Ordinal);
-        Assert.Contains("KE_D3D11_ADAPTER: ${{ matrix.d3dAdapter }}", job, StringComparison.Ordinal);
+        Assert.DoesNotContain("KE_D3D11_", job, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName=Renderer.Perf.Tests.RendererPerfTests.Measure_authorized_unit&Category=RendererPerformance", job, StringComparison.Ordinal);
-        Assert.DoesNotContain("KE_D3D11_DEBUG_LAYER:", job, StringComparison.Ordinal);
         Assert.DoesNotContain("KE_VULKAN_VALIDATION:", job, StringComparison.Ordinal);
     }
 }

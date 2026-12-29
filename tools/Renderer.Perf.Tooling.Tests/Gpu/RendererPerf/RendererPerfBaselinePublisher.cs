@@ -90,7 +90,7 @@ internal static class RendererPerfBaselinePublisher
             Require(acceptedPreset is not null && report.Manifest.Preset == acceptedPreset, acceptedPreset == "full" ? "NotFull" : "NotProfile",
                 acceptedPreset == "full" ? "Only a complete full schedule supplies a baseline." : "Only matching paid water optics presets supply profile deltas.");
             var identity = report.Identity;
-            Require(input.Leg is "linux-vulkan" or "windows-d3d11" && input.Leg == report.Manifest.Execution.Leg
+            Require(input.Leg is "linux-vulkan" or "windows-vulkan" && input.Leg == report.Manifest.Execution.Leg
                 && input.ManifestSha256 == identity.ManifestSha256 && input.WorkloadSha == identity.WorkloadSha
                 && input.WorkflowSha == identity.WorkflowSha && input.HarnessSha256 == identity.HarnessSha256,
                 "Identity", "Received leg or expected manifest, source, workflow or harness identity differs.");
@@ -98,7 +98,7 @@ internal static class RendererPerfBaselinePublisher
                 && input.RunUrl == $"https://github.com/APKiwiOrg/KhaozEngine/actions/runs/{identity.RunId}/attempts/{identity.Attempt}",
                 "Identity", "Run URL must identify this repository's exact run and attempt.");
             Require(report.Compiler.Production is { } configuration && configuration.Driver == identity.Driver
-                && configuration.Backend == (input.Leg == "linux-vulkan" ? GpuBackendKind.VulkanNative : GpuBackendKind.Direct3D11Native),
+                && configuration.Backend == GpuBackendKind.VulkanNative,
                 "Identity", "Compiler backend or driver differs from the native run identity.");
             try { RendererPerfAdmission.Identity(report.Manifest, identity); }
             catch (Exception error) { throw new RendererPerfBaselineException("Identity", "Native admission refused the received identity.", error); }
@@ -110,8 +110,8 @@ internal static class RendererPerfBaselinePublisher
                 "Billing", "Actual billed minutes must be explicit, positive and within the approved cap.");
             verified.Add((input, summary));
         }
-        Require(verified[0].Input.Leg == "linux-vulkan" && verified[1].Input.Leg == "windows-d3d11",
-            "Pair", "One Linux Vulkan and one Windows D3D11 unit are required.");
+        Require(verified[0].Input.Leg == "linux-vulkan" && verified[1].Input.Leg == "windows-vulkan",
+            "Pair", "One Linux Vulkan and one Windows Vulkan unit are required.");
         var a = verified[0].Summary.Raw.Identity;
         var b = verified[1].Summary.Raw.Identity;
         Require(a.WorkloadSha == b.WorkloadSha && a.BaselineMainSha == b.BaselineMainSha,

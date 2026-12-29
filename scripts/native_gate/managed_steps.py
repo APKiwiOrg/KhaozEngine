@@ -118,7 +118,8 @@ class ManagedTests(ManagedStep):
         settings = [f"/Settings:{SETTINGS}"] if environment.get("KE_NATIVE_TESTS") != "1" else []
         code = self.call(log, "dotnet", "vstest", folder / f"{Path(project).stem}.dll", f"/TestCaseFilter:{self.filter}", *settings,
                          f"/ResultsDirectory:{evidence}", f"/Logger:trx;LogFileName={results.name}",
-                         "/Logger:console;verbosity=minimal", environment=environment, check=False)
+                         "/Logger:console;verbosity=minimal", environment=environment, check=False,
+                         draws=environment.get("KE_GPU_TESTS") == "1")
         after = contents(folder)
         if written := sorted(name for name in built["files"].keys() | after.keys() if built["files"].get(name) != after.get(name)):
             raise StepFailed(f"a test wrote {', '.join(written[:3])} into {folder.relative_to(self.gate.root)}, which other parts read")

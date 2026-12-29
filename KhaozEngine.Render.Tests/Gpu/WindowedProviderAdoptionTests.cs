@@ -38,6 +38,7 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("GraphicsBackendGlobalState")]
     public sealed class WindowedProviderAdoptionTests
     {
+        // The live kind this system does not default to, so a failed request has somewhere to fall back to.
         static readonly GpuBackendKind NativeKind = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS())
             == GpuBackendKind.MetalNative ? GpuBackendKind.VulkanNative : GpuBackendKind.MetalNative;
 
@@ -64,7 +65,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
                 Assert.Equal(Prepared, request);
                 if (CreationThrows is not null) throw CreationThrows;
-                return new GpuProviderDevice(new RecordingGpuDevice(Backend), default, null);
+                return new GpuProviderDevice(new RecordingGpuDevice(Backend));
             }
         }
 

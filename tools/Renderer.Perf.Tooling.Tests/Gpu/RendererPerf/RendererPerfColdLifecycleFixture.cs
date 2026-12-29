@@ -74,14 +74,14 @@ internal sealed class RendererPerfColdLifecycleFixture : IDisposable
         internal Exception? Failure;
         public bool IsSupported() => throw new InvalidOperationException("Exact creation must not probe or fall back.");
         public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new NotSupportedException();
-        public GpuProviderDevice CreateHeadless() => Failure is { } error ? throw error : new(owner.Production, null, null);
+        public GpuProviderDevice CreateHeadless() => Failure is { } error ? throw error : new(owner.Production);
         public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request) => new Settings(request);
         public GpuProviderDevice CreateHeadless(IGpuHeadlessDiagnosticSettings settings)
         {
             Settings.Add((Settings)settings);
             if (Failure is { } error) throw error;
             owner.Event(settings.Diagnostics.CompilerMetadata ? "create.diagnostic" : "create.production");
-            return new(settings.Diagnostics.CompilerMetadata ? owner.Diagnostic : owner.Production, null, null);
+            return new(settings.Diagnostics.CompilerMetadata ? owner.Diagnostic : owner.Production);
         }
     }
     internal sealed class RecordingPublication(RendererPerfColdLifecycleFixture owner) : IRendererPerfUnitPublication

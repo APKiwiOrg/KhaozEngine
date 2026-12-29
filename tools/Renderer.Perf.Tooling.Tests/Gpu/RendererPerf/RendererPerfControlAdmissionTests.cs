@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
@@ -72,8 +71,6 @@ public sealed class RendererPerfControlAdmissionTests
 
     [Theory]
     [InlineData("lavapipe", true)]
-    [InlineData("WARP", true)]
-    [InlineData("T4", true)]
     [InlineData("vulkan-256-mib", true)]
     [InlineData("vulkan-below-128-mib", false)]
     public void Control_seven_uses_the_selected_native_capability(string target, bool compatible)
@@ -91,8 +88,6 @@ public sealed class RendererPerfControlAdmissionTests
                 maxStorageBufferRangeBytes: 268435456),
             "vulkan-below-128-mib" => VulkanCapabilityRead.Assemble(target, false, true, GpuSampleCounts.One, 4,
                 maxStorageBufferRangeBytes: 134217727),
-            "WARP" => D3D11CapabilityRead.Assemble(target, 1, true, true, bufferLimits: new(0xb000, 0)),
-            "T4" => D3D11CapabilityRead.Assemble(target, 1, true, true, bufferLimits: new(0xb000, 17179869184)),
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
         if (compatible)

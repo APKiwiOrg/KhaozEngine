@@ -222,20 +222,28 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     for (const auto local : query(filled(parents.index), part.extent, math, candidates, counts_)) {
         work_.charge();
         const auto& parent = geometry_.pieces()[parents.rows[local]];
-        std::pmr::monotonic_buffer_resource scratch;
-        arithmetic clip(scratch);
-        const auto common = paint::intersect(clip, {part.points(), parent.points}, scratch);
-        if (paint::area_sign(clip, common) == 0)
-            continue;
-        const bool separated = std::ranges::all_of(common, [&](const auto& point) {
-            const auto parent_low = at(clip, parent.vertical.lower, point);
-            const auto room_low = at(clip, heights.lower, point);
-            const auto room_high = at(clip, top, point);
-            const auto parent_high = parent.vertical.upper ? at(clip, *parent.vertical.upper, point) : room_high;
-            const auto low = clip.compare(parent_low, room_low) < 0 ? room_low : parent_low;
-            const auto high = clip.compare(parent_high, room_high) < 0 ? parent_high : room_high;
-            return clip.compare(high, low) > 0;
-        });
+        bool separated;
+        const auto floor = part.rectangle ? covered_floor(math, part.extent, parent) : std::nullopt;
+        if (floor) {
+            const auto low = std::get<exact_value>(heights.lower);
+            const auto high = std::get<exact_value>(top);
+            separated = std::max(*floor, low) < high;
+        } else {
+            std::pmr::monotonic_buffer_resource scratch;
+            arithmetic clip(scratch);
+            const auto common = paint::intersect(clip, {part.points(), parent.points}, scratch);
+            if (paint::area_sign(clip, common) == 0)
+                continue;
+            separated = std::ranges::all_of(common, [&](const auto& point) {
+                const auto parent_low = at(clip, parent.vertical.lower, point);
+                const auto room_low = at(clip, heights.lower, point);
+                const auto room_high = at(clip, top, point);
+                const auto parent_high = parent.vertical.upper ? at(clip, *parent.vertical.upper, point) : room_high;
+                const auto low = clip.compare(parent_low, room_low) < 0 ? room_low : parent_low;
+                const auto high = clip.compare(parent_high, room_high) < 0 ? parent_high : room_high;
+                return clip.compare(high, low) > 0;
+            });
+        }
         if (!separated) {
             retained_.reserve(128 + 2 * (utf16_length(room.record->id) + 64));
             room_finding(errors_, room, refusal_reason::space_prism_parent_separation_invalid,
@@ -336,9 +344,10 @@ bool prism_peer_owners(const membership_space_index& spaces, std::size_t first, 
 
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,
-                                                     membership_byte_refusal& bytes, membership_face_allowance& faces) {
+                                                     membership_byte_refusal& bytes, membership_face_allowance& faces,
+                                                     scene_acquisition_admission* scene) {
     using namespace prism_coverage;
-    workspace admitted(available, bytes);
+    workspace admitted(available, bytes, scene);
     struct observe {
         roof_preparation_counts& counts;
         const workspace& admitted;

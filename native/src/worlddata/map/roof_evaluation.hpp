@@ -42,6 +42,7 @@ struct roof_preparation_counts : membership_geometry_counts {
     membership_demand_counts plan;
     std::size_t validation_peak_bytes = 0;
     std::size_t validation_raw_pieces = 0;
+    std::size_t validation_shared_floors = 0;
     std::size_t validation_vertices = 0;
     std::size_t peak_validation_candidates = 0;
     std::size_t peak_validation_uncovered = 0;

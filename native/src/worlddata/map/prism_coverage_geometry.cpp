@@ -131,6 +131,26 @@ void bounds_index::build(arithmetic& math, std::size_t first, std::size_t last, 
     build(math, middle, last, !split_x);
 }
 
+bool is_rectangle(polygon_view points, const bounds& extent) {
+    return points.size() == 4 && std::ranges::all_of(points, [&](const auto& corner) {
+               return (corner.x == extent.minimum.x || corner.x == extent.maximum.x) &&
+                      (corner.z == extent.minimum.z || corner.z == extent.maximum.z);
+           });
+}
+
+std::optional<exact_value> covered_floor(arithmetic& math, const bounds& room, const occupied_piece& parent) {
+    if (!parent.canonical_floor || parent.vertical.upper)
+        return std::nullopt;
+    const auto* triangle = std::get_if<surface_triangle>(&parent.vertical.lower);
+    if (triangle == nullptr || (*triangle)[0].y != (*triangle)[1].y || (*triangle)[0].y != (*triangle)[2].y)
+        return std::nullopt;
+    const auto& extent = parent.extent;
+    if (math.compare(room.minimum.x, extent.minimum.x) > 0 || math.compare(room.maximum.x, extent.maximum.x) < 0 ||
+        math.compare(room.minimum.z, extent.minimum.z) > 0 || math.compare(room.maximum.z, extent.maximum.z) < 0)
+        return std::nullopt;
+    return (*triangle)[0].y;
+}
+
 bool overlaps_height(const occupied_piece& a, const occupied_piece& b) {
     std::pmr::monotonic_buffer_resource scratch;
     arithmetic math(scratch);

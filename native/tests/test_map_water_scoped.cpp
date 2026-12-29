@@ -92,6 +92,11 @@ void compare_window(const open_map& map, const scoped_scene& acquired,
     request.limits.pair_checks = number_of<std::int32_t>(row[10]);
     auto byte_limits = acquired.limits();
     byte_limits.demand.prepared_bytes = number_of<std::int64_t>(receipt[7]);
+    auto workspace_limit = number_of<std::uint64_t>(receipt[4]);
+    if (row[1] == "packed-turned-cave") {
+        byte_limits.demand.prepared_bytes = std::min(byte_limits.demand.prepared_bytes, std::int64_t{5'134'868});
+        workspace_limit = std::min(workspace_limit, std::uint64_t{5'043'852});
+    }
     scene_acquisition_admission admission(byte_limits);
     request.admission = &admission;
     const auto result = compile_water_scoped(map, acquired, witness, request);
@@ -99,7 +104,7 @@ void compare_window(const open_map& map, const scoped_scene& acquired,
     CHECK(receipt[1] == row[2]);
     CHECK(receipt[2] == row[3]);
     CHECK(admission.counts().retained_bytes <= number_of<std::uint64_t>(receipt[3]));
-    CHECK(admission.peak_transient_bytes() <= number_of<std::uint64_t>(receipt[4]));
+    CHECK(admission.peak_transient_bytes() <= workspace_limit);
     CHECK(admission.counts().prepared_faces == number_of<std::uint64_t>(receipt[8]));
     CHECK(witness_digest(result.witness.acquired()) == receipt[5]);
     CHECK(witness_digest(result.witness.requested()) == receipt[6]);

@@ -271,7 +271,8 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
             bytes.follow(&*validation, remaining);
         }
         try {
-            auto validated = validate_prism_coverage(fp, preparation, counts, remaining, bytes, face_allowance);
+            auto validated =
+                validate_prism_coverage(fp, preparation, counts, remaining, bytes, face_allowance, scene.shared);
             if (bytes)
                 return byte_refusal(counts, filled(bytes), byte_limit);
             if (validated) {

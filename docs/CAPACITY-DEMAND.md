@@ -111,7 +111,9 @@ as workspace and resolves each owner chain on first use.
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
 count during the cut. This is cumulative across a strict room coverage pass. Native strict roof
-preparation reports this same work refusal when its fragment pass reaches the ceiling.
+preparation reports this same work refusal when its fragment pass reaches the ceiling. Equal canonical
+footprint cells can share refinement while each authored occurrence retains its original
+piece checks. An optional refinement cache lives only through the footprint pass.
 
 `MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
 half-plane pass of a polygon intersection or difference. The charge applies when either starting

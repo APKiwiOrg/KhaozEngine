@@ -47,7 +47,11 @@ class partition {
     void build_footprints(const source_rooms& input);
     void build_room(room_visit visit, std::span<const room_domain> rooms, pair_budget& work);
     void add_room(const clipped_room& input, arithmetic& math, std::pmr::memory_resource& scratch);
-    void append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved);
+    void append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved,
+                bool canonical_floor = false);
+    void share(std::size_t owner, const occupied_piece& source, vertical_bounds vertical, bool canonical_floor);
+    void check_piece(std::size_t owner, polygon_view points) const;
+    void publish(occupied_piece piece);
 
     const fp::FpScope& fp_;
     const map_effective_view& view_;
@@ -58,6 +62,7 @@ class partition {
     space_refinement_limits limits_;
     std::pmr::monotonic_buffer_resource storage_;
     workspace::charge retained_;
+    std::vector<polygon> polygons_;
     std::vector<occupied_piece> pieces_;
     std::vector<owner_pieces> owners_;
     std::vector<std::vector<std::size_t>> rooms_by_owner_;

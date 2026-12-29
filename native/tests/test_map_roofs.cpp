@@ -9,6 +9,7 @@
 #include "worlddata/map/prism_coverage_domain.hpp"
 #include "worlddata/map/prism_coverage_fragments.hpp"
 #include "worlddata/map/prism_coverage_refinement.hpp"
+#include "worlddata/map/prism_footprint_cells.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_acquisition_admission.hpp"
@@ -480,10 +481,8 @@ TEST_SUITE("map_roofs") {
         for (const auto corner : cell)
             box.push_back(map::wide_xz::from(corner));
         const auto extent = map::paint::polygon_bounds(math, box);
-        const prism::occupied_piece above{
-            0, prism::polygon(box, &memory), extent, {number(0), prism::height(number(2))}};
-        const prism::occupied_piece below{
-            1, prism::polygon(box, &memory), extent, {number(-1), prism::height(number(0))}};
+        const prism::occupied_piece above{0, box, extent, {number(0), prism::height(number(2))}};
+        const prism::occupied_piece below{1, box, extent, {number(-1), prism::height(number(0))}};
         CHECK_FALSE(prism::overlaps_height(above, below));
         CHECK_FALSE(prism::overlaps_height(below, above));
 
@@ -522,6 +521,41 @@ TEST_SUITE("map_roofs") {
         REQUIRE(child < spaces.spaces().size());
         CHECK_FALSE(map::prism_peer_owners(spaces, parent, child));
         CHECK_FALSE(map::prism_peer_owners(spaces, child, parent));
+    }
+
+    TEST_CASE("covered flat room floors retain occupied pieces by sharing the parent polygon") {
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto& footprint = map_space_tests::edit_record<map::space_footprint>(fixture.spaces.view, "footprint");
+        footprint.upper = {map::bound_kind::open_top, {}, {}};
+        const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+        const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+        REQUIRE(result.status() == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(result.counts);
+        const auto& counts = map::filled(result.counts);
+        CHECK(counts.validation_shared_floors == 2);
+        CHECK(counts.validation_raw_pieces == 4);
+    }
+
+    TEST_CASE("the footprint cell cache releases optional rows before a required byte reservation") {
+        namespace prism = map::prism_coverage;
+        const map_space_tests::prepared_roof_fixture fixture(6);
+        const auto& footprint = map_space_tests::edit_record<map::space_footprint>(fixture.spaces.view, "footprint");
+        map::membership_byte_refusal refusal;
+        constexpr std::size_t limit = 1024;
+        prism::workspace memory(limit, refusal);
+        prism::footprint_cells cells(memory);
+        cells.remember(footprint, footprint.slot_cells.front(), {0, 2, 10, 2});
+        const auto shared = cells.find(footprint, footprint.slot_cells.front());
+        REQUIRE(shared);
+        CHECK(map::filled(shared).last == 2);
+        auto other = footprint;
+        other.upper = {map::bound_kind::open_top, {}, {}};
+        CHECK_FALSE(cells.find(other, footprint.slot_cells.front()));
+        prism::workspace::charge required(memory);
+        required.reserve(limit);
+        CHECK_FALSE(cells.find(footprint, footprint.slot_cells.front()));
+        CHECK_FALSE(static_cast<bool>(refusal));
+        CHECK(memory.peak() == limit);
     }
 
     TEST_CASE("prism ring refusals keep the verified phase and authored piece") {

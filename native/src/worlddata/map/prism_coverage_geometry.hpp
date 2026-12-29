@@ -26,10 +26,15 @@ struct vertical_bounds {
 
 struct occupied_piece {
     std::size_t owner;
-    polygon points;
+    polygon_view points;
     bounds extent;
     vertical_bounds vertical;
+    bool canonical_floor = false;
 };
+
+[[nodiscard]] bool is_rectangle(polygon_view points, const bounds& extent);
+[[nodiscard]] std::optional<exact_value> covered_floor(arithmetic& math, const bounds& room,
+                                                       const occupied_piece& parent);
 
 [[nodiscard]] bool overlaps_height(const occupied_piece& first, const occupied_piece& second);
 

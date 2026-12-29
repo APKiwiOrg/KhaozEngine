@@ -38,7 +38,7 @@ public static partial class MapFoliageDistribution
             return instances.Freeze(digest, meter.Work());
         }
         catch (MapSceneCapacityException refusal) when (refusal.LimitName == MapFoliageClearanceWork.Name)
-        { return new(layerId, chunk, MapFoliageStatus.CapacityExceeded, meter.Work(instances?.LiveBytes ?? 0)) { Capacity = refusal.Capacity }; }
+        { return MapFoliageInstanceBatch.CapacityRefused(layerId, chunk, meter.Work(instances?.LiveBytes ?? 0), refusal.Capacity); }
         catch (MapFoliageRefusal refusal)
         { return new(layerId, chunk, refusal.Status, meter.Work(instances?.LiveBytes ?? 0)); }
         finally { instances?.Dispose(); }

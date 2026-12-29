@@ -68,8 +68,8 @@ public sealed class MapFoliageBudgetTests
             rules: [new("wide-floor", "tree", null, MapFoliageClearanceKind.Solid, new(-8, -2, 8, 2))]));
         var context = FoliageFixtures.Context(fixture);
         var layer = context.Foliage!.Layers[0];
-        var first = Chunk(new(0, 0));
-        var second = Chunk(new(1, 0));
+        var first = Chunk(new(0, 0)).Used;
+        var second = Chunk(new(1, 0)).Used;
         Assert.True(first > 0);
         Assert.True(second > 0);
         var left = MapFoliageDistribution.Rectangle(layer, new(0, 0));
@@ -84,12 +84,17 @@ public sealed class MapFoliageBudgetTests
         Assert.Equal(new MapSceneCapacity(MapFoliageClearanceWork.Name, combined, combined - 1), over.Result.Capacity);
         Assert.Empty(over.Result.Batches);
 
-        int Chunk(MapFoliageChunkKey key)
+        var copiedRefusal = Chunk(new(0, 0), first - 1).Result with { };
+        Assert.Equal((new MapSceneCapacity(MapFoliageClearanceWork.Name, first, first - 1), Chunk(new(0, 0), first - 1).Result),
+            (copiedRefusal.Capacity, copiedRefusal));
+
+        (MapFoliageSampleBatch Result, int Used) Chunk(MapFoliageChunkKey key, int? allowance = null)
         {
-            var work = new MapFoliageClearanceWork();
+            var work = allowance is { } limit ? new MapFoliageClearanceWork(limit) : new MapFoliageClearanceWork();
             using var observing = new MapFoliageEvaluationWork { ClearanceForTests = work }.ObserveForTests();
-            Assert.Equal(MapFoliageStatus.Complete, MapFoliageDistribution.Generate(context, layer.Id, key).Status);
-            return work.Used;
+            var result = MapFoliageDistribution.Generate(context, layer.Id, key);
+            if (allowance is null) Assert.Equal(MapFoliageStatus.Complete, result.Status);
+            return (result, work.Used);
         }
 
         (MapFoliageQueryResult Result, int Used) Area(int allowance)

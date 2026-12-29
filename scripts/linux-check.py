@@ -66,7 +66,8 @@ def dispatch(pause, now):
         raise ValueError(f"The branch on GitHub is no longer at {head}")
     subprocess.run(["gh", "workflow", "run", "linux-check.yml", "--repo", repo,
                     "--ref", ref.removeprefix("refs/heads/")], check=True)
-    print(f"It checks {head}. Put this run on the live tile with status_watch and end the turn.")
+    print(f"Asked for {head}, so check that the run shows it.")
+    print("Put this run on the live tile with status_watch and end the turn.")
     return 0
 
 

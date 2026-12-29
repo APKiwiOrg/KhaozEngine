@@ -398,7 +398,7 @@ image comparator for ordinary source tests.
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch
 to origin if needed, starts the check and prints the run URL. A new Linux check cancels the older run of that branch.
-While 40 or more hosted jobs run it waits up to 20 minutes, so start it in the background. The limit is 60 jobs at
+While 40 or more hosted jobs run it waits about 20 minutes, so start it in the background. The limit is 60 jobs at
 once, and the merge queue needs room.
 
 The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native

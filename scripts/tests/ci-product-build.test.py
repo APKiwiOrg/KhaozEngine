@@ -446,7 +446,7 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/tests/packed-gpu-sizes.test.py',
         'scripts/tests/packed-gpu-gate-roster.test.py', 'scripts/tests/packed_gpu_gate_workflows.py',
         'scripts/gpu-test-shards.py', 'scripts/ci_product_pr_routes.py', 'scripts/ci-product-build.py',
-        'scripts/run-script-tests.py', 'scripts/script_test_reach.py', 'scripts/tests/tooling-tests.txt',
+        'scripts/run-script-tests.py', 'scripts/tests/tooling-tests.txt',
         'scripts/ci-product-physics-stage.sh', 'native/ci/build-recipe.json', 'native/scripts/native_build_recipe.py',
     ):
         full, segments, _ = matcher.select(rules, [path])

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Product CI tooling fixtures or those reached by a worktree change."""
+"""Run the script tests of Product CI, or only those that name a file this branch changed."""
 
 import argparse
 from collections import deque
@@ -13,10 +13,9 @@ import subprocess
 import tempfile
 import time
 
-from script_test_reach import MANIFEST, select
-
 
 TESTS = "scripts/tests"
+MANIFEST = f"{TESTS}/tooling-tests.txt"
 RUN_ELSEWHERE = {
     "desktop-feed.test.py": "pack-local-feed.test.sh",
     "gpu-shard-build.test.sh": "gpu-test-shards.test.sh",
@@ -35,6 +34,7 @@ RUN_ELSEWHERE = {
 }
 INTERPRETERS = {"sh": ".sh", "python3": ".py", "pwsh": ".ps1"}
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)=(.*)")
+WORD = re.compile(r"[\w.-]+")
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,49 @@ def load_tests(root):
     return list(tests.values())
 
 
+def git_paths(root, *args):
+    result = subprocess.run(["git", *args, "-z"], cwd=root, capture_output=True)
+    if result.returncode:
+        raise ValueError(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
+    return {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
+
+
+def changed_files(root, base):
+    return (git_paths(root, "diff", "--name-only", "--no-renames", "--merge-base", base)
+            | git_paths(root, "ls-files", "--others", "--exclude-standard"))
+
+
+def words_of(root, tests):
+    """The words of each test, with those of the helpers beside it that it names."""
+    words = {path.name: set(WORD.findall(path.read_text(encoding="utf-8", errors="replace")))
+             for path in (root / TESTS).iterdir() if path.is_file() and path.name != Path(MANIFEST).name}
+    helpers = {name: {name, name.removesuffix(".py")} for name in words if ".test." not in name}
+    for test in tests:
+        seen, pending = set(), [Path(test.path).name]
+        while pending:
+            seen.add(name := pending.pop())
+            pending += [helper for helper, names in helpers.items() if helper not in seen and names & words[name]]
+        yield test, seen.union(*(words[name] for name in seen))
+
+
+def select(root, tests, base):
+    """The tests that name a changed file, and the changed files that no test names."""
+    names = {}
+    for path in changed_files(root, base):
+        file = Path(path)
+        names[path] = {file.name, file.name.removesuffix(".py")}
+        # A test takes in a package below scripts/ by the name of its folder.
+        if file.parts[0] == "scripts" and file.parts[1] != "tests":
+            names[path].update(file.parts[1:-1])
+    selected, named = set(), set()
+    for test, words in words_of(root, tests):
+        hits = {path for path, own in names.items() if own & words}
+        named |= hits
+        if hits:
+            selected.add(test.path)
+    return selected, sorted(names.keys() - named)
+
+
 def run_test(root, test):
     started = time.monotonic()
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as output:
@@ -132,8 +175,8 @@ def run_tests(root, tests, jobs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true", help="run the whole manifest")
-    parser.add_argument("--base", default="origin/main", help="base ref for change selection")
+    parser.add_argument("--all", action="store_true", help="run every test, as Product CI does")
+    parser.add_argument("--base", default="origin/main", help="the branch this one left, default origin/main")
     parser.add_argument("--jobs", type=int, default=4, help="maximum simultaneous tests (default: 4)")
     args = parser.parse_args()
     if args.jobs < 1:
@@ -142,13 +185,11 @@ def main():
     started = time.monotonic()
     try:
         tests = load_tests(root)
-        names = [test.path for test in tests]
-        selected = set(names) if args.all else select(root, names, args.base)
-        omitted = [name for name in names if name not in selected]
-        if omitted:
-            print("Omitted: " + ", ".join(omitted), flush=True)
-        if not selected:
-            print("No script tests reached.")
+        selected, unnamed = ({test.path for test in tests}, []) if args.all else select(root, tests, args.base)
+        if unnamed:
+            print("No script test names: " + ", ".join(unnamed), flush=True)
+        if omitted := [test.path for test in tests if test.path not in selected]:
+            print("Left to Product CI: " + ", ".join(omitted), flush=True)
         failed = unable = 0
         for name, code, seconds, tail in run_tests(root, (test for test in tests if test.path in selected), args.jobs):
             status = "could not run" if code is None else f"exit {code}"

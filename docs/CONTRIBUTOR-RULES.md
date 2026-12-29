@@ -450,12 +450,19 @@ the verdict of a final run names a changed header there as built by nobody.
 
 Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
 other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
-job, which runs it where the change reaches it. The native gate leaves script tests to Product CI.
-For local script changes, run `build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1`.
-The runner compares committed, staged, unstaged and untracked changes with the merge base of `origin/main`
-or `--base REF`. It lists the fixtures it omits and selects the whole manifest for unclassified changes.
-The Product CI planner fixture needs the pinned scope matcher at `obj/ci-workflows`, as checked out by
-the tooling job. Builds for other hosts, sanitizers, packing and windowed tests run in hosted CI alone.
+job, which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
+hosted CI alone, so no run of the gate takes the focus of the desktop.
+
+No run of the gate takes the tests of the scripts. `Test: tooling` runs every line of
+[`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time. After a change of a script, run
+
+```sh
+build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1
+```
+
+It runs the tests that name a file you changed since the branch left `origin/main`, itself or through a helper beside
+the test. It prints the tests it leaves to Product CI and the changed files that no test names. That is a quick look,
+since a test can reach a script through another script. Do not run the whole list on the Mac.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The

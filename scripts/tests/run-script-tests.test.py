@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the tooling runner in small repositories with their own manifests."""
 
-import os
 from pathlib import Path
 import runpy
 import shutil
@@ -13,7 +12,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = "scripts/run-script-tests.py"
-REACH = "scripts/script_test_reach.py"
 MANIFEST = "scripts/tests/tooling-tests.txt"
 
 
@@ -23,8 +21,7 @@ class FixtureTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
         (self.root / "scripts/tests").mkdir(parents=True)
-        for name in (RUNNER, REACH):
-            shutil.copyfile(ROOT / name, self.root / name)
+        shutil.copyfile(ROOT / RUNNER, self.root / RUNNER)
         self.git("init", "-q", "--template=")
 
     def write(self, path, text):
@@ -54,6 +51,9 @@ class FixtureTests(unittest.TestCase):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertEqual(expected, result.returncode, result.stdout)
         return result.stdout
+
+    def listed(self, output, label):
+        return {name for line in output.splitlines() if line.startswith(label) for name in line.removeprefix(label).split(", ")}
 
     def assert_ran(self, output, *tests):
         self.assertEqual(set(tests), {line.partition(": exit ")[0] for line in output.splitlines()
@@ -89,58 +89,38 @@ class FixtureTests(unittest.TestCase):
         self.run_runner("--all", expected=2)
         self.assertFalse((self.root / "launched").exists())
 
-    def test_reach_follows_python_imports_to_a_staged_dependency(self):
-        selected = self.fixture("importing", "import helper\n")
-        omitted = self.fixture("other")
-        self.write("scripts/tests/helper.py", "from leaf import value\n")
-        self.write("scripts/tests/leaf.py", "value = 1\n")
-        self.manifest(f"python3 {selected}", f"python3 {omitted}")
+    def test_a_change_runs_the_tests_that_name_it_and_reports_the_rest(self):
+        by_path = self.fixture("by-path", "open('scripts/driver.sh').read()\n")
+        by_helper = self.fixture("by-helper", "import helper\n")
+        self.write("scripts/tests/helper.py", "SCRIPT = 'scripts/engine.py'\n")
+        by_folder = self.fixture("by-folder", "from pathlib import Path\nlist(Path('scripts', 'package').iterdir())\n")
+        itself = self.fixture("itself")
+        for name in ("scripts/driver.sh", "scripts/engine.py", "scripts/package/part.py", "scripts/unnamed.sh"):
+            self.write(name, "before\n")
+        tests = [by_path, by_helper, by_folder, itself]
+        self.manifest(*(f"python3 {test}" for test in tests))
         self.base()
-        self.write("scripts/tests/leaf.py", "value = 2\n")
-        self.git("add", "scripts/tests/leaf.py")
-        output = self.run_runner()
-        self.assert_ran(output, selected)
-        self.assertIn(omitted, next(line for line in output.splitlines() if line.startswith("Omitted: ")))
+        for changed, reached in (("scripts/driver.sh", by_path), ("scripts/engine.py", by_helper),
+                                 ("scripts/package/part.py", by_folder), ("scripts/package/new.py", by_folder), (itself, itself)):
+            with self.subTest(changed=changed):
+                self.write(changed, "after = 1\n")
+                output = self.run_runner()
+                self.assert_ran(output, reached)
+                self.assertEqual(set(tests) - {reached}, self.listed(output, "Left to Product CI: "))
+                self.git("add", ".")
+                self.assert_ran(self.run_runner(), reached)
+                self.git("commit", "-qm", "change")
+                self.assert_ran(self.run_runner(), reached)
+                self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def test_reach_follows_named_paths_to_a_committed_dependency(self):
-        selected = self.fixture("named", "from pathlib import Path\nPath('scripts/driver.sh').read_text()\n")
-        omitted = self.fixture("other")
-        self.write("scripts/driver.sh", "cat native/scripts/input.txt\n")
-        self.write("native/scripts/input.txt", "before\n")
-        self.manifest(f"python3 {selected}", f"python3 {omitted}")
-        self.base()
-        self.write("native/scripts/input.txt", "after\n")
-        self.git("add", "native/scripts/input.txt")
-        self.git("commit", "-qm", "change")
-        self.assert_ran(self.run_runner("--base", "HEAD^"), selected)
-
-    def test_directory_scan_reaches_a_new_file_in_a_subdirectory(self):
-        selected = self.fixture("scanning", "from pathlib import Path\nlist(Path('scripts/data').rglob('*'))\n")
-        omitted = self.fixture("other")
-        self.write("scripts/data/initial.txt", "start\n")
-        self.manifest(f"python3 {selected}", f"python3 {omitted}")
-        self.base()
-        self.write("scripts/data/new/new.txt", "new\n")
-        self.assert_ran(self.run_runner(), selected)
-
-    def test_unclassified_change_runs_everything_even_if_one_test_is_already_reached(self):
-        selected = self.fixture("changed")
-        omitted = self.fixture("otherwise-omitted")
-        self.manifest(f"python3 {selected}", f"python3 {omitted}")
-        self.base()
-        self.write(selected, "changed = True\n")
-        for name in ("scripts/new-tool.sh", "unclassified.data"):
-            with self.subTest(name=name):
-                self.write(name, "new\n")
-                self.assert_ran(self.run_runner(), selected, omitted)
-                (self.root / name).unlink()
-
-    def test_unrelated_prose_can_leave_an_empty_selection(self):
-        test = self.fixture("unrelated", "raise SystemExit(1)\n")
+    def test_a_change_that_no_test_names_is_reported(self):
+        test = self.fixture("other", "raise SystemExit(1)\n")
         self.manifest(f"python3 {test}")
         self.base()
-        self.write("docs/new.md", "Prose.\n")
-        self.assert_ran(self.run_runner())
+        self.write("scripts/unnamed.sh", "new\n")
+        output = self.run_runner()
+        self.assert_ran(output)
+        self.assertEqual({"scripts/unnamed.sh"}, self.listed(output, "No script test names: "))
 
     def test_marked_test_waits_for_earlier_tests_and_finishes_before_later_tests(self):
         before = self.fixture("before", "from pathlib import Path\nPath('before').touch()\n")
@@ -159,7 +139,6 @@ class FixtureTests(unittest.TestCase):
 
 class Inventory(unittest.TestCase):
     def test_every_repository_script_fixture_is_registered(self):
-        sys.path.insert(0, os.fspath(ROOT / "scripts"))
         controls = runpy.run_path(str(ROOT / RUNNER))
         self.assertTrue(controls["load_tests"](ROOT))
 

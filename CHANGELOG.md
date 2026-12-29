@@ -80,13 +80,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     `DirectoryNotFoundException`, where it was `ArgumentException`.
   - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
     [table](native/README.md#model-files-gltf) lists them.
+  - A model whose distinct pictures need more than 1 GiB, encoded or decoded, is refused with `LimitExceeded` too. A
+    strict load refuses a file with more than 65,536 rows in one of its tables.
   - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
     accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
   - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
   - A material image that is empty, too short or of an unknown format is an absent map and no longer refuses the model.
-  - Both ordinary and strict loads can use the core image when the optional extension image is neither PNG nor JPEG.
+  - A texture whose optional extension image is neither PNG nor JPEG uses its core image, in a strict load too.
     (Closes #1993)
-  - `GltfDecodeAdmission.PeakBytes` now includes native reader memory and can report a different amount.
+  - `GltfDecodeAdmission.PeakBytes` counts the memory of the C++ reader too, so its values changed.
 - Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
   same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create

@@ -331,8 +331,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
-- Split a layered navigation bake into layers in time that grows with its surfaces. Each small region hashed the
-  columns of the largest one again. Layers and their order are unchanged.
+- Splitting a layered navigation bake into layers no longer hashes the columns of the largest region again for
+  each small region. Layers and their order are unchanged.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

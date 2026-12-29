@@ -336,8 +336,8 @@ internal static class NavLayerExtractor
 
                 int keep = Math.Min(ra, rb);
                 int drop = Math.Max(ra, rb);
-                if (ColumnsOverlap(keep, drop, columnStart, regionOf, parent, columnsOf)) continue;
                 if (IsForbidden(forbiddenOf, keep, drop)) continue;
+                if (ColumnsOverlap(keep, drop, columnStart, regionOf, parent, columnsOf)) continue;
 
                 parent[drop] = keep;
                 columnsOf[keep] = Join(columnsOf[keep], columnsOf[drop]);

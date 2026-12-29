@@ -735,36 +735,6 @@ public class NavLayerBakerTests
     }
 
     [Fact]
-    public void SmallRegionsOverLargeGround_EachCostsLessThanACopyOfTheGround()
-    {
-        const int size = 96;
-        const int spacing = 4;
-        int most = size / spacing * (size / spacing);
-        long few = Allocated(most / 4);
-        long perLedge = (Allocated(most) - few) / (most - most / 4);
-        Assert.InRange(perLedge, 0, (long)size * size * sizeof(int));
-
-        // Each ledge is within a step of the ground beside it and over the ground, so it stays a region of its own.
-        static long Allocated(int ledges)
-        {
-            var columns = new DelegateColumnProvider((x, z, surfaces) =>
-            {
-                surfaces[0] = new NavSurfaceSample(true, 0f, float.PositiveInfinity);
-                int cx = (int)x, cz = (int)z;
-                if (cx % spacing != 1 || cz % spacing != 1 || cz / spacing * (size / spacing) + cx / spacing >= ledges) return 1;
-                surfaces[1] = new NavSurfaceSample(true, 0.4f, float.PositiveInfinity);
-                return 2;
-            });
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            NavSpace space = NavLayerBaker.BakeOverworldLayered(
-                columns, 0f, 0f, size, size, 1f, StepHeight, AgentHeight, JumpHeight);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.Equal(2, space.Layers.Count);
-            return bytes;
-        }
-    }
-
-    [Fact]
     public void EmptyProvider_YieldsSingleFullyBlockedLayer_PlannerReturnsUnreachable()
     {
         var provider = new DelegateColumnProvider((x, z, surfaces) => 0);

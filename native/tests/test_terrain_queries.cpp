@@ -143,8 +143,7 @@ TEST_SUITE("terrain_queries") {
 
     TEST_CASE("RayMarchPreservesEndpointAndMiss") {
         const flat_terrain doc;
-        constexpr khaoz_terrain_ray_desc ray{
-            sizeof(ray), khaoz_native_abi_version(), {1, 8, -2}, {2, -4, 1}, 1.375f, 1, 0};
+        const khaoz_terrain_ray_desc ray{sizeof(ray), khaoz_native_abi_version(), {1, 8, -2}, {2, -4, 1}, 1.375f, 1, 0};
         khaoz_terrain_ray_hit result{};
         REQUIRE(khaoz_terrain_raycast(doc.token, &ray, &result) == KHAOZ_OK);
         CHECK(result.hit == 1);

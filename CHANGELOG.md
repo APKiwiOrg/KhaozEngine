@@ -117,7 +117,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
-- Room point queries are faster when many spaces overlap or share ancestors.
+- Room point and column queries are faster when many spaces overlap or share ancestors.
 - A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.

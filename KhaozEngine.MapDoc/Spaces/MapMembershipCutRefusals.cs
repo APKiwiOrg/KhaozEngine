@@ -9,16 +9,16 @@ internal sealed class MapMembershipCutRefusals
     readonly record struct Range(int Start, int End);
 
     readonly MapMembershipSpaceTree _tree;
-    readonly MapMembershipPart[] _parts;
+    readonly Func<int, string> _owner;
     readonly Pair[] _ranks;
     readonly List<Range>?[] _ranges;
     readonly int _leaves;
     int _count;
 
-    internal MapMembershipCutRefusals(MapMembershipSpaceTree tree, MapMembershipPart[] parts)
+    internal MapMembershipCutRefusals(MapMembershipSpaceTree tree, Func<int, string> owner)
     {
         _tree = tree;
-        _parts = parts;
+        _owner = owner;
         _leaves = tree.Count + 1;
         _ranks = new Pair[2 * _leaves];
         _ranges = new List<Range>?[tree.Ids.Length];
@@ -74,7 +74,7 @@ internal sealed class MapMembershipCutRefusals
         void Consider(Pair pair)
         {
             int candidate = pair.First;
-            if (candidate != 0 && _parts[candidate - 1].Owner == exceptOwner) candidate = pair.Second;
+            if (candidate != 0 && _owner(candidate - 1) == exceptOwner) candidate = pair.Second;
             if (candidate != 0 && (first == 0 || candidate < first)) first = candidate;
         }
     }
@@ -83,8 +83,8 @@ internal sealed class MapMembershipCutRefusals
     {
         if (candidate == 0) return pair;
         if (pair.First == 0) return new(candidate, 0);
-        string owner = _parts[candidate - 1].Owner;
-        if (owner == _parts[pair.First - 1].Owner) return pair with { First = Math.Min(candidate, pair.First) };
+        string owner = _owner(candidate - 1);
+        if (owner == _owner(pair.First - 1)) return pair with { First = Math.Min(candidate, pair.First) };
         if (candidate < pair.First) return new(candidate, pair.First);
         return pair with { Second = pair.Second == 0 ? candidate : Math.Min(candidate, pair.Second) };
     }

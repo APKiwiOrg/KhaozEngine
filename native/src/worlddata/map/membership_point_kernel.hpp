@@ -130,6 +130,7 @@ template <typename Input> class membership_point_kernel {
 
     [[nodiscard]] membership_selection query(exact_value y) {
         raw_ = 0;
+        preceding_column_parts_ = 0;
         included_ = 0;
         work_.comparisons = 0;
         status_ = membership_status::outside;
@@ -188,8 +189,9 @@ template <typename Input> class membership_point_kernel {
         return {found ? membership_status::resolved : membership_status::outside, found};
     }
 
-    [[nodiscard]] membership_status column() {
+    [[nodiscard]] membership_status column(std::size_t preceding_column_parts = 0) {
         raw_ = 0;
+        preceding_column_parts_ = input_.prism_count() == 0 ? preceding_column_parts : 0;
         status_ = membership_status::outside;
         stopped_.reset();
         std::ranges::fill(work_.visits, 0);
@@ -239,7 +241,7 @@ template <typename Input> class membership_point_kernel {
     }
 
     [[nodiscard]] bool ensure_raw_capacity() {
-        check_membership_part(raw_);
+        check_membership_part(preceding_column_parts_ + raw_);
         if (raw_ == work_.raw.size() && !work_.grow()) {
             status_ = membership_status::capacity_exceeded;
             return false;
@@ -392,6 +394,7 @@ template <typename Input> class membership_point_kernel {
     Input& input_;
     membership_point_work& work_;
     std::size_t raw_ = 0;
+    std::size_t preceding_column_parts_ = 0;
     std::size_t included_ = 0;
     std::optional<stopped_prism> stopped_;
     membership_status status_ = membership_status::outside;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "membership_cold_input.hpp"
+#include "membership_column_cuts.hpp"
 #include "membership_occupied.hpp"
 #include "space_links.hpp"
 
@@ -31,7 +32,7 @@ struct membership_cold_scratch {
     std::vector<std::size_t> spans;
     /// The indoor surfaces that the last column read, by which a test tells one read from one for each target.
     std::size_t span_reads = 0;
-    std::vector<const membership_part*> cuts;
+    membership_column_cuts column_cuts;
     membership_cold_observation discarded;
 };
 

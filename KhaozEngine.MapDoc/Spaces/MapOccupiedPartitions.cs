@@ -88,16 +88,18 @@ internal static class MapOccupiedPartitions
         var done = new HashSet<string>(StringComparer.Ordinal);
         foreach (var prism in prisms.OrderBy(p => p.Id, StringComparer.Ordinal)) Add(prism, 0);
         var result = new List<MapSpaceBoundsPart>();
-        foreach (var part in raw)
+        if (raw.Count != 0)
         {
-            var cuts = raw.Where(child => child.Owner != part.Owner && Ancestor(view, part.SpaceId, child.SpaceId)).ToArray();
-            foreach (var piece in Carve(part, cuts))
-            {
-                MapMembershipWorkLimit.CheckPart(existingColumnParts + result.Count);
-                result.Add(Identify(view, piece, prepared, requireFragment: true));
-            }
+            var cuts = new MapMembershipColumnCuts(MapMembershipSpaceTree.Read(view), raw);
+            foreach (var part in raw) cuts.Carve(view, part, Append);
         }
         return result.AsReadOnly();
+
+        void Append(MapSpaceBoundsPart piece)
+        {
+            MapMembershipWorkLimit.CheckPart(existingColumnParts + result.Count);
+            result.Add(Identify(view, piece, prepared, requireFragment: true));
+        }
 
         void Add(MapPrismDomain prism, int depth)
         {
@@ -166,30 +168,6 @@ internal static class MapOccupiedPartitions
     static IReadOnlyList<string> Extend(IReadOnlyList<string> path, string space, MapOccupiedBoundary lower, MapOccupiedBoundary upper) =>
         Array.AsReadOnly(path.Concat(new[] { space, lower.OwnerId, lower.Role, upper.OwnerId, upper.Role }).ToArray());
 
-    static IEnumerable<MapSpaceBoundsPart> Carve(MapSpaceBoundsPart part, IReadOnlyList<MapSpaceBoundsPart> cuts)
-    {
-        var cursor = part.Lower;
-        var boundary = part.LowerBoundary!;
-        foreach (var cut in cuts.OrderBy(p => p.Lower).ThenBy(p => p.SpaceId, StringComparer.Ordinal))
-        {
-            if (cut.Upper is { } end && end.CompareTo(cursor) <= 0) continue;
-            if (part.Upper is { } top && cut.Lower.CompareTo(top) >= 0) break;
-            if (cut.Lower.CompareTo(cursor) > 0)
-                yield return part with
-                {
-                    Lower = cursor,
-                    LowerBoundaryId = boundary.OwnerId,
-                    LowerBoundary = boundary,
-                    Upper = cut.Lower,
-                    UpperBoundaryId = cut.LowerBoundaryId,
-                    UpperBoundary = cut.LowerBoundary
-                };
-            if (cut.Upper is not { } high) yield break;
-            cursor = high; boundary = cut.UpperBoundary!;
-        }
-        if (part.Upper is not { } upper || cursor.CompareTo(upper) < 0)
-            yield return part with { Lower = cursor, LowerBoundaryId = boundary.OwnerId, LowerBoundary = boundary };
-    }
 
     internal static IReadOnlyList<MapOccupiedPiece> Pieces(MapScopedSurfaces view, string spaceId,
         MapExactXz min, MapExactXz max, MapRefinementLimits limits) => Build(view, min, max, limits, carve: true)

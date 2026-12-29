@@ -50,10 +50,10 @@ internal sealed class MapMembershipPointCuts
             if (parent == MapMembershipSpaceTree.None) continue;
             if (space < 0 || tree.Roots[space] < 0 || tree.Owners[parent] < 0)
             {
-                (_refusals ??= new(tree, Parts)).Add(MapMembershipSpaceTree.None, i);
+                (_refusals ??= new(tree, index => Parts[index].Owner)).Add(MapMembershipSpaceTree.None, i);
                 continue;
             }
-            if (tree.BrokenCuts[parent]) (_refusals ??= new(tree, Parts)).Add(parent, i);
+            if (tree.BrokenCuts[parent]) (_refusals ??= new(tree, index => Parts[index].Owner)).Add(parent, i);
             Kind kind = part.Lower.CompareTo(height) > 0 ? Kind.Above :
                 part.Upper is { } end && end.CompareTo(height) <= 0 ? Kind.Below : Kind.Active;
             Offer(ref Cuts(ref _descendants[parent], kind), kind, i + 1);

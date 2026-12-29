@@ -455,6 +455,36 @@ TEST_SUITE("map_space_growth") {
         CHECK(index.choose(map::membership_cut::above, parts[0], all) == &parts[4]);
     }
 
+    TEST_CASE("column comparisons grow with parts along a parent chain") {
+        struct topology {
+            [[nodiscard]] static bool ancestor(std::size_t, std::size_t) { return false; }
+        };
+        const auto ask = [](std::size_t count) {
+            map::exact_value upper{};
+            REQUIRE(map::exact_value::make(1, 1, upper) == map::exact_status::ok);
+            std::vector<map::membership_space> spaces;
+            std::vector<map::membership_part> parts;
+            for (std::size_t row = 0; row < count; ++row) {
+                spaces.push_back({nullptr, row == 0 ? map::no_space : row - 1, map::no_space, row, true});
+                parts.push_back({row, row, {}, upper, {}, {}, map::no_space, map::no_space, {}, row, map::no_space});
+            }
+            map::membership_column_cuts cuts;
+            cuts.build(spaces, parts);
+            std::vector<std::size_t> pieces;
+            for (const auto& part : parts)
+                cuts.carve(topology{}, part, [&](auto, auto, const map::membership_part*, const map::membership_part*) {
+                    pieces.push_back(part.owner);
+                });
+            REQUIRE(pieces.size() == 1);
+            CHECK(pieces.front() == count - 1);
+            return cuts.comparisons();
+        };
+        const auto small = ask(32);
+        const auto large = ask(64);
+        CHECK(large > 0);
+        CHECK(large <= 3 * small);
+    }
+
     TEST_CASE("the owners, cuts and spaces over one point are ordered by a sort") {
         const khaoz::fp::FpScope fp;
         for (const bool nested : {false, true}) {

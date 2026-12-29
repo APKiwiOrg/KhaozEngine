@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <iterator>
 #include <new>
 #include <stdexcept>
@@ -524,49 +523,23 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         if (const auto band = adapter.portal(i))
             append(*band);
     membership_point_kernel kernel(adapter, scratch.work);
-    if (const auto status = kernel.column(); status != resolved) {
+    if (const auto status = kernel.column(targets.size()); status != resolved) {
         const auto& stopped = kernel.stopped();
         throw membership_cold_failure{status,
                                       stopped ? std::optional{adapter.prism_stop(*stopped, status)} : std::nullopt};
     }
     const auto raw = kernel.raw_parts();
-    auto& cuts = scratch.cuts;
-    for (const auto& item : raw) {
-        // Only rooms carve: without a prism every part of the column stands as it is.
-        if (adapter.prism_count() == 0) {
+    if (adapter.prism_count() == 0) {
+        for (const auto& item : raw)
             append(item);
-            continue;
+    } else if (!raw.empty()) {
+        auto& cuts = scratch.column_cuts;
+        cuts.build(view.spaces().spaces(), raw);
+        for (const auto& item : raw) {
+            cuts.carve(adapter, item,
+                       [&](exact_value lower, std::optional<exact_value> upper, const membership_part* previous,
+                           const membership_part* next) { append(adapter.carve(item, lower, upper, previous, next)); });
         }
-        cuts.clear();
-        for (const auto& cut : raw)
-            if (item.owner != cut.owner && adapter.ancestor(item.occupied, cut.occupied))
-                cuts.push_back(&cut);
-        // Equal cuts keep their order in the column.
-        std::ranges::sort(cuts, [](const membership_part* a, const membership_part* b) {
-            if (a->lower != b->lower)
-                return a->lower < b->lower;
-            return a->occupied != b->occupied ? a->occupied < b->occupied : std::less{}(a, b);
-        });
-        const membership_part* previous = nullptr;
-        exact_value cursor = item.lower;
-        bool unbounded_cut = false;
-        const auto upper = item.upper;
-        for (const auto* cut : cuts) {
-            if (cut->upper && *cut->upper <= cursor)
-                continue;
-            if (upper && cut->lower >= *upper)
-                break;
-            if (cursor < cut->lower)
-                append(adapter.carve(item, cursor, cut->lower, previous, cut));
-            if (!cut->upper) {
-                unbounded_cut = true;
-                break;
-            }
-            cursor = *cut->upper;
-            previous = cut;
-        }
-        if (!unbounded_cut && (!upper || cursor < *upper))
-            append(adapter.carve(item, cursor, item.upper, previous, nullptr));
     }
     if (view.source().status == space_acquire_status::incomplete)
         throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};

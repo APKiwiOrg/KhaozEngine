@@ -5,6 +5,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 
@@ -228,9 +229,10 @@ namespace KhaozEngine.Game
 
         /// <summary>Load a rigged glTF character, map its clips to the locomotion states, scale it to the controller's
         /// capsule height, and compose an avatar - the standard rig-load path every game was writing by hand. Returns
-        /// <c>null</c> (never throws) if the asset is missing/unreadable, has no skeleton, or contains none of the
+        /// <c>null</c> if the asset is missing/unreadable, has no skeleton, or contains none of the
         /// expected locomotion clips, so the game can fall back to a greybox capsule; <paramref name="onFailure"/>
-        /// receives the reason for logging. Clip names are mapped by the <see cref="MapLocomotionClips"/> convention
+        /// receives the reason for logging. A missing or incompatible native library is not content and
+        /// throws <see cref="ImageDecodeException"/>. Clip names are mapped by the <see cref="MapLocomotionClips"/> convention
         /// (<c>Idle/Walk/Run/Jump/Fall/SwimIdle/Swim</c>); a rig with different clip names builds the state map itself
         /// and uses the constructor.
         /// <para>A load that returns null LEAVES NO GPU RESOURCE BEHIND, whichever step failed. The skinned mesh is
@@ -259,7 +261,7 @@ namespace KhaozEngine.Game
             {
                 (mesh, maps) = GltfLoader.LoadSkinnedWithMaterial(path);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 // Nothing has been uploaded at this point, so there is no handle to release.
                 onFailure?.Invoke(e.Message);
@@ -325,7 +327,7 @@ namespace KhaozEngine.Game
                 owned = false;
                 return avatar;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 onFailure?.Invoke(e.Message);
                 return null;

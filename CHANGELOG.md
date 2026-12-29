@@ -228,6 +228,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
 - GPU hosts can read whether a failed close still holds their window, whether they may hide it, and how to proceed. (Closes #2402)
+- `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
+  rig were broken. (#1996)
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

@@ -7058,8 +7058,9 @@ avatar?.Draw(scene);   // draws the skinned mesh at the capsule's feet with the 
 It faces the player's INTENDED move direction (`CharacterFacing`, input steered by camera yaw), never the
 collision-slid velocity, so a wall/prop the capsule scrapes cannot spin the model; it feeds the animator the REAL
 collision-clamped horizontal speed plus the controller's grounded / vertical-velocity / swim state; and
-`TryLoadGltf` returns `null` (never throws) on a missing/unreadable/skeleton-less/clip-less asset so you can keep a
-greybox capsule fallback, and it leaves no GPU resource behind when it does: the skinned mesh is uploaded partway
+`TryLoadGltf` returns `null` on a missing/unreadable/skeleton-less/clip-less asset so you can keep a greybox capsule
+fallback. A missing or incompatible native library is not content, so it throws `ImageDecodeException` with status
+`BackendUnavailable`. A null answer leaves no GPU resource behind: the skinned mesh is uploaded partway
 through the load, so a failure after that point releases the upload before returning null. Only a returned avatar
 owns a handle, and you free that one through `avatar.Mesh`. Tune facing turn speed with `avatar.MaxTurnRate`. The composed pieces stay usable alone -
 `CharacterController3D` for a movement-only game, `ReplicatedCharacterAnimators` (below) for remote players, the

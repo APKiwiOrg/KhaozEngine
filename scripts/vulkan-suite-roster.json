@@ -310,6 +310,7 @@
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.LegacySchemasAreRefusedWithoutMigration",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.MalformedSchemaIsRefusedWithoutRepair",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.ValidationAndPreviewKeepStoredSettingsTypesAndEveryRowUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogPublishRoundTripsTests.UpgradingWithMoreCarriedChunksDoesNotAddRoundTrips",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.ANullArgumentIsStillANullArgument",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.AnActorThatIsOneLetterAndTwoHundredBlanksIsWhatLenSaysItIs",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.AnArgumentTheAuditColumnCannotHoldIsRefusedWithNothingDropped",

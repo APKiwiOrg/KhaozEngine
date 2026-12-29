@@ -11,6 +11,7 @@ worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlacementCells
 worlddata.MapPlacementRouting
+worlddata.MapPlacementRows
 worlddata.MapPlants
 worlddata.MapPatch
 worlddata.MapMemory

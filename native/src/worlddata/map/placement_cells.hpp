@@ -5,6 +5,7 @@
 #include "scene_bounds.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <variant>
 
@@ -30,6 +31,8 @@ struct placement_domain {
     float_xz minimum;
     float_xz maximum;
 };
+
+[[nodiscard]] std::optional<std::int64_t> placement_anchor_metres(double position) noexcept;
 
 [[nodiscard]] std::variant<placement_cell_key, refusal>
 placement_cell_for(std::string_view layer, placement_xz position, float tile_size, bool roof) noexcept;

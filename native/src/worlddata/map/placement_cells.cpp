@@ -46,13 +46,6 @@ std::variant<placement_grid, refusal> placement_cell_grid(float tile_size) noexc
     return placement_grid{edge, std::ceil(edge / max_cell_edge)};
 }
 
-std::optional<std::int64_t> floor_to_metres(double position) noexcept {
-    const auto value = std::floor(position);
-    if (!std::isfinite(value) || value < -0x1p63 || value >= 0x1p63)
-        return std::nullopt;
-    return static_cast<std::int64_t>(value);
-}
-
 scene_box coverage(const placement_cell_key& key, const placement_grid& grid) noexcept {
     return {grid.boundary(key.x),
             0,
@@ -63,6 +56,13 @@ scene_box coverage(const placement_cell_key& key, const placement_grid& grid) no
 }
 
 } // namespace
+
+std::optional<std::int64_t> placement_anchor_metres(double position) noexcept {
+    const auto value = std::floor(position);
+    if (!std::isfinite(value) || value < -0x1p63 || value >= 0x1p63)
+        return std::nullopt;
+    return static_cast<std::int64_t>(value);
+}
 
 std::variant<placement_cell_key, refusal> placement_cell_for(std::string_view layer, placement_xz position,
                                                              float tile_size, bool roof) noexcept {
@@ -89,7 +89,7 @@ std::variant<placement_domain, refusal> placement_cell_domain(const placement_ce
     if (const auto* error = std::get_if<refusal>(&grid))
         return *error;
     const auto box = coverage(key, std::get<placement_grid>(grid));
-    const auto x = floor_to_metres(box.min_x), z = floor_to_metres(box.min_z);
+    const auto x = placement_anchor_metres(box.min_x), z = placement_anchor_metres(box.min_z);
     if (!x || !z)
         return refusal(refusal_reason::geometry_not_representable);
     const auto dx = static_cast<double>(*x), dz = static_cast<double>(*z);

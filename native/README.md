@@ -4607,6 +4607,12 @@ It returns ordinary, clustered or animated placements in acquired scene order. A
 cannot belong to a clustered layer or an acquired roof. `worlddata.MapPlacementRouting` compares
 the caller policy checks and ordered routes with the managed reader.
 
+Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
+the finished binary32 matrix and absolute binary64 bounds. Their content stamp follows the
+geometry and verified render resources. A roof index addresses a separate evaluator, so a change
+in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares matrix and
+bounds bits, the unwelded managed cluster digest, and roof row identity.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the

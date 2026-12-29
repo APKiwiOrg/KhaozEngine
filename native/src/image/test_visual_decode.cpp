@@ -103,25 +103,22 @@ TEST_CASE("Image probe stops before PNG pixel data") {
     CHECK(output == expected);
 }
 
-TEST_CASE("A JPEG decodes up to the scan limit and is refused above it") {
-    using khaoz::image::max_jpeg_scans;
+TEST_CASE("A JPEG decodes up to 256 scans and is refused above") {
     auto info = result_record();
-    CHECK(decode_one_pixel(progressive_jpeg(max_jpeg_scans), info) == KHAOZ_OK);
+    CHECK(decode_one_pixel(progressive_jpeg(256), info) == KHAOZ_OK);
 
-    CHECK(decode_one_pixel(progressive_jpeg(max_jpeg_scans + 1), info) == KHAOZ_ERROR_UNSUPPORTED);
+    auto jpeg = progressive_jpeg(257);
+    CHECK(decode_one_pixel(jpeg, info) == KHAOZ_ERROR_UNSUPPORTED);
     CHECK(info.reason == KHAOZ_IMAGE_REASON_UNSUPPORTED);
 
-    auto filled = progressive_jpeg(max_jpeg_scans + 1);
-    filled.insert(filled.begin(), 3, 0xFF);
-    CHECK(decode_one_pixel(filled, info) == KHAOZ_ERROR_UNSUPPORTED);
+    jpeg.insert(jpeg.begin(), 3, 0xFF);
+    CHECK(khaoz::image::count_jpeg_scans(jpeg) == 257);
 }
 
 TEST_CASE("Scan markers in a JPEG comment or after its end are data") {
-    std::vector<uint8_t> markers;
-    for (size_t index = 0; index <= khaoz::image::max_jpeg_scans; ++index)
-        markers.insert(markers.end(), {0xFF, 0xDA});
-    auto jpeg = progressive_jpeg(1, markers);
-    jpeg.insert(jpeg.end(), markers.begin(), markers.end());
+    auto jpeg = progressive_jpeg(1, std::array<uint8_t, 4>{0xFF, 0xDA, 0, 2});
+    jpeg.insert(jpeg.end(), {0, 2, 0xFF, 0xDA, 0, 2});
+    CHECK(khaoz::image::count_jpeg_scans(jpeg) == 1);
     auto info = result_record();
     CHECK(decode_one_pixel(jpeg, info) == KHAOZ_OK);
 }

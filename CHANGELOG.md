@@ -81,8 +81,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
     [table](native/README.md#model-files-gltf) lists them.
   - An ordinary load refuses a model whose distinct pictures need more than 1 GiB, encoded or decoded, with
-    `LimitExceeded` too. A strict load refuses more than 1 GiB of encoded pictures or 65,536 rows in one table with
-    `GltfDecodeStatus.CapacityExceeded`.
+    `LimitExceeded` too. A strict load refuses more than 1 GiB of encoded pictures, and more than 65,536 accessors,
+    buffer views, buffers, meshes, nodes, materials, textures or images, with `GltfDecodeStatus.CapacityExceeded`.
   - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
     accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
   - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.

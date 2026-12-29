@@ -26,6 +26,23 @@ internal sealed record NativeSceneFixture(MapDocument Document, MapAssetClosure 
 
 internal static partial class NativeSceneFixtures
 {
+    internal static void AddSecondWallOnSameSource(MapSurfaceSet set)
+    {
+        var patch = set.Patches.Values.Single();
+        var lower = patch.Records.OfType<MapBoundaryChain>().Single(chain => chain.Id == "lower");
+        int index = patch.Records.IndexOf(lower);
+        patch.Records[index] = lower with
+        {
+            Kind = MapChainKind.SurfaceEdge,
+            SourcePatch = patch.Key,
+            Vertices = lower.Vertices.Select(v => v with { HeightUnits = null }).ToArray(),
+        };
+        patch.Records.Add(patch.Records.OfType<MapWallStrip>().Single() with { Id = "second-wall" });
+        var surface = set.Refs.Single();
+        set.Refs[0] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
+            [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))]) };
+    }
+
     internal static MapRecordRef AddWallWithOutsideUpperVertex(MapSurfaceSet set)
     {
         var patch = set.Patches.Values.Single();

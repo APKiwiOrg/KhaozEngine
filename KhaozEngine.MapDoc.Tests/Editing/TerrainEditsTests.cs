@@ -13,6 +13,18 @@ public sealed class TerrainEditsTests
     static MapTerrainEditResult Prepare(MapSurfaceSet set, MapTerrainEdit edit) => MapTerrainEdits.Prepare(set, edit);
     static MapReplaceTopology Remove(MapPatchKey key) => new(Array.Empty<MapSurfacePatch>(), new[] { key }, Array.Empty<MapSurfaceRef>(), Array.Empty<string>());
 
+    [Fact]
+    [Trait("Issue", "2439")]
+    public void TerrainEditWalksTheSourcesOfBothSeamsOnce()
+    {
+        var (set, coarse) = BoundaryFixtures.TwoSeamsOnSameSources();
+        int height = coarse.Heights[0] + 1;
+        long before = MapBoundaryPatchSource.ThreadSourceChecks;
+        var updated = Prepare(set, new MapSetCornerHeights(coarse.Key, 0, 0, 1, 1, [height]));
+        Assert.Equal(height, updated.Candidate.Patches[coarse.Key].Heights[0]);
+        Assert.Equal(2, MapBoundaryPatchSource.ThreadSourceChecks - before);
+    }
+
     [Theory, InlineData(1, 1), InlineData(2, 0)]
     public void Smooth_KeepsJ21Semantics(int iterations, int expected)
     {

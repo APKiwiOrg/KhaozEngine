@@ -37,14 +37,14 @@ public sealed class NativeMapTerrainSeamAdmissionTests
     public void SuccessfulSeamValidation_ReleasesItsWorkspace(bool subdivided, int seams)
     {
         var (view, partitions) = Fixture(subdivided, seams);
-        int geometryEntries = 0;
+        var geometryEntries = new List<long>();
         MapSceneAdmission? admission = null;
         admission = new(new(MaxPreparedBytes: 100_000_000), stage =>
         {
             if (stage != "geometry") return;
-            geometryEntries++;
-            Assert.True(admission!.WorkspaceBytes >= 2L * (4225 * 64 + 4096 * 16));
+            geometryEntries.Add(admission!.WorkspaceBytes);
         });
+        long before = MapBoundarySurface.ThreadPatchWalks;
         using (var preparation = admission.BeginPreparation())
         {
             var boundaries = MapTerrainPaint.Boundaries(partitions, view, admission);
@@ -53,7 +53,13 @@ public sealed class NativeMapTerrainSeamAdmissionTests
             // Each full patch has 4225 stored corners, before subdivision and validation edge storage.
             Assert.True(admission.PeakBytes >= 2L * (4225 * 64 + 4096 * 16));
             Assert.True(admission.PeakBytes > admission.RetainedBytes);
-            Assert.Equal(seams, geometryEntries);
+            Assert.Equal(seams, geometryEntries.Count);
+            Assert.All(geometryEntries, bytes =>
+            {
+                Assert.True(bytes >= 2L * (4225 * 64 + 4096 * 16));
+                Assert.Equal(geometryEntries[0], bytes);
+            });
+            Assert.Equal(2, MapBoundarySurface.ThreadPatchWalks - before);
         }
         Assert.Equal(0, admission.WorkspaceBytes);
         Assert.Equal(0, admission.RetainedBytes);

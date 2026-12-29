@@ -13,11 +13,16 @@ internal interface IMapBoundarySource
 /// <summary>Queries checked boundary geometry through just the cells at an address or along a segment.</summary>
 internal sealed class MapBoundaryPatchSource : IMapBoundarySource
 {
+    [ThreadStatic] static long t_sourceChecks;
+
+    internal static long ThreadSourceChecks => t_sourceChecks;
+
     readonly MapExactValue _cellUnit;
     readonly bool _negativeZ;
 
     internal MapBoundaryPatchSource(MapSurfaceRef surface, MapSurfacePatch patch)
     {
+        t_sourceChecks++;
         Geometry = new(new MapValidatedSurfacePatch(surface, patch));
         _ = new MapBoundarySurface(Geometry);
         _cellUnit = surface.Frame.CellUnitMetres.Exact();

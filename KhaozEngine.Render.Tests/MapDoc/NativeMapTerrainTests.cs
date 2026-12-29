@@ -375,6 +375,21 @@ public sealed class NativeMapTerrainTests
     }
 
     [Fact]
+    [Trait("Issue", "2439")]
+    public void WallCaptureWalksTheSharedSourceOnce()
+    {
+        var (closure, ids) = NativeRenderAssetFixtures.TexturelessMaterials(3);
+        using var fixture = Fixture("terrain-wall", closure);
+        NativeSceneFixtures.AddSecondWallOnSameSource(fixture.Document.Surfaces);
+        using var input = Input(closure, ids);
+        var scene = Acquire(fixture);
+        long before = MapBoundarySurface.ThreadPatchWalks;
+        using var batch = NativeMapTerrain.Prepare(scene, input, Materials);
+        Assert.Equal(8, batch.CanonicalFaces.Count(face => face.Face.Role == MapFaceRole.Wall));
+        Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
+    }
+
+    [Fact]
     [Trait("Issue", "2318")]
     public void CombinedPaintAndFeather_PreserveOneGroundSurfaceAndItsCeiling()
     {

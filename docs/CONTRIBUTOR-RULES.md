@@ -394,6 +394,17 @@ library directory for a direct build. A qualified local fallback builds the requ
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 
+### Linux check
+
+Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch
+to origin if needed, waits up to 20 minutes while 40 or more hosted jobs are running, and prints the run URL.
+A new Linux check cancels the older run of that branch.
+
+The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native
+and Vulkan jobs when selected. It omits macOS, Windows, the native package and its smoke tests, and the
+separate GPU, terrain and tooling workflows. The branch check gives early feedback. Merge evidence comes
+from the required Product CI run. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
+
 ### Native gate
 
 `python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,

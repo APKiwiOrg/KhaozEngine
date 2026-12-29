@@ -81,6 +81,9 @@ These are binding here and in every game repo. The numbered list:
 
 ## Build and test
 
+Run checks that take over three minutes and need no Mac with `python3 -B scripts/linux-check.py`.
+Use this shared check for branches. Metal, macOS, window work and quick focused tests stay on the Mac.
+
 Create the gitignored local source before restore:
 
 ```sh

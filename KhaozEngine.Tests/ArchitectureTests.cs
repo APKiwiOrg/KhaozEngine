@@ -87,8 +87,6 @@ public partial class ArchitectureTests
         ["Azure.Storage.Blobs"] = new[] { "Catalog.AzureBlob", "BugReports.Relay.Azure" },
         ["Azure.Storage.Queues"] = new[] { "BugReports.Relay.Azure" },
         ["Azure.Data.Tables"] = new[] { "BugReports.Relay.Azure" },
-        // glTF load contained in Render3D's GltfLoader.
-        ["SharpGLTF.Core"] = new[] { "Render3D" },
         // Image + font decode contained in Render2D (ImageRgba / SpriteFont).
         ["StbImageSharp"] = new[] { "Render2D" },
         ["StbTrueTypeSharp"] = new[] { "Render2D" },

@@ -8211,7 +8211,6 @@ Besides the set type renames in the design record table:
   `Reason` is `GltfImportRefusal.MalformedModel`, `Identity` is the supplied raw identity and the importer's
   diagnostic is `InnerException`. This type derives from `MalformedDataException` in Primitives because
   `InvalidDataException` is sealed. Update existing malformed-data catches to include `MalformedDataException`.
-  Callers never need a SharpGLTF exception type.
   Truncated GLB headers or chunks, invalid JSON and wrong JSON value types carry the same refusal and original reader exception.
   Each overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
   throws `ArgumentException`.
@@ -12824,12 +12823,11 @@ Direct `Normalize` and `NormalizeParts` throw the mesh refusal directly with `Id
 Other model refusals use `GltfImportStateException` and `GltfImportRefusal` for strict validation, no triangles,
 no usable skin, too many skin joints or an influence outside the skin joint count. Each carries raw `Identity`,
 and joint refusals also carry the counts or the vertex's `BoneIndices`, `VertexIndex` and `PartIndex`.
-Every `GltfLoader` byte overload, `LoadFlattenedAlbedo(ReadOnlyMemory<byte>, string)` included, reports a malformed
-glTF as `GltfImportDataException` with `GltfImportRefusal.MalformedModel`, the supplied raw `Identity` and the
-importer's diagnostic as `InnerException`, so callers never catch a SharpGLTF exception type.
-This includes truncated GLB headers or chunks, invalid JSON and wrong JSON value types. Standard reader I/O,
-format, argument and JSON value-reading failures are translated only while reading the supplied bytes. Engine mesh-building defects keep their
-original exceptions, and strict validation keeps `GltfImportStateException` with `ValidationFailed`.
+Consumers that used SharpGLTF types through Render3D must add their own package reference.
+Path loads report malformed models through the same engine exceptions as byte loads. Missing external files retain their I/O exceptions.
+The reader refuses nonfinite accessor values and results of geometry or transform arithmetic that are nonfinite.
+Malformed models carry `GltfImportRefusal.MalformedModel`, the raw `Identity` and a reader diagnostic as
+`InnerException`. Reader limits use `GltfImportRefusal.LimitExceeded` with `Found` and `Bound`.
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
 and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the

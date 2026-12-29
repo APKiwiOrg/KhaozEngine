@@ -1,65 +1,48 @@
 using System;
 using System.Collections.Generic;
-using KhaozEngine.Render2D;
-using SharpGLTF.Schema2;
+using static KhaozEngine.Native.Interop.khaoz_gltf_kind;
 
 namespace KhaozEngine.Render3D;
 
 public static partial class GltfLoader
 {
-    /// <summary>Opt-in complete decode with one shared reservation covering model, weld, images and copies.</summary>
+    /// <summary>Decode a binary glTF with a shared reservation for model data, welding, images and copies.</summary>
     public static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterialsStrict(ReadOnlyMemory<byte> glb, string identity,
         GltfDecodeBudget budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
-        var admission = GltfDecodeAdmission.Measure(glb, budget);
-        return LoadPartsWithMaterialsStrict(glb, identity, budget, admission);
+        var admission = GltfDecodeAdmission.Measure(glb, budget, identity, out var owned);
+        return StrictMaterialParts(glb, identity, budget, admission, owned);
     }
 
     internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterialsStrict(ReadOnlyMemory<byte> glb, string identity,
-        GltfDecodeBudget budget, GltfDecodeAdmission admission)
+        GltfDecodeBudget budget, GltfDecodeAdmission admission) =>
+        StrictMaterialParts(glb, identity, budget, admission, owned: null);
+
+    static IReadOnlyList<GltfMeshPart> StrictMaterialParts(ReadOnlyMemory<byte> glb, string identity,
+        GltfDecodeBudget budget, GltfDecodeAdmission admission, byte[]? owned)
     {
         var capacity = admission.Capacity;
-        if (!admission.Allowed || !budget.TryReserve(admission.OwnedBytes, admission.PeakBytes - admission.OwnedBytes, out capacity))
+        long temporary = admission.PeakBytes - admission.OwnedBytes;
+        if (!admission.Allowed || !budget.TryReserve(admission.OwnedBytes, temporary, out capacity))
             throw new GltfDecodeRefusal(GltfDecodeStatus.CapacityExceeded, capacity?.Message ?? "glTF decode allowance exceeded for " + identity) { Capacity = capacity };
         bool success = false;
         try
         {
-            var result = TranslateModelErrors(identity,
-                () => BuildParts(LoadModel(glb, identity), identity, readMaps: material => StrictMaps(material, budget, admission), admitted: true));
+            using var document = NativeGltfDocument.OpenOwned(owned ?? NativeGltfDocument.Snapshot(glb, identity), identity);
+            GltfDecodeAdmission.EnterLargeAllocation();
+            var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS);
+            var surfaces = document.ReadSurfaces();
+            var parts = new GltfMeshPart[geometry.Parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+                parts[i] = new(geometry.Rigid(i), surfaces.StrictMaps(geometry.Parts[i].material, budget, admission));
             success = true;
-            return result;
+            return parts;
         }
         finally
         {
-            budget.ReleaseTemporary(admission.PeakBytes - admission.OwnedBytes);
+            budget.ReleaseTemporary(temporary);
             if (!success) budget.ReleaseOwned(admission.OwnedBytes);
-        }
-    }
-
-    static GltfMaterialMaps StrictMaps(SharpGLTF.Schema2.Material? material, GltfDecodeBudget budget, GltfDecodeAdmission admission)
-    {
-        // Admission refuses the emissive texture and every material extension, so a strict material glows only
-        // through its core emissiveFactor. The decoded arrays stay owned by this load, because the budget accounts
-        // for them, and still carry their identity so a scene uploads one texture per image.
-        if (material is null) return default;
-        return new(Decode("BaseColor"), Decode("Normal"), Decode("MetallicRoughness"), ReadAlphaCutoff(material),
-            emissive: null, ReadEmissiveFactor(material));
-        DecodedImage? Decode(string key)
-        {
-            var texture = material.FindChannel(key)?.Texture;
-            if (texture is null) return null;
-            var imageSource = texture.PrimaryImage;
-            if (imageSource?.Content is not { IsValid: true } source)
-                throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Referenced material image is unavailable.");
-            try
-            {
-                var evaluated = admission.ImageDemand(imageSource.LogicalIndex);
-                ImageRgba image = ImageRgba.DecodeBounded(source.Content.Span, budget.Limits.MaxPeakBytes,
-                    budget.Limits.MaxImagePixels, budget.Limits, evaluated);
-                return new(image.Pixels, image.Width, image.Height, ImageIdentity(source, assetDirectory: null));
-            }
-            catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal(ex); }
         }
     }
 }

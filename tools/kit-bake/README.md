@@ -1,7 +1,7 @@
 # kit-bake: textures-ON prop re-ingest
 
 Bakes CC0 prop-kit glTF sources (meshopt-compressed, `KHR_mesh_quantization` + `EXT_texture_webp`) into
-plain glb files that `KhaozEngine.Render3D.GltfLoader` (SharpGLTF-based) can load with real per-material
+plain glb files that `KhaozEngine.Render3D.GltfLoader` can load with real per-material
 textures. See `KhaozEngine.Showcase/assets/props/CREDITS.md` ("Textures-ON re-ingest") for the canonical
 recipe writeup and provenance. This tool implements that recipe. See also `docs/USING-KHAOZENGINE.md`
 ("Decompress kit glTF offline" and "Manifest-driven textured opt-in") for how a re-baked kit's
@@ -55,7 +55,7 @@ For each source glb, `bake.mjs`:
    dependency are registered) and runs `dequantize` (drops `KHR_mesh_quantization`, restores float
    POSITION/NORMAL).
 2. Re-encodes every `EXT_texture_webp` image to PNG via `sharp` and drops the `EXT_texture_webp`
-   extension (SharpGLTF cannot decode webp).
+   extension.
 3. Keeps every material's `baseColorTexture` / `normalTexture` / `metallicRoughnessTexture` as-is (no
    flattening to a factor), and preserves each material's `alphaMode` / `alphaCutoff`. The leaf materials
    are `alphaMode: MASK` (the runtime alpha-cutout relies on that surviving the bake), which the transform

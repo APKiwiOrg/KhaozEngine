@@ -2477,7 +2477,7 @@ zero, the shader returns before sampling it.
 ### Model files (glTF)
 
 `src/render/gltf/` reads a glTF or GLB model into checked tables. The [glTF ABI](include/khaoz/khaoz_gltf.h) owns
-a token per document. The engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+a token per document. `GltfLoader` in `KhaozEngine.Render3D` reads models through this ABI.
 
 A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
 `open_document` walks the container and the JSON text and returns the tables and the files the model names, each
@@ -2546,10 +2546,10 @@ It refuses, among others:
   not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
   cannot be decomposed.
 - NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
-  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
+  that moves a node. The format forbids them in a vertex attribute.
 - An image in a view with a GPU target.
 - A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
-  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
+  occlusion strength, normal scale and alpha cutoff have no range here.
 
 An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
 refusal. Names are labels, never joined into a key or a path.

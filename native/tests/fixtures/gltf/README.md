@@ -1,6 +1,6 @@
 # Comparison lists of the glTF reader
 
-`built.txt` and `repository-models.txt` hold what SharpGLTF.Core 1.0.6, the version the engine pins, reads from the
+`built.txt` and `repository-models.txt` hold what SharpGLTF.Core 1.0.6 read from the
 six original fixtures and from every `.glb` of the repository outside `native/`, respectively. The six fixtures in
 `models/` are `cubic.glb`, `external-image.glb`, `indices-u32.glb`, `normalised.glb`, `numbers.glb` and `sparse.glb`.
 `test_render_gltf_parity.cpp` reads the same models with the native reader and compares line by line.
@@ -14,9 +14,8 @@ The models in `models/` cover what no model of the repository has: sparse access
 16 bit rotations, cubic clips, an image beside the model and numbers that round differently when they are read
 through `double`.
 
-The rigid geometry lists come from the managed `GltfLoader` in a Release .NET 10 console tool. Build the
-tool with `-p:KhaozShaderManifest=` because the loader does not use the bundled shaders. Run it from the
-repository root as `dotnet KhaozEngine.Render.Tests.dll "$PWD" FORM OUTPUT`, using one of these forms.
+The C# comparison lists are frozen at the SharpGLTF-backed loader's results. They serve as the
+independent reference for the native reader. The old Release .NET 10 console tool ran in these forms.
 
 | Form and file stem | Hosted Linux processor and runtime setting |
 | --- | --- |
@@ -57,10 +56,9 @@ reason has several rows, the loader entry, the model, what `GltfLoader` answers 
 edits. An edit exchanges a part of the JSON that stands there once (`json`), overwrites bytes of the binary chunk
 (`bin`) or of the whole file (`file`), shortens it (`cut`) or appends to it (`grow`). `~N..M*text~` in an edit stands
 for the text once for each number from N up to but excluding M, with `^` as the number and `&` as the next one.
-An answer gives the exception type with its reason and identifiers. A `|` between two current answers allows either
-exact answer. `HostPathIoFailure` permits an `IOException` or `UnauthorizedAccessException` from the current path loader.
-The answer after `=>` pins the exact outcome for the loader on the native reader. Both tests make their edits from
-intact models. `render.Cpu.GltfRefusalFiles` checks the native reason and `GltfLoaderRefusalTests` checks the managed
-exception.
+An answer gives the exception type with its reason and identifiers. Both tests make their edits from
+intact models. `render.Cpu.GltfRefusalFiles` checks the native reason and `GltfLoaderRefusalTests` checks
+the managed exception.
+
 Limits that take a very large file have no row, nor has a rule that no file can break. `IncompatibleSkin` needs a
 coverage map and is pinned by `CoverageImportTests`.

@@ -32,7 +32,6 @@
     <PackageVersion Include="Silk.NET.Vulkan.Extensions.EXT" Version="2.23.0" />
     <PackageVersion Include="StbTrueTypeSharp" Version="1.26.12" />
     <PackageVersion Include="StbImageSharp" Version="2.30.15" />
-    <PackageVersion Include="SharpGLTF.Core" Version="1.0.6" />
     <PackageVersion Include="SharpGLTF.Toolkit" Version="1.0.6" />
 
     <!-- Audio -->

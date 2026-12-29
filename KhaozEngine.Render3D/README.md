@@ -422,7 +422,7 @@ golden bake requires the managed renderer.
   A camera that moves further than `Post.Temporal.CutDistanceMetres` (16 m) or turns more than
   `Post.Temporal.CutAngleDegrees` (60 degrees) in one frame is a cut automatically, and so is a render origin jump the
   previous view cannot be rebased across. See docs/USING-KHAOZENGINE.md.
-- `GltfLoader` / `GltfMesh` / `MeshPrimitives` / `MeshBuilder` - runtime glTF load (SharpGLTF) + procedural meshes.
+- `GltfLoader` / `GltfMesh` / `MeshPrimitives` / `MeshBuilder` - runtime glTF load through the native reader + procedural meshes.
 - `Scene3D` + `Render3DSurface(AppWindow)` - multi-instance mesh draw (`LoadMesh`/`LoadTexture`/`Begin`/`Draw`
   with per-instance tint + `Material`, plus a per-instance dissolve overload `Draw(handle, transform, tint,
   material, dissolve, edgeWidth, edgeColor)` - the rigid mirror of the skinned `DrawSkinned` dissolve, folded
@@ -1935,18 +1935,11 @@ golden bake requires the managed renderer.
   mutation, and `identity` is the raw `MeshIndexStateException.Identity` for malformed indices. Attachment consumers apply
   `AttachmentGlb.ValidateRigidEmbedded` before import through `KhaozEngine.Attachments`.
   `KhaozEngine.Attachments.Render3D` supplies the skeleton binding and ships in Game3D.
-- Byte import exception contract: every `GltfLoader` byte overload, including `LoadPartsWithMaterials(glb, identity)`,
-  `LoadSkinnedPartsWithMaterials(glb, identity)`, `LoadSkinned(glb, identity)` and
-  `LoadFlattenedAlbedo(glb, identity)`, reports a malformed glTF as
-  `GltfImportDataException` with `GltfImportRefusal.MalformedModel`, raw `Identity` and the importer's diagnostic
-  as `InnerException`, whether the importer refuses it while reading the model or while building the mesh. No
-  SharpGLTF exception type reaches the caller. This is a breaking catch change from `InvalidDataException`, which is sealed.
-  Truncated headers or chunks, invalid JSON and wrong JSON value types use the same refusal. Standard I/O,
-  format, argument and JSON value-reading failures are translated only during the in-memory model read,
-  so engine mesh-building defects keep their original exceptions.
-  Each byte overload requires a nonblank `identity`, with `ArgumentException` for empty or whitespace identities
-  and `ArgumentNullException` for null. The strict overload can refuse invalid metadata earlier through
-  `GltfDecodeRefusal` with `GltfDecodeStatus.Invalid`, before model reading.
+- Path and byte loads report malformed glTF as `GltfImportDataException` with
+  `GltfImportRefusal.MalformedModel`, raw `Identity` and the reader diagnostic as `InnerException`.
+  Validation and reader limits use `GltfImportStateException`. Limit refusals carry `Found` and `Bound`.
+  Missing external files still raise an I/O exception. Byte overloads require a nonblank identity, and
+  strict metadata admission can refuse earlier with `GltfDecodeRefusal`.
   The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
   flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
   renders without it. An unavailable or incompatible native image library is not image data. Those overloads
@@ -2315,7 +2308,7 @@ golden bake requires the managed renderer.
     path when no action is live). Callable on a remote character's brain too (no ownership state) -
     `ReplicatedCharacterAnimators.BrainFor(id)` reaches it.
 
-Render3D references the GPU seam and uses SharpGLTF for glTF loading. The application selects a GPU
+Render3D references the GPU seam and uses the engine's native glTF reader. The application selects a GPU
 backend. [Dependency seams](../docs/DEPENDENCY-SEAMS.md)
 
 ## Host coverage sidecars

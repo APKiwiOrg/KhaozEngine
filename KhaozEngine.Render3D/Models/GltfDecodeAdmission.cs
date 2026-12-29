@@ -7,6 +7,8 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using KhaozEngine.Render2D;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_gltf_material_channels;
 
 namespace KhaozEngine.Render3D;
 
@@ -73,20 +75,27 @@ public sealed class GltfDecodeAdmission
         _imageDemands = imageDemands;
     }
 
-    public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
+    public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget) =>
+        Measure(glb, budget, snapshotIdentity: null, out _);
+
+    internal static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget,
+        string? snapshotIdentity, out byte[]? snapshot)
     {
         ArgumentNullException.ThrowIfNull(budget);
         using var demandScope = DemandDiagnostics.Enter(budget, "GltfDecodeAdmission.Measure");
-        try { return Scan(glb, budget); }
+        snapshot = null;
+        try { return Scan(glb, budget, snapshotIdentity, out snapshot); }
         catch (GltfDecodeRefusal ex) when (ex.Status == GltfDecodeStatus.CapacityExceeded) { return new(false, long.MaxValue, capacity: ex.Capacity); }
         catch (OverflowException) { return new(false, long.MaxValue); }
         catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal(ex); }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentOutOfRangeException or FormatException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentOutOfRangeException or FormatException or GltfImportDataException)
         { throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Invalid binary glTF metadata: " + ex.Message); }
     }
 
-    static GltfDecodeAdmission Scan(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
+    static GltfDecodeAdmission Scan(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget, string? snapshotIdentity,
+        out byte[]? snapshot)
     {
+        snapshot = null;
         ReadOnlyMemory<byte> jsonBytes = JsonChunk(glb, out ReadOnlyMemory<byte> binary);
         long tokens = 0;
         var reader = new Utf8JsonReader(jsonBytes.Span);
@@ -96,6 +105,12 @@ public sealed class GltfDecodeAdmission
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.1", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, metadata, budget.Limits.MaxPeakBytes, metadata > remaining, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) return new(false, metadata, capacity: new(nameof(GltfDecodeLimits.MaxPeakBytes),
             (decimal)budget.Limits.MaxPeakBytes - remaining + metadata, budget.Limits.MaxPeakBytes));
         using var observedMetadata = budget.ObserveTemporary(metadata);
+        byte[]? ownedModel = snapshotIdentity is null ? null : NativeGltfDocument.Snapshot(glb, snapshotIdentity);
+        if (ownedModel is not null)
+        {
+            snapshot = ownedModel;
+            jsonBytes = JsonChunk(ownedModel, out binary);
+        }
         using var json = JsonDocument.Parse(jsonBytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         JsonElement root = json.RootElement;
         if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0")
@@ -175,18 +190,27 @@ public sealed class GltfDecodeAdmission
         long pixels = 0, encodedImages = 0, imageScratch = 0;
         var images = new List<ImageDecodeInfo>();
         var imageDemands = new GltfImageDemands();
-        foreach (int id in materials)
+        NativeGltfDocument? document = null;
+        NativeGltfSurfaces? surfaces = null;
+        try
         {
-            if (id < 0) continue;
-            var material = root.GetProperty("materials")[id];
-            if (material.TryGetProperty("emissiveTexture", out _) || material.TryGetProperty("occlusionTexture", out _) ||
-                (material.TryGetProperty("extensions", out var materialExtensions) && materialExtensions.EnumerateObject().Any()))
-                throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported,
-                    "Strict material decoding supports only core base colour, normal and metallic-roughness textures.");
-            AddImage(material, "normalTexture");
-            if (material.TryGetProperty("pbrMetallicRoughness", out var pbr))
-            { AddImage(pbr, "baseColorTexture"); AddImage(pbr, "metallicRoughnessTexture"); }
+            foreach (int id in materials)
+            {
+                if (id < 0) continue;
+                var material = root.GetProperty("materials")[id];
+                if (material.TryGetProperty("emissiveTexture", out _) || material.TryGetProperty("occlusionTexture", out _) ||
+                    (material.TryGetProperty("extensions", out var materialExtensions) && materialExtensions.EnumerateObject().Any()))
+                    throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported,
+                        "Strict material decoding supports only core base colour, normal and metallic-roughness textures.");
+                AddImage(id, material, "normalTexture", KHAOZ_GLTF_MATERIAL_NORMAL);
+                if (material.TryGetProperty("pbrMetallicRoughness", out var pbr))
+                {
+                    AddImage(id, pbr, "baseColorTexture", KHAOZ_GLTF_MATERIAL_BASE_COLOR);
+                    AddImage(id, pbr, "metallicRoughnessTexture", KHAOZ_GLTF_MATERIAL_METALLIC_ROUGHNESS);
+                }
+            }
         }
+        finally { document?.Dispose(); }
         long owned = checked(corners * 64 + indices * 4 + pixels * 4 + 256L * materials.Count + images.Count * 24L);
         // Covers geometric list growth, weld-table resize overlap and the defensive/scaled output copy.
         long weldPerCorner = checked(2L * Unsafe.SizeOf<MeshCorner>() + 2L * (48 + 16 + 8 + 1 + 20) +
@@ -198,7 +222,7 @@ public sealed class GltfDecodeAdmission
         return new(!DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.2", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits), peak, owned, corners, indices, materials.Count, facts, images.ToArray(),
             !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes), imageDemands);
 
-        void AddImage(JsonElement material, string channel)
+        void AddImage(int materialIndex, JsonElement material, string channel, khaoz_gltf_material_channels nativeChannel)
         {
             if (!material.TryGetProperty(channel, out var texture)) return;
             int textureId = texture.GetProperty("index").GetInt32();
@@ -208,10 +232,14 @@ public sealed class GltfDecodeAdmission
                  overrides.TryGetProperty("KHR_texture_basisu", out _) ||
                  overrides.TryGetProperty("MSFT_texture_dds", out _)))
                 throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported, "Texture source overrides are unsupported.");
-            int imageIndex = selected.GetProperty("source").GetInt32();
-            bool measured = imageDemands.TryGetValue(imageIndex, out var evaluated);
-            ReadOnlyMemory<byte> content = measured ? default : ImageContent(imageIndex);
-            ImageDecodeHeader imageHeader = measured ? default : ImageDecodeAdmission.ReadHeader(content.Span);
+            document ??= NativeGltfDocument.InspectEmbedded(glb, ownedModel);
+            surfaces ??= document.ReadSurfaces();
+            uint image = surfaces.StrictImage((uint)materialIndex, nativeChannel);
+            bool measured = imageDemands.TryGetValue((int)image, out var evaluated);
+            using var lease = document.Borrow();
+            ReadOnlySpan<byte> content = measured ? default : surfaces.Bytes(image);
+            if (!measured && content.IsEmpty) throw Invalid("Referenced material image is unavailable.");
+            ImageDecodeHeader imageHeader = measured ? default : ImageDecodeAdmission.ReadHeader(content);
             ImageDecodeInfo info = measured ? evaluated.Info : imageHeader.Info;
             long p = checked((long)info.Width * info.Height);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImagePixels.1", "MaxImagePixels", 0, p, budget.Limits.MaxImagePixels, p > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImagePixels), p, budget.Limits.MaxImagePixels);
@@ -220,21 +248,13 @@ public sealed class GltfDecodeAdmission
             pixels = checked(pixels + p); encodedImages = checked(encodedImages + info.EncodedBytes);
             if (!measured)
             {
-                evaluated = ImageDecodeAdmission.Evaluate(imageHeader, content.Span, budget.Limits.MaxPeakBytes);
-                imageDemands.Add(imageIndex, evaluated);
+                evaluated = ImageDecodeAdmission.Evaluate(imageHeader, content, budget.Limits.MaxPeakBytes);
+                imageDemands.Add((int)image, evaluated);
             }
             imageScratch = checked(imageScratch + evaluated.PeakBytes - 4 * p);
             images.Add(info);
         }
 
-        ReadOnlyMemory<byte> ImageContent(int imageIndex)
-        {
-            var image = root.GetProperty("images")[imageIndex];
-            if (image.TryGetProperty("uri", out var uri)) return DataUri(uri.GetString()!);
-            var view = views[image.GetProperty("bufferView").GetInt32()];
-            return Buffer(root, view.GetProperty("buffer").GetInt32(), binary)
-                .Slice(Int(view, "byteOffset", 0), view.GetProperty("byteLength").GetInt32());
-        }
     }
 
     internal static ReadOnlyMemory<byte> JsonChunk(ReadOnlyMemory<byte> glb, out ReadOnlyMemory<byte> binary)

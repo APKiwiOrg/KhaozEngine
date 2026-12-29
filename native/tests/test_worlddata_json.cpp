@@ -430,7 +430,9 @@ TEST_SUITE("worlddata_json") {
             },
             [&](std::string_view chunk) { received.append(chunk); });
         CHECK(written == received.size());
-        CHECK(received == "[\"" + large + "\",\"" + large + "\",\"end\"]");
+        std::string expected = "[\"";
+        expected.append(large).append("\",\"").append(large).append("\",\"end\"]");
+        CHECK(received == expected);
     }
 
     TEST_CASE("FloatParseNeverDoubleRounds") {

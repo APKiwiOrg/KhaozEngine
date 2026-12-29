@@ -339,16 +339,15 @@ TEST_SUITE("tiles_facts") {
         constexpr std::int32_t regions = 65537;
         const lone_world world(test::empty_world());
         const auto writer = writer_of(world.document);
-        const auto order = [&]() -> auto& {
-            return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
-        };
+        auto& order = test::draft_broken_order(*writer);
         for (std::int32_t x = 0; x < regions; ++x) {
             const region_coord region{x, 0};
             writer->draft<region_block>(tile_key(region_kind, region), change_cause::residency).coord = region;
-            order().push_back(region);
+            order.push_back(region);
         }
         CHECK_FALSE(first_mismatch(*writer->publish()));
-        order().front() = order().back();
+        auto& changed = test::draft_broken_order(*writer);
+        changed.front() = changed.back();
         CHECK((first_mismatch(*writer->publish()) == tile_key(order_kind)));
     }
 
@@ -413,6 +412,48 @@ TEST_SUITE("tiles_facts") {
         // Every region lacks a plane, and the last row of the document comes second by key.
         check(region_coord{-1, 0}, [](auto& input, auto&) { input.header.plane_count = 3; });
         check(region_coord{-1, 0}, [](auto& input, auto&) { input.header.plane_count = -1; });
+    }
+
+    TEST_CASE("SharedRegionsReproveFactsWhenTheirExternalInputsChange") {
+        auto input = test::empty_world();
+        input.catalog.emplace().archetypes.push_back(walkable("oak", {1, 1}, {}));
+        constexpr region_coord first{-64, 0};
+        for (int32_t x = first.rx; x < 64; ++x)
+            input.residents.push_back(test::empty_region({x, 0}));
+        input.residents.front().objects.push_back(stored_object("oak", {first.rx * region_edge, 0, 2}));
+        test::product_document document;
+        const auto original = document.publish(input);
+        const khaoz::fp::FpScope scope;
+        const auto interiors = [](const version& snapshot) {
+            return first_without_interiors(product_view_of(snapshot, product_need::catalog));
+        };
+        REQUIRE(is_compact(scope, *original.snapshot) == true);
+        REQUIRE(is_cover_compact(scope, *original.snapshot) == true);
+        REQUIRE(is_readable(*original.snapshot));
+        REQUIRE_FALSE(interiors(*original.snapshot));
+
+        SUBCASE("A new tile size changes the extent bounds") {
+            input.header.tile_size = 0.0005F;
+            const auto changed = document.publish(input);
+            CHECK(is_compact(scope, *changed.snapshot) == false);
+            CHECK(is_cover_compact(scope, *changed.snapshot) == false);
+        }
+        SUBCASE("A roof looks at the same object rows differently") {
+            input.catalog->archetypes.front().is_roof = true;
+            const auto changed = document.publish(input);
+            CHECK(interiors(*changed.snapshot) == tile_key(region_kind, first));
+        }
+        SUBCASE("A plane count can invalidate every unchanged body") {
+            const auto writer = writer_of(document);
+            writer->draft<tile_block<manifest>>(tile_key(geometry_kind), change_cause::edit).value.plane_count = 2;
+            const auto changed = writer->publish();
+            CHECK_FALSE(is_readable(*changed));
+            CHECK(interiors(*changed) == tile_key(region_kind, first));
+        }
+        CHECK(is_compact(scope, *original.snapshot) == true);
+        CHECK(is_cover_compact(scope, *original.snapshot) == true);
+        CHECK(is_readable(*original.snapshot));
+        CHECK_FALSE(interiors(*original.snapshot));
     }
 
     TEST_CASE("OneArchetypeOutsideTheBoundMakesTheWorldWide") {

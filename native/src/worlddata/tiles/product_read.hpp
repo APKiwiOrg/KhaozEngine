@@ -4,6 +4,7 @@
 #include "catalog.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "region_things.hpp"
+#include "resident_order.hpp"
 #include "tile_math.hpp"
 
 #include <array>
@@ -69,7 +70,7 @@ class region_memo {
 struct product_view {
     const version* snapshot;
     tile_geometry geometry;
-    std::span<const region_coord> order;
+    resident_order_view order;
     /// Null unless the need includes it.
     const catalog_data* catalog;
     /// Null when the settings are cleared or the need leaves them out.

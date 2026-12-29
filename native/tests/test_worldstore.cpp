@@ -54,7 +54,7 @@ const sample_block& sample_at(const version& snapshot, block_key key) {
 
 bool is_complete(const version& snapshot) {
     const auto rows = snapshot.entries();
-    if (rows.size() != 2 || rows[0].key != center || rows[1].key != neighbour)
+    if (rows.size() != 2 || rows.front().key != center || std::next(rows.begin())->key != neighbour)
         return false;
     for (const auto& row : rows) {
         if (row.generation != snapshot.generation() || row.value == nullptr ||

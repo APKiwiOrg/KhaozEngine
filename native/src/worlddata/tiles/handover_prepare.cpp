@@ -6,6 +6,7 @@
 #include "manifest_rows.hpp"
 #include "region_source.hpp"
 #include "region_strays.hpp"
+#include "resident_order.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -25,7 +26,7 @@ khaoz_tiles_publication_info publication_of(const version& snapshot, std::uint64
 namespace {
 
 constexpr auto edit = change_cause::edit;
-using resident_order = std::vector<region_coord>;
+using legacy_order = std::vector<region_coord>;
 
 khaoz_status refuse(refusal_detail& out, khaoz_tiles_admission_reason reason) {
     out.admission_reason = reason;
@@ -131,11 +132,29 @@ void stage_source(document& owner, const version& base, region_change& change) {
     }
 }
 
+void stage_legacy_order(document& owner, const legacy_order& old, const std::set<block_key>& departing,
+                        const legacy_order& arriving, change_cause cause) {
+    legacy_order next;
+    next.reserve(old.size() + arriving.size());
+    for (const auto coord : old)
+        if (!departing.contains(tile_key(region_kind, coord)))
+            next.push_back(coord);
+    next.insert(next.end(), arriving.begin(), arriving.end());
+    if (next != old)
+        owner.draft<tile_block<legacy_order>>(tile_key(order_kind), cause).value = std::move(next);
+}
+
+bool same_tail(const resident_order& order, const std::set<block_key>& departing, const legacy_order& arriving) {
+    if (departing.size() != arriving.size() || arriving.size() > order.size())
+        return false;
+    auto index = order.size() - arriving.size();
+    return std::ranges::all_of(arriving, [&](region_coord coord) { return order.at(index++) == coord; });
+}
+
 void stage_order(document& owner, const version& base, const std::vector<region_change>& changes) {
-    const auto* old = tile_part<resident_order>(base, order_kind);
     auto cause = change_cause::residency;
     std::set<block_key> departing;
-    resident_order arriving;
+    legacy_order arriving;
     for (const auto& change : changes) {
         const bool leaves_place = (change.arrived || !change.body) && find_region(base, change.coord);
         if (leaves_place)
@@ -145,18 +164,20 @@ void stage_order(document& owner, const version& base, const std::vector<region_
         if ((leaves_place || change.arrived) && change.cause == edit)
             cause = edit;
     }
-    if (old && departing.empty() && arriving.empty())
+    if (const auto* legacy = tile_part<legacy_order>(base, order_kind)) {
+        if (!departing.empty() || !arriving.empty())
+            stage_legacy_order(owner, *legacy, departing, arriving, cause);
         return;
-    resident_order next;
-    if (old) {
-        next.reserve(old->size() - departing.size() + arriving.size());
-        for (const auto coord : *old)
-            if (!departing.contains(tile_key(region_kind, coord)))
-                next.push_back(coord);
     }
-    next.insert(next.end(), arriving.begin(), arriving.end());
-    if (!old || next != *old)
-        owner.draft<tile_block<resident_order>>(tile_key(order_kind), cause).value = std::move(next);
+    if (const auto* old = tile_part<resident_order>(base, order_kind); old && same_tail(*old, departing, arriving))
+        return;
+    auto& next = owner.draft<tile_block<resident_order>>(tile_key(order_kind), cause).value;
+    for (const auto key : departing)
+        next.erase({key.x, key.z});
+    const auto generation = owner.next_generation();
+    uint32_t rank = 0;
+    for (const auto coord : arriving)
+        next.append(coord, generation, rank++);
 }
 
 void stage_regions(document& owner, const version& base, std::vector<region_change>& changes) {
@@ -169,6 +190,7 @@ void stage_regions(document& owner, const version& base, std::vector<region_chan
         if (change.body && !same_blocks(old, *change.body)) {
             auto& replacement = owner.draft<region_block>(key, change.cause);
             replacement = std::move(*change.body);
+            owner.set_draft_candidates(key, handover_candidates(replacement));
             replacements.push_back({change.coord, &replacement, change.cause});
         } else if (!change.body && old) {
             owner.remove(key, change.cause);
@@ -182,6 +204,35 @@ void stage_regions(document& owner, const version& base, std::vector<region_chan
         else
             owner.remove(key, next->cause);
     }
+}
+
+void carry_facts(const version& base, const version& next) {
+    if (base.generation() == 0 || base.remembers(version_fact::consistent))
+        next.remember(version_fact::complete | version_fact::consistent);
+    if (base.generation() == 0 || base.remembers(version_fact::handover_shapes))
+        next.remember(version_fact::readable | version_fact::handover_shapes);
+
+    const auto* previous = tile_part<manifest>(base, geometry_kind);
+    const auto* geometry = tile_part<manifest>(next, geometry_kind);
+    if (!previous || !geometry)
+        return;
+    const bool same_tiles = same_float(previous->tile_size, geometry->tile_size);
+    const bool same_catalog = catalog(base) == catalog(next);
+    const bool same_foliage = base.find(tile_key(foliage_kind)) == next.find(tile_key(foliage_kind));
+    const auto carry = [&](uint32_t fact) {
+        if (base.remembers(fact))
+            next.remember(fact);
+    };
+    if (same_tiles && same_catalog) {
+        carry(version_fact::compact);
+        carry(version_fact::wide);
+        if (same_foliage) {
+            carry(version_fact::cover_compact);
+            carry(version_fact::cover_wide);
+        }
+    }
+    if (same_foliage && previous->plane_count == geometry->plane_count)
+        carry(version_fact::foliage_sound);
 }
 
 } // namespace
@@ -225,7 +276,9 @@ khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_t
         owner.discard_drafts();
         throw;
     }
-    info = publication_of(*owner.lease_newest(), lineage);
+    const auto next = owner.lease_newest();
+    carry_facts(*base, *next);
+    info = publication_of(*next, lineage);
     return KHAOZ_OK;
 }
 

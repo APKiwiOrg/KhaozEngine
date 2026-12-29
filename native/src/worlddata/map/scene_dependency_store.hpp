@@ -42,7 +42,7 @@ class scene_dependency_store {
   public:
     class payload_capture {
       public:
-        explicit payload_capture(scene_dependency_store& store) noexcept;
+        explicit payload_capture(scene_dependency_store& store);
         payload_capture(const payload_capture&) = delete;
         payload_capture& operator=(const payload_capture&) = delete;
         ~payload_capture();

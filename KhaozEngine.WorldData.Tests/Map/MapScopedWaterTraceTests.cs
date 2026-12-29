@@ -1,12 +1,17 @@
 using System;
 using System.Globalization;
+using System.Text.Json;
 using System.IO;
 using System.Linq;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Tests.WorldData.MapScenes;
+using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -49,7 +54,8 @@ public sealed partial class MapSceneAcquisitionTraceTests
             using var peak = admission.ObservePeak();
             using var result = MapWaterScopedCompiler.Compile(scene, cellMetres, limits);
             Row(receipts, map, storage, label, admission.RetainedBytes, peak.WorkspaceBytes,
-                WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes);
+                WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes,
+                admission.PreparedFaces);
             var box = scope.DrawBounds;
             Row(rows, "scope", map, storage, label, box.MinX, box.MinZ, box.MaxX, box.MaxZ,
                 scope.MotionPaddingMetres, cellMetres, limits.MaxPairChecks, result.Status,
@@ -69,6 +75,49 @@ public sealed partial class MapSceneAcquisitionTraceTests
             }
         }
         finally { scene.PreparationOwnership?.Dispose(); }
+    }
+
+    [Fact]
+    public void Generated_scoped_water_receipts_count_prepared_faces()
+    {
+        var receipts = new StringBuilder();
+        foreach (var line in File.ReadLines(MapPageTrace.Fixture("water-scoped-generated.tsv")))
+        {
+            if (!line.StartsWith("scope\t", StringComparison.Ordinal)) continue;
+            var row = line.Split('\t', 21);
+            float Number(int at) => float.Parse(row[at], CultureInfo.InvariantCulture);
+            var (document, assets) = PackedWater(row[1], row[20]);
+            using var source = MapDocumentSource.FromDocument(document);
+            var ready = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(source, assets).Source);
+            var scope = new MapSceneScope(
+                new(WorldFrame.Origin, new(Number(4), Number(5)), new(Number(6), Number(7)), null, null,
+                    Enum.GetValues<MapSurfaceRole>(), null, new()),
+                new(Number(4), -100, Number(5), Number(6), 100, Number(7)), MapSceneChannels.Water, Number(8));
+            var scene = Assert.IsType<MapScopedScene>(ready.Acquire(scope).Scene);
+            try
+            {
+                var admission = new MapSceneAdmission(scene.Source.Data.Limits);
+                using var entered = admission.Enter();
+                using var peak = admission.ObservePeak();
+                using var result = MapWaterScopedCompiler.Compile(scene, Number(9),
+                    new(MaxPairChecks: int.Parse(row[10], CultureInfo.InvariantCulture)));
+                Row(receipts, row[1], row[2], row[3], admission.RetainedBytes, peak.WorkspaceBytes,
+                    WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes,
+                    admission.PreparedFaces);
+            }
+            finally { scene.PreparationOwnership?.Dispose(); }
+        }
+        Compare("water-scoped-generated-receipts.tsv", receipts);
+    }
+
+    static (MapDocument Document, MapAssetClosure Assets) PackedWater(string name, string json)
+    {
+        var document = MapDocumentFile.LoadText(json);
+        using var payloads = JsonDocument.Parse(File.ReadAllText(MapPageTrace.Fixture("water-scoped-files.json")));
+        var files = payloads.RootElement.GetProperty(name).EnumerateObject().ToDictionary(
+            row => row.Name, row => new MapAssetGraphFile("bytes", Convert.FromHexString(row.Value.GetString()!)),
+            StringComparer.Ordinal);
+        return (document, MapAssetClosure.Load(document.NativeAssets, new MapAssetGraphSource(files)));
     }
 
     static string WitnessDigest(MapSceneWitness witness) => MapCanonical.HashHex(writer =>

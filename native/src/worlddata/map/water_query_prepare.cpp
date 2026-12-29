@@ -57,10 +57,10 @@ bool scene_limit(const refusal& failure) noexcept {
             name == "MaxPatchScopes");
 }
 
-void remember_failure(water_query_entry& entry, const refusal& cause, std::string detail) {
+void remember_failure(water_query_entry& entry, const refusal& cause, std::string_view detail) {
     entry.failure = domain_failure(cause);
     entry.finding.emplace(cause.reason).detail = at_body(cause, *entry.authored);
-    entry.detail = std::move(detail);
+    entry.detail = std::string(detail);
 }
 
 void keep_query_geometry(water_query_entry& result, water_body_geometry&& body,
@@ -73,7 +73,7 @@ void keep_query_geometry(water_query_entry& result, water_body_geometry&& body,
             failure->detail = at_body(failure->detail, *result.authored);
     }
     result.failure = body_failure(body.status);
-    result.detail = std::move(body.detail);
+    result.detail = std::string(std::string_view(body.detail));
     if (body.domain)
         result.domain.reset();
     result.keep_fragments(body, work);
@@ -202,7 +202,7 @@ water_query make_query(const fp::FpScope& fp, const membership_cold_view& view, 
     }
     ranks.reserve(512U + 8U * entries.size());
     auto digest = query_digest(fp, input, entries);
-    return water_query(view, std::move(entries), std::move(digest), preparation);
+    return water_query(view, std::move(entries), digest, preparation);
 }
 
 } // namespace

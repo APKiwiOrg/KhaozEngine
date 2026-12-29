@@ -57,7 +57,8 @@ std::optional<water_relation_failure> check_cell(record_ref reference, const mem
 } // namespace
 
 water_opening_result water_opening_plane(const fp::FpScope& scope, const map_effective_view& view, record_ref reference,
-                                         const horizontal_opening& opening) {
+                                         const horizontal_opening& opening,
+                                         scene_acquisition_admission::workspace* work) {
     using reason = refusal_reason;
     const auto read = view.patch(opening.patch);
     if (read.payload == nullptr) {
@@ -93,6 +94,11 @@ water_opening_result water_opening_plane(const fp::FpScope& scope, const map_eff
         return water_relation_failure{std::move(finding), "opening must name absent cells in its patch"};
     }
 
+    if (work) {
+        constexpr std::uint64_t face_bytes = 512;
+        const auto faces = 4U * opening.slot_cells.size();
+        work->reserve_compilation(faces, face_bytes * faces);
+    }
     const auto anchored = submission_anchor_of(*source);
     const auto* anchor = std::get_if<submission_anchor>(&anchored);
     if (anchor == nullptr)

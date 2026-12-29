@@ -9,6 +9,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <map>
 #include <memory_resource>
 #include <new>
 #include <set>
@@ -56,6 +57,10 @@ std::string domain_detail(const refusal& problem) {
     case reason::work_capacity_exceeded:
         return "domain exceeds " + std::to_string(problem.limit()) +
                (problem.budget().view() == "WaterDomainPieces" ? " pieces" : " vertices");
+    case reason::space_parent_cycle:
+        return "invalid space parent cycle";
+    case reason::space_alias_cycle:
+        return "invalid space alias cycle";
     default:
         return "domain is invalid";
     }
@@ -170,7 +175,7 @@ class body_compile {
                  const water_work_limits& limits, const water_body* published)
         : scope_(scope), view_(view), input_(input), limits_(limits), meter_(limits, input.scene), result_{} {
         result_.body = published ? published : &input.authored;
-        result_.level = input.authored.surface_y;
+        result_.level = result_.body->surface_y;
     }
 
     water_body_geometry run(std::optional<water_effective_domain> cell) {
@@ -184,8 +189,13 @@ class body_compile {
             space_refusal finding(failed.finding.reason);
             finding.detail = failed.finding;
             result_.requested_capacity = failed.capacity_requested;
-            fail(water_body_status::capacity_exceeded, std::string(capacity_detail(failed.finding.budget().view())),
-                 std::move(finding));
+            const auto budget = failed.finding.budget().view();
+            if (budget == "WaterDomainPairChecks")
+                fail(result_.uses_occupied ? water_body_status::capacity_exceeded : water_body_status::invalid,
+                     label() + ": domain work exceeds " + std::to_string(failed.finding.limit()) + " pair checks",
+                     std::move(finding));
+            else
+                fail(water_body_status::capacity_exceeded, std::string(capacity_detail(budget)), std::move(finding));
         } catch (const refusal_error& failed) {
             if (input_.scene && failed.detail.reason == reason::work_capacity_exceeded &&
                 (failed.detail.budget().view() == "MaxPreparedFaces" ||
@@ -193,7 +203,12 @@ class body_compile {
                 throw;
             space_refusal finding(failed.detail.reason);
             finding.detail = failed.detail;
-            project(std::move(finding), domain_detail(failed.detail));
+            auto detail = domain_detail(failed.detail);
+            if (result_.domain && (failed.detail.reason == reason::water_domain_empty ||
+                                   failed.detail.reason == reason::water_domain_zero_area ||
+                                   failed.detail.reason == reason::water_domain_self_intersects))
+                detail = "water domain: " + detail + ".";
+            project(std::move(finding), std::move(detail));
         } catch (const paint::precision_error&) {
             generic_precision();
         } catch (const std::overflow_error&) {
@@ -348,8 +363,9 @@ void body_compile::build_regions(water_domain_shape& shape) {
         covers.insert(cover.id);
 
     water_footprints footprints(view_);
+    std::map<std::string_view, water_footprint_result, ordinal_less> gathered;
     const auto gather = [&](std::string_view space) -> const water_footprint_result& {
-        if (const auto ready = result_.footprints.find(space); ready != result_.footprints.end())
+        if (const auto ready = gathered.find(space); ready != gathered.end())
             return ready->second;
         auto attempt = footprints.of(space, shape.extent, meter_);
         if (const auto* error = std::get_if<refusal>(&attempt))
@@ -359,7 +375,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
         auto& result = std::get<water_footprint_result>(attempt);
         meter_.count_footprint_rects(static_cast<std::int32_t>(result.rectangles.size()));
         result_.regions.patches.insert(result_.regions.patches.end(), result.patches.begin(), result.patches.end());
-        return result_.footprints.emplace(space, std::move(result)).first->second;
+        return gathered.emplace(space, std::move(result)).first->second;
     };
 
     std::map<std::string_view, std::vector<const water_occupied_part*>, ordinal_less> parts;
@@ -400,17 +416,28 @@ void body_compile::build_regions(water_domain_shape& shape) {
     if (result_.uses_occupied)
         sources.occupied = occupied;
     water_containment_report checked;
-    try {
-        checked = check_water_containment(scope_, view_, {input_.authored.id, input_.authored.covers, level_}, shape,
-                                          footprints, sources, graph, meter_.pairs());
-    } catch (const occupied_failure& error) {
-        if (error.gap.status != space_refinement_status::missing_geometry)
-            throw;
+    checked.read = &result_.regions.patches;
+    checked.relations = &result_.relation_reads;
+    const auto unverified = [&](space_refusal finding, std::string_view detail) {
         checked.complete = false;
-        checked.findings.push_back({error.gap.finding, label() + ": unverified (" + error.gap.detail + ")"});
+        checked.findings.push_back({std::move(finding), label() + ": unverified (" + std::string(detail) + ")"});
+    };
+    try {
+        check_water_containment(scope_, view_, {input_.authored.id, input_.authored.covers, level_}, shape, footprints,
+                                sources, graph, meter_.pairs(), checked, meter_.scene());
+    } catch (const occupied_failure& error) {
+        unverified(error.gap.finding, error.gap.detail);
+    } catch (const water_work_refusal& error) {
+        if (error.finding.budget().view() != "WaterDomainPairChecks")
+            throw;
+        auto finding = space_refusal(error.finding.reason);
+        finding.detail = error.finding;
+        unverified(std::move(finding), "domain work exceeds " + std::to_string(error.finding.limit()) + " pair checks");
+    } catch (const paint::precision_error&) {
+        unverified(space_refusal(reason::geometry_not_representable), "not representable");
+    } catch (const std::overflow_error&) {
+        unverified(space_refusal(reason::geometry_not_representable), "not representable");
     }
-    result_.regions.patches.insert(result_.regions.patches.end(), checked.read.begin(), checked.read.end());
-    result_.relation_reads = std::move(checked.relations);
     if (!checked.findings.empty()) {
         auto& first = checked.findings.front();
         if (checked.complete) {
@@ -421,7 +448,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
     }
     if (!result_.uses_occupied)
         for (const auto space : covers) {
-            if (!result_.footprints.at(space).complete) {
+            if (!gathered.at(space).complete) {
                 if (result_.status == water_body_status::complete) {
                     auto finding = body_finding(reason::acquisition_incomplete, input_.authored.id);
                     finding.detail.space_id(space).field_path("Footprints");
@@ -442,15 +469,23 @@ void body_compile::build_regions(water_domain_shape& shape) {
         result_.regions = std::move(geometry);
     };
     if (result_.uses_occupied) {
-        for (const auto space : covers) {
-            fetch_occupied();
-            if (const auto ready = parts.find(space); ready != parts.end())
-                for (const auto* part : ready->second)
-                    builder.add(*part);
+        try {
+            for (const auto space : covers) {
+                fetch_occupied();
+                if (const auto ready = parts.find(space); ready != parts.end())
+                    for (const auto* part : ready->second)
+                        builder.add(*part);
+            }
+        } catch (const occupied_failure& error) {
+            if (error.gap.status != space_refinement_status::missing_geometry)
+                throw;
+            auto detail = result_.detail.empty() ? label() + ": " + error.gap.detail : std::move(result_.detail);
+            fail(water_body_status::incomplete, std::move(detail), error.gap.finding);
+            return;
         }
     } else {
         for (const auto space : covers) {
-            for (const auto& rect : result_.footprints.at(space).rectangles) {
+            for (const auto& rect : gathered.at(space).rectangles) {
                 if (auto failed = builder.add(space, rect); failed) {
                     record(builder.take_evidence());
                     fail(status_of(failed->status), label() + ": " + failed->detail, std::move(failed->finding));

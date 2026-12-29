@@ -45,19 +45,19 @@ bool water_cell_storage::fragment_less::operator()(std::string_view left,
 std::string_view water_cell_storage::text(std::string_view value, scene_acquisition_admission::workspace& work) {
     if (value.empty())
         return {};
-    if (const auto found = texts_.find(value); found != texts_.end())
+    if (const auto found = draft_->texts.find(value); found != draft_->texts.end())
         return *found;
     work.reserve(text_row + value.size());
-    return *texts_.emplace(value).first;
+    return *draft_->texts.emplace(value).first;
 }
 
 const water_cell_boundary* water_cell_storage::boundary(const membership_boundary_identity& value,
                                                         scene_acquisition_admission::workspace& work) {
     const water_cell_boundary key{value.owner, value.role, value.digest};
-    if (const auto found = boundaries_.find(key); found != boundaries_.end())
+    if (const auto found = draft_->boundaries.find(key); found != draft_->boundaries.end())
         return &*found;
     work.reserve(boundary_row);
-    return &*boundaries_
+    return &*draft_->boundaries
                  .emplace(
                      water_cell_boundary{text(value.owner, work), text(value.role, work), text(value.digest, work)})
                  .first;
@@ -65,34 +65,39 @@ const water_cell_boundary* water_cell_storage::boundary(const membership_boundar
 
 const water_cell_fragment* water_cell_storage::fragment(const water_region_fragment& value,
                                                         scene_acquisition_admission::workspace& work) {
-    if (const auto found = fragments_.find(std::string_view(value.id)); found != fragments_.end())
+    if (const auto found = draft_->fragments.find(std::string_view(value.id)); found != draft_->fragments.end())
         return &*found;
     work.reserve(fragment_row);
-    return &*fragments_
+    return &*draft_->fragments
                  .emplace(water_cell_fragment{text(value.id, work), text(value.space, work),
                                               boundary(value.lower, work), boundary(value.upper, work)})
                  .first;
 }
 
 void water_cell_storage::seal(std::span<water_resource_cell> cells, scene_acquisition_admission::workspace& work) {
-    if (texts_.empty())
+    if (!draft_)
         return;
+    if (draft_->texts.empty()) {
+        draft_.reset();
+        return;
+    }
     const auto previous = inventory();
     std::size_t text_bytes = 0;
-    for (const auto& value : texts_)
+    for (const auto& value : draft_->texts)
         text_bytes += value.size();
-    work.reserve(text_bytes + packed_boundary_bytes * boundaries_.size() + packed_fragment_bytes * fragments_.size());
+    work.reserve(text_bytes + packed_boundary_bytes * draft_->boundaries.size() +
+                 packed_fragment_bytes * draft_->fragments.size());
     auto temporary = work.subscope();
-    temporary.reserve(32U * texts_.size() + 64U * (boundaries_.size() + fragments_.size()));
+    temporary.reserve(32U * draft_->texts.size() + 64U * (draft_->boundaries.size() + draft_->fragments.size()));
     text_pool_.resize(text_bytes);
-    retained_boundaries_.reserve(boundaries_.size());
-    retained_fragments_.reserve(fragments_.size());
+    retained_boundaries_.reserve(draft_->boundaries.size());
+    retained_fragments_.reserve(draft_->fragments.size());
 
     using text_copy = std::pair<std::string_view, std::string_view>;
     std::vector<text_copy> texts;
-    texts.reserve(texts_.size());
+    texts.reserve(draft_->texts.size());
     auto* next = text_pool_.data();
-    for (const auto& value : texts_) {
+    for (const auto& value : draft_->texts) {
         std::ranges::copy(value, next);
         texts.emplace_back(value, std::string_view(next, value.size()));
         next += value.size();
@@ -104,11 +109,11 @@ void water_cell_storage::seal(std::span<water_resource_cell> cells, scene_acquis
     };
 
     std::map<const water_cell_boundary*, const water_cell_boundary*> boundaries;
-    for (const auto& row : boundaries_)
+    for (const auto& row : draft_->boundaries)
         boundaries.emplace(
             &row, &retained_boundaries_.emplace_back(text(row.owner), text(row.role), text(row.semantic_digest)));
     std::map<const water_cell_fragment*, const water_cell_fragment*> fragments;
-    for (const auto& row : fragments_)
+    for (const auto& row : draft_->fragments)
         fragments.emplace(&row, &retained_fragments_.emplace_back(text(row.id), text(row.space),
                                                                   boundaries.at(row.lower), boundaries.at(row.upper)));
     for (auto& cell : cells) {
@@ -123,18 +128,18 @@ void water_cell_storage::seal(std::span<water_resource_cell> cells, scene_acquis
             if (region.fragment)
                 region.fragment = fragments.at(region.fragment);
     }
-    texts_.clear();
-    boundaries_.clear();
-    fragments_.clear();
+    draft_.reset();
     work.release(previous);
 }
 
 std::uint64_t water_cell_storage::inventory() const noexcept {
-    auto bytes = boundary_row * boundaries_.size() + fragment_row * fragments_.size() + text_pool_.size() +
-                 packed_boundary_bytes * retained_boundaries_.size() +
+    auto bytes = text_pool_.size() + packed_boundary_bytes * retained_boundaries_.size() +
                  packed_fragment_bytes * retained_fragments_.size();
-    for (const auto& row : texts_)
-        bytes += text_row + row.size();
+    if (draft_) {
+        bytes += boundary_row * draft_->boundaries.size() + fragment_row * draft_->fragments.size();
+        for (const auto& row : draft_->texts)
+            bytes += text_row + row.size();
+    }
     return bytes;
 }
 

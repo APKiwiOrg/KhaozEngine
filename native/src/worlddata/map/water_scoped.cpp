@@ -79,10 +79,14 @@ class scoped_compiler {
             return finish();
         } catch (const water_work_refusal& failure) {
             refuse(status::capacity_exceeded, failure.finding);
+            if (failure.capacity_requested)
+                result_.capacity = failure.finding;
         } catch (const scene_refused& failure) {
             refuse(status::invalid, failure.detail);
         } catch (const refusal_error& failure) {
             refuse(project_scope_refusal(failure.detail), failure.detail);
+            if (result_.status == status::capacity_exceeded)
+                result_.capacity = failure.detail;
         } catch (const water_cell_capacity& capacity) {
             result_.detail = capacity.what();
             result_.finding = capacity.finding;
@@ -99,8 +103,6 @@ class scoped_compiler {
     void refuse(status value, const std::optional<refusal>& detail) {
         result_.status = value;
         result_.finding = detail;
-        if (value == status::capacity_exceeded)
-            result_.capacity = detail;
     }
 
     void process() {
@@ -172,15 +174,17 @@ class scoped_compiler {
         }
         if (const auto* error = std::get_if<refusal>(&*leaf.compiled)) {
             refuse(project_scope_refusal(*error), *error);
+            if (result_.status == status::capacity_exceeded)
+                result_.capacity = *error;
             return false;
         }
         const auto& compiled = std::get<water_body_geometry>(*leaf.compiled);
         if (compiled.status != water_body_status::complete) {
             result_.detail = compiled.detail;
-            if (compiled.finding)
-                refuse(body_status(compiled.status), compiled.finding->detail);
-            else
-                refuse(body_status(compiled.status), {});
+            const auto finding = compiled.finding ? std::optional(compiled.finding->detail) : std::nullopt;
+            refuse(body_status(compiled.status), finding);
+            if (compiled.requested_capacity)
+                result_.capacity = finding;
             return false;
         }
         if (!leaf.workspace || !leaf.limbs) {

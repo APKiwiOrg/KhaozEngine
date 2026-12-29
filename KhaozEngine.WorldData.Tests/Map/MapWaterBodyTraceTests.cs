@@ -30,13 +30,18 @@ public sealed class MapWaterBodyTraceTests
         Add("faces-before-emission", "water", false, new(MaxBoundFaces: 1));
         Add("triangle-cap", "water", false, new(MaxTriangles: 1));
         Add("prism-volume", "water", false, new(), occupied: true);
+        Add("occupied-bound-refusal", "water", false, new(), occupied: true, upper: MapBoundKind.LegacyExteriorV1, connected: true);
+        Add("occupied-retry-bound-limit", "water", false, new(MaxBoundFaces: 5, Reads: new(MaxPairChecks: 1)), occupied: true);
+        Add("occupied-refinement-pair-limit", "water", false, new(Reads: new(MaxPairChecks: 1)), occupied: true);
+        Add("occupied-missing-lattice", "water", false, new(), occupied: true, missingLattice: true);
         string actual = text.ToString();
         if (Environment.GetEnvironmentVariable("KE_WATER_BODY_UPDATE") is { } output)
             File.WriteAllText(Path.Combine(output, FileName), actual);
         else
             Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", FileName)), actual);
 
-        void Add(string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false)
+        void Add(string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false,
+            MapBoundKind upper = MapBoundKind.OpenTop, bool missingLattice = false, bool connected = false)
         {
             var key = new MapPatchKey("floor", 0, 0);
             var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
@@ -44,19 +49,26 @@ public sealed class MapWaterBodyTraceTests
             set.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, new string('a', 64)));
             var patch = new MapSurfacePatch
             {
-                Key = key, Width = 1, Depth = 1, Heights = [-200, -200, -200, -200],
-                Cells = [new(1, 0, default, 0, default, default)], Presence = [1]
+                Key = key, Width = connected ? 2 : 1, Depth = 1,
+                Heights = Enumerable.Repeat(-200, connected ? 6 : 4).ToArray(),
+                Cells = Enumerable.Repeat(new MapSurfaceCell(1, 0, default, 0, default, default), connected ? 2 : 1).ToArray(),
+                Presence = [1]
             };
             var space = new MapRecordRef("pond", key);
             patch.Records.Add(new MapSpaceDoc("pond", MapSpaceKind.Exterior, null, null, [], [], [], []));
-            patch.Records.Add(new MapSpaceFootprint("footprint", space, key, [0],
-                new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.OpenTop, null, null)));
+            patch.Records.Add(new MapSpaceFootprint("footprint", space, missingLattice ? new("absent", 0, 0) : key, [0],
+                new(MapBoundKind.SupportFloor, "floor", null), new(upper, upper == MapBoundKind.OpenTop ? null : "floor", null)));
+            var room = new MapRecordRef("room", key);
             if (occupied)
             {
-                var room = new MapRecordRef("room", key);
                 patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, space, null, [], [], [], []));
                 patch.Records.Add(new MapPrismDomain("volume", 1, room, space, "", "storey",
                     new(frame, [new(0, 0, 1, 1)], []), -0.5f, 0.5f));
+            }
+            if (connected)
+            {
+                patch.Records.Add(new MapHorizontalOpening("opening", key, [1]));
+                patch.Records.Add(new MapVerticalLink("link", space, room, [new("opening", key)], [], []));
             }
             set.Patches.Add(key, patch);
             var view = occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
@@ -65,7 +77,7 @@ public sealed class MapWaterBodyTraceTests
             var water = new MapWaterSet();
             water.Media.Add(new MapWaterMediumDoc("water", MapWaterMediumKind.Water, 0.75f));
             water.Bodies.Add(new MapWaterBodyDoc("pool", 0f, medium, "water-mat",
-                new(frame, empty ? [] : [new(0, 0, 1, 1)], []), [space]));
+                new(frame, empty ? [] : [new(0, 0, 1, 1)], []), connected ? [space, room] : [space]));
             var answer = MapWaterCompiler.Compile(view, water, limits).Single();
             text.Append(name).Append('\t').Append(view.Witness.Present.Single(p => p.Key == key).Value).Append('\t');
             text.Append(answer.Status).Append('\t').Append(answer.Detail ?? "-").Append('\t').Append(answer.Digest).Append('\t');
@@ -74,7 +86,8 @@ public sealed class MapWaterBodyTraceTests
             text.Append(finding is null ? "-" : ((int)finding.Reason).ToString(CultureInfo.InvariantCulture)).Append(',')
                 .Append(finding?.OwnerId ?? "-").Append(',').Append(finding?.Budget ?? "-").Append(',')
                 .Append(finding?.ActualCount?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(',')
-                .Append(finding?.Limit?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('\t');
+                .Append(finding?.Limit?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(',')
+                .Append(finding?.SurfaceId ?? "-").Append('\t');
             var work = answer.Work;
             text.Append(work.Pieces).Append(',').Append(work.PieceVertices).Append(',').Append(work.FootprintRects).Append(',')
                 .Append(work.FootprintCells).Append(',').Append(work.BoundReads).Append(',').Append(work.UpperFaces).Append(',')

@@ -42,14 +42,21 @@ water_effective_domain resolve(const fp::FpScope& fp, const water_body_input& in
 water_cell_schedule::water_cell_schedule(const fp::FpScope& fp, const water_body_input& input, water_pair_budget& pairs,
                                          const water_work_limits& limits, scene_acquisition_admission::workspace* scene)
     : body(&input), effective(resolve(fp, input, pairs, limits, scene)) {
+    constexpr std::uint64_t row_bytes = 168;
+    static_assert(sizeof(water_geometry::bounds) + sizeof(const water_convex_part*) <= row_bytes);
+    std::size_t count = 0;
+    for (auto& piece : effective.shape.pieces)
+        count += piece.convex_parts(fp, pairs).size();
+    if (scene)
+        scene->reserve(row_bytes * count);
+    parts.reserve(count);
+    extents.reserve(count);
     for (auto& piece : effective.shape.pieces)
         for (const auto& part : piece.convex_parts(fp, pairs)) {
-            if (scene)
-                scene->reserve(192);
             parts.push_back(&part);
             extents.push_back(part.extent);
         }
-    index.emplace(extents);
+    index.emplace(extents, scene);
 }
 
 std::vector<const water_convex_part*> water_cell_schedule::overlapping(const water_geometry::bounds& extent,

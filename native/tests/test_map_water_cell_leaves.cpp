@@ -217,21 +217,21 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
             const auto pressured = observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr,
                                            cache_pressure::between_slices);
             CHECK(pressured.leaves == serial.leaves);
-            CHECK(pressured.scopes > serial.scopes);
+            CHECK(pressured.scopes == serial.scopes + 1);
             CHECK(pressured.faces == serial.faces);
             CHECK(pressured.resources == serial.resources);
-            CHECK(pressured.native_queries > serial.native_queries);
-            CHECK(pressured.resolutions > serial.resolutions);
+            CHECK(pressured.native_queries == serial.native_queries + 1);
+            CHECK(pressured.resolutions == serial.resolutions + 1);
         }
         if (plan[1] == "tiled" && padding == 0) {
             const auto changed =
                 observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr, cache_pressure::change_stamps);
             CHECK(changed.leaves == serial.leaves);
-            CHECK(changed.scopes > serial.scopes);
+            CHECK(changed.scopes == serial.scopes + 1);
             CHECK(changed.faces == serial.faces);
             CHECK(changed.resources == serial.resources);
-            CHECK(changed.native_queries > serial.native_queries);
-            CHECK(changed.resolutions > serial.resolutions);
+            CHECK(changed.native_queries == serial.native_queries + 1);
+            CHECK(changed.resolutions == serial.resolutions + 1);
         }
         ++plans;
     }

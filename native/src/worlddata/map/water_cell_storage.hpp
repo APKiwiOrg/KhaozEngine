@@ -35,9 +35,12 @@ class water_cell_storage {
     std::vector<char> text_pool_;
     std::vector<water_cell_boundary> retained_boundaries_;
     std::vector<water_cell_fragment> retained_fragments_;
-    std::set<std::string, ordinal_less> texts_;
-    std::set<water_cell_boundary, boundary_less> boundaries_;
-    std::set<water_cell_fragment, fragment_less> fragments_;
+    struct draft {
+        std::set<std::string, ordinal_less> texts;
+        std::set<water_cell_boundary, boundary_less> boundaries;
+        std::set<water_cell_fragment, fragment_less> fragments;
+    };
+    std::unique_ptr<draft> draft_ = std::make_unique<draft>();
 };
 
 [[nodiscard]] std::uint64_t water_cell_inventory(const water_resource_cell& cell) noexcept;

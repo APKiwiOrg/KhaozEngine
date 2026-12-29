@@ -7,8 +7,10 @@
 #include "refusal_error.hpp"
 #include "space_geometry.hpp"
 #include "space_links.hpp"
+#include "water_body.hpp"
 #include "water_bound_chunks.hpp"
 #include "water_bound_plan.hpp"
+#include "water_diagnostics.hpp"
 #include "water_occupied_rooms.hpp"
 
 #include <algorithm>
@@ -48,6 +50,69 @@ water_bound_gap missing(reason code, std::string message, std::string_view path 
 water_bound_gap not_representable(std::string_view operation) {
     return refuse(status::not_representable, refusal(reason::geometry_not_representable).operation(operation),
                   "overflow");
+}
+
+std::string refinement_text(status code, std::string_view detail) {
+    const auto prefix = code == status::capacity_exceeded   ? "capacity exceeded: "
+                        : code == status::not_representable ? "not representable: "
+                                                            : "missing geometry: ";
+    return prefix + std::string(detail);
+}
+
+water_bound_gap partition_gap(water_bound_gap gap) {
+    if (gap.finding.detail.budget().view() == "WaterDomainPairChecks")
+        gap.status = status::capacity_exceeded;
+    if (gap.status == status::invalid)
+        gap.status = status::missing_geometry;
+    gap.finding.refinement_status = gap.status;
+    gap.detail = refinement_text(gap.status, gap.detail);
+    return gap;
+}
+
+water_bound_gap bound_gap(water_bound_gap gap) {
+    gap.detail = refinement_text(gap.status, gap.detail);
+    return partition_gap(std::move(gap));
+}
+
+std::string cell_refusal_text(const space_refusal& finding) {
+    const auto budget = finding.detail.budget().view();
+    if (budget == "MaxSourceFacesPerBound")
+        return "source faces";
+    if (budget == "MaxPairChecks")
+        return "pair checks";
+    if (budget == "WaterDomainPairChecks")
+        return "domain work exceeds " + std::to_string(finding.detail.limit()) + " pair checks";
+    if (budget == "MaxRefinementFaces" || budget == "MaxRefinementVertices")
+        return "refinement faces or vertices";
+    if (finding.detail.reason == reason::bounds_invalid)
+        return "cell";
+    return finding.detail.operation().view() == "RefinePolygonWide" ? "overflow" : "degenerate triangle";
+}
+
+std::string partition_refusal_text(const refusal& failure) {
+    const auto budget = failure.budget().view();
+    if (budget == "MaxRefinementVertices" || budget == "MaxRefinementFaces")
+        return "capacity exceeded: occupied pieces";
+    if (budget == "MaxRecordDepth")
+        return "capacity exceeded: prism depth";
+    if (budget == "MaxInspectedFaces")
+        return "capacity exceeded: prism vertices";
+    if (failure.reason == reason::space_prism_parent_cycle)
+        return "invalid prism parent cycle";
+    if (failure.reason == reason::space_prism_separation_invalid)
+        return "invalid prism separation";
+    if (failure.reason == reason::space_prism_parent_mismatch)
+        return "missing geometry: prism parent mismatch";
+    if (failure.reason == reason::space_prism_parent_footprint_missing)
+        return "missing geometry: prism parent footprint";
+    if (failure.reason == reason::space_parent_cycle)
+        return "invalid space parent cycle";
+    if (failure.reason == reason::space_alias_cycle)
+        return "invalid space alias cycle";
+    if (failure.reason == reason::water_domain_empty || failure.reason == reason::water_domain_zero_area ||
+        failure.reason == reason::water_domain_self_intersects || failure.reason == reason::bounds_invalid)
+        return "water domain: " + water_domain_issue_text(failure) + ".";
+    return failure.reason == reason::geometry_not_representable ? "overflow" : "occupied geometry";
 }
 
 bool window_holds(const map_effective_view& view, const membership_rect& area) {
@@ -95,7 +160,8 @@ void charge_footprint(const fp::FpScope& scope, const map_effective_view& view, 
 }
 
 footprint_outcome prepare_cell(const fp::FpScope& scope, const map_effective_view& view, water_bound_planner& planner,
-                               const topology_record& row, std::int32_t slot, std::optional<cell_polygon>& predicted) {
+                               const topology_record& row, std::int32_t slot, std::optional<cell_polygon>& predicted,
+                               bool read_both = false) {
     const auto& footprint = std::get<space_footprint>(row.value);
     const auto* surface = view.surface(footprint.lattice.surface_id);
     if (surface == nullptr) {
@@ -113,15 +179,17 @@ footprint_outcome prepare_cell(const fp::FpScope& scope, const map_effective_vie
     predicted = *shape;
     const auto area = polygon_extent(*shape);
     auto lower = planner.plan(scope, {row.id, footprint, footprint.lower, area});
+    std::optional<water_plan_result> upper;
+    if (footprint.upper.kind != bound_kind::open_top && (read_both || std::holds_alternative<water_bound_plan>(lower)))
+        upper.emplace(planner.plan(scope, {row.id, footprint, footprint.upper, area}));
     if (auto* gap = std::get_if<water_bound_gap>(&lower))
         return std::move(*gap);
 
     planned_water_cell result{*shape, std::move(std::get<water_bound_plan>(lower)), std::nullopt};
-    if (footprint.upper.kind != bound_kind::open_top) {
-        auto upper = planner.plan(scope, {row.id, footprint, footprint.upper, area});
-        if (auto* gap = std::get_if<water_bound_gap>(&upper))
+    if (upper) {
+        if (auto* gap = std::get_if<water_bound_gap>(&*upper))
             return std::move(*gap);
-        result.upper.emplace(std::move(std::get<water_bound_plan>(upper)));
+        result.upper.emplace(std::move(std::get<water_bound_plan>(*upper)));
     }
     return result;
 }
@@ -139,12 +207,12 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
 
     auto lower = read_water_bound_plan(context, plan.lower);
     if (auto* gap = std::get_if<water_bound_gap>(&lower))
-        return std::move(*gap);
+        return bound_gap(std::move(*gap));
     std::optional<water_bound_faces> upper;
     if (const auto& ceiling = plan.upper; ceiling) {
         auto faces = read_water_bound_plan(context, *ceiling);
         if (auto* gap = std::get_if<water_bound_gap>(&faces))
-            return std::move(*gap);
+            return bound_gap(std::move(*gap));
         upper.emplace(std::move(std::get<water_bound_faces>(faces)));
     }
     const auto& bottom = std::get<water_bound_faces>(lower);
@@ -155,8 +223,11 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
     auto geometry = refine_water_cell(scratch, {bottom.faces, roof, boundary}, limits, pairs);
     if (auto* error = std::get_if<water_refinement_failure>(&geometry)) {
         const auto& cause = error->reason();
-        return water_bound_gap{error->status(), cause ? *cause : space_refusal(reason::patch_unavailable),
-                               "occupied cell refinement"};
+        auto finding = cause ? *cause : space_refusal(reason::patch_unavailable);
+        auto detail = cell_refusal_text(finding);
+        if (error->status() == status::invalid && finding.detail.operation().view() == "RefinePolygonWide")
+            detail = "degenerate triangle";
+        return bound_gap({error->status(), std::move(finding), std::move(detail)});
     }
     auto& faces = std::get<water_refined_area>(geometry);
     const auto lower_complete = faces.lower_area == faces.cell_area;
@@ -165,7 +236,7 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
         auto error = missing(reason::patch_unavailable, "missing geometry: canonical occupied bounds",
                              lower_complete ? "Upper" : "Lower");
         error.finding.detail.record_id(row.id).space_id(footprint.space.id).patch(footprint.lattice);
-        return error;
+        return partition_gap(std::move(error));
     }
 
     const auto owner = water_space_owner(view, *read.record);
@@ -181,6 +252,35 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
 }
 
 } // namespace
+
+void water_occupied_storage::seal_digests() {
+    const auto visit = [&](auto action) {
+        for (auto& part : parts) {
+            action(part.lower.identity);
+            action(part.upper.identity);
+        }
+    };
+    const auto row_for = [&](const membership_boundary_identity& identity) -> digest_row& {
+        return digests->at({identity.owner, identity.role});
+    };
+    std::size_t bytes = 0;
+    visit([&](const auto& identity) {
+        auto& row = row_for(identity);
+        if (row.offset == unstored_digest) {
+            row.offset = bytes;
+            bytes += row.text.size();
+        }
+    });
+    digest_text_.resize(bytes);
+    for (const auto& [id, row] : *digests)
+        if (row.offset != unstored_digest)
+            std::ranges::copy(row.text, digest_text_.data() + row.offset);
+    visit([&](auto& identity) {
+        const auto& row = row_for(identity);
+        identity.digest = {digest_text_.data() + row.offset, row.text.size()};
+    });
+    digests.reset();
+}
 
 static water_occupied_result prepare(const fp::FpScope& scope, const map_effective_view& view,
                                      const water_occupied_input& input, const space_refinement_limits& limits,
@@ -212,6 +312,8 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
             const auto& first = view.unavailable.front();
             gap.finding.detail.patch(first.key).subject_kind(first.what);
             gap.finding.patch_status = first.status;
+            gap.detail = "missing geometry: " + std::string(first.what) + " " + water_patch_name(first.key) + " (" +
+                         std::string(water_patch_status(first.status)) + ")";
         }
         return gap;
     }
@@ -234,7 +336,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
                           .budget("MaxRefinementVertices")
                           .actual_count(static_cast<std::int64_t>(vertices))
                           .limit(limits.vertices),
-                      "prism records or vertices");
+                      "capacity exceeded: capacity exceeded: prism records or vertices");
 
     water_bound_planner planner(view, limits, &meter);
     auto ordered = footprints;
@@ -268,14 +370,15 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (const auto* error = std::get_if<membership_cold_failure>(&context)) {
         require_memory(error->reason());
         if (const auto& detail = error->reason(); detail)
-            return water_bound_gap{status::capacity_exceeded, *detail, "context faces"};
+            return bound_gap({status::capacity_exceeded, *detail, "context faces"});
         return not_representable("PrepareFootprints");
     }
     if (patch_capacity)
-        return std::move(*patch_capacity);
+        return bound_gap(std::move(*patch_capacity));
 
-    auto storage = std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs);
-    water_occupied_collector raw(storage->exact(), limits);
+    auto storage =
+        std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs, meter.scene());
+    water_occupied_collector raw(storage->exact(), limits, storage->workspace());
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::validation, &meter.pairs());
     const auto& held = std::get<membership_bound_context>(context);
     water_bound_planner planned(held, limits, meter);
@@ -284,11 +387,16 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
         const auto owner = view.record(footprint.space);
         if (owner.record == nullptr || !std::holds_alternative<space_record>(owner.record->value)) {
             auto error = record_refusal(footprint.space, owner, "MapSpaceDoc");
-            return water_bound_gap{status::missing_geometry, std::move(error), "missing occupied space"};
+            const auto detail = "missing geometry: record '" + std::string(footprint.space.id) + "' " +
+                                water_patch_name(footprint.space.anchor) + " (" +
+                                std::string(water_patch_status(owner.status)) + ")";
+            return partition_gap({status::missing_geometry, std::move(error), detail});
         }
         const auto* surface = view.surface(footprint.lattice.surface_id);
         if (surface == nullptr)
-            return missing(reason::reference_missing, "missing footprint lattice");
+            return partition_gap(refuse(
+                status::missing_geometry, refusal(reason::reference_missing).surface_id(footprint.lattice.surface_id),
+                "missing geometry: surface '" + std::string(footprint.lattice.surface_id) + "'"));
         for (const auto slot : footprint.slot_cells) {
             const auto authored = authored_cell(scope, *surface, footprint.lattice, slot);
             const auto* shape = std::get_if<cell_polygon>(&authored);
@@ -297,9 +405,10 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
             if (!overlaps(polygon_extent(*shape), input.area))
                 continue;
             std::optional<cell_polygon> predicted;
-            auto outcome = prepare_cell(scope, view, planned, *record, slot, predicted);
+            // The prepared read charges both bounds before reporting the first bound refusal.
+            auto outcome = prepare_cell(scope, view, planned, *record, slot, predicted, true);
             if (auto* gap = std::get_if<water_bound_gap>(&outcome))
-                return std::move(*gap);
+                return bound_gap(std::move(*gap));
             if (auto error = add_canonical(raw, *storage, view, held, *record, std::get<planned_water_cell>(outcome),
                                            limits, pairs))
                 return std::move(*error);
@@ -307,6 +416,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     }
     prepare_water_rooms(scope, view, *storage, raw, prisms, pairs);
     storage->parts = finish_water_partitions(view, *storage, raw, limits, input.area, pairs);
+    storage->seal_digests();
     return std::unique_ptr<const water_occupied_storage>(std::move(storage));
 }
 
@@ -325,9 +435,14 @@ water_occupied_result prepare_water_occupied(const fp::FpScope& scope, const map
         const auto code = failure.detail.reason == reason::work_capacity_exceeded       ? status::capacity_exceeded
                           : failure.detail.reason == reason::geometry_not_representable ? status::not_representable
                                                                                         : status::missing_geometry;
-        return refuse(code, failure.detail, "occupied geometry");
+        return partition_gap(refuse(code, failure.detail, partition_refusal_text(failure.detail)));
+    } catch (const water_work_refusal& failure) {
+        if (failure.finding.budget().view() != "WaterDomainPairChecks")
+            throw;
+        const auto text = "domain work exceeds " + std::to_string(failure.finding.limit()) + " pair checks";
+        return partition_gap(refuse(status::capacity_exceeded, failure.finding, text));
     } catch (const paint::precision_error&) {
-        return not_representable("BuildWide");
+        return partition_gap(not_representable("BuildWide"));
     }
 }
 

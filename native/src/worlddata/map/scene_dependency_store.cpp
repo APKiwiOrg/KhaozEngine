@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -15,6 +16,8 @@ namespace {
 
 constexpr std::uint64_t stamp_row_bytes = 160;
 constexpr std::uint64_t query_cache_row_bytes = 128;
+
+static_assert(!std::is_nothrow_constructible_v<scene_dependency_store::payload_capture, scene_dependency_store&>);
 
 } // namespace
 
@@ -52,7 +55,7 @@ scene_dependency_store::scene_dependency_store(const scene_generation& generatio
         }
 }
 
-scene_dependency_store::payload_capture::payload_capture(scene_dependency_store& store) noexcept
+scene_dependency_store::payload_capture::payload_capture(scene_dependency_store& store)
     : store_(store), valid_(!store.stored_ || store.file_source_.has_value()) {
     store_.active_capture_ = this;
 }
@@ -235,8 +238,17 @@ void scene_dependency_store::remember_resolution(std::shared_ptr<const effective
     ++work_.resolved_products;
     forget_cached_resolution();
     const auto metadata = resolution_metadata();
-    if (capture.valid_ && cache_.try_reserve(metadata))
-        product_.emplace(cached_product{std::move(product), metadata, std::exchange(capture.files_, {})});
+    if (!capture.valid_ || !cache_.try_reserve(metadata))
+        return;
+    try {
+        product_.emplace();
+    } catch (const std::bad_alloc&) {
+        cache_.release(metadata);
+        return;
+    }
+    product_->product = std::move(product);
+    product_->metadata = metadata;
+    product_->files.swap(capture.files_);
 }
 
 std::uint64_t scene_dependency_store::resolution_metadata() const noexcept {

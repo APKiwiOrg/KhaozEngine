@@ -3976,17 +3976,24 @@ The water planner selects owner-local cells in body and cell order. A draw crop 
 selects cells, then each leaf acquires the complete cell extent and compiles it with its own water
 work meter. Paired leaves and sliced schedules retain identical dependency witnesses, body digests
 and work in the managed comparison. The leaf owns one arena for retained exact rational limbs.
+Opening-plane preparation admits four faces per named cell before constructing the plane.
+Room clipping releases discarded exact limb storage between half planes, and retained
+occupied parts and region polygons carry row and corner charges.
 
 A scoped water compile admits each native patch and query-limit profile once. Consecutive
 leaves with the same selected owners, declarations and native queries share their resolution.
 The store checks stored payload file stamps before borrowing cached queries or products.
 Required preparation can release the cache while keeping the admitted counters and plan order.
+Node containers can allocate even when empty or moved on MSVC. Keep their construction inside
+the allocation refusal boundary and clear existing storage during noexcept eviction.
 
 Water query and scoped result receipts charge fixed byte sizes per native row. Query preparation
 counts the retained exact rational limbs before allocating one contiguous block at eight bytes
 per limb. During compilation the query charges temporary 512-word blocks, using the requested
 word count for a larger block, and releases those charges with the temporary geometry. The query
 inventory names its separate descriptor, diagnostic text, digest and legacy domain costs.
+Published queries look up spatial groups and fragment IDs in sorted arrays. Scoped cells
+and occupied geometry pack their retained text before releasing the temporary lookup tables.
 
 **Native scene dependencies**
 

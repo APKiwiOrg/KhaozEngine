@@ -2,6 +2,7 @@
 
 #include "asset_graph.hpp"
 #include "plant_raster.hpp"
+#include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_foliage_kernel.hpp"
 #include "support_selection.hpp"
@@ -71,7 +72,7 @@ class dependency_resources {
                 continue;
             const auto* found = assets_.find_resource(current);
             if (found == nullptr)
-                continue;
+                reject(refusal(refusal_reason::reference_missing).resource_id(current));
             const auto& resource = found->declaration();
             out_.array([&] {
                 out_.text(current);
@@ -218,12 +219,13 @@ std::string plant_dependency_digest(const fp::FpScope& scope, const plant_chunk_
             for (const auto& model : layer.models) {
                 out.text(model.asset_id);
                 out.integer(bits(model.weight));
-                if (const auto* asset = assets.find_asset(model.asset_id)) {
-                    out.integer(bits(asset->source_units_to_metres));
-                    resources.write(asset->mesh_resource_id);
-                    for (const auto& id : asset->material_resource_ids)
-                        resources.write(id);
-                }
+                const auto* asset = assets.find_asset(model.asset_id);
+                if (asset == nullptr)
+                    reject(refusal(refusal_reason::reference_missing).asset_id(model.asset_id));
+                out.integer(bits(asset->source_units_to_metres));
+                resources.write(asset->mesh_resource_id);
+                for (const auto& id : asset->material_resource_ids)
+                    resources.write(id);
             }
             for (const auto& material : layer.materials)
                 resources.write(material.resource_id);

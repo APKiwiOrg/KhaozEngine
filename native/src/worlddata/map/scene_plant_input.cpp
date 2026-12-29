@@ -2,12 +2,11 @@
 
 #include "answer_errors.hpp"
 #include "plant_dependencies.hpp"
-#include "plant_paint.hpp"
 #include "plant_raster.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
 
-#include <new>
+#include <algorithm>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -56,15 +55,21 @@ plant_failure scene_plant_input::prepare(const fp::FpScope& scope, plant_chunk_v
         paint_ = kernel_.paint_for(read);
         for (const auto& target : paint_)
             regions_.insert(regions_.end(), target.regions.begin(), target.regions.end());
-        for (const auto& surface : kernel_.declared_surfaces())
-            if (surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor))
-                declared_.push_back(surface.ground.id);
+        if (chunk.layer->support.kind == foliage::support_kind::surface) {
+            const auto surfaces = kernel_.declared_surfaces();
+            const auto floor = std::ranges::find_if(surfaces, [&](const auto& row) {
+                return row.ground.id == chunk.layer->support.id &&
+                       row.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
+            });
+            if (floor != surfaces.end()) {
+                declared_.front() = floor->ground.id;
+                chunk.declared_floors = declared_;
+            }
+        }
         chunk.effective = &view_;
         chunk.paint_regions = regions_;
-        chunk.declared_floors = declared_;
         if (chunk.dependencies != nullptr)
             describe_plant_support(*chunk.dependencies, scope, chunk, kernel_.density_digests(chunk.layer->id), paint_);
-        --work.prepare_scopes;
         return plant_status::complete;
     } catch (const limit_reached&) {
         return plant_status::capacity_exceeded;

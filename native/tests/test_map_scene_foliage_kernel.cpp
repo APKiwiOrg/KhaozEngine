@@ -2,6 +2,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
+#include "worlddata/map/scene_plant_area.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
 
 #include "common/fp_scope.hpp"
@@ -221,20 +222,57 @@ std::string work_text(const plant_work& work) {
     return field(measured, [](auto count) { return std::to_string(count); });
 }
 
-void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::string_view, 14> row) {
+void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::string_view, 16> row) {
     scene_plant_limits limits;
     limits.chunk.candidates = integer<std::int32_t>(row[4]);
     limits.chunk.samples = integer<std::int32_t>(row[5]);
     limits.chunk.prepare_scopes = integer<std::int32_t>(row[6]);
     limits.chunk.faces = integer<std::int32_t>(row[7]);
     limits.bytes = integer<std::int64_t>(row[8]);
+    limits.chunk.rule_candidates = integer<std::int32_t>(row[9]);
+    limits.chunk.mask_candidates = integer<std::int32_t>(row[10]);
     const foliage::coord key{integer<std::int32_t>(row[2]), integer<std::int32_t>(row[3])};
     const auto batch = generate_scene_plant_chunk(kernel, row[1], key, limits);
-    CHECK(batch.status == static_cast<plant_status>(integer<std::uint8_t>(row[9])));
-    CHECK(batch.columns.xs.size() == integer<std::size_t>(row[10]));
-    CHECK(column_digest(batch) == row[11]);
-    CHECK(batch.digest == row[12]);
-    CHECK(work_text(batch.work) == row[13]);
+    CHECK(batch.status == static_cast<plant_status>(integer<std::uint8_t>(row[11])));
+    CHECK(batch.columns.xs.size() == integer<std::size_t>(row[12]));
+    CHECK(column_digest(batch) == row[13]);
+    CHECK(batch.digest == row[14]);
+    CHECK(work_text(batch.work) == row[15]);
+}
+
+void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 8> row) {
+    scene_plant_limits limits;
+    limits.query_chunks = integer<std::int32_t>(row[2]);
+    limits.chunk.query_samples = integer<std::int64_t>(row[3]);
+    limits.bytes = integer<std::int64_t>(row[4]);
+    const auto result = query_scene_plants(kernel, row[1], {-1, -1, 4, 2}, limits);
+    CHECK(result.status == static_cast<plant_status>(integer<std::uint8_t>(row[5])));
+    CHECK(work_text(result.work) == row[6]);
+    map_ground_tests::words words;
+    const auto text = [&](std::string_view value) {
+        words.add(value.size());
+        words.text(value);
+    };
+    for (const auto& item : result.chunks) {
+        words.add(item.key.x);
+        words.add(item.key.z);
+        text(item.batch.digest);
+        text(work_text(item.batch.work));
+        const auto& columns = item.batch.columns;
+        words.add(columns.xs.size());
+        for (std::size_t i = 0; i < columns.xs.size(); ++i) {
+            words.add(columns.xs[i]);
+            words.add(columns.zs[i]);
+            text(columns.supports[static_cast<std::size_t>(columns.support_indices[i])]);
+            text(columns.models[static_cast<std::size_t>(columns.model_indices[i])]);
+            words.add(columns.positions[i]);
+            for (const auto& matrix_row : columns.transforms[i].rows)
+                for (const auto value : matrix_row)
+                    words.add(value);
+            words.add(columns.ranks[i]);
+        }
+    }
+    CHECK(words.digest() == row[7]);
 }
 
 } // namespace
@@ -277,9 +315,17 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
                 CHECK(column_digest(first) == column_digest(bank));
                 CHECK(column_digest(second) == column_digest(deck));
             }
+        } else if (line.starts_with("V\t")) {
+            const auto generated = columns<3>(line, '\t');
+            const std::array<std::string_view, 8> row{
+                "G", generated[1], "generated", "0", "0", {}, {}, generated[2]};
+            current = capture(row, "roomy");
+        } else if (line.starts_with("Q\t")) {
+            REQUIRE(current.kernel != nullptr);
+            compare_area(*current.kernel, columns<8>(line, '\t'));
         } else {
             REQUIRE(current.kernel != nullptr);
-            compare_chunk(*current.kernel, columns<14>(line, '\t'));
+            compare_chunk(*current.kernel, columns<16>(line, '\t'));
         }
     }
 }

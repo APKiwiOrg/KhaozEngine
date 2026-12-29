@@ -43,8 +43,8 @@ bool plant_ground::grid::meets_binding_band(const fp::FpScope& scope, const foli
         exact_value::from_single(binding.search_below, below) != exact_status::ok ||
         height.subtract(below, low) != exact_status::ok || height.add(above, high) != exact_status::ok)
         return true;
-    for (const auto& patch : patches) {
-        const auto& shape = patch.world();
+    for (const auto& compiled : patches) {
+        const auto& shape = compiled.world();
         for (const auto& face : shape.faces) {
             const std::array heights{shape.exact[face.a].y, shape.exact[face.b].y, shape.exact[face.c].y};
             const auto [minimum, maximum] = std::ranges::minmax(heights);

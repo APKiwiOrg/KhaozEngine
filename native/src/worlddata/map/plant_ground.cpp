@@ -282,7 +282,8 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
-    ++meter.prepare_scopes;
+    if (chunk.kernel == nullptr)
+        ++meter.prepare_scopes;
     switch (view.status) {
     case space_acquire_status::incomplete:
         return plant_status::unavailable;

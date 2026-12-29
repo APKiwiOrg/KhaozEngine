@@ -1,5 +1,6 @@
 #include "plant_raster.hpp"
 
+#include "plant_chunk_axis.hpp"
 #include "scene_foliage_kernel.hpp"
 
 #include <algorithm>
@@ -8,11 +9,6 @@
 
 namespace khaoz::worlddata::map {
 namespace {
-
-float edge(float origin, float cell_size, std::int64_t key) noexcept {
-    return static_cast<float>(static_cast<double>(origin) +
-                              static_cast<double>(key) * (32.0 * static_cast<double>(cell_size)));
-}
 
 /// Nothing for a sample of a chunk that is advertised and not resident.
 std::optional<float> sample(const plant_chunk_view& chunk, std::int32_t x, std::int32_t z) noexcept {
@@ -48,9 +44,9 @@ bool on_raster(const foliage::layer& layer, float u, float v) noexcept {
 }
 
 std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(float origin, float cell_size, std::int32_t length,
-                                                                  std::int32_t key) noexcept {
-    const auto first = edge(origin, cell_size, key);
-    const auto last = std::nextafter(edge(origin, cell_size, static_cast<std::int64_t>(key) + 1),
+                                                                  std::int32_t key, plant_chunk_axis axis) noexcept {
+    const auto first = axis.edge(key);
+    const auto last = std::nextafter(axis.edge(static_cast<std::int64_t>(key) + 1),
                                      -std::numeric_limits<float>::infinity());
     if (!std::isfinite(first) || !std::isfinite(last) || first > last)
         return {};
@@ -69,8 +65,8 @@ std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(float origin, 
 
 std::optional<plant_density_rect> plant_density_dependencies(const fp::FpScope&, const foliage::layer& layer,
                                                              foliage::coord chunk) noexcept {
-    const auto xs = density_axis(layer.origin_x, layer.cell_size, layer.width, chunk.x);
-    const auto zs = density_axis(layer.origin_z, layer.cell_size, layer.depth, chunk.z);
+    const auto xs = density_axis(layer.origin_x, layer.cell_size, layer.width, chunk.x, {layer, plant_axis::x});
+    const auto zs = density_axis(layer.origin_z, layer.cell_size, layer.depth, chunk.z, {layer, plant_axis::z});
     if (!xs || !zs)
         return {};
     return plant_density_rect{{xs->first, zs->first}, {xs->second, zs->second}};
@@ -79,9 +75,8 @@ std::optional<plant_density_rect> plant_density_dependencies(const fp::FpScope&,
 std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope&, const plant_chunk_view& chunk) noexcept {
     const auto& layer = *chunk.layer;
     const auto x = std::int64_t{chunk.chunk.x}, z = std::int64_t{chunk.chunk.z};
-    const plant_rect rectangle{edge(layer.origin_x, layer.cell_size, x), edge(layer.origin_z, layer.cell_size, z),
-                               edge(layer.origin_x, layer.cell_size, x + 1),
-                               edge(layer.origin_z, layer.cell_size, z + 1)};
+    const plant_chunk_axis xs(layer, plant_axis::x), zs(layer, plant_axis::z);
+    const plant_rect rectangle{xs.edge(x), zs.edge(z), xs.edge(x + 1), zs.edge(z + 1)};
     if (!std::isfinite(rectangle.min_x) || !std::isfinite(rectangle.min_z) || !std::isfinite(rectangle.max_x) ||
         !std::isfinite(rectangle.max_z))
         return std::nullopt;

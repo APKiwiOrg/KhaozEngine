@@ -4422,6 +4422,9 @@ support and clearance on the first in-raster candidate, or when an empty in-rast
 Each call owns its preparation, columns and admission work, so calls can share a window across threads.
 The dependency digest covers the selected support and clearance inputs, density, models and their resources.
 A wholly off-raster chunk prepares nothing and binds the raster and policy.
+An area query clips each chunk to a half-open rectangle and returns chunks in Z then X order.
+All chunks share the query sample and retained-byte allowances. A refusal returns the work
+charged before it and publishes no chunks.
 
 The isolated plant reader tests can also supply a validated layer and effective view directly. These inputs
 include one density entry per advertised chunk and one owner entry per exception mask. An unloaded

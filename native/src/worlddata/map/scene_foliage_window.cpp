@@ -1,6 +1,7 @@
 #include "scene_foliage_window.hpp"
 
 #include "answer_errors.hpp"
+#include "plant_chunk_axis.hpp"
 #include "plant_raster.hpp"
 #include "scene_capture_checks.hpp"
 #include "surface_scope.hpp"
@@ -17,46 +18,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
-
-enum class raster_axis : std::uint8_t { x, z };
-
-class chunk_axis {
-  public:
-    chunk_axis(const foliage::layer& layer, raster_axis axis) noexcept
-        : origin_(axis == raster_axis::x ? layer.origin_x : layer.origin_z),
-          metres_(32.0 * static_cast<double>(layer.cell_size)) {}
-
-    [[nodiscard]] float edge(std::int64_t index) const noexcept {
-        return static_cast<float>(static_cast<double>(origin_) + static_cast<double>(index) * metres_);
-    }
-
-    [[nodiscard]] std::int32_t owner(float point) const {
-        const auto approximate = std::floor((static_cast<double>(point) - origin_) / metres_);
-        if (approximate >= std::numeric_limits<std::int32_t>::min() &&
-            approximate <= std::numeric_limits<std::int32_t>::max()) {
-            const auto candidate = static_cast<std::int64_t>(approximate);
-            if (edge(candidate) <= point && point < edge(candidate + 1))
-                return static_cast<std::int32_t>(candidate);
-        }
-        auto low = static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::min());
-        auto high = static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()) + 1;
-        while (low < high) {
-            const auto middle = low + (high - low) / 2;
-            if (edge(middle) > point)
-                high = middle;
-            else
-                low = middle + 1;
-        }
-        const auto candidate = low - 1;
-        if (candidate < std::numeric_limits<std::int32_t>::min() || !(point < edge(candidate + 1)))
-            throw not_exact(exact_status::overflow);
-        return static_cast<std::int32_t>(candidate);
-    }
-
-  private:
-    float origin_;
-    double metres_;
-};
 
 [[noreturn]] void capacity(std::string_view name, scene_capacity_demand demand) {
     auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(demand.allowance);
@@ -85,7 +46,7 @@ class window_planner {
             return;
         const auto& assets = output_.generation->assets().graph();
         const auto radius = scene_value(scene_foliage_radius(layer, assets));
-        const chunk_axis x_axis(layer, raster_axis::x), z_axis(layer, raster_axis::z);
+        const plant_chunk_axis x_axis(layer, plant_axis::x), z_axis(layer, plant_axis::z);
         constexpr auto down = -std::numeric_limits<float>::infinity();
         const auto first_x = x_axis.owner(foliage_outward(bounds.min_x - radius, true));
         const auto first_z = z_axis.owner(foliage_outward(bounds.min_z - radius, true));

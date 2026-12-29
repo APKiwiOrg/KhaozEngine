@@ -3,8 +3,11 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
+#include "worlddata/map/scene_plant_chunk.hpp"
 
 #include <doctest/doctest.h>
+
+#include <ostream>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -158,4 +161,75 @@ TEST_CASE("an interrupted foliage kernel releases its draft and retries with the
     const auto repeated = install();
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_foliage_kernel>>(repeated));
     CHECK(std::get<std::shared_ptr<const scene_foliage_kernel>>(repeated)->snapshot_id() == snapshot);
+}
+
+TEST_CASE("a window chunk drops every interrupted draft and can retry on the same kernel" *
+          doctest::test_suite("map_scene_plant_chunk_allocations")) {
+    const auto opened = open_map::from_file("fixtures/map/maps/shore/whole.json");
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto root = map.lease().picture().root;
+    const auto assets = verify_assets(source(*root, "shore"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
+    const auto verified = std::get<std::shared_ptr<const verified_assets>>(assets);
+    const auto captured = scene_generation::capture(map, verified);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+    constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+    const scene_scope scope{{{}, {-2, -2}, {4, 4}, {}, {}, roles, {}, {}}, {-2, -4, -2, 4, 4, 4}, scene_channels::all};
+    const auto planned = plan_scene_foliage(map, std::get<std::shared_ptr<const scene_generation>>(captured), scope);
+    REQUIRE(std::holds_alternative<scene_foliage_window>(planned));
+    const auto& window = std::get<scene_foliage_window>(planned);
+    const auto discovered = discover_scene(map, window.generation, window.dependency_scope, window.limits,
+                                           window.demand(), scene_merge_mode::defer);
+    REQUIRE(discovered.status == scene_status::ready);
+    auto foliage = std::make_shared<scene_foliage_result>(
+        acquire_scene_foliage(discovered, window.limits, std::span(window.chunks)));
+    REQUIRE(foliage->status == scene_status::ready);
+    const auto expanded = enumerate_effective_children(root, verified);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_enumeration>>(expanded));
+    const auto context = build_effective_context(std::get<std::shared_ptr<const effective_enumeration>>(expanded));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_context>>(context));
+    const auto baked = build_effective_product(std::get<std::shared_ptr<const effective_context>>(context));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_product>>(baked));
+    const auto retained = build_scene_foliage_kernel(window, std::get<std::shared_ptr<const effective_product>>(baked),
+                                                     std::move(foliage), {});
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_foliage_kernel>>(retained));
+    const auto& kernel = *std::get<std::shared_ptr<const scene_foliage_kernel>>(retained);
+    const auto generate = [&] { return generate_scene_plant_chunk(kernel, "deck", {}); };
+
+    const auto begin = counted::scalar_allocations();
+    const auto expected = generate();
+    const auto allocations = counted::scalar_allocations() - begin;
+    REQUIRE(expected.status == plant_status::complete);
+    REQUIRE_FALSE(expected.columns.xs.empty());
+    std::size_t refused = 0;
+    for (std::size_t index = 0; index < allocations; ++index) {
+        CAPTURE(index);
+        const auto live = counted::live_bytes();
+        counted::fail_allocation_after(index);
+        {
+            const auto batch = generate();
+            const bool interrupted = !counted::allocation_failure_pending();
+            counted::cancel_allocation_failure();
+            REQUIRE(interrupted);
+            if (batch.status == plant_status::complete) {
+                CHECK(batch.digest == expected.digest);
+                CHECK(batch.work == expected.work);
+                CHECK(batch.columns.xs == expected.columns.xs);
+            } else {
+                ++refused;
+                CHECK(batch.status == plant_status::capacity_exceeded);
+                CHECK(batch.refusal == refusal_reason::out_of_memory);
+                CHECK(batch.columns.xs.empty());
+                CHECK(batch.digest.empty());
+            }
+        }
+        CHECK(counted::live_bytes() == live);
+    }
+    CHECK(refused > 0);
+    const auto retry = generate();
+    CHECK(retry.status == expected.status);
+    CHECK(retry.digest == expected.digest);
+    CHECK(retry.work == expected.work);
+    CHECK(retry.columns.xs == expected.columns.xs);
 }

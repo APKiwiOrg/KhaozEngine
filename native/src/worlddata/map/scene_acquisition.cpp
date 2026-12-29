@@ -4,6 +4,7 @@
 #include "effective_acquire.hpp"
 #include "membership_coordinates.hpp"
 #include "scene_capture_checks.hpp"
+#include "scene_dependency_store.hpp"
 #include "scene_effective_input.hpp"
 #include "scene_preparation_inventory.hpp"
 #include "scene_surface_admission.hpp"
@@ -111,7 +112,8 @@ resolve_product(const scene_generation& source, const scene_effective_input& inp
     if (workspace)
         workspace->reserve(scene_product_workspace(context->source()));
     const auto ceiling = static_cast<std::uint64_t>(limits.demand.prepared_bytes);
-    paint_face_work faces{static_cast<std::uint64_t>(limits.prepared_faces), 0, admission.shared()};
+    paint_face_work faces{static_cast<std::uint64_t>(limits.prepared_faces), 0, admission.shared(),
+                          admission.counts_work()};
     const effective_product_request request{.native = compose ? source.lease_owner() : nullptr,
                                             .limits = query,
                                             .authored_water_present = has_water,
@@ -206,9 +208,9 @@ class acquisition {
   public:
     acquisition(const open_map& map, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
                 const scene_acquisition_limits& limits, scene_acquisition_result& returned,
-                scene_acquisition_admission* shared)
-        : map_(map), generation_(std::move(source)), scope_(scope), limits_(limits), result_(returned),
-          shared_(shared) {
+                scene_acquisition_admission* shared, scene_dependency_store* dependencies)
+        : map_(map), generation_(std::move(source)), scope_(scope), limits_(limits), result_(returned), shared_(shared),
+          dependencies_(dependencies) {
         if (shared_)
             workspace_.emplace(shared_->begin());
     }
@@ -259,10 +261,30 @@ class acquisition {
         check_paint_targets(native, admission);
         const auto input = make_scene_effective_input(*generation_, std::move(merged), std::move(native),
                                                       demand.native_surfaces, !request);
-        auto product = resolve_product(*generation_, input, !request, scope_.surfaces.limits, input_bytes, limits_,
-                                       result_.work, admission, work_of(input_work));
+        const auto reusable = dependencies_ && !request && demand.foliage_selection.empty();
+        if (dependencies_ && !reusable)
+            dependencies_->break_resolution_run();
+        const auto same = reusable && dependencies_->same_resolution(demand.owners, demand.native_surfaces,
+                                                                     scene_query_key(scope_.surfaces.limits));
+        auto product = same && input_work ? dependencies_->borrow_resolution(*input_work) : nullptr;
+        const auto fresh = !product;
+        std::optional<scene_dependency_store::payload_capture> payloads;
+        if (fresh) {
+            if (reusable) {
+                payloads.emplace(*dependencies_);
+                admission.observe_payloads(payloads->observer());
+            }
+            ++result_.work.resolutions;
+            admission.count_resolution_work(!same);
+            product = resolve_product(*generation_, input, !request, scope_.surfaces.limits, input_bytes, limits_,
+                                      result_.work, admission, work_of(input_work));
+            admission.count_resolution_work(true);
+            admission.observe_payloads({});
+        }
         if (input_work) {
             const auto retained = scene_product_inventory(*product);
+            if (reusable && payloads)
+                dependencies_->remember_resolution(product, retained, *payloads);
             input_work->keep(retained);
             input_work->transfer_to(*work_of(workspace_), retained);
             input_work.reset();
@@ -331,10 +353,11 @@ class acquisition {
     scene_native_input acquire_native(std::span<const patch_key_view> patches,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
-        auto native =
-            acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
-                                 {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace);
+        auto native = acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
+                                           {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace,
+                                           dependencies_);
         result_.work.patch_scopes = counters.patch_scopes;
+        result_.work.native_queries = counters.queries_opened;
         if (const auto* error = std::get_if<scene_native_failure>(&native))
             throw failed_scene{scoped_status(error->status), error->capacity, error->capacity};
         if (const auto* error = std::get_if<refusal>(&native))
@@ -363,18 +386,20 @@ class acquisition {
     scene_acquisition_result& result_;
     scene_witness_inventory witness_;
     scene_acquisition_admission* shared_;
+    scene_dependency_store* dependencies_;
     std::optional<scene_acquisition_admission::workspace> workspace_;
 };
 
 } // namespace
 
-scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
-                                       const scene_scope& scope, const scene_acquisition_limits& limits,
-                                       std::optional<scene_acquisition_foliage> foliage,
-                                       scene_acquisition_admission* shared) noexcept {
+static scene_acquisition_result acquire(const open_map& map, std::shared_ptr<const scene_generation> source,
+                                        const scene_scope& scope, const scene_acquisition_limits& limits,
+                                        std::optional<scene_acquisition_foliage> foliage,
+                                        scene_acquisition_admission* shared,
+                                        scene_dependency_store* dependencies) noexcept {
     try {
         scene_acquisition_result result;
-        acquisition run(map, std::move(source), scope, limits, result, shared);
+        acquisition run(map, std::move(source), scope, limits, result, shared, dependencies);
         try {
             run.run(foliage);
         } catch (failed_scene& failure) {
@@ -412,9 +437,9 @@ scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<cons
     }
 }
 
-scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
-                                                    const scene_scope& scope,
-                                                    scene_acquisition_admission* shared) noexcept {
+static scene_acquisition_result dependencies_of(const open_map& map, const scoped_scene& scene,
+                                                const scene_scope& scope, scene_acquisition_admission* shared,
+                                                scene_dependency_store* dependencies) noexcept {
     const auto limits = [](const space_query_limits& query) {
         const auto refine = query.refinement.value_or(space_refinement_limits{});
         return std::array{query.candidate_patches,
@@ -432,7 +457,7 @@ scene_acquisition_result acquire_scene_dependencies(const open_map& map, const s
     };
     if (std::ranges::equal(limits(scope.surfaces.limits), limits(scene.acquisition().view().scope.limits),
                            std::less_equal{}))
-        return acquire_scene(map, scene.generation_owner(), scope, scene.limits(), {}, shared);
+        return acquire(map, scene.generation_owner(), scope, scene.limits(), {}, shared, dependencies);
 
     scene_acquisition_result result;
     try {
@@ -452,6 +477,26 @@ scene_acquisition_result acquire_scene_dependencies(const open_map& map, const s
         result.detail = refusal(reason::out_of_memory);
     }
     return result;
+}
+
+scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
+                                       const scene_scope& scope, const scene_acquisition_limits& limits,
+                                       std::optional<scene_acquisition_foliage> foliage,
+                                       scene_acquisition_admission* shared) noexcept {
+    return acquire(map, std::move(source), scope, limits, foliage, shared, nullptr);
+}
+
+scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+                                                    const scene_scope& scope,
+                                                    scene_acquisition_admission* shared) noexcept {
+    return dependencies_of(map, scene, scope, shared, nullptr);
+}
+
+scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+                                                    const scene_scope& scope,
+                                                    scene_dependency_store& dependencies) noexcept {
+    auto* store = &dependencies.generation() == &scene.generation() ? &dependencies : nullptr;
+    return dependencies_of(map, scene, scope, &dependencies.admission(), store);
 }
 
 } // namespace khaoz::worlddata::map

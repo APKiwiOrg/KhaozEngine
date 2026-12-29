@@ -38,6 +38,7 @@ struct paint_face_work {
     std::uint64_t limit;
     std::uint64_t admitted = 0;
     scene_acquisition_admission* shared = nullptr;
+    bool counts_work = true;
 };
 
 struct paint_allowance {

@@ -43,7 +43,7 @@ std::int64_t water_cell_floor(const wide_rational& value) {
 }
 
 std::int64_t water_cell_ceiling(const wide_rational& value) {
-    return std::bit_cast<std::int64_t>(-static_cast<std::uint64_t>(water_cell_floor(value.negate())));
+    return std::bit_cast<std::int64_t>(std::uint64_t{0} - static_cast<std::uint64_t>(water_cell_floor(value.negate())));
 }
 
 } // namespace khaoz::worlddata::map

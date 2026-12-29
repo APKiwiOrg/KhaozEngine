@@ -141,10 +141,10 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
         return std::move(*gap);
     std::optional<water_bound_faces> upper;
     if (const auto& ceiling = plan.upper; ceiling) {
-        auto read = read_water_bound_plan(context, *ceiling);
-        if (auto* gap = std::get_if<water_bound_gap>(&read))
+        auto faces = read_water_bound_plan(context, *ceiling);
+        if (auto* gap = std::get_if<water_bound_gap>(&faces))
             return std::move(*gap);
-        upper.emplace(std::move(std::get<water_bound_faces>(read)));
+        upper.emplace(std::move(std::get<water_bound_faces>(faces)));
     }
     const auto& bottom = std::get<water_bound_faces>(lower);
     std::array<wide_xz, 4> boundary;

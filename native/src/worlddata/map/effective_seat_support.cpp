@@ -118,7 +118,9 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
     const auto acquired = std::visit(
         [&](const auto& source) -> scoped_acquisition_result {
             auto session =
-                source.open(request.scope, {.scene_admission = input.admission ? input.admission->shared() : nullptr});
+                source.open(request.scope,
+                            {.scene_admission = input.admission ? input.admission->shared() : nullptr,
+                             .payloads = input.admission ? input.admission->payloads() : surface_payload_observer{}});
             if (auto* error = std::get_if<refusal>(&session))
                 return std::move(*error);
             if (std::holds_alternative<exact_status>(session))

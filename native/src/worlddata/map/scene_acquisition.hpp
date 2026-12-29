@@ -28,6 +28,8 @@ struct scene_acquisition_work {
     std::uint64_t payload_reads = 0;
     std::uint64_t index_nodes_visited = 0;
     std::int32_t patch_scopes = 0;
+    std::uint64_t native_queries = 0;
+    std::uint64_t resolutions = 0;
 };
 
 struct scene_acquisition_foliage {
@@ -54,5 +56,11 @@ acquire_scene(const open_map& map, std::shared_ptr<const scene_generation> sourc
 [[nodiscard]] scene_acquisition_result
 acquire_scene_dependencies(const open_map& map, const scoped_scene& scene, const scene_scope& scope,
                            scene_acquisition_admission* shared = nullptr) noexcept;
+
+class scene_dependency_store;
+
+[[nodiscard]] scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+                                                                  const scene_scope& scope,
+                                                                  scene_dependency_store& dependencies) noexcept;
 
 } // namespace khaoz::worlddata::map

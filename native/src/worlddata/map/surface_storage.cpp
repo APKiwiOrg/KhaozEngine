@@ -1,4 +1,5 @@
 #include "foliage_pack_file.hpp"
+#include "surface_payload_stamps.hpp"
 
 #include "abi/utf8.hpp"
 
@@ -236,17 +237,45 @@ surface_folder_source::surface_folder_source(std::string_view root) noexcept {
     }
 }
 
-surface_file_read surface_folder_source::read_verified_name(surface_file_kind kind, std::string_view name) const {
-    if (root_.empty())
-        return root_out_of_memory_ ? corrupt(refusal(reason::out_of_memory)) : corrupt();
-    auto path = root_;
+static std::filesystem::path payload_file_path(const std::filesystem::path& root, surface_file_kind kind,
+                                               std::string_view name) {
+    auto path = root;
     path /= "tiles";
     path /= "surfaces";
     path /= std::string(1, static_cast<char>(kind));
     if (kind == surface_file_kind::patch)
         path /= name.substr(0, 2);
     path /= std::string(name) + ".json";
-    return read_file(path, {name});
+    return path;
+}
+
+surface_file_read surface_folder_source::read_verified_name(surface_file_kind kind, std::string_view name) const {
+    if (root_.empty())
+        return root_out_of_memory_ ? corrupt(refusal(reason::out_of_memory)) : corrupt();
+    return read_file(payload_file_path(root_, kind, name), {name});
+}
+
+std::optional<surface_file_stamp> stamp_surface_file(const std::filesystem::path& root, surface_file_kind kind,
+                                                     std::string_view digest) noexcept {
+    try {
+        if (root.empty() || validate_surface_digest(digest))
+            return std::nullopt;
+        const auto path = payload_file_path(root, kind, digest);
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)) || error)
+            return std::nullopt;
+        const auto bytes = std::filesystem::file_size(path, error);
+        if (error)
+            return std::nullopt;
+        const auto changed = std::filesystem::last_write_time(path, error);
+        if (error)
+            return std::nullopt;
+        return surface_file_stamp{bytes, changed};
+    } catch (const std::bad_alloc&) {
+        return std::nullopt;
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 surface_file_read surface_memory_source::read_verified_name(surface_file_kind kind, std::string_view name) const {

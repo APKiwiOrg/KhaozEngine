@@ -1713,11 +1713,11 @@ if(BUILD_TESTING)
     set_property(SOURCE "${foliage_kernel_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneFoliageKernelSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_foliage_kernel_seeds)
-    khaoz_add_doctest(worlddata.MapScenePlantChunkSeeds 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapScenePlantChunkSeeds 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_plant_chunk_seeds)
     set_tests_properties(worlddata.MapSceneFoliageKernelSeeds worlddata.MapScenePlantChunkSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv)
+    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

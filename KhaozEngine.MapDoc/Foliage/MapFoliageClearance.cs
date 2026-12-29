@@ -65,7 +65,8 @@ public static class MapFoliageClearance
                         var pose = context.Pose(owner);
                         limits.ChargePreparation?.Invoke(4096);
                         entries.Add(new(Seat(owner, pose), pose, rule.Kind, rule.Footprint, null, layer.DoorClearance));
-                        Part("rule|" + rule.Id + "|" + rule.AssetId + "|" + rule.PlacementTag + "|" + rule.Kind + "|" + Describe(rule.Footprint));
+                        Part(string.Create(CultureInfo.InvariantCulture,
+                            $"rule|{owner.Id.Length}|{owner.Id}|{rule.Id}|{rule.AssetId}|{rule.PlacementTag}|{rule.Kind}|{Describe(rule.Footprint)}"));
                         DescribeOwner(owner, pose);
                     }
             var masks = context.ClearanceOwners.Masks(layer.Id, rect, out long maskCandidates);

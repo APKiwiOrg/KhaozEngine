@@ -205,7 +205,7 @@ std::string plant_dependency_digest(const fp::FpScope& scope, const plant_chunk_
     const auto& layer = *chunk.layer;
     return digest(scope, [&](form_writer& out) {
         out.array([&] {
-            out.text("kemap/foliage-batch/1");
+            out.text("kemap/foliage-batch/2");
             out.text(layer.id);
             out.integer(chunk.chunk.x);
             out.integer(chunk.chunk.z);

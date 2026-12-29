@@ -51,6 +51,33 @@ public sealed class MapSceneFoliageKernelTraceTests
         Save("scene-plant-chunks.tsv", chunkTrace);
     }
 
+    [Fact]
+    public void SwappedClearanceRulesInvalidateOnlyTheChangedChunk()
+    {
+        var marks = new StringBuilder();
+        var before = CaptureKeys("before", swapped: false, unrelatedTag: false);
+        var swapped = CaptureKeys("swapped", swapped: true, unrelatedTag: false);
+        var unrelated = CaptureKeys("unrelated", swapped: false, unrelatedTag: true);
+        Assert.Equal(57, before.Count);
+        Assert.Equal(70, swapped.Count);
+        Assert.Equal(before, unrelated);
+        Assert.NotEqual(before.Key, swapped.Key);
+        Save("scene-plant-keys.tsv", marks);
+
+        (int Count, string Key, string Columns) CaptureKeys(string name, bool swapped, bool unrelatedTag)
+        {
+            string folder = Path.Combine(Fixture, "maps", "shore");
+            string json = MapScenePlantSeeds.ClearanceSwap(folder, swapped, unrelatedTag);
+            var batch = Capture(marks, marks, "shore", "generated", json, folder, keysOnly: true)!;
+            Assert.Equal(MapFoliageStatus.Complete, batch.Status);
+            var words = new MapGroundWords();
+            MapPlantInstanceTraceTests.Write(words, batch);
+            string columns = words.Digest();
+            Row(marks, name, Number(batch.Count), batch.DependencyDigest, columns, json);
+            return (batch.Count, batch.DependencyDigest, columns);
+        }
+    }
+
     static void Save(string file, StringBuilder trace)
     {
         if (Environment.GetEnvironmentVariable("KE_MAP_FOLIAGE_WINDOW_UPDATE") is { } directory)
@@ -59,7 +86,8 @@ public sealed class MapSceneFoliageKernelTraceTests
             Assert.Equal(File.ReadAllText(Path.Combine(Fixture, file)).ReplaceLineEndings("\n"), trace.ToString());
     }
 
-    static void Capture(StringBuilder trace, StringBuilder chunkTrace, string name, string form, string json, string folder)
+    static MapFoliageInstanceBatch? Capture(StringBuilder trace, StringBuilder chunkTrace, string name, string form,
+        string json, string folder, bool keysOnly = false)
     {
         json = JsonNode.Parse(json)!.ToJsonString();
         var doc = MapDocumentFile.LoadText(json);
@@ -69,7 +97,7 @@ public sealed class MapSceneFoliageKernelTraceTests
         Assert.Equal(MapSceneSourceStatus.Ready, captured.Status);
         var generation = captured.Source!;
 
-        var caps = new MapQueryLimits(MaxCandidatePatches: 12, MaxRecordReads: 5);
+        var caps = keysOnly ? new MapQueryLimits() : new MapQueryLimits(MaxCandidatePatches: 12, MaxRecordReads: 5);
         var surfaceScope = new MapSurfaceScope(WorldFrame.Origin, new(-2, -2), new(4, 4), null, null,
             Enum.GetValues<MapSurfaceRole>(), null, caps);
         var scope = new MapSceneScope(surfaceScope, new(-2, -4, -2, 4, 4, 4), MapSceneChannels.All);
@@ -88,6 +116,7 @@ public sealed class MapSceneFoliageKernelTraceTests
         MapSceneResourceKey[] present = [new("Surface", "floor")];
         var witness = new MapSceneWitness(generation.ClosureHash, generation.SourceGeneration, scope.Digest, present, present, [], [], true, false);
         var window = new MapWindowFoliageContext(kernel, generation, scope, witness, chunks, new(0, chunks.Length, 0, 0, 0, 0, 0));
+        if (keysOnly) return MapFoliageDistribution.GenerateInstances(window, "bank", new(0, 0), new());
         bool generated = form == "generated";
         if (!generated)
             Row(trace, "G", name, form, Number(new MapSceneInventory().Product(product)), Number(window.InventoryBytes),
@@ -110,7 +139,7 @@ public sealed class MapSceneFoliageKernelTraceTests
                 }
             }
         }
-        if (generated) return;
+        if (generated) return null;
         IMapFoliageInputs input = window;
         var read = input.Acquire(surfaceScope with { Limits = new() });
         Row(trace, "A", Number(read.Scope.Limits.MaxCandidatePatches), Number(read.Scope.Limits.MaxRecordReads));
@@ -130,6 +159,7 @@ public sealed class MapSceneFoliageKernelTraceTests
                 Number(blockers), Field(masks.Select(mask => Seat(input, layer, mask))), Number(maskCount),
                 Number((int)offWindow.Status));
         }
+        return null;
     }
 
     static void CaptureChunks(StringBuilder trace, MapWindowFoliageContext window, MapFoliageLayer layer, bool boundaries)

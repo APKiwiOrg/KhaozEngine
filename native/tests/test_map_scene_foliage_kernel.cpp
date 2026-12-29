@@ -372,3 +372,34 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
         }
     }
 }
+
+TEST_CASE("swapped clearance rules change the chunk key and an unused tag preserves it" *
+          doctest::test_suite("map_scene_plant_chunk_seeds")) {
+    std::ifstream trace("fixtures/map/scene-plant-keys.tsv");
+    REQUIRE(trace.good());
+    std::array<std::string, 3> keys, plants;
+    std::size_t index = 0;
+    for (const auto name : {"before", "swapped", "unrelated"}) {
+        std::string line;
+        REQUIRE(std::getline(trace, line));
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const auto fields = columns<5>(line, '\t');
+        REQUIRE(fields[0] == name);
+        const std::array<std::string_view, 8> row{"G", "shore", "generated", "0", "0", {}, {}, fields[4]};
+        const auto fixture = capture(row, "roomy");
+        const auto batch = generate_scene_plant_chunk(*fixture.kernel, "bank", {0, 0});
+        REQUIRE(batch.status == plant_status::complete);
+        CHECK(batch.columns.xs.size() == integer<std::size_t>(fields[1]));
+        CHECK(batch.digest == fields[2]);
+        CHECK(column_digest(batch) == fields[3]);
+        keys[index] = batch.digest;
+        plants[index++] = column_digest(batch);
+    }
+    std::string extra;
+    CHECK_FALSE(std::getline(trace, extra));
+    CHECK(keys[0] != keys[1]);
+    CHECK(plants[0] != plants[1]);
+    CHECK(keys[0] == keys[2]);
+    CHECK(plants[0] == plants[2]);
+}

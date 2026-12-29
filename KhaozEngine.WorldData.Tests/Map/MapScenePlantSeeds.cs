@@ -73,6 +73,36 @@ internal static class MapScenePlantSeeds
         return root.ToJsonString();
     }
 
+    internal static string ClearanceSwap(string shore, bool swapped, bool unrelatedTag)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(Path.Combine(shore, "whole.json")))!;
+        var foliage = root["foliage"]!;
+        foliage["layers"]!.AsArray().RemoveAt(1);
+        var layer = foliage["layers"]![0]!;
+        layer["excludeSolidObjects"] = true;
+        layer["clearanceRules"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "wide", ["assetId"] = "tree", ["placementTag"] = "big", ["kind"] = "Solid",
+            ["footprint"] = new JsonObject { ["minX"] = -1.5, ["minZ"] = -1.5, ["maxX"] = 1.5, ["maxZ"] = 1.5 },
+        });
+        var roof = root["placements"]![0]!;
+        var door = root["placements"]![1]!;
+        roof["x"] = .5;
+        roof["y"] = .25;
+        roof["tags"] = new JsonArray(swapped ? "door" : "big");
+        if (unrelatedTag) roof["tags"]!.AsArray().Add("unused");
+        door["x"] = 2.5;
+        door["tags"] = new JsonArray(swapped ? "big" : "door");
+        layer["ownerSupports"] = new JsonArray(Seat("roof"), Seat("door"));
+        return root.ToJsonString();
+
+        static JsonObject Seat(string id) => new()
+        {
+            ["owner"] = new JsonObject { ["kind"] = "Placement", ["scope"] = "World", ["id"] = id },
+            ["support"] = new JsonObject { ["kind"] = "Surface", ["surfaceId"] = "floor" },
+        };
+    }
+
     static void PaintCave(JsonNode root, JsonNode layer, MapGroundRandom dice, int seed)
     {
         layer["originZ"] = 0;

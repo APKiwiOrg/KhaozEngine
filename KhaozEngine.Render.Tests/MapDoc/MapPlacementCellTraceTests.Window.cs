@@ -16,7 +16,7 @@ public sealed partial class MapPlacementCellTraceTests
     [Fact]
     public void PlacementWindowInventoryMatchesManagedCellsAndMemberOrder()
     {
-        var rows = new List<string> { "map\twindow\tpolicy\tstatus\tcapacity\tcells\tplacements" };
+        var rows = new List<string> { "map\twindow\tpolicy\tstatus\tcapacity\tcells\tplacements\troofs" };
         foreach (string name in new[] { "cave", "rooms", "shore" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -34,6 +34,15 @@ public sealed partial class MapPlacementCellTraceTests
                     Add(name, border, "cluster-budget", window, Policy("tree", 30, []), saturate: true);
             }
         }
+        string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
+        var unionDoc = MapDocumentFile.Load(Path.Combine(root, "placement-cell-roof-union.json"));
+        var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new MapDirectoryAssetSource(Path.Combine(root, "maps", "shore")));
+        using var unionSource = MapDocumentSource.FromDocument(unionDoc);
+        var narrow = MapScenesWindow.Require("shore-union", MapScenesWindow.Open(unionSource, unionAssets)
+            .Acquire(MapScenesWindow.Border("shore")));
+        using var releaseNarrow = narrow.PreparationOwnership;
+        Assert.DoesNotContain(narrow.CapturedBuildingIntent.Roofs, r => r.Id == "door");
+        Add("shore-union", true, "cluster", narrow, Policy("tree", 30, []));
         Compare("placement-cell-windows.tsv", rows);
 
         void Add(string name, bool border, string label, MapScopedScene window, MapPlacementPolicy policy, bool saturate = false)
@@ -50,20 +59,28 @@ public sealed partial class MapPlacementCellTraceTests
             {
                 using var cells = MapPlacementCellInventory.Capture(window, routing);
                 var ordinary = window.Placements.Where(p => routing.Entries[p.PlacementId] == MapPlacementRoute.Ordinary);
-                var members = cells.Cells.SelectMany(c => c.Members);
-                string placements = string.Join(',', ordinary.Concat(members).Select(p => p.PlacementId).DefaultIfEmpty("-"));
+                if (name == "shore-union")
+                {
+                    Assert.Equal(MapPlacementRoute.Ordinary, routing.Entries["door"]);
+                    Assert.Contains(cells.Cells, c => c.RoofIds.Contains("door"));
+                }
+                var selected = ordinary.Concat(cells.Cells.SelectMany(c => c.Members));
+                var roofs = window.CapturedBuildingIntent.Roofs.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                roofs.UnionWith(cells.Cells.SelectMany(c => c.RoofIds));
+                string placements = string.Join(',', selected.Select(p => p.PlacementId).DefaultIfEmpty("-"));
+                string roofIds = string.Join(',', selected.Select(p => p.PlacementId).Where(roofs.Contains).DefaultIfEmpty("-"));
                 string summaries = string.Join(';', cells.Cells.Select(c => FormattableString.Invariant(
                     $"{c.Key.LayerId}/{c.Key.X}/{c.Key.Z}/{c.Key.Plane}/{c.Key.Cohort}:{string.Join(',', c.Members.Select(p => p.PlacementId))}"))
                     .DefaultIfEmpty("-"));
-                rows.Add(prefix + FormattableString.Invariant($"CompleteForScope\t-\t{summaries}\t{placements}"));
+                rows.Add(prefix + FormattableString.Invariant($"CompleteForScope\t-\t{summaries}\t{placements}\t{roofIds}"));
             }
             catch (MapSceneSourceException error)
             {
-                rows.Add(prefix + FormattableString.Invariant($"{error.Status}\t{WindowCapacity(error.Capacity)}\t-\t-"));
+                rows.Add(prefix + FormattableString.Invariant($"{error.Status}\t{WindowCapacity(error.Capacity)}\t-\t-\t-"));
             }
             catch (MapSceneCapacityException error)
             {
-                rows.Add(prefix + FormattableString.Invariant($"CapacityExceeded\t{WindowCapacity(error.Capacity)}\t-\t-"));
+                rows.Add(prefix + FormattableString.Invariant($"CapacityExceeded\t{WindowCapacity(error.Capacity)}\t-\t-\t-"));
             }
         }
     }

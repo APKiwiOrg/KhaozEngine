@@ -232,7 +232,29 @@ std::string cell_content_stamp(std::span<const placement_render_row> rows) {
     return hex_text(hash.digest());
 }
 
-void add_cell(placement_window& product, prepared_cell cell, float tile, inventory_admission& admission) {
+std::vector<std::string_view> window_roof_ids(const effective_product& primary, std::span<const prepared_cell> cells,
+                                              inventory_admission& admission) {
+    std::vector<std::string_view> ids;
+    if (cells.empty())
+        return ids;
+    auto count = primary.roofs().intent.roofs.size();
+    for (const auto& cell : cells)
+        count += cell.acquired.scene->product().roofs().intent.roofs.size();
+    admission.reserve(sizeof(std::string_view) * count);
+    ids.reserve(count);
+    const auto collect = [&ids](const effective_product& product) {
+        for (const auto& roof : product.roofs().intent.roofs)
+            ids.push_back(roof.id);
+    };
+    collect(primary);
+    for (const auto& cell : cells)
+        collect(cell.acquired.scene->product());
+    std::ranges::sort(ids, ordinal_less{});
+    return ids;
+}
+
+void add_cell(placement_window& product, prepared_cell cell, float tile, inventory_admission& admission,
+              std::span<const std::string_view> window_roofs) {
     const auto first = product.rows.size();
     cell.key.layer = *product.layer_ids.emplace(cell.key.layer).first;
     const auto& scene = *cell.acquired.scene;
@@ -243,6 +265,7 @@ void add_cell(placement_window& product, prepared_cell cell, float tile, invento
         auto row = demand(make_placement_row(
             scene.generation().assets().graph(),
             {*member.placement, placement_pose(poses, *member.placement), cell.key, roof_index(cell.roofs, member)}));
+        row.roof = std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
         y = std::min(y, row.geometry.anchor.y);
         product.rows.push_back(std::move(row));
     }
@@ -290,20 +313,22 @@ placement_window_result prepare_placement_window(const open_map& document, const
 
         auto result = std::make_unique<placement_window>();
         result->scene = window.scene;
+        const auto window_roofs = window_roof_ids(product, cells, admission);
         if (std::ranges::any_of(routes,
                                 [](const auto& row) { return row.roof && row.route == placement_route::ordinary; }))
             result->roofs = roofs_for(window, false, admission, usage);
         for (const auto& route : routes)
             if (route.route == placement_route::ordinary) {
                 admission.reserve(256);
-                result->rows.push_back(demand(
-                    make_placement_row(primary.generation().assets().graph(), {*route.placement,
-                                                                               placement_pose(poses, *route.placement),
-                                                                               {},
-                                                                               roof_index(result->roofs, route)})));
+                auto row = demand(make_placement_row(
+                    primary.generation().assets().graph(),
+                    {*route.placement, placement_pose(poses, *route.placement), {}, roof_index(result->roofs, route)}));
+                row.roof = row.roof || std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
+                result->rows.push_back(std::move(row));
             }
         for (auto& cell : cells)
-            add_cell(*result, std::move(cell), tile, admission);
+            add_cell(*result, std::move(cell), tile, admission, window_roofs);
+        usage.retained_bytes -= sizeof(std::string_view) * window_roofs.size();
         return {status::complete_for_scope, std::move(result), {}, {}, usage};
     } catch (const std::bad_alloc&) {
         usage.retained_bytes = initial_bytes;

@@ -760,7 +760,7 @@ if(BUILD_TESTING)
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
-            placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv
+            placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv

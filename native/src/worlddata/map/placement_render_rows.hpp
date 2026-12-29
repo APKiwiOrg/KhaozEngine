@@ -25,6 +25,7 @@ struct placement_render_row {
     std::optional<std::size_t> roof_index;
     placement_render_geometry geometry;
     std::string stamp;
+    bool roof = false;
 };
 
 struct placement_row_input {

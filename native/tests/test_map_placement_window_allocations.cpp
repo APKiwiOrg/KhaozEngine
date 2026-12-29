@@ -9,8 +9,8 @@
 TEST_CASE("interrupted placement row preparation leaves the acquired window reusable" *
           doctest::test_suite("map_placement_window_allocations")) {
     namespace map = khaoz::worlddata::map;
-    const auto source = map_placement_trace::capture("fixtures/map/maps/cave/whole.json", "cave",
-                                                     map_placement_trace::full_window());
+    const auto source =
+        map_placement_trace::capture("fixtures/map/maps/cave/whole.json", "cave", map_placement_trace::full_window());
     const auto run = [&] { return map::prepare_placement_window(*source.document, source.window, {}); };
     const auto control = run();
     REQUIRE(control.product);

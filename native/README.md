@@ -4656,8 +4656,10 @@ bounds bits, the unwelded managed cluster digest, and roof row identity.
 
 A placement window prepares the canonical cells selected by clustered placements. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
-cell retains its source scene and any roof evaluator. `worlddata.MapPlacementWindowSeeds` compares
-13 window and routing combinations over three maps, including stable cell stamps across overlapping
+cell retains its source scene and any roof evaluator. Roof classification combines the window and
+canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares
+14 window and routing combinations, including stable cell stamps across overlapping
 windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
 after allocation failure while preparing window rows.
 

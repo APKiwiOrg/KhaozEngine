@@ -19,11 +19,13 @@ namespace map = khaoz::worlddata::map;
 namespace trace = map_prefab_inventory_trace;
 
 map_placement_trace::captured_scene window(std::string_view name, bool border) {
-    const auto directory = std::string("fixtures/map/maps/").append(name).append("/tiled");
-    auto opened = map::open_map::from_folder(directory);
+    const bool roof_union = name == "shore-union";
+    auto opened = roof_union
+                      ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
+                      : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
     REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
     auto document = std::get<std::unique_ptr<map::open_map>>(std::move(opened));
-    auto assets = map::verify_assets(trace::source(*document->lease().picture().root, name));
+    auto assets = map::verify_assets(trace::source(*document->lease().picture().root, roof_union ? "shore" : name));
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::verified_assets>>(assets));
     auto captured = map::scene_generation::capture(
         *document, std::get<std::shared_ptr<const map::verified_assets>>(std::move(assets)));
@@ -53,7 +55,7 @@ std::string serialized(const map::placement_window_result& result) {
         } else {
             text << '-';
         }
-        text << "\t-\t-";
+        text << "\t-\t-\t-";
         return text.str();
     }
     text << "-\t";
@@ -84,6 +86,18 @@ std::string serialized(const map::placement_window_result& result) {
         text << row.id;
     }
     if (first_row)
+        text << '-';
+    text << '\t';
+    bool first_roof = true;
+    for (const auto& row : rows) {
+        if (!row.roof)
+            continue;
+        if (!first_roof)
+            text << ',';
+        first_roof = false;
+        text << row.id;
+    }
+    if (first_roof)
         text << '-';
     return text.str();
 }

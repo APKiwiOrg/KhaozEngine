@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using System.Threading;
-using System.Threading.Tasks;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using Oracle = KhaozEngine.Tests.WorldData.TerrainOracle;
@@ -87,33 +86,33 @@ public sealed partial class TerrainParityTests
     }
 
     [NativeFact]
-    public async Task UnchangedReadCanFinishWhileSculptPublicationIsHeld()
+    public void UnchangedReadCanFinishWhileSculptPublicationIsHeld()
     {
         var (config, _) = FlatConfig(1);
         var field = new Terrain.TerrainField(config);
         var next = new Terrain.TerrainSculpt(1, [new(0, 0, TileDeltas(0, 3))]);
-        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var held = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        TimeSpan watchdog = TimeSpan.FromSeconds(15);
-        Task publication = Task.Run(() => field.View.SetSculpt(next, () =>
+        var publication = TestOwnedThread.Start(() => field.View.SetSculpt(next, () =>
         {
-            held.SetResult();
+            held.Set();
             release.Wait();
         }));
 
-        Task<float>? read = null;
+        TestOwnedThread? read = null;
+        float height = 0;
         try
         {
-            await held.Task.WaitAsync(watchdog);
-            read = Task.Run(() => field.SampleHeight(0, 0));
-            Bits(1f, await read.WaitAsync(watchdog));
+            TestOwnedThread.Await(held);
+            read = TestOwnedThread.Start(() => height = field.SampleHeight(0, 0));
+            read.Join();
+            Bits(1f, height);
         }
         finally
         {
             release.Set();
-            await publication.WaitAsync(watchdog);
-            if (read is not null)
-                await read.WaitAsync(watchdog);
+            publication.Join();
+            read?.Join();
         }
 
         Bits(4f, field.SampleHeight(0, 0));

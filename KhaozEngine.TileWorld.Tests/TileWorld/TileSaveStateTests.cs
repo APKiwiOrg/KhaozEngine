@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -76,6 +77,41 @@ public sealed class TileSaveStateTests
         Assert.True(target.AtHome);
         Assert.Equal(TileWorldHash.OfRegionBytes(File.ReadAllBytes(TileWorldFile.ManifestPath(path))),
             target.Baseline!.Known.Hash);
+    }
+
+    [Fact]
+    public void A_new_copy_folder_with_a_reused_number_does_not_inherit_the_deleted_copy()
+    {
+        using var tmp = new TempDir();
+        string home = tmp.Sub("home");
+        string oldCopy = tmp.Sub("old-copy");
+        var doc = TileWorldTestData.FlatWorld();
+        doc.DisplayName = "Home";
+        TileWorldFile.Save(doc, home);
+        var homeIdentity = doc.SaveState.Home;
+        Assert.NotNull(homeIdentity);
+        TileWorldFile.Save(doc, oldCopy);
+
+        TileFolderId deleted;
+        using (var lease = TileSaveLock.Acquire(oldCopy, create: false))
+            deleted = lease.Folder;
+        Directory.Delete(oldCopy, recursive: true);
+
+        string newCopy = tmp.Sub("new-copy");
+        Directory.CreateDirectory(newCopy);
+        var reused = new khaoz_tiles_folder_id
+        {
+            volume = deleted.Volume, file_id_low = deleted.Low, file_id_high = deleted.High ^ 1UL,
+        };
+        doc.DisplayName = "New copy";
+        using (var lease = TileSaveLock.Acquire(newCopy, create: false, identityOverride: reused))
+        using (var pending = TilePendingSave.Prepare(doc, lease, TileNativeVersionSave.Instance,
+                   force: false, replace: false, copyOnly: true))
+            pending.ThrowIfFailed(pending.Commit());
+
+        Assert.Equal("New copy", TileWorldFile.Load(newCopy).DisplayName);
+        Assert.Equal("Home", TileWorldFile.Load(home).DisplayName);
+        Assert.Equal(homeIdentity, doc.SaveState.Home);
     }
 
     [Fact]

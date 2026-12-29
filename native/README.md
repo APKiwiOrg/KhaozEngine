@@ -2762,6 +2762,9 @@ relative to a held parent. It follows up to 40 links within the caller-selected 
 identity between reads. Content references use
 the same walk and return a resolved path within the selected content root. The caller's starting
 directory is located beneath that root by folder identity, even when the caller uses an alias.
+On POSIX, identity includes the device, inode and birth time in nanoseconds. When birth time is
+unavailable, it is zero. This lets a save distinguish a new folder from a previously saved
+destination whose inode was recycled.
 Absolute links compare the drive or share as text and verify alternate component spellings
 against entries under trusted ancestors. Windows verifies the identity of a directory reopened
 from a fallback handle name.

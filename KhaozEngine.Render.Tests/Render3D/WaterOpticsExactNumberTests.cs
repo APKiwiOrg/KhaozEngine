@@ -31,6 +31,18 @@ public sealed class WaterOpticsExactNumberTests
     }
 
     [Fact]
+    [Trait("Issue", "2423")]
+    public void NegativeNumeratorBoundaryNegatesAndCancelsExactly()
+    {
+        BigInteger boundary = BigInteger.One << 63;
+        var negative = WaterOpticsExact.From(MathF.ScaleB(1f, 62)) * -2;
+
+        Check(new ReferenceFraction(-boundary, BigInteger.One), negative);
+        Check(new ReferenceFraction(boundary, BigInteger.One), -negative);
+        Assert.Equal(default, negative + -negative);
+    }
+
+    [Fact]
     public void MixedStorageOrdersFractionsWithEqualBinary64Values()
     {
         BigInteger boundary = BigInteger.One << 63;

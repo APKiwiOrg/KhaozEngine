@@ -94,7 +94,7 @@ internal static class ReferenceCoverage
             }
         }
         throw new WaterOpticsSurfaceException(WaterOpticsSurfaceFailure.IncompleteCoverage,
-            $"The certified rectangle has uncovered area in bin ({x}, {z}).");
+            $"The certified rectangle has uncovered area in bin ({x}, {z}).") { CoverageBin = (x, z) };
     }
     private static void Subtract(List<P> polygon, ReferenceTriangle triangle, List<List<P>> result)
     {

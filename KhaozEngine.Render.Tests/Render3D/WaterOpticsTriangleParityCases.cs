@@ -54,7 +54,10 @@ internal static class WaterOpticsTriangleParityCases
         "cut-grid" => Grid(5, 4, cutTiles: true),
         "equal-edge" => Edge(0f),
         "last-bit-edge" => Edge(MathF.BitIncrement(.25f) - .25f),
+        "reversed-last-bit-edge" => Edge(MathF.BitIncrement(.25f) - .25f, reverse: true),
         "over-budget-edge" => Edge(.001f),
+        "just-over-budget-strips" => Strips(MathF.ScaleB(-1f, -65)),
+        "just-under-budget-strips" => Strips(MathF.ScaleB(-1f, -64)),
         "point-contact" => PointContact(),
         "overlap-equal-planes" => Overlap(.25f, false),
         "overlap-distinct-planes" => Overlap(.25001f, false),
@@ -62,6 +65,7 @@ internal static class WaterOpticsTriangleParityCases
         "one-ulp-gap" => Gap(false),
         "gap-before-sampler-error" => Gap(true),
         "thin" => Wide(new(1f, MathF.ScaleB(1f, -40)), .25f),
+        "subnormal-edge-jump" => new(Vector2.One, 1, 1, WaterOpticsSubnormalBed.Triangles(), [new(Vector2.Zero, Vector2.One)]),
         "subnormal" => Wide(new(MathF.ScaleB(1f, -147)), float.Epsilon),
         "subnormal-and-largest" => MixedCoordinates(),
         "largest-sloped" => Wide(new(float.MaxValue), .25f),
@@ -72,15 +76,25 @@ internal static class WaterOpticsTriangleParityCases
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
-    private static Input Edge(float jump)
+    private static Input Edge(float jump, bool reverse = false)
     {
         var sw = new Vector3(0, .25f, 0);
         var se = new Vector3(1, .25f, 0);
         var ne = new Vector3(1, .25f, 1);
         var nw = new Vector3(0, .26f, 1);
         var shift = new Vector3(0, jump, 0);
-        return new(Vector2.One, 3, 5, [new(sw, se, ne), new(sw + shift, ne + shift, nw)],
+        WaterOpticsTriangle upper = reverse ? new(nw, ne + shift, sw + shift) : new(sw + shift, ne + shift, nw);
+        return new(Vector2.One, 3, 5, [new(sw, se, ne), upper],
             [new(Vector2.Zero, Vector2.One)]);
+    }
+
+    private static Input Strips(float lastDepth)
+    {
+        var size = new Vector2(3, 1);
+        var left = Quad(Vector2.Zero, Vector2.One, .0001f);
+        var middle = Quad(new(1, 0), new(2, 1), BitConverter.UInt32BitsToSingle(0xABB1C433));
+        var right = Quad(new(2, 0), size, lastDepth);
+        return new(size, 1, 1, [.. left, .. middle, .. right], [new(Vector2.Zero, size)]);
     }
 
     private static Input PointContact()

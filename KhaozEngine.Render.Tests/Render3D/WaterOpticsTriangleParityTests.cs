@@ -13,7 +13,10 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
     [InlineData("cut-grid", null)]
     [InlineData("equal-edge", null)]
     [InlineData("last-bit-edge", null)]
+    [InlineData("reversed-last-bit-edge", null)]
     [InlineData("over-budget-edge", WaterOpticsSurfaceFailure.AmbiguousSurface)]
+    [InlineData("just-over-budget-strips", WaterOpticsSurfaceFailure.AmbiguousSurface)]
+    [InlineData("just-under-budget-strips", null)]
     [InlineData("point-contact", null)]
     [InlineData("overlap-equal-planes", null)]
     [InlineData("overlap-distinct-planes", WaterOpticsSurfaceFailure.AmbiguousSurface)]
@@ -21,6 +24,7 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
     [InlineData("one-ulp-gap", WaterOpticsSurfaceFailure.IncompleteCoverage)]
     [InlineData("gap-before-sampler-error", WaterOpticsSurfaceFailure.IncompleteCoverage)]
     [InlineData("thin", null)]
+    [InlineData("subnormal-edge-jump", null)]
     [InlineData("subnormal", null)]
     [InlineData("subnormal-and-largest", null)]
     [InlineData("largest-sloped", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
@@ -45,7 +49,10 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
             Assert.Equal(expectedRefusal.ParamName, refusal.ParamName);
             Assert.Equal(expectedRefusal.Reason, refusal.Reason);
             if (failure == WaterOpticsSurfaceFailure.IncompleteCoverage)
-                Assert.Equal(CoverageBin(expectedRefusal), CoverageBin(refusal));
+            {
+                Assert.NotNull(expectedRefusal.CoverageBin);
+                Assert.Equal(expectedRefusal.CoverageBin, refusal.CoverageBin);
+            }
             return;
         }
 
@@ -86,12 +93,4 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
 
     private static WaterOpticsTriangleField Build(WaterOpticsTriangleParityCases.Input input) =>
         new(input.Size, input.Columns, input.Rows, input.Triangles, input.Rectangles);
-
-    private static (int X, int Z) CoverageBin(Exception refusal)
-    {
-        string diagnostic = refusal.Message;
-        int open = diagnostic.LastIndexOf('('), comma = diagnostic.LastIndexOf(','), close = diagnostic.LastIndexOf(')');
-        return (int.Parse(diagnostic.AsSpan(open + 1, comma - open - 1)),
-            int.Parse(diagnostic.AsSpan(comma + 1, close - comma - 1)));
-    }
 }

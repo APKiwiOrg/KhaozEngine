@@ -1,30 +1,33 @@
 
-using System.Numerics;
+using P = KhaozEngine.Render3D.Internal.WaterOpticsExactPoint;
+using R = KhaozEngine.Render3D.Internal.WaterOpticsExact;
+using Edge = KhaozEngine.Render3D.Internal.WaterOpticsTriangleClipper.Edge;
 
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>Exact edge tests that can rule out a jump without clipping both triangles.</summary>
 internal static class WaterOpticsTriangleContact
 {
-    internal static bool HasNoJump(WaterOpticsExactTriangle a, WaterOpticsExactTriangle b)
-    {
-        WaterOpticsTriangle first = a.Source, second = b.Source;
-        int firstInward = a.Determinant.Sign, secondInward = b.Determinant.Sign;
-        return CutsOff(first.A, first.B, firstInward, second) || CutsOff(first.B, first.C, firstInward, second)
-            || CutsOff(first.C, first.A, firstInward, second) || CutsOff(second.A, second.B, secondInward, first)
-            || CutsOff(second.B, second.C, secondInward, first) || CutsOff(second.C, second.A, secondInward, first);
-    }
+    internal static bool HasNoJump(WaterOpticsExactTriangle a, WaterOpticsExactTriangle b) =>
+        CutsOff(a, b) || CutsOff(b, a);
 
-    private static bool CutsOff(Vector3 a, Vector3 b, int inward, WaterOpticsTriangle other) =>
-        OutsideOrShared(a, b, inward, other.A)
-        && OutsideOrShared(a, b, inward, other.B)
-        && OutsideOrShared(a, b, inward, other.C);
+    private static bool CutsOff(WaterOpticsExactTriangle triangle, WaterOpticsExactTriangle other) =>
+        CutsOff(triangle.AB, triangle.A, triangle.B, triangle.DepthA, triangle.DepthB, other)
+        || CutsOff(triangle.BC, triangle.B, triangle.C, triangle.DepthB, triangle.DepthC, other)
+        || CutsOff(triangle.CA, triangle.C, triangle.A, triangle.DepthC, triangle.DepthA, other);
 
-    private static bool OutsideOrShared(Vector3 a, Vector3 b, int inward, Vector3 p)
+    private static bool CutsOff(in Edge edge, in P start, in P end, in R startDepth, in R endDepth,
+        WaterOpticsExactTriangle other) =>
+        OutsideOrShared(edge, start, end, startDepth, endDepth, other.A, other.DepthA)
+        && OutsideOrShared(edge, start, end, startDepth, endDepth, other.B, other.DepthB)
+        && OutsideOrShared(edge, start, end, startDepth, endDepth, other.C, other.DepthC);
+
+    private static bool OutsideOrShared(in Edge edge, in P start, in P end, in R startDepth, in R endDepth,
+        in P point, in R depth)
     {
-        // The other triangle's face on this line is the convex hull of its vertices on the line.
-        // The two affine heights agree on that hull if each such vertex is a shared endpoint.
-        if (p == a || p == b) return true;
-        return WaterOpticsTriangleMath.Orient(a.X, a.Z, b.X, b.Z, p.X, p.Z) * inward < 0;
+        int side = edge.Evaluate(point).Sign;
+        if (side != 0) return side < 0;
+        // Affine heights agree on the hull of the vertices on this line if all are shared endpoints at equal depths.
+        return (point == start && depth.Equals(startDepth)) || (point == end && depth.Equals(endDepth));
     }
 }

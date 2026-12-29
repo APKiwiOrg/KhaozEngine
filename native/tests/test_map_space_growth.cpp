@@ -426,6 +426,34 @@ TEST_SUITE("map_space_growth") {
         CHECK(work.segments <= many + 2);
     }
 
+    TEST_CASE("equal cut heights preserve the ordered boundary source") {
+        struct topology {
+            [[nodiscard]] bool cut_path_valid(std::size_t) const noexcept { return true; }
+            [[nodiscard]] std::size_t cut_parent(std::size_t space) const noexcept {
+                return space == 0 ? map::no_space : 0;
+            }
+            [[nodiscard]] std::size_t cut_owner(std::size_t space) const noexcept { return space; }
+            [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+        };
+        const auto h = [](std::int64_t value) {
+            map::exact_value height{};
+            REQUIRE(map::exact_value::make(value, 1, height) == map::exact_status::ok);
+            return height;
+        };
+        const auto part = [&](std::size_t space, std::int64_t low, std::int64_t high) {
+            return map::membership_part{space, space, h(low), h(high), {}, {}, map::no_space, map::no_space,
+                                        std::nullopt, map::no_space, map::no_space};
+        };
+        const std::array parts{part(0, 0, 10), part(2, 2, 4), part(1, 1, 4), part(4, 6, 8), part(3, 6, 9)};
+        map::membership_point_cuts index;
+        index.reserve(parts.size());
+        const std::span<const map::membership_part> all(parts);
+        REQUIRE(index.build(all, topology{}, h(5)));
+        CHECK(index.choose(map::membership_cut::active, parts[0], all) == nullptr);
+        CHECK(index.choose(map::membership_cut::below, parts[0], all) == &parts[2]);
+        CHECK(index.choose(map::membership_cut::above, parts[0], all) == &parts[4]);
+    }
+
     TEST_CASE("the owners, cuts and spaces over one point are ordered by a sort") {
         const khaoz::fp::FpScope fp;
         for (const bool nested : {false, true}) {

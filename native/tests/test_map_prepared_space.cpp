@@ -237,7 +237,8 @@ TEST_SUITE("map_spaces") {
         constexpr std::array cases{std::pair{64U, 4096}, std::pair{65U, 4096}, std::pair{68U, 4096},
                                    std::pair{1U, 3}};
         for (const auto& [rooms, corner_limit] : cases) {
-            CAPTURE(rooms, corner_limit);
+            CAPTURE(rooms);
+            CAPTURE(corner_limit);
             map_space_tests::grown_scene scene(6, [rooms](auto& records, auto& grown) {
                 const auto first = std::get<map::prism_domain>(grown.find(records, "room-prism").value);
                 const auto room = std::get<map::space_record>(grown.find(records, first.space.id).value);

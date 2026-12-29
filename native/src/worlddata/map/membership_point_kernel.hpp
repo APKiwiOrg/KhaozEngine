@@ -1,5 +1,6 @@
 #pragma once
 
+#include "membership_point_cuts.hpp"
 #include "membership_space_index.hpp"
 #include "membership_work_limit.hpp"
 #include "space_lower_cell.hpp"
@@ -43,7 +44,10 @@ class membership_point_work {
     /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     membership_point_work(std::size_t parts, std::size_t prisms, std::size_t spaces, bool grows = false)
-        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {}
+        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {
+        if (prisms != 0)
+            point_cuts.reserve(spaces);
+    }
 
     /// Makes room for one question, keeping what an earlier one needed.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -52,6 +56,8 @@ class membership_point_work {
             resize(parts);
         visits.resize(prisms);
         walked_.resize(spaces);
+        if (prisms != 0)
+            point_cuts.reserve(spaces);
     }
 
     /// Forgets which parents the last question has walked.
@@ -77,6 +83,7 @@ class membership_point_work {
     std::vector<std::size_t> cuts;
     std::vector<std::uint8_t> visits;
     std::vector<std::uint8_t> removed;
+    membership_point_cuts point_cuts;
     /// The comparisons that ordered cuts and owners, by which a test tells an order from a scan.
     std::size_t comparisons = 0;
     /// The parents that the last question looked at.
@@ -133,11 +140,14 @@ template <typename Input> class membership_point_kernel {
         const bool nested = input_.prism_count() != 0;
         if (!build_raw(y))
             return {status_, {}};
+        const bool indexed_cuts = nested && work_.point_cuts.build(raw_parts(), input_, y);
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& part = work_.raw[i];
             if (!membership_contains(part, y))
                 continue;
-            auto selected = nested ? carve(part, y) : std::optional{part};
+            auto selected = std::optional{part};
+            if (nested)
+                selected = indexed_cuts ? carve_indexed(part) : carve_unresolved_lineage(part, y);
             if (selected)
                 work_.included[included_++] = *selected;
         }
@@ -258,9 +268,25 @@ template <typename Input> class membership_point_kernel {
         return ranks;
     }
 
-    [[nodiscard]] std::optional<membership_part> carve(const membership_part& part, exact_value y) {
+    [[nodiscard]] std::optional<membership_part> carve_indexed(const membership_part& part) {
+        const auto raw = raw_parts();
+        const auto& index = work_.point_cuts;
+        if (index.choose(membership_cut::active, part, raw) != nullptr)
+            return std::nullopt;
+        const auto* floor = index.choose(membership_cut::below, part, raw);
+        if (floor != nullptr && *floor->upper <= part.lower)
+            floor = nullptr;
+        const auto* ceiling = index.choose(membership_cut::above, part, raw);
+        if (ceiling != nullptr && part.upper && ceiling->lower >= *part.upper)
+            ceiling = nullptr;
+        return input_.carve(part, floor != nullptr ? *floor->upper : part.lower,
+                            ceiling != nullptr ? std::optional{ceiling->lower} : part.upper, floor, ceiling);
+    }
+
+    [[nodiscard]] std::optional<membership_part> carve_unresolved_lineage(const membership_part& part, exact_value y) {
         std::size_t count = 0;
         for (std::size_t i = 0; i < raw_; ++i) {
+            ++work_.comparisons;
             const auto& child = work_.raw[i];
             if (child.owner == part.owner || !input_.ancestor(occupied_space(part), occupied_space(child)))
                 continue;

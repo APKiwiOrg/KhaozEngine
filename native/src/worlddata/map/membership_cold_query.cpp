@@ -95,6 +95,11 @@ class cold_kernel_input {
     }
 
     bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+    bool cut_path_valid(std::size_t space) const noexcept {
+        return input_.spaces()[space].parent_valid && input_.spaces()[space].owner != no_space;
+    }
+    std::size_t cut_parent(std::size_t space) const noexcept { return input_.spaces()[space].parent; }
+    std::size_t cut_owner(std::size_t space) const noexcept { return input_.spaces()[space].owner; }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool ancestor(std::size_t ancestor_id, std::size_t child_space) const {
@@ -670,7 +675,9 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         scratch.work.reserve(std::clamp(plan.candidates.size() + input.prisms().size(), std::size_t{1},
                                         max_membership_parts),
                              input.prisms().size(),
-                             column || view.has_effective_context ? input.spaces().spaces().size() : 0);
+                             column || view.has_effective_context || !input.prisms().empty()
+                                 ? input.spaces().spaces().size()
+                                 : 0);
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
                                   column ? std::nullopt : std::optional{query_point.y}, scratch);
         if (column) {

@@ -1,9 +1,10 @@
 #include "prism_coverage_bound.hpp"
 
 #include "filled.hpp"
+#include "membership_demands.hpp"
 #include "membership_patch_geometry.hpp"
 #include "paint_work.hpp"
-#include "scene_acquisition_admission.hpp"
+#include "prism_coverage.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -69,13 +70,24 @@ space_refusal unavailable(const footprint_bound& source, patch_key_view key, std
     return result;
 }
 
+space_refusal bound_finding(const footprint_bound& source, refusal_reason reason) {
+    space_refusal result{reason};
+    result.detail.record_id(source.record.id).patch(source.footprint.lattice);
+    if (source.bound.surface_id)
+        result.detail.surface_id(*source.bound.surface_id);
+    result.space_id = source.footprint.space.id;
+    return result;
+}
+
 bound_plan source_capacity(const footprint_bound& source, std::size_t count, std::int32_t limit,
                            const patch_key_view* key = nullptr, std::int32_t slot = 0) {
     auto result = from(count_pass("MaxSourceFacesPerBound", count, limit));
-    result.detail.record_id(source.record.id);
+    result.detail.record_id(source.record.id).patch(source.footprint.lattice);
+    if (source.bound.surface_id)
+        result.detail.surface_id(*source.bound.surface_id);
     result.space_id = source.footprint.space.id;
     if (key != nullptr)
-        result.detail.surface_id(key->surface_id).patch(*key).slot_cell(slot);
+        result.detail.patch(*key).slot_cell(slot);
     return {{}, std::move(result)};
 }
 
@@ -123,8 +135,8 @@ space_refusal footprint_missing(const topology_record& record, const space_footp
 
 footprint_context::footprint_context(const fp::FpScope& fp, const map_effective_view& view,
                                      const space_refinement_limits& limits, workspace& bytes,
-                                     scene_acquisition_admission* shared)
-    : fp_(fp), view_(view), limits_(limits), shared_(shared), retained_(bytes) {}
+                                     membership_face_allowance& faces)
+    : fp_(fp), view_(view), limits_(limits), face_allowance_(faces), retained_(bytes) {}
 
 void footprint_context::validate_cell(const topology_record& record, std::int32_t slot,
                                       workspace::charge& temporary) const {
@@ -200,19 +212,42 @@ bound_plan footprint_context::plan(const footprint_bound& source) {
 }
 
 bound_plan footprint_context::opening(const footprint_bound& source) {
-    const auto* row = opening_record(view_, source.bound);
+    if (!source.bound.opening) {
+        auto error = bound_finding(source, schema_value_required);
+        error.detail.field_path(source.lower ? "Lower.Opening" : "Upper.Opening");
+        return {{}, std::move(error)};
+    }
+    const auto& reference = filled(source.bound.opening);
+    const auto read_record = view_.record(reference);
+    const auto* row = read_record.record;
     const auto* input = row == nullptr ? nullptr : std::get_if<horizontal_opening>(&row->value);
-    if (input == nullptr)
-        return {{}, from(refusal(reference_missing).record_id(source.record.id))};
+    if (input == nullptr) {
+        auto error = bound_finding(source, row == nullptr ? patch_unavailable : reference_kind_mismatch);
+        error.detail.patch(reference.anchor);
+        error.related_record_id = reference.id;
+        error.expected_record_type = "MapHorizontalOpening";
+        error.patch_status = read_record.status;
+        if (row != nullptr)
+            error.detail.record_type(record_type_name(row->value));
+        return {{}, std::move(error)};
+    }
+    const auto named = [&](space_refusal error) {
+        error.detail.surface_id(input->patch.surface_id).patch(input->patch);
+        error.related_record_id = reference.id;
+        return bound_plan{{}, std::move(error)};
+    };
     const auto* surface = view_.surface(input->patch.surface_id);
     if (surface == nullptr)
-        return {{}, from(refusal(reference_missing).record_id(row->id).patch(input->patch))};
+        return named(bound_finding(source, reference_missing));
     const auto cells = cell_count(cells_under(fp_, *surface, source.extent));
     if (too_many(cells, limits_.source_faces_per_bound))
-        return source_capacity(source, cells, limits_.source_faces_per_bound);
+        return named(filled(source_capacity(source, cells, limits_.source_faces_per_bound).refusal));
     const auto* patch = view_.read(input->patch);
-    if (patch == nullptr || patch->status != surface_patch_status::present || patch->payload == nullptr)
-        return {{}, unavailable(source, input->patch, 0, view_.patch(input->patch).status)};
+    if (patch == nullptr || patch->status != surface_patch_status::present || patch->payload == nullptr) {
+        auto error = bound_finding(source, patch_unavailable);
+        error.patch_status = view_.patch(input->patch).status;
+        return named(std::move(error));
+    }
     const auto* compiled = validated(*patch, *surface);
     if (compiled == nullptr)
         return {{}, from(filled(refusal_))};
@@ -229,7 +264,8 @@ bound_plan footprint_context::opening(const footprint_bound& source) {
             continue;
         count += opening_count(compiled->validated.patch(), slot);
         if (too_many(count, limits_.source_faces_per_bound))
-            return source_capacity(source, count, limits_.source_faces_per_bound, &input->patch, slot);
+            return named(
+                filled(source_capacity(source, count, limits_.source_faces_per_bound, &input->patch, slot).refusal));
         result.requests.push_back({{read, slot}, source.bound.opening});
     }
     return result;
@@ -260,23 +296,22 @@ void footprint_context::admit(std::span<const membership_bound_request> requests
         else if (patch.faces > max_faces_per_patch)
             refusal_ =
                 count_pass("MaxFacesPerPatch", patch.faces, max_faces_per_patch).patch(view_.reads[cell.read].key);
-        if (refusal_)
+        if (refusal_) {
+            refusal_->surface_id(view_.reads[cell.read].key.surface_id);
             return;
+        }
     }
 }
 
 void footprint_context::compile() {
     if (refusal_)
         reject(*refusal_);
-    std::optional<scene_acquisition_admission::workspace> compilation;
-    if (shared_)
-        compilation.emplace(shared_->begin());
     for (auto& [read, patch] : counted_) {
         if (std::ranges::none_of(patch.physical.rows, [](std::uint64_t mask) { return mask != 0; }))
             continue;
         retained_.reserve(patch.faces, 384);
-        if (compilation)
-            compilation->reserve_compilation(patch.faces, 0);
+        if (const auto failure = face_allowance_.reserve(patch.faces))
+            throw prism_compilation_error(*failure);
         auto product = compile_ground(patch.validated, {patch.physical});
         if (const auto* error = std::get_if<refusal>(&product))
             reject(*error);
@@ -288,12 +323,11 @@ void footprint_context::compile() {
     }
     for (auto& entry : openings_) {
         auto& plane = entry.second;
-        if (compilation) {
-            std::uint64_t cells = 0;
-            for (const auto row : plane.cells.rows)
-                cells += static_cast<std::uint64_t>(std::popcount(row));
-            compilation->reserve_compilation(4 * cells, 0);
-        }
+        std::uint64_t cells = 0;
+        for (const auto row : plane.cells.rows)
+            cells += static_cast<std::uint64_t>(std::popcount(row));
+        if (const auto failure = face_allowance_.reserve(4 * cells))
+            throw prism_compilation_error(*failure);
         const auto& patch = counted_.at(plane.read);
         const auto pose = pose_for(view_.surface(view_.reads[plane.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < plane.cells.rows.size(); ++row)

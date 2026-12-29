@@ -155,6 +155,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const bool crowded = fault == "far-footprints";
     auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20U : 4096,
                           fault == "indoor-inside" ? 1 : 2);
+    if (fault == "coverage-half-room" || fault == "coverage-parent-order")
+        writable<map::surface_cell>(floor->view.cells.data())->topology = 1;
     if (fault == "floor-hole")
         *writable<std::uint64_t>(floor->view.presence.data()) = 62;
     const auto flatten = [](map::patch_storage& patch, int height) {
@@ -217,11 +219,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
              {legacy ? map::bound_kind::legacy_exterior_v1 : map::bound_kind::support_floor,
               empty_lower ? "other-floor" : "floor",
               {}},
-             legacy                          ? map::bound_ref{map::bound_kind::open_top, {}, {}}
-             : fault == "opening-wrong-kind" ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", cave}
-             : fault == "opening-missing"
+             legacy || fault == "coverage-half-room" ? map::bound_ref{map::bound_kind::open_top, {}, {}}
+             : (fault == "opening-wrong-kind" || fault == "coverage-opening-wrong-kind")
+                 ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", cave}
+             : (fault == "opening-missing" || fault == "coverage-opening-missing")
                  ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", ceiling_ref("missing")}
-             : fault == "opening-unreferenced" ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", {}}
+             : (fault == "opening-unreferenced" || fault == "coverage-opening-unreferenced")
+                 ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", {}}
              : fault == "ceiling-named-opening"
                  ? map::bound_ref{map::bound_kind::ceiling, "ceiling", ceiling_ref("opening")}
              : fault == "ceiling-unknown-surface"
@@ -231,6 +235,11 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
              : opening ? map::bound_ref{map::bound_kind::horizontal_opening, {}, ceiling_ref("opening")}
                        : map::bound_ref{map::bound_kind::ceiling, "ceiling", {}}}},
     };
+    if (fault.starts_with("coverage-opening-")) {
+        auto& footprint = std::get<map::space_footprint>(floor->records.back().value);
+        footprint.lower = footprint.upper;
+        footprint.upper = {map::bound_kind::open_top, {}, {}};
+    }
     const map::patch_key_view other_ceiling_key{"other-ceiling", x, z};
     const std::array ceiling_offsets{map::lattice_cell{0, 0}, map::lattice_cell{1, 0}, map::lattice_cell{2, 0},
                                      map::lattice_cell{0, 1}};
@@ -356,6 +365,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             make_ring(0, {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {0, 4}});
             ring_count = 1;
             rectangle = false;
+        } else if (fault == "coverage-half-room") {
+            make_ring(0, {{0, 0}, {4, 0}, {4, 4}});
+            ring_count = 1;
+            rectangle = false;
         } else if (fault == "room-hole") {
             strip(0, 0, 0, 4, 1);
             strip(1, 0, 3, 4, 4);
@@ -425,6 +438,28 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             // The prism ids run against the space ids: the first prism belongs to the later room.
             other_room("e-room", "z-prism", 1.75F, {});
             other_room("f-room", "a-prism", 1.6F, {});
+        }
+        if (fault == "coverage-parent-order") {
+            const auto peer = ceiling_ref("e-room");
+            strip(1, 2, 0, 4, 1);
+            ceiling->records.push_back(
+                {peer.id, map::space_record{map::space_kind::room, cave, room_ref, {}, {}, {}, {}}});
+            ceiling->records.push_back(
+                {"z-prism",
+                 map::prism_domain{
+                     peer, cave, "", "storey", {frame.lattice, {}, std::span{rings_}.subspan(1, 1)}, 1.25F, 1.75F}});
+            const auto inner = floor_ref("h-room");
+            strip(2, 1, 1, 3, 3);
+            floor->records.push_back(
+                {inner.id, map::space_record{map::space_kind::room, room_ref, {}, {}, {}, {}, {}}});
+            floor->records.push_back(
+                {"a-inner-prism", map::prism_domain{inner,
+                                                    room_ref,
+                                                    "",
+                                                    "storey",
+                                                    {frame.lattice, {}, std::span{rings_}.subspan(2, 1)},
+                                                    1.25F,
+                                                    1.75F}});
         }
         if (fault == "nested-room" || fault == "deep-rooms") {
             const auto inner = floor_ref("e-room");

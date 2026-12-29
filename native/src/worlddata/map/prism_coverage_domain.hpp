@@ -21,6 +21,7 @@ struct room_domain {
     const prism_domain* prism;
     std::size_t owner;
     std::size_t parent;
+    std::size_t witness_rank;
     std::vector<polygon> rings;
     std::vector<bounds> extents;
     std::size_t largest = 0;

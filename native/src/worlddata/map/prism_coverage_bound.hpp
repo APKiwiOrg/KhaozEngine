@@ -35,7 +35,7 @@ struct bound_plan {
 class footprint_context {
   public:
     footprint_context(const fp::FpScope& fp, const map_effective_view& view, const space_refinement_limits& limits,
-                      workspace& bytes, scene_acquisition_admission* shared);
+                      workspace& bytes, membership_face_allowance& faces);
 
     [[nodiscard]] bound_plan plan(const footprint_bound& source);
     void validate_cell(const topology_record& record, std::int32_t slot, workspace::charge& temporary) const;
@@ -64,7 +64,7 @@ class footprint_context {
     const fp::FpScope& fp_;
     const map_effective_view& view_;
     const space_refinement_limits& limits_;
-    scene_acquisition_admission* shared_;
+    membership_face_allowance& face_allowance_;
     workspace::charge retained_;
     std::map<std::size_t, counted_patch> counted_;
     std::map<record_ref, counted_opening, record_reference_less> openings_;

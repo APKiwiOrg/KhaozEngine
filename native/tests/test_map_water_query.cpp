@@ -429,6 +429,56 @@ TEST_CASE("water samples carry typed membership and body failures" * doctest::te
         } else {
             FAIL("the incomplete body lost its finding");
         }
+
+        const scene_scope narrow{{{}, {11.F, -7.F}, {13.F, -5.F}, {}, {}, roles, {}, {}},
+                                 {11., -100., -7., 13., 100., -5.},
+                                 scene_channels::water};
+        const auto partial = acquire(*map, "packed-turned-cave", narrow);
+        const auto& selected = partial->product();
+        const auto& partial_water = selected.annotations().water;
+        if (!partial_water) {
+            FAIL("the partial cave fixture must supply water");
+            return;
+        }
+        const auto partial_surface = partial->surface_view();
+        const membership_cold_view partial_view(partial_surface);
+        const auto partial_query = prepare_water_query(
+            fp, partial_view,
+            {partial_water->bodies, partial_water->media, selected.context().water_sources(), selected.transforms()});
+        REQUIRE(std::holds_alternative<water_query>(partial_query));
+        CHECK(std::get<water_query>(partial_query).digest() ==
+              "3f707aa6664690a80e9a74c37d932b99f381a2f5c7393e93c1387e03b727c5fd");
+
+        const auto published = std::ranges::find(partial_water->bodies, std::string_view{"a/lake"}, &water_body::id);
+        const auto local = std::ranges::find(selected.context().water_sources(), std::string_view{"a/lake"},
+                                             [](const auto* body) { return body->id; });
+        const auto transform = std::ranges::find(selected.transforms(), std::string_view{"a/lake"},
+                                                 [](const auto& row) { return row.owner_id; });
+        REQUIRE(published != partial_water->bodies.end());
+        REQUIRE(local != selected.context().water_sources().end());
+        REQUIRE(transform != selected.transforms().end());
+        const resource_pose pose(transform->pose);
+        const water_body_input input{**local, partial_water->media, &pose};
+        const auto body = compile_water_body(fp, partial_surface, input, {}, std::nullopt, &*published);
+        REQUIRE(std::holds_alternative<water_body_geometry>(body));
+        const auto& incomplete = std::get<water_body_geometry>(body);
+        CHECK(incomplete.status == water_body_status::incomplete);
+        CHECK(incomplete.work.footprint_cells == 576);
+        CHECK(incomplete.digest == "1e7b349dddb2e6dbc93d5a833fc15ceae0f4fabb54cbec963c7cefa1bd6999a2");
+        const auto limited = compile_water_body(fp, partial_surface, input, {.pieces = 0}, std::nullopt, &*published);
+        REQUIRE(std::holds_alternative<water_body_geometry>(limited));
+        const auto& refused = std::get<water_body_geometry>(limited);
+        CHECK(refused.status == water_body_status::capacity_exceeded);
+        CHECK(std::bit_cast<std::uint32_t>(refused.level) == 0xc1f80001);
+
+        const auto bounds_refused = compile_water_body(
+            fp, scene->surface_view(), input, {.reads = {.source_faces_per_bound = 0}}, std::nullopt, &*published);
+        REQUIRE(std::holds_alternative<water_body_geometry>(bounds_refused));
+        const auto& capacity = std::get<water_body_geometry>(bounds_refused);
+        CHECK(capacity.status == water_body_status::capacity_exceeded);
+        CHECK(capacity.work.bound_slots == 690);
+        CHECK(capacity.work.bound_cells == 2710);
+        CHECK(capacity.digest == "87985ecfe59e97f0e137fff7c940671de0321623092f0d00b841dde0b3ab1b75");
     }
 }
 

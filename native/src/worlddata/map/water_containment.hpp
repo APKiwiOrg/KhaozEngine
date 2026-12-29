@@ -30,15 +30,14 @@ struct water_containment_request {
 struct water_containment_report {
     bool complete = true;
     std::vector<water_relation_failure> findings;
-    std::vector<patch_key_view> read;
-    std::vector<record_ref> relations;
+    std::vector<patch_key_view>* read = nullptr;
+    std::vector<record_ref>* relations = nullptr;
 };
 
-[[nodiscard]] water_containment_report check_water_containment(const fp::FpScope& scope, const map_effective_view& view,
-                                                               const water_containment_request& request,
-                                                               water_domain_shape& shape, water_footprints& declaration,
-                                                               const water_containment_geometry& geometry,
-                                                               std::optional<water_connectivity>& graph,
-                                                               water_pair_budget& pairs);
+void check_water_containment(const fp::FpScope& scope, const map_effective_view& view,
+                             const water_containment_request& request, water_domain_shape& shape,
+                             water_footprints& declaration, const water_containment_geometry& geometry,
+                             std::optional<water_connectivity>& graph, water_pair_budget& pairs,
+                             water_containment_report& result);
 
 } // namespace khaoz::worlddata::map

@@ -4,9 +4,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <limits>
+#include <ostream>
 
 namespace {
 
@@ -146,6 +148,31 @@ TEST_CASE("scoped water preserves its first refusal and releases empty results" 
         request.surfaces.minimum.x = 42.05F;
         request.draw.min_x = 42.05;
         empty_answer(*tiled, acquired, {request}, limits, {scoped_scene_status::incomplete, {}, {}, false});
+    }
+    SUBCASE("occupied refinement has a capacity status without a scene capacity receipt") {
+        const auto rows = map_session::lines_of("fixtures/map/water-scoped-generated.tsv");
+        const auto packed = std::ranges::find_if(
+            rows, [](std::string_view row) { return row.starts_with("scope\tpacked-turned-cave\t"); });
+        REQUIRE(packed != rows.end());
+        const auto cave = map_trace::opened(open_map::from_memory(columns<21>(*packed, '\t')[20]));
+        const scene_scope narrow{{{}, {11.F, -7.F}, {13.F, -5.F}, {}, {}, roles, {}, {}},
+                                 {11., -100., -7., 13., 100., -5.},
+                                 scene_channels::water};
+        const auto acquired =
+            acquire_fixture(*cave, narrow, {"packed-turned-cave", "fixtures/map/water-scoped-files.json"});
+        water_scoped_request request{narrow};
+        request.limits.reads.pair_checks = 3;
+        const auto result = compile_water_scoped(*cave, *acquired.scene,
+                                                 std::make_shared<const scene_witness>(acquired.witness), request);
+        CHECK(result.status == scoped_scene_status::capacity_exceeded);
+        CHECK_FALSE(result.capacity);
+        if (const auto& finding = result.finding; finding)
+            CHECK(finding->budget().view() == "WaterDomainPairChecks");
+        else
+            FAIL("the occupied refinement lost its finding");
+        CHECK(result.candidates == 4);
+        CHECK(result.pair_checks == 15);
+        CHECK(result.acquired.empty());
     }
     SUBCASE("incomplete parent") {
         auto acquired = acquire_fixture(*map, window);

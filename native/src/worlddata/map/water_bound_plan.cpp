@@ -54,6 +54,31 @@ water_bound_gap bad_patch(const water_bound_request& input, patch_key_view patch
     return {status::missing_geometry, std::move(error), std::move(detail)};
 }
 
+std::string lower_detail(const space_refusal& problem, const space_footprint& footprint, patch_key_view key,
+                         bool invalid) {
+    const auto& detail = problem.detail;
+    if (!invalid) {
+        if (problem.related_record_id)
+            return "space '" + std::string(footprint.space.id) + "' " + water_patch_name(footprint.space.anchor) +
+                   ": " +
+                   std::string(water_patch_status(problem.patch_status.value_or(surface_patch_status::unloaded)));
+        const auto patch = water_patch_name(key);
+        if (detail.reason == reason::reference_missing)
+            return "surface '" + std::string(footprint.lower.surface_id.value_or("")) + "' " + patch + ": missing";
+        const auto observed = problem.patch_status.value_or(surface_patch_status::unloaded);
+        return "patch " + patch + ": " + std::string(water_patch_status(observed)) +
+               (observed == surface_patch_status::present ? " without payload" : "");
+    }
+    const auto field = detail.field_path().view();
+    if (field == "Space.Kind")
+        return "legacy recipe: space";
+    if (field == "Upper.Kind")
+        return "legacy recipe: upper";
+    if (field == "Lattice.SurfaceId")
+        return "legacy recipe: lattice";
+    return field.starts_with("Lower.Surface") ? "legacy recipe: surface" : "legacy recipe: height";
+}
+
 water_bound_gap precision(const water_bound_request& input) {
     auto error = finding(input, reason::geometry_not_representable);
     error.detail.operation("BoundFaces");
@@ -142,11 +167,13 @@ water_plan_result water_bound_planner::physical(const fp::FpScope& scope, const 
         if (lower && input.bound.kind == bound_kind::legacy_exterior_v1) {
             const auto cell = classify_lower_cell(view_, input.footprint_id, input.footprint, {0, 0});
             if (const auto& error = cell.failure; error)
-                return water_bound_gap{status::invalid, *error, "legacy recipe"};
+                return water_bound_gap{status::invalid, *error,
+                                       lower_detail(*error, input.footprint, cell.patch, true)};
         }
         auto error = finding(input, reason::reference_missing);
         error.detail.field_path(lower ? "Lower.SurfaceId" : "Upper.SurfaceId");
-        return water_bound_gap{status::missing_geometry, std::move(error), "missing bound surface"};
+        return water_bound_gap{status::missing_geometry, std::move(error),
+                               "surface '" + std::string(input.bound.surface_id.value_or("")) + "': missing"};
     }
     const auto& area = input.area;
     const auto pose = pose_for(surface->pose);
@@ -170,10 +197,11 @@ water_plan_result water_bound_planner::physical(const fp::FpScope& scope, const 
             const auto slot = slot_cell(x, z);
             if (lower) {
                 const auto classified = classify_lower_cell(view_, input.footprint_id, input.footprint, {x, z});
-                if (const auto& failure = classified.failure; failure)
-                    return water_bound_gap{
-                        classified.kind == lower_cell_kind::invalid_recipe ? status::invalid : status::missing_geometry,
-                        *failure, "lower cell"};
+                if (const auto& failure = classified.failure; failure) {
+                    const auto invalid = classified.kind == lower_cell_kind::invalid_recipe;
+                    return water_bound_gap{invalid ? status::invalid : status::missing_geometry, *failure,
+                                           lower_detail(*failure, input.footprint, classified.patch, invalid)};
+                }
                 if (const auto& tag = classified.tag; tag)
                     result.compatibility.push_back(*tag);
                 if (classified.kind != lower_cell_kind::physical)

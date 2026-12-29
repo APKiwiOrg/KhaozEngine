@@ -59,15 +59,14 @@ bool meets_rectangle(const fp::FpScope& scope, const water_footprint_rect& recta
 
 } // namespace
 
-water_containment_report check_water_containment(const fp::FpScope& scope, const map_effective_view& view,
-                                                 const water_containment_request& request, water_domain_shape& shape,
-                                                 water_footprints& declaration,
-                                                 const water_containment_geometry& geometry,
-                                                 std::optional<water_connectivity>& graph, water_pair_budget& pairs) {
+void check_water_containment(const fp::FpScope& scope, const map_effective_view& view,
+                             const water_containment_request& request, water_domain_shape& shape,
+                             water_footprints& declaration, const water_containment_geometry& geometry,
+                             std::optional<water_connectivity>& graph, water_pair_budget& pairs,
+                             water_containment_report& result) {
     const auto body = request.body;
     const std::string label = "water body '" + std::string(body) + "'";
     const bool effective = static_cast<bool>(geometry.occupied);
-    water_containment_report result;
     std::optional<water_relation_failure> unavailable;
     std::set<std::string_view, ordinal_less> seen;
     std::vector<std::string_view> covered;
@@ -126,10 +125,10 @@ water_containment_report check_water_containment(const fp::FpScope& scope, const
     }
     if (unavailable) {
         unverified(std::move(*unavailable));
-        return result;
+        return;
     }
     if (covered.empty())
-        return result;
+        return;
 
     const auto joined = [&] {
         if (!graph)
@@ -139,9 +138,10 @@ water_containment_report check_water_containment(const fp::FpScope& scope, const
         });
         for (auto& finding : connected.invalid)
             result.findings.push_back(std::move(finding));
-        result.read = std::move(connected.patches);
-        if (effective)
-            result.relations = std::move(connected.relations);
+        if (result.read)
+            result.read->insert(result.read->end(), connected.patches.begin(), connected.patches.end());
+        if (effective && result.relations)
+            *result.relations = std::move(connected.relations);
         if ((!connected.connected || effective) && connected.unknown) {
             unverified(std::move(*connected.unknown));
             return false;
@@ -159,7 +159,7 @@ water_containment_report check_water_containment(const fp::FpScope& scope, const
     };
 
     if (effective && covered.size() > 1 && !joined())
-        return result;
+        return;
     auto& memory = *std::pmr::new_delete_resource();
     bool meets = false;
     bool complete_footprints = true;
@@ -185,14 +185,13 @@ water_containment_report check_water_containment(const fp::FpScope& scope, const
         auto finding = coverage_failure(reason::acquisition_incomplete, body, covered);
         finding.detail.field_path("Footprints");
         unverified({std::move(finding), "covered footprints are unavailable"});
-        return result;
+        return;
     }
     if (!meets)
         result.findings.push_back(
             {coverage_failure(reason::water_no_space_footprint, body, covered), label + " covers no space footprint"});
     if (!effective && covered.size() > 1)
         static_cast<void>(joined());
-    return result;
 }
 
 } // namespace khaoz::worlddata::map

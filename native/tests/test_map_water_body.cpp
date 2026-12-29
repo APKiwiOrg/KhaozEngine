@@ -27,9 +27,12 @@ struct body_case {
     bool empty = false;
     water_work_limits limits{};
     bool occupied = false;
+    bound_kind upper = bound_kind::open_top;
+    bool missing_lattice = false;
+    bool connected = false;
 };
 
-static constexpr std::array<body_case, 8> cases{{
+static constexpr std::array<body_case, 12> cases{{
     {"flat-open"},
     {"empty-domain", "water", true},
     {"unknown-medium", "lost"},
@@ -38,6 +41,10 @@ static constexpr std::array<body_case, 8> cases{{
     {"faces-before-emission", "water", false, {.bound_faces = 1}},
     {"triangle-cap", "water", false, {.triangles = 1}},
     {"prism-volume", "water", false, {}, true},
+    {"occupied-bound-refusal", "water", false, {}, true, bound_kind::legacy_exterior_v1, false, true},
+    {"occupied-retry-bound-limit", "water", false, {.bound_faces = 5, .reads = {.pair_checks = 1}}, true},
+    {"occupied-refinement-pair-limit", "water", false, {.reads = {.pair_checks = 1}}, true},
+    {"occupied-missing-lattice", "water", false, {}, true, bound_kind::open_top, true},
 }};
 
 std::string point(exact_point value) {
@@ -47,29 +54,49 @@ std::string point(exact_point value) {
 std::string answer(const body_case& row, std::string_view patch_digest) {
     static constexpr patch_key_view floor{"floor", 0, 0};
     static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
-    static constexpr std::array<std::int32_t, 4> heights{-200, -200, -200, -200};
-    static constexpr std::array<surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+    static constexpr std::array<std::int32_t, 6> heights{-200, -200, -200, -200, -200, -200};
+    static constexpr surface_cell cell{1, 0, 0, 0, 0, 0};
+    static constexpr std::array cells{cell, cell};
     static constexpr std::array<std::uint64_t, 1> presence{1};
     static constexpr std::array<std::int32_t, 1> footprint_slots{0};
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     static constexpr std::array rects{water_rect{0, 0, 1, 1}};
-    static constexpr std::array covers{record_ref{"pond", floor}};
+    static constexpr record_ref room{"room", floor};
+    static constexpr std::array covered{record_ref{"pond", floor}, room};
+    const auto covers = std::span(covered).first(row.connected ? 2U : 1U);
     static constexpr std::array media{water_medium{"water", 0.75F}};
+    const auto lattice = row.missing_lattice ? patch_key_view{"absent", 0, 0} : floor;
+    const auto upper_surface =
+        row.upper == bound_kind::open_top ? std::nullopt : std::optional<std::string_view>("floor");
     std::vector rows{
         topology_record{"footprint", space_footprint{covers.front(),
-                                                     floor,
+                                                     lattice,
                                                      footprint_slots,
                                                      {bound_kind::support_floor, "floor", {}},
-                                                     {bound_kind::open_top, {}, {}}}},
+                                                     {row.upper, upper_surface, {}}}},
         topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
     };
     if (row.occupied) {
-        constexpr record_ref room{"room", floor};
         rows.push_back({"room", space_record{space_kind::room, covers.front(), {}, {}, {}, {}, {}}});
         rows.push_back(
             {"volume", prism_domain{room, covers.front(), "", "storey", {frame.lattice, rects, {}}, -0.5F, 0.5F}});
     }
-    const auto patch = patch_storage::retain_view({floor, {0, 0, 1, 1}, heights, cells, presence, {}, {}, rows});
+    if (row.connected) {
+        static constexpr std::array<std::int32_t, 1> open_slots{1};
+        static constexpr std::array openings{record_ref{"opening", floor}};
+        rows.push_back({"opening", horizontal_opening{floor, open_slots}});
+        rows.push_back({"link", vertical_link{covers.front(), room, openings, {}, {}}});
+        std::ranges::sort(rows, ordinal_less{}, &topology_record::id);
+    }
+    const auto width = row.connected ? 2 : 1;
+    const auto patch = patch_storage::retain_view({floor,
+                                                   {0, 0, width, 1},
+                                                   std::span(heights).first(row.connected ? 6U : 4U),
+                                                   std::span(cells).first(row.connected ? 2U : 1U),
+                                                   presence,
+                                                   {},
+                                                   {},
+                                                   rows});
     const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, patch_digest}};
     std::vector<space_record_read> witness;
     witness.reserve(rows.size());
@@ -109,9 +136,10 @@ std::string answer(const body_case& row, std::string_view patch_digest) {
             << (finding.has(refusal_field::owner_id) ? finding.owner_id().view() : "-") << ','
             << (finding.has(refusal_field::budget) ? finding.budget().view() : "-") << ','
             << (finding.has(refusal_field::actual_count) ? std::to_string(finding.actual_count()) : "-") << ','
-            << (finding.has(refusal_field::limit) ? std::to_string(finding.limit()) : "-");
+            << (finding.has(refusal_field::limit) ? std::to_string(finding.limit()) : "-") << ','
+            << (finding.has(refusal_field::surface_id) ? finding.surface_id().view() : "-");
     } else {
-        out << "-,-,-,-,-";
+        out << "-,-,-,-,-,-";
     }
     const auto& work = compiled.work;
     out << '\t' << work.pieces << ',' << work.piece_vertices << ',' << work.footprint_rects << ','

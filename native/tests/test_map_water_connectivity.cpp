@@ -39,8 +39,9 @@ void add_cover(std::ostream& rows, std::string_view name, const khaoz::fp::FpSco
         },
         {},
     };
-    const auto checked = check_water_containment(scope, view, {"basin", covers, level}, domain, declared, geometry,
-                                                 graph, meter.pairs());
+    water_containment_report checked;
+    check_water_containment(scope, view, {"basin", covers, level}, domain, declared, geometry, graph, meter.pairs(),
+                            checked);
     rows << name << '\t' << checked.complete << '\t';
     if (checked.findings.empty())
         rows << '-';

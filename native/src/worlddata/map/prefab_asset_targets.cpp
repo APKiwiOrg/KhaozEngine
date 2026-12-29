@@ -53,17 +53,13 @@ bool prefab_asset_targets::support_catalog::has_patch(patch_key_view wanted) con
 
 prefab_asset_targets::prefab_asset_targets(const prefab_definition_index& definitions, const verified_assets* assets,
                                            std::span<const prefab_local_materialization> suppressed,
-                                           std::size_t* prefix_bytes)
-    : definitions_(definitions), assets_(assets), prefix_bytes_(prefix_bytes) {
+                                           prefab_owner_lookup_work* work)
+    : definitions_(definitions), assets_(assets), work_(work), suppressed_(attachment_before{work}) {
     for (const auto& row : suppressed)
         suppressed_.emplace(row.placement.id, row.kind, row.resource_id);
     for (const auto& [id, child] : definitions) {
-        if (std::holds_alternative<prefab_placement>(child->value)) {
-            const auto first = suppressed_.lower_bound({id.second, {}, {}});
-            const auto last = std::find_if(first, suppressed_.end(),
-                                           [&](const auto& edge) { return std::get<0>(edge) != id.second; });
-            placements_.try_emplace(id.second, placement_target{child, {first, last}});
-        }
+        if (std::holds_alternative<prefab_placement>(child->value))
+            placements_.try_emplace(id.second, child);
         if (const auto* surface = std::get_if<prefab_surface_child>(&child->value))
             for (const auto& patch : surface->patches)
                 if (patch.data().key.surface_id == id.second)
@@ -86,8 +82,8 @@ void prefab_asset_targets::admit_implicit() {
     std::vector<std::pair<std::string_view, const asset_descriptor*>> placed_leaves;
     placed_leaves.reserve(placements_.size());
     const auto& graph = assets_->graph();
-    for (const auto& [id, placed] : placements_) {
-        const auto asset_id = std::get<prefab_placement>(placed.child->value).asset_id.value_or(std::string_view{});
+    for (const auto& [id, child] : placements_) {
+        const auto asset_id = std::get<prefab_placement>(child->value).asset_id.value_or(std::string_view{});
         const auto* leaf = graph.find_asset(asset_id);
         if (!leaf)
             reject(refusal(reason::reference_missing).asset_id(asset_id).subject_kind("asset"));
@@ -129,17 +125,17 @@ const prefab_child* prefab_asset_targets::explicit_child(prefab_child_key query)
     return found == definitions_.end() ? nullptr : found->second;
 }
 
-const prefab_asset_targets::placement_target*
+const prefab_child*
 prefab_asset_targets::find_prefix(std::string_view prefix,
                                   std::span<const placement_index::value_type* const> rows) const noexcept {
     while (!rows.empty()) {
         const auto middle = rows.size() / 2;
         const auto& candidate = *rows[middle];
-        if (prefix_bytes_)
-            *prefix_bytes_ += prefix.size();
+        if (work_)
+            work_->prefix_bytes += prefix.size();
         const auto order = ordinal_compare(candidate.first, prefix);
         if (order == 0)
-            return &candidate.second;
+            return candidate.second;
         rows = order < 0 ? rows.subspan(middle + 1) : rows.first(middle);
     }
     return nullptr;
@@ -162,15 +158,14 @@ const prefab_child* prefab_asset_targets::owner(prefab_child_key query) const no
             break;
         if (query.key[split] != '/')
             continue;
-        const auto* candidate = find_prefix(clamped_substr(query.key, 0, split), group->second);
+        const auto prefix = clamped_substr(query.key, 0, split);
+        const auto* candidate = find_prefix(prefix, group->second);
         if (candidate == nullptr)
             continue;
         const auto end = query.key.find('/', split + 1);
         const auto resource = clamped_substr(query.key, split + 1, end - split - 1);
-        if (!std::ranges::any_of(candidate->suppressed, [&](const auto& edge) {
-                return std::get<1>(edge) == kind && std::get<2>(edge) == resource;
-            }))
-            return candidate->child;
+        if (!suppressed_.contains({prefix, kind, resource}))
+            return candidate;
     }
     return nullptr;
 }

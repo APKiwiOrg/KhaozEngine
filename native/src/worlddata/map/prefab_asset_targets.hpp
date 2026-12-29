@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <map>
-#include <ranges>
 #include <set>
 #include <span>
 #include <tuple>
@@ -15,10 +14,16 @@
 
 namespace khaoz::worlddata::map {
 
+struct prefab_owner_lookup_work {
+    std::size_t prefix_bytes = 0;
+    std::size_t suppression_probes = 0;
+};
+
 class prefab_asset_targets {
   public:
     prefab_asset_targets(const prefab_definition_index& definitions, const verified_assets* assets,
-                         std::span<const prefab_local_materialization> suppressed, std::size_t* prefix_bytes = nullptr);
+                         std::span<const prefab_local_materialization> suppressed,
+                         prefab_owner_lookup_work* work = nullptr);
 
     prefab_asset_targets(const prefab_asset_targets&) = delete;
     prefab_asset_targets& operator=(const prefab_asset_targets&) = delete;
@@ -58,18 +63,22 @@ class prefab_asset_targets {
     };
 
     using attachment = std::tuple<std::string_view, std::string_view, std::string_view>;
-    using attachments = std::set<attachment>;
 
-    struct placement_target {
-        const prefab_child* child;
-        std::ranges::subrange<attachments::const_iterator> suppressed;
+    struct attachment_before {
+        prefab_owner_lookup_work* work;
+
+        [[nodiscard]] bool operator()(const attachment& left, const attachment& right) const noexcept {
+            if (work)
+                ++work->suppression_probes;
+            return left < right;
+        }
     };
 
     const prefab_definition_index& definitions_;
     const verified_assets* assets_;
-    std::size_t* prefix_bytes_;
-    attachments suppressed_;
-    using placement_index = std::map<std::string_view, placement_target, ordinal_less>;
+    prefab_owner_lookup_work* work_;
+    std::set<attachment, attachment_before> suppressed_;
+    using placement_index = std::map<std::string_view, const prefab_child*, ordinal_less>;
     using prefix_group = std::vector<const placement_index::value_type*>;
 
     placement_index placements_;
@@ -80,7 +89,7 @@ class prefab_asset_targets {
     std::optional<key> conflict_;
 
     [[nodiscard]] const prefab_child* explicit_child(prefab_child_key query) const noexcept;
-    [[nodiscard]] const placement_target*
+    [[nodiscard]] const prefab_child*
     find_prefix(std::string_view prefix, std::span<const placement_index::value_type* const> rows) const noexcept;
     [[nodiscard]] const prefab_child* owner(prefab_child_key query) const noexcept;
     [[nodiscard]] bool deferred(prefab_child_key query) const noexcept;

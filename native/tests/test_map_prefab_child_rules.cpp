@@ -206,10 +206,10 @@ TEST_CASE("implicit owner lookup ignores separators outside candidate lengths" *
         placement.scale = 1.0F;
         const prefab_child definition{{"Placement", placement_id}, placement, {}, {}, "placement"};
         const prefab_definition_index definitions{{{"Placement", placement_id}, &definition}};
-        std::size_t prefix_bytes = 0;
-        const prefab_asset_targets targets(definitions, nullptr, {}, &prefix_bytes);
+        prefab_owner_lookup_work work;
+        const prefab_asset_targets targets(definitions, nullptr, {}, &work);
         CHECK_FALSE(targets.has({"Record", query}));
-        CHECK(prefix_bytes == placement_id.size());
+        CHECK(work.prefix_bytes == placement_id.size());
     }
 }
 
@@ -225,10 +225,33 @@ TEST_CASE("an implicit owner lookup searches a group of equal-length placement I
         std::get<prefab_placement>(children[i].value).id = ids[i];
     }
     const auto definitions = index_prefab_definitions(children);
-    std::size_t prefix_bytes = 0;
-    const prefab_asset_targets targets(definitions, nullptr, {}, &prefix_bytes);
+    prefab_owner_lookup_work work;
+    const prefab_asset_targets targets(definitions, nullptr, {}, &work);
     CHECK_FALSE(targets.has({"Record", "placementzz/resource/item"}));
-    CHECK(prefix_bytes <= ids.front().size() * std::bit_width(ids.size()));
+    CHECK(work.prefix_bytes <= ids.front().size() * std::bit_width(ids.size()));
+}
+
+TEST_CASE("implicit owner lookup probes the captured attachments without a walk" *
+          doctest::test_suite("map_prefab_child_rules")) {
+    const prefab_child child{{"Placement", "owner"}, prefab_placement{}, {}, {}, "placement"};
+    const auto definitions = index_prefab_definitions(std::span{&child, 1});
+    for (const auto captures : {128U, 256U}) {
+        CAPTURE(captures);
+        std::vector<std::string> ids;
+        ids.reserve(captures);
+        for (unsigned i = 0; i < captures; ++i)
+            ids.push_back("captured-" + std::to_string(i));
+        std::vector<prefab_local_materialization> suppressed;
+        suppressed.reserve(ids.size());
+        for (const auto& id : ids)
+            suppressed.push_back({{"Local", "Placement", "owner"}, id, {}, "Support", {}, {}});
+        prefab_owner_lookup_work work;
+        const prefab_asset_targets targets(definitions, nullptr, suppressed, &work);
+        work.suppression_probes = 0;
+        CHECK(targets.has({"Record", "owner/uncaptured/item"}));
+        CHECK_FALSE(targets.has({"Record", "owner/captured-99/item"}));
+        CHECK(work.suppression_probes <= 6U * std::bit_width(captures));
+    }
 }
 
 TEST_CASE("seeded child damages preserve managed refusals" * doctest::test_suite("map_prefab_child_rule_seeds")) {

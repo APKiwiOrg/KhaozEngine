@@ -14,8 +14,8 @@ Files: `inn.glb`, `bell_tower.glb`, `blacksmith.glb`, `house_1.glb`, `house_2.gl
 ## Ingest (how these were prepared)
 
 The originals are `EXT_meshopt_compression` + `KHR_mesh_quantization` (no textures: each model is flat
-per-material `baseColorFactor` colours). KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`) reads **plain glTF 2.0** and does not decode meshopt or quantized attributes, so each
-file was baked to plain glTF offline with [`gltf-transform`](https://gltf-transform.dev):
+per-material `baseColorFactor` colours). KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`) reads
+**plain glTF 2.0**. Each file was baked to plain glTF offline with [`gltf-transform`](https://gltf-transform.dev):
 
 ```bash
 # 1. drop EXT_meshopt_compression (re-encode uncompressed)

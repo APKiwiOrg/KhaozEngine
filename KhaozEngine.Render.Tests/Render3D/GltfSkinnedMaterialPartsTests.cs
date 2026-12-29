@@ -327,7 +327,6 @@ public sealed class GltfSkinnedMaterialPartsTests
     [InlineData("animations", "partial-chunk-header")]
     public void Malformed_bytes_carry_their_reason_identity_and_original_failure(string overload, string input)
     {
-        // #1791: standard reader exceptions must have the same refusal contract as SharpGLTF failures.
         const string identity = " caller-owned-malformed.glb ";
         byte[] glb;
         if (input is "invalid-utf8-clip-name" or "invalid-utf8-node-name")
@@ -463,8 +462,7 @@ public sealed class GltfSkinnedMaterialPartsTests
     [Fact]
     public void Skin_joint_indices_must_fit_the_imported_skin()
     {
-        // SharpGLTF reaches ValidationFailed first for a malformed GLB, so inject the values at the
-        // decoder's defensive guard, leaving public import validation intact.
+        // A malformed influence can fail document validation before the skin-specific guard runs.
         GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 3), 4, "joint-control", 1, 2);
         var error = Assert.Throws<GltfImportStateException>(() =>
             GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 4), 4, "bad-joint", 1, 2));

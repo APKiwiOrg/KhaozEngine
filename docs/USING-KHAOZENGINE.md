@@ -12823,7 +12823,7 @@ Direct `Normalize` and `NormalizeParts` throw the mesh refusal directly with `Id
 Other model refusals use `GltfImportStateException` and `GltfImportRefusal` for strict validation, no triangles,
 no usable skin, too many skin joints or an influence outside the skin joint count. Each carries raw `Identity`,
 and joint refusals also carry the counts or the vertex's `BoneIndices`, `VertexIndex` and `PartIndex`.
-Consumers that used SharpGLTF types through Render3D must add their own package reference.
+Consumers that used SharpGLTF types through Render3D must add their own `SharpGLTF.Core` package reference.
 Path loads report malformed models through the same engine exceptions as byte loads. Missing external files retain their I/O exceptions.
 The reader refuses nonfinite accessor values and results of geometry or transform arithmetic that are nonfinite.
 Malformed models carry `GltfImportRefusal.MalformedModel`, the raw `Identity` and a reader diagnostic as

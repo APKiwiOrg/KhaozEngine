@@ -354,6 +354,26 @@ TEST_CASE("a root above the size limit is refused before it is read") {
     CHECK(refused->limit() == static_cast<std::int64_t>(max_map_root_bytes));
 }
 
+TEST_CASE("the objects and lists of a root are counted before its members are looked at") {
+    // The name that stands twice is refused as soon as the count is not.
+    std::string text = R"({"a":0,"A":"{[","rows":[)";
+    const auto rows = max_map_root_containers - 2;
+    text.reserve(text.size() + 3 * rows + 8);
+    for (std::size_t i = 0; i < rows; ++i)
+        text += "[],";
+    const auto reason_of = [](std::string_view file) {
+        const auto result = read_map_root(file);
+        REQUIRE(std::holds_alternative<refusal>(result));
+        return std::get<refusal>(result);
+    };
+    CHECK(reason_of(text + "0]}").reason == refusal_reason::schema_member_duplicate);
+    const auto refused = reason_of(text + "{}]}");
+    CHECK(refused.reason == refusal_reason::work_capacity_exceeded);
+    CHECK(refused.budget().view() == "MaxRootContainers");
+    CHECK(refused.actual_count() == static_cast<std::int64_t>(max_map_root_containers + 1));
+    CHECK(refused.limit() == static_cast<std::int64_t>(max_map_root_containers));
+}
+
 TEST_CASE("a root keeps the digest of each embedded patch, however many surfaces name it") {
     const std::string unit = R"({"numerator":1,"denominator":1})";
     const auto surface = [&](std::string_view id) {
@@ -410,7 +430,7 @@ TEST_CASE("every generated root answers as C# does" * doctest::test_suite("map_r
     CHECK(joined(read_generated(all).groups) == joined(lines_of("root-groups.tsv")));
 }
 
-TEST_CASE("a manifest of 256 MiB reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
+TEST_CASE("a manifest at its byte limit reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
     constexpr std::size_t wanted = max_map_root_bytes - 256;
     std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[)";
     text.reserve(max_map_root_bytes);

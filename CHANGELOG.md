@@ -98,6 +98,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each. A
+  one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576 placements, spawns,
+  player spawns and sculpt tiles together. A one-file map or a `map.json` of an older format version can have 48 MiB.
+  Loading or saving more throws `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing.
+  The numbers are in `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of
+  tiles, or with a smaller `TileSize`.
+- A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
+  `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,
   surface pages and patches. It answers as `KhaozEngine.MapDoc` does, digests and refusals included. Nothing calls it
   yet and it adds no export, so the public MapDoc methods stay managed.

@@ -1235,9 +1235,10 @@ runs succeed, unless a run meets a fault of its own or a pin (step 6). A runner 
 next one without a wait.
 
 A deadlock in the run's own discard says nothing about a rival. The run proves the draft again and repeats the
-discard, out of the patience described below, before it settles anything else. So it never reports success over a draft
-it left behind, and a publish that failed for a lasting reason is still reported as that. When the discard never gets
-through, the run ends with `KECU0009` and the draft stays.
+discard, out of the patience described below, before it settles anything else. A publish that failed for a lasting
+reason is still reported as that. When the discard never gets through, the run ends with `KECU0009` and the draft
+stays. A draft that somebody else opened in its place is left alone. Edits that somebody else added to it are never
+deleted. Then the run names the draft with `KECU0004` and does not end as a success, even when its upgrade has landed.
 
 The patience is spent on a catalog that is NOT MOVING rather than on a clock. Every wait reads the ledger,
 the active version and the open draft, and a rival that moved any of them buys the attempt count back, so a

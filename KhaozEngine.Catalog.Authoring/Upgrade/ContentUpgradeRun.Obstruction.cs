@@ -118,7 +118,9 @@ sealed partial class ContentUpgradeRun
         ContentUpgradeRecord? landed = await FindRecordAsync(definition.Id).ConfigureAwait(false);
         if (landed is not null)
         {
-            return await AdoptRecordedAsync(definition, plan, landed).ConfigureAwait(false);
+            bool settled = await AdoptRecordedAsync(definition, plan, landed).ConfigureAwait(false);
+            await StopOverMixedDraftAsync(definition, disposal).ConfigureAwait(false);
+            return settled;
         }
 
         if (standing is not null)
@@ -167,8 +169,8 @@ sealed partial class ContentUpgradeRun
         ContentUpgradePlan planned,
         ContentUpgradeStandOff standOff)
     {
-        ContentDraft? standing = draft;
-        while (standing is not null)
+        ContentDraft standing = draft;
+        while (true)
         {
             if (await TryDisposeAsync(standing, note, planned, standOff).ConfigureAwait(false)
                 is ContentUpgradeDraftDisposal disposal)
@@ -178,10 +180,15 @@ sealed partial class ContentUpgradeRun
 
             await Task.Delay(TimeSpan.FromMilliseconds(standOff.Delay), Options.Time, CancellationToken).ConfigureAwait(false);
             Operation = "re-read the draft it is about to discard";
-            standing = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-        }
+            ContentDraft? now = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
+            if (now is null || now.OpenedAtUtc != standing.OpenedAtUtc)
+            {
+                // This draft is gone. One that took its place is another publisher's, even with the same edits.
+                return ContentUpgradeDraftDisposal.Discarded;
+            }
 
-        return ContentUpgradeDraftDisposal.Discarded;
+            standing = now;
+        }
     }
 
     /// <summary>One proof and discard, answering null when the database ended the discard and patience for another is left.</summary>
@@ -270,6 +277,7 @@ sealed partial class ContentUpgradeRun
             Operation = discard;
             if (!again)
             {
+                Active = await Store.GetActiveVersionAsync(CancellationToken).ConfigureAwait(false);
                 throw;
             }
 
@@ -405,6 +413,44 @@ sealed partial class ContentUpgradeRun
                 : FormattableString.Invariant(
                     $"upgrade '{definition.Id}' is already held in the ledger as {token} at version {landed.VersionNumber}, recorded rather than published, by this run before an interruption or by another runner, so this run adopted that result and continued."));
         await RereadActiveAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Stops a run whose landed upgrade still has edits in a draft beside work that no upgrade plans.</summary>
+    async Task StopOverMixedDraftAsync(ContentUpgradeDefinition definition, ContentUpgradeDraftDisposal disposal)
+    {
+        if (_stopped is null
+            && await ReportMixedDraftAsync(
+                disposal,
+                FormattableString.Invariant(
+                    $"Upgrade '{definition.Id}' is already published and needs nothing from that draft.")).ConfigureAwait(false))
+        {
+            _stopped = ContentUpgradeOutcome.OperatorDraftOpen;
+        }
+    }
+
+    /// <summary>Names a draft that keeps edits of an upgrade beside work that no upgrade plans, and answers whether there is one.</summary>
+    async Task<bool> ReportMixedDraftAsync(ContentUpgradeDraftDisposal disposal, string upgrade)
+    {
+        if (disposal is ContentUpgradeDraftDisposal.Discarded or ContentUpgradeDraftDisposal.RivalHoldsIt)
+        {
+            return false;
+        }
+
+        // Read afresh, because a rival's next plan that joined the draft looks like foreign work until it is planned here.
+        Operation = "read the open draft";
+        ContentDraft? left = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
+        if (left is null
+            || left.IsFrozen
+            || await ReadDraftAsync(left).ConfigureAwait(false) != ContentUpgradeDraftReading.Merged)
+        {
+            return false;
+        }
+
+        Add(
+            ContentUpgradeCodes.OperatorDraftOpen,
+            FormattableString.Invariant(
+                $"an open draft of {left.EditCount} edit(s) on version {left.BaseVersion} holds edits of an upgrade beside edits that no upgrade of this build plans. {upgrade} Review the draft, then publish or discard it. It was left untouched."));
         return true;
     }
 

@@ -226,24 +226,136 @@ public abstract partial class ContentAuthoringStoreConformance
         ContentUpgradeReport report = await WriteTooLateAsync(race);
 
         Assert.Equal(ContentUpgradeOutcome.Failed, report.Outcome);
+        Assert.Equal(3, report.ActiveVersionAfter);
         Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.PublishFailed);
         Assert.Equal(TimeSpan.FromSeconds(30.5), race.FirstWaits.Waits.Aggregate(TimeSpan.Zero, (sum, wait) => sum + wait));
+    }
+
+    /// <summary>An edit that joins the late draft before it is taken back is kept, and the run says so instead of reporting success.</summary>
+    [Fact]
+    public virtual async Task AnEditThatJoinsALateDraftIsKeptAndReported()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Discard, () => JoinAndDeadlockAsync(store));
+
+        ContentUpgradeReport report = await WriteTooLateAsync(race);
+
+        Assert.Equal(ContentUpgradeOutcome.OperatorDraftOpen, report.Outcome);
+        Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.OperatorDraftOpen);
+        Assert.Equal(2, (await store.GetOpenDraftAsync())?.EditCount);
+        await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));
+    }
+
+    /// <summary>A run whose publish failed for good keeps that reason and names the draft it could not take back.</summary>
+    [Fact]
+    public virtual async Task AnEditThatJoinsAFailedRunsDraftIsKeptAndReported()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Commit, () => throw new IOException("the disk is full."), RaceFirstId);
+        race.First.Once(UpgradeRunnerStep.Discard, () => JoinAndDeadlockAsync(store));
+
+        ContentUpgradeReport report = await race.FirstReportAsync();
+
+        Assert.Equal(ContentUpgradeOutcome.Failed, report.Outcome);
+        Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.PublishFailed);
+        Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.OperatorDraftOpen);
+        Assert.Equal(2, (await store.GetOpenDraftAsync())?.EditCount);
+        Assert.Empty(await Ledger(store).ListUpgradesAsync());
+    }
+
+    /// <summary>A rival whose next upgrade lands in the late draft is no operator, so both runs still finish.</summary>
+    [Fact]
+    public virtual async Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        RunnerHold beforeWrite = race.Hold();
+        RunnerHold afterWrite = race.Hold();
+        RunnerHold rivalBeforeWrite = race.Hold();
+        RunnerHold rivalBeforeDiscard = race.Hold();
+        HoldSecondLedgerRead(race.First, beforeWrite);
+        race.First.Once(UpgradeRunnerStep.DraftWritten, afterWrite.PauseAsync);
+        race.Second.Once(
+            UpgradeRunnerStep.Committed,
+            () =>
+            {
+                HoldSecondLedgerRead(race.Second, rivalBeforeWrite);
+                return Task.CompletedTask;
+            },
+            RaceFirstId);
+        race.Second.Once(UpgradeRunnerStep.Discard, rivalBeforeDiscard.PauseAsync);
+
+        await race.StartFirstUntilAsync(beforeWrite);
+        await race.StartSecondUntilAsync(rivalBeforeWrite);
+        beforeWrite.Lift();
+        await race.FirstReachesAsync(afterWrite);
+        rivalBeforeWrite.Lift();
+        await race.SecondReachesAsync(rivalBeforeDiscard);
+        Assert.Equal(2, (await store.GetOpenDraftAsync())?.EditCount);
+        afterWrite.Lift();
+        ContentUpgradeReport first = await race.FirstReportAsync();
+        rivalBeforeDiscard.Lift();
+        ContentUpgradeReport second = await race.SecondReportAsync();
+
+        Assert.True(first.Success, Lines(first));
+        Assert.True(second.Success, Lines(second));
+        await AssertRaceSetPublishedOnceAsync(store);
+    }
+
+    /// <summary>A draft a rival opened in the place of this run's own is the rival's, even with the same edits.</summary>
+    [Fact]
+    public virtual async Task ADraftThatReplacedTheRunnersOwnIsLeftAlone()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Commit, () => throw new IOException("the disk is full."), RaceFirstId);
+        race.First.Once(UpgradeRunnerStep.Discard, async () =>
+        {
+            ContentDraft own = Assert.IsType<ContentDraft>(await store.GetOpenDraftAsync());
+            ContentDraft rivals;
+            do
+            {
+                await store.DiscardDraftAsync(own.OpenedBy, string.Empty);
+                rivals = await store.ApplyEditsAsync(own.Changes.Edits, own.OpenedBy, string.Empty, own.Note);
+            }
+            while (rivals.OpenedAtUtc == own.OpenedAtUtc);
+
+            throw Deadlock();
+        });
+
+        ContentUpgradeReport report = await race.FirstReportAsync();
+
+        Assert.Equal(ContentUpgradeOutcome.Failed, report.Outcome);
+        Assert.NotNull(await store.GetOpenDraftAsync());
     }
 
     /// <summary>Lets the second runner publish everything between the first one's last ledger read and its write.</summary>
     static async Task<ContentUpgradeReport> WriteTooLateAsync(RunnerRace race)
     {
         RunnerHold beforeWrite = race.Hold();
-        race.First.Once(UpgradeRunnerStep.LedgerRead, () =>
-        {
-            race.First.Once(UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
-            return Task.CompletedTask;
-        });
+        HoldSecondLedgerRead(race.First, beforeWrite);
         await race.StartFirstUntilAsync(beforeWrite);
         ContentUpgradeReport rival = await race.SecondReportAsync();
         Assert.True(rival.Success, Lines(rival));
         beforeWrite.Lift();
         return await race.FirstReportAsync();
+    }
+
+    /// <summary>Stops a runner after the second of its next two ledger reads, the last one before it writes.</summary>
+    static void HoldSecondLedgerRead(UpgradeRunnerRaceStore runner, RunnerHold hold)
+        => runner.Once(UpgradeRunnerStep.LedgerRead, () =>
+        {
+            runner.Once(UpgradeRunnerStep.LedgerRead, hold.PauseAsync);
+            return Task.CompletedTask;
+        });
+
+    static async Task JoinAndDeadlockAsync(IContentAuthoringStore store)
+    {
+        await store.ApplyEditsAsync(
+            [ContentEdit.Add(Thing, new ContentKey("four"), CatalogFixtures.Fields(44))], "an-operator", string.Empty, string.Empty);
+        throw Deadlock();
     }
 
     /// <summary>A run that begins after its rival's first version still counts from the version it was given.</summary>

@@ -132,29 +132,6 @@ sealed partial class ContentUpgradeRun
     }
 
     /// <summary>
-    /// Discards the draft this run itself opened for one definition, after ITS OWN publish failed. It is
-    /// scoped to this definition's plan, and it answers whether a RIVAL publisher is live on that draft,
-    /// which is the one thing a failure path cannot resolve by itself.
-    /// <para>
-    /// A frozen draft and a <c>publish-in-progress</c> refusal say the same thing: this run's own publish
-    /// releases its freeze on every exit path, so a marker standing here belongs to someone else. The draft
-    /// is left exactly as it is and the caller re-reads the ledger and stands off.
-    /// </para>
-    /// <para>
-    /// The plan match is not the only proof it accepts. A write that merged with a rival's leaves a draft
-    /// that is nobody's plan, and leaving that behind is what wedged two runners against each other, so a
-    /// draft <see cref="ReadDraftAsync"/> can account for edit by edit is cleared too.
-    /// </para>
-    /// </summary>
-    async Task<bool> DiscardOwnDraftAsync(
-        ContentDraft draft,
-        string note,
-        ContentUpgradePlan planned,
-        ContentUpgradeStandOff standOff)
-        => await DisposeProvenDraftAsync(draft, note, planned, standOff).ConfigureAwait(false)
-            == ContentUpgradeDraftDisposal.RivalHoldsIt;
-
-    /// <summary>
     /// The PENDING definition a draft's actor and note name, or null when the draft names none of them. It
     /// is the cheap half of the proof and never the whole of it.
     /// </summary>

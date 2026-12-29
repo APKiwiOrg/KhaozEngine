@@ -493,6 +493,26 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task AnEditThatJoinsALateDraftIsKeptAndReported()
+        => base.AnEditThatJoinsALateDraftIsKeptAndReported();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftThatReplacedTheRunnersOwnIsLeftAlone()
+        => base.ADraftThatReplacedTheRunnersOwnIsLeftAlone();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnEditThatJoinsAFailedRunsDraftIsKeptAndReported()
+        => base.AnEditThatJoinsAFailedRunsDraftIsKeptAndReported();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
+        => base.ARivalsNextUpgradeThatJoinsALateDraftStopsNobody();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft()
         => base.ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft();
 

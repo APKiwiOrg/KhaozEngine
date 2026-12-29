@@ -8,6 +8,7 @@ from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
 from .projects import INTEROP
 from .rosters import MOLTENVK
+from .script_tests import selected_tests
 from .suites import RENDER, VULKAN, Suites
 from .timings import measured
 from .tree import GateError, is_compiled, matches
@@ -72,6 +73,7 @@ class Notes:
 
     partial: list = field(default_factory=list)  # The change needs it and this run leaves it out.
     later: list = field(default_factory=list)  # A working run leaves it to --final.
+    script_classes: list = field(default_factory=list)
     hosted: list = field(default_factory=list)  # A pull request cannot merge before Product CI passed it.
     by_hand: list = field(default_factory=list)  # Commands for what neither the gate nor Product CI does.
     dev_only: list = field(default_factory=list)  # Neither this run nor Product CI builds these.
@@ -126,14 +128,19 @@ class Planner:
 
     def make(self):
         suites, notes = Suites(self.gate), self.plan.notes
+        script_tests = list(selected_tests(self.gate))
+        script_steps = [step for project, classes, inputs in script_tests for step in suites.script_tests(project, classes, inputs)]
         groups = {
-            "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(), "managed": self._managed(suites),
-            "gpu": self._gpu(suites), "guards": self._guards()}
+            "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(),
+            "managed": self._managed(suites) + script_steps, "gpu": self._gpu(suites), "guards": self._guards()}
         built = {project for step in groups["managed"] + groups["gpu"] for project in step.details["projects"]}
         if others := self.reached.difference(*map(self.gate.projects.closure, built)):
             notes.hosted.append(f"the compile of {len(others)} projects that no step here builds: {PRODUCT}")
-        if self.changed:
-            notes.hosted.append(f"the tests of the repository's scripts: {TOOLING}, Tooling validation and {LINT}")
+        if "managed" not in self.gate.options.skip:
+            notes.script_classes.extend(f"{project}: {', '.join(classes)}" for project, classes, _ in script_tests)
+        if self.changed or notes.script_classes:
+            scope = "remaining " if notes.script_classes else ""
+            notes.hosted.append(f"the {scope}tests of the repository's scripts: {TOOLING}, Tooling validation and {LINT}")
         for group in self.gate.options.skip:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")

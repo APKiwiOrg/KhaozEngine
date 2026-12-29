@@ -369,8 +369,25 @@ instead.
 Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
 reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
 file is missing or damaged, and the next full one is judged. So a landing can turn red for a test that an earlier one
-brought in, and the message says so. A pull request run is never judged, because the full Metal suite runs only in the
-queue.
+brought in, and the message says so.
+
+The pull request's `CI passed` also looks for unlisted tests with no run. It compares a full PR run with the newest
+successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered. For any
+other test, a landing job must have results for its project and have passed tests that other jobs skipped for the same
+reason. The job must have no skips for that reason. A new GPU fact can meet this rule when the Metal `rest` shard runs
+its project, even though the PR runs only a subset of the GPU suite. A test that no job of that landing ran and that
+the PR takes off the list produces a warning when it meets the rule, because the PR may have removed the condition
+that kept it from running, and only the landing can show that. An unknown project produces a warning too. An entry of
+the list whose test ran in the PR fails the check, because a landing runs the same jobs and refuses it. The check
+cannot see a reason that only the Mac of the landing has, such as its virtual GPU, so a new GPU test that skips there
+alone still reaches the landing. A job that has not finished, failed or was cancelled, and a result file of the PR run
+that is missing or damaged, are an error, so that an incomplete run never looks like one without gaps. When the
+landing cannot be read instead, the check warns that it did not compare and stays green, because no change of the PR
+can repair that.
+
+Scope's `pr-full` output tells the PR check when every PR suite was selected. A selective or held PR and a
+label-removal run have an incomplete inventory, so they skip gap detection. When a PR changes a listed test's source file, including on a selective run, the check posts a notice
+with its roster entry and asks whether it still holds. The landing still judges whether any listed test ran.
 
 The check does not see everything:
 
@@ -612,7 +629,7 @@ Release and local test setup use `scripts/build-release-tests.sh`. The explicit 
 `tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj` target owns its offline verifier
 process prerequisite. Other solution files acquire that prerequisite only when their resolved roots
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
-root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
+root without calling that setup script. `tooling-validation.yml` owns hosted test execution for the renderer
 tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
 requests, merge groups and untested pushes. The selector watches changed paths, including sources
 linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every

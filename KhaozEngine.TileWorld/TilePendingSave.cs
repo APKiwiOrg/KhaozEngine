@@ -83,6 +83,7 @@ internal sealed class TilePendingSave : IDisposable
     internal static TilePendingSave Prepare(TileWorldDocument doc, TileSaveLock lease, ITileSaveBackend backend,
         bool force, bool replace, bool create = false, bool copyOnly = false)
     {
+        doc.ThrowIfStepRuns();
         var destination = doc.SaveState.Destination(lease.Directory, lease.AbsoluteDirectory, lease.Folder, force, replace);
         if (copyOnly && destination.AtHome)
             throw new TileWorldException(TileWorldRefusal.WorldSaveCopyIsHome,
@@ -144,6 +145,7 @@ internal sealed class TilePendingSave : IDisposable
 
     internal TileWorldSaveOutcome Commit()
     {
+        _doc.ThrowIfStepRuns();
         if (_spent) throw new InvalidOperationException("The save plan has already been committed.");
         if (_regionMembershipVersion != _doc.RegionMembershipVersion)
             throw new InvalidOperationException("The world's regions changed after save preparation. Prepare the save again.");

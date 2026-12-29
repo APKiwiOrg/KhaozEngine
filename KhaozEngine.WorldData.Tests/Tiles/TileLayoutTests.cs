@@ -670,9 +670,12 @@ public sealed unsafe class TileLayoutTests
 
         Assert.Equal(
             Enum.GetValues<khaoz_tiles_refusal_reason>().Select(value => (value.ToString(), (int)value)),
-            Enum.GetValues<TileWorldRefusal>().Where(value => value != TileWorldRefusal.WorldSaveCopyIsHome).Select(value => (
+            Enum.GetValues<TileWorldRefusal>().Where(value => (int)value < 10000).Select(value => (
                 "KHAOZ_TILES_REASON_" + Regex.Replace(value.ToString(), "(?<=[a-z0-9])(?=[A-Z])", "_").ToUpperInvariant(),
                 (int)value)));
+        Assert.Equal(
+            new[] { (TileWorldRefusal.WorldSaveCopyIsHome, 10000), (TileWorldRefusal.StepRunning, 10001), (TileWorldRefusal.EditConflict, 10002) },
+            Enum.GetValues<TileWorldRefusal>().Where(value => (int)value >= 10000).Select(value => (value, (int)value)));
     }
 
     [Fact]

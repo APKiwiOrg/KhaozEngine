@@ -36,6 +36,7 @@ public static partial class TileWorldFile
     public static void Save(TileWorldDocument doc, string directory, bool force, bool replace)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        doc.ThrowIfStepRuns();
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         using var lease = TileSaveLock.AcquireForSave(directory, create: true);
         using var pending = TilePendingSave.Prepare(doc, lease, TileNativeVersionSave.Instance, force, replace);

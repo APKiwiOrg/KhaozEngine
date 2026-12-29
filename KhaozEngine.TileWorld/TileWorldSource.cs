@@ -15,6 +15,28 @@ public sealed class TileWorldSource
     // The manifest's marker index, read once at Open. Keyed by name, which is document-unique, and holding the
     // manifest's own copy rather than a region's, because none of the regions is materialised yet.
     Dictionary<string, TileMarker> _markers;
+    bool _indexShared;
+
+    internal TileSourceIndex CaptureIndex()
+    {
+        _indexShared = true;
+        return new(_known, _markers, UsedStagedRegion);
+    }
+
+    internal void PutBackIndex(TileSourceIndex mark)
+    {
+        (_known, _markers, UsedStagedRegion) = (mark.Known, mark.Markers, mark.UsedStagedRegion);
+        _indexShared = true;
+    }
+
+    private void MakeIndexWritable()
+    {
+        if (!_indexShared) return;
+        var known = new Dictionary<RegionCoord, string>(_known);
+        var markers = new Dictionary<string, TileMarker>(_markers, _markers.Comparer);
+        (_known, _markers) = (known, markers);
+        _indexShared = false;
+    }
 
     /// <summary>The directory this source reads from, updated when a home save commits.</summary>
     public string Directory { get; private set; }
@@ -75,6 +97,7 @@ public sealed class TileWorldSource
         _absoluteDirectory = index.AbsoluteDirectory;
         _known = index.Regions;
         _markers = index.Markers;
+        _indexShared = false;
         if (index.MarkersChanged) Document.Touch(TileWorldPart.Index);
     }
 
@@ -213,6 +236,7 @@ public sealed class TileWorldSource
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
         bool indexChanged = !SameIndexRows(stale, refreshed);
+        MakeIndexWritable();
         if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
         // Growing for a region that is listed would end the walk of a caller who unloads each of KnownRegions.
         if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
@@ -238,6 +262,7 @@ public sealed class TileWorldSource
         if (!Document.Regions.ContainsKey(c) && !Document.UnloadedRegionHashes.ContainsKey(c) && !_known.ContainsKey(c))
             return false;
         var stale = IndexedMarkerNames(c);
+        MakeIndexWritable();
         Document.UnloadedRegionHashes.ReserveDeparture();
 
         bool loaded = Document.DetachRegion(c, deleted: true);

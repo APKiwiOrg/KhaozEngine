@@ -4,7 +4,7 @@ namespace KhaozEngine.TileWorld;
 
 /// <summary>One 64x64 map square: N planes of dense layers plus the objects and markers anchored inside it.
 /// The streaming unit on every head and the file unit on disk.</summary>
-public sealed class TileRegion
+public sealed partial class TileRegion
 {
     /// <summary>Tiles along one edge of a region.</summary>
     public const int Size = 64;
@@ -22,7 +22,15 @@ public sealed class TileRegion
     /// <summary>Markers in this region, each held by one list at a time.</summary>
     public TileList<TileMarker> Markers => MarkerRows.List;
     /// <summary>Set by the document's editing methods and cleared by a save. Only dirty regions are rewritten.</summary>
-    public bool Dirty { get; set; }
+    public bool Dirty
+    {
+        get;
+        set
+        {
+            field = value;
+            World?.NoteDirtyWrite();
+        }
+    }
 
     /// <summary>The world that holds the region, or null outside of one.</summary>
     internal TileWorldDocument? World { get; private set; }
@@ -65,12 +73,14 @@ public sealed class TileRegion
     /// <summary>Counts a change of the region. Outside of a world it does nothing, because joining one counts.</summary>
     internal void Touch()
     {
+        _stepMark = null;
         if (World is not null) EditedAt = ChangedAt = World.TickAuthored();
     }
 
     /// <summary>The same for a change that leaves the file as it is.</summary>
     internal void TouchKeepingFile()
     {
+        _stepMark = null;
         if (World is not null) ChangedAt = World.Tick();
     }
 

@@ -19,6 +19,29 @@ public sealed unsafe class TileCellsParityTests
     internal readonly record struct Query(TileCoord Tile, bool IncludeNoDraw = false, byte Point = 0, int OriginX = 0, int OriginZ = 0);
 
     [NativeFact]
+    public void AnAbortedQuestionCannotReplaceThePublishedWorld()
+    {
+        var world = new TileWorldDocument();
+        using var lifetime = TileVersionReads.Open(world);
+        world.GetOrCreateRegion(default);
+        world.SetUnderlay(0, 0, 0, 3);
+        var native = TileNativeWorld.Of(world);
+        var shown = native.Publish();
+        var tile = new Query(new(0, 0, 0));
+        using (TileWorldStep.Begin(world))
+        {
+            world.SetUnderlay(0, 0, 0, 7);
+            using var within = native.Ask().Hold();
+            Assert.Equal((ushort)7, Cell(within, null, tile, out _, out _).underlay);
+            var refusal = Assert.Throws<TileWorldException>(() => native.Publish());
+            Assert.Equal(TileWorldRefusal.StepRunning, refusal.Reason);
+        }
+        using var restored = native.Ask().Hold();
+        Assert.Equal((ushort)3, Cell(restored, null, tile, out _, out _).underlay);
+        Assert.Same(shown, native.Shown);
+    }
+
+    [NativeFact]
     public void MissingOverlayKeepsAuthoredDiagonal()
     {
         const int half = 10 * TileRegion.Size + 10, full = half + 10;

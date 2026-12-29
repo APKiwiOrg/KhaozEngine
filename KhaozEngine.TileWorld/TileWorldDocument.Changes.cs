@@ -42,8 +42,11 @@ public sealed partial class TileWorldDocument
     internal ulong TickAuthored() => AuthoredAt = Tick();
 
     /// <summary>A part has changed.</summary>
-    internal void Touch(TileWorldPart part, bool authored = true) =>
+    internal void Touch(TileWorldPart part, bool authored = true)
+    {
+        if (_puttingBackStep) return;
         _partChangedAt[(int)part] = authored && part != TileWorldPart.Index ? TickAuthored() : Tick();
+    }
 
     /// <summary>The time of the last change of a part.</summary>
     internal ulong ChangedAt(TileWorldPart part) => _partChangedAt[(int)part];

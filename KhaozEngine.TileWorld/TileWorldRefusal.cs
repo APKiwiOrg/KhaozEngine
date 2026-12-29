@@ -378,4 +378,8 @@ public enum TileWorldRefusal
     WorldSaveReadBackMismatch,
     /// <summary>Refuses a copy whose destination is the document's home folder.</summary>
     WorldSaveCopyIsHome = 10000,
+    /// <summary>Refuses an operation that cannot run inside a world edit.</summary>
+    StepRunning = 10001,
+    /// <summary>Refuses replay when a recorded value or destination no longer matches.</summary>
+    EditConflict = 10002,
 }

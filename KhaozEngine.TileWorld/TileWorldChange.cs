@@ -18,10 +18,10 @@ internal sealed class TileWorldChange
 
     /// <summary>Checks that each thing stands as the step left it, and then puts each back as it was before. Runs inside a step.</summary>
     /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.RegionNotLoaded"/> or <see cref="TileWorldRefusalAdded.EditConflict"/>.</exception>
-    internal void Undo(TileWorldDocument document) => throw null!;
+    internal void Undo(TileWorldDocument document) => throw new NotSupportedException("Tile change replay is not implemented.");
 
     /// <summary>The same the other way: from before the step to what it left, with the same ids.</summary>
-    internal void Redo(TileWorldDocument document) => throw null!;
+    internal void Redo(TileWorldDocument document) => throw new NotSupportedException("Tile change replay is not implemented.");
 }
 
 /// <summary>One changed area. With <c>Objects</c> the reader adds the largest footprint of its catalogs on every side.</summary>

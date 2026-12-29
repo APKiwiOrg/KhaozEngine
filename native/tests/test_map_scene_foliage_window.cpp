@@ -44,12 +44,10 @@ struct scene_source {
     std::shared_ptr<const scene_generation> generation;
 };
 
-scene_source capture(std::span<const std::string_view, 3> row) {
-    const auto name = row[1];
-    const auto form = row[2];
+scene_source capture(std::string_view name, bool whole) {
     const auto folder = std::filesystem::path("fixtures/map/maps") / name;
-    auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
-                                  : open_map::from_folder((folder / "tiled").string());
+    auto opened = whole ? open_map::from_file((folder / "whole.json").string())
+                        : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     auto map = std::get<std::unique_ptr<open_map>>(std::move(opened));
     const auto lease = map->lease();
@@ -68,7 +66,7 @@ scene_scope scope_for(double x, double z, double width, double padding) {
             padding};
 }
 
-void check_demand(const scene_source& source, std::span<const std::string_view, 11> row) {
+void check_demand(const scene_source& source, std::span<const std::string_view, 12> row) {
     const auto x = integer<std::int32_t>(row[1]), z = integer<std::int32_t>(row[2]),
                width = integer<std::int32_t>(row[3]);
     const auto pad = std::bit_cast<double>(integer<std::int64_t>(row[4]));
@@ -81,13 +79,14 @@ void check_demand(const scene_source& source, std::span<const std::string_view, 
                                              scene_value(scope_digest(window.dependency_scope.surfaces)));
     CHECK(digest == row[6]);
     CHECK(window.chunk_descriptors == integer<std::size_t>(row[7]));
+    CHECK(window.owner_candidates == integer<std::uint64_t>(row[8]));
     CHECK(joined(window.chunks, [](const auto& row) {
               return std::string(row.layer_id) + "/" + std::to_string(row.key.x) + "/" + std::to_string(row.key.z);
-          }) == row[8]);
+          }) == row[9]);
     CHECK(joined(window.owners, [](const auto& key) { return std::string(key.kind) + ":" + std::string(key.id); }) ==
-          row[9]);
+          row[10]);
     CHECK(joined(window.seats, [](const auto& seat) { return scene_value(scope_digest(seat)); }) ==
-          (row[10] == "-" ? std::string_view{} : row[10]));
+          (row[11] == "-" ? std::string_view{} : row[11]));
 
     const auto dependency =
         discover_scene(*source.map, source.generation, window.dependency_scope, window.limits, window.demand());
@@ -112,7 +111,7 @@ void check_refusal(const scene_source& source, std::span<const std::string_view,
 
 } // namespace
 
-TEST_CASE("foliage windows request managed chunks, owners and dependency scopes" *
+TEST_CASE("foliage windows match managed work, chunks, owners and dependency scopes" *
           doctest::test_suite("map_scene_foliage_window_seeds")) {
     std::ifstream input("fixtures/map/scene-foliage-demand.tsv");
     REQUIRE(input.good());
@@ -122,13 +121,15 @@ TEST_CASE("foliage windows request managed chunks, owners and dependency scopes"
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
         if (line.starts_with("G\t")) {
-            const auto row = columns<3>(line, '\t');
-            source = capture(row);
+            CAPTURE(line);
+            const auto row = columns<4>(line, '\t');
+            source = capture(row[1], row[2] == "whole");
+            CHECK(source.generation->foliage_metadata().rule_checks() == integer<std::uint64_t>(row[3]));
         } else {
             CAPTURE(line);
             REQUIRE(source.map != nullptr);
             if (line.starts_with("Q\t"))
-                check_demand(source, columns<11>(line, '\t'));
+                check_demand(source, columns<12>(line, '\t'));
             else
                 check_refusal(source, columns<7>(line, '\t'));
             ++comparisons;
@@ -163,8 +164,7 @@ TEST_CASE("a foliage window counts overlapping owner rows and visits each key on
     const std::vector<std::size_t> first_seen{0, 1};
     CHECK(index.query({-128, -1, 128, 2}).rows == first_seen);
 
-    constexpr std::array<std::string_view, 3> authored{"G", "shore", "whole"};
-    const auto input = capture(authored);
+    const auto input = capture("shore", true);
     const auto scope = scope_for(-4, -4, 12, 0);
     const auto result = plan_scene_foliage(*input.map, input.generation, scope);
     const auto* window = std::get_if<scene_foliage_window>(&result);
@@ -184,8 +184,7 @@ TEST_CASE("a foliage window counts overlapping owner rows and visits each key on
 
 TEST_CASE("generation admits rule checks before projecting a placement" *
           doctest::test_suite("map_scene_foliage_window_seeds")) {
-    constexpr std::array<std::string_view, 3> authored{"G", "shore", "whole"};
-    const auto input = capture(authored);
+    const auto input = capture("shore", true);
     const auto* foliage_data = input.generation->lease().picture().root->foliage();
     REQUIRE(foliage_data != nullptr);
     REQUIRE_FALSE(foliage_data->layers.empty());

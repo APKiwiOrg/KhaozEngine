@@ -15,7 +15,7 @@ internal sealed partial class MapFoliageWindowMetadata
 {
     internal sealed class OwnerQueries(MapFoliageWindowMetadata metadata, MapPreparationReservation workspace, int limit)
     {
-        internal const int MaxCandidates = 262_144;
+        internal const int MaxCandidates = 1_048_576;
         int[]? _placements, _owners;
         int _layer;
         bool _bindingsReady;

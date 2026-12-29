@@ -347,6 +347,7 @@ void scene_foliage_capture::finish() {
             bytes += 40U * layer.chunks.size();
         require(scan_.retain_bytes(bytes));
     }
+    metadata_.rule_checks_ = rule_checks_;
     metadata_.floor_index_.build(floor_bounds_);
     metadata_.placement_index_.build(placement_bounds_);
     for (std::size_t index = 0; index < block_->layers.size(); ++index) {

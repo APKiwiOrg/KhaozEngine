@@ -138,7 +138,7 @@ internal sealed record MapFoliageWindowRequest(IReadOnlyList<(MapFoliageLayer La
 /// <summary>Source-generation metadata only. Floor and clearance proxies have no retained world payloads.</summary>
 internal sealed partial class MapFoliageWindowMetadata
 {
-    internal const int MaxRuleChecks = 262_144;
+    internal const int MaxRuleChecks = 2_097_152;
     MapFoliageSet? _foliage;
     readonly int _ruleLimit;
     MapFoliageCaptureRules? _captureRules;
@@ -155,6 +155,7 @@ internal sealed partial class MapFoliageWindowMetadata
     SpatialIndex _floorIndex = new(Array.Empty<Bounds>());
     readonly Dictionary<string, SpatialIndex> _ownerIndices = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, MapEffectiveTransform> Transforms => _transforms;
+    internal int RuleChecks { get; private set; }
 
     internal MapFoliageWindowMetadata(MapFoliageSet? foliage, int ruleLimit = MaxRuleChecks)
     {
@@ -248,6 +249,7 @@ internal sealed partial class MapFoliageWindowMetadata
     {
         // The builder input can own resident density. Finished knowledge retains only its metadata indexes.
         _foliage = null;
+        RuleChecks = _captureRules?.Checks ?? 0;
         _captureRules?.Dispose();
         _captureRules = null;
         _floorIndex = new(_floorBounds);

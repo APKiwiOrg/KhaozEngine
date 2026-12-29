@@ -13,7 +13,7 @@ internal sealed class MapFoliageCaptureRules : IDisposable
     readonly long _bytes;
     readonly int _limit;
     readonly Dictionary<string, Dictionary<string, List<Match>>> _assets;
-    int _checked;
+    internal int Checks { get; private set; }
 
     internal MapFoliageCaptureRules(MapFoliageSet foliage, MapSceneScan scan, int limit)
     {
@@ -46,9 +46,9 @@ internal sealed class MapFoliageCaptureRules : IDisposable
             foreach (string tag in tags)
                 if (byTag.TryGetValue(tag, out var rows)) count = checked(count + rows.Count);
             if (CapacityDemandDiagnostics.Check(_scan, "MapFoliageCaptureRules.MaxFoliageRuleChecks.1", "MaxFoliageRuleChecks",
-                _checked, count, _limit, count > _limit - _checked, CapacityDemandLifetime.Cumulative))
+                Checks, count, _limit, count > _limit - Checks, CapacityDemandLifetime.Cumulative))
                 throw new MapSceneCapacityException("MaxFoliageRuleChecks", (long)_limit + 1, _limit);
-            _checked += count;
+            Checks += count;
             if (count == 0) return null;
 
             long matchBytes = checked(128 + 256L * count);

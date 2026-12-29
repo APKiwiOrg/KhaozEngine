@@ -12,7 +12,7 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets);
 class scene_foliage_capture {
   public:
     scene_foliage_capture(const foliage::block* block, const asset_graph& assets, scene_owners& output,
-                          scene_scan& scan, scene_foliage_metadata& metadata, std::uint64_t rule_limit = 262'144);
+                          scene_scan& scan, scene_foliage_metadata& metadata, std::uint64_t rule_limit = 2'097'152);
     void add_floor(std::string_view id, std::uint8_t role, lattice_rect cells, const ground_frame& frame,
                    const effective_transform& pose);
     void add_child(const prefab_child& child, const effective_transform& pose);

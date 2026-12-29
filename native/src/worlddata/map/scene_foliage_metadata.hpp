@@ -6,6 +6,7 @@
 #include "scene_owners.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
@@ -44,6 +45,7 @@ class scene_foliage_metadata {
     [[nodiscard]] std::vector<scene_dependency_key> owners_for(const fp::FpScope& scope, const foliage::layer& layer,
                                                                membership_rect rectangle,
                                                                const foliage_owner_queries* queries = nullptr) const;
+    [[nodiscard]] std::uint64_t rule_checks() const noexcept { return rule_checks_; }
     [[nodiscard]] std::size_t placement_rows() const noexcept { return placements_.size(); }
     [[nodiscard]] std::size_t max_layer_owner_rows() const noexcept;
     [[nodiscard]] std::optional<space_scope> seat_for(const fp::FpScope& scope, const foliage::layer& layer,
@@ -64,6 +66,7 @@ class scene_foliage_metadata {
         std::map<scene_dependency_key, foliage_owner_support, scene_key_less> supports;
     };
 
+    std::uint64_t rule_checks_{};
     std::vector<foliage_floor> floors_;
     std::map<std::string_view, effective_transform, ordinal_less> poses_;
     scene_foliage_index floor_index_;

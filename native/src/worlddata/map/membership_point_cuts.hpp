@@ -1,10 +1,11 @@
 #pragma once
 
-#include "membership_space_index.hpp"
+#include "membership_cut_refusals.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -44,7 +45,7 @@ class membership_point_cuts {
     }
 
     template <typename Part, typename Input, typename Height>
-    [[nodiscard]] bool build(std::span<const Part> parts, const Input& input, Height height) {
+    void build(std::span<const Part> parts, const Input& input, Height height) {
         clear();
         std::size_t active_owner = no_space;
         bool different_active_owners = false;
@@ -61,7 +62,7 @@ class membership_point_cuts {
             }
         }
         if (active_owner == no_space)
-            return true;
+            return;
 
         const auto prefer = [&](membership_cut kind, std::size_t a, std::size_t b) {
             const auto& left = parts[a];
@@ -96,19 +97,25 @@ class membership_point_cuts {
                 for (const auto candidate : from.cuts[static_cast<std::size_t>(kind)])
                     offer(into, kind, candidate);
         };
+        bool broken = false;
         for (std::size_t part = 0; part < parts.size(); ++part) {
             const auto& child = parts[part];
             if (!different_active_owners && child.owner == active_owner)
                 continue;
             auto space = occupied(child);
-            if (!input.cut_path_valid(space))
-                return false;
+            if (!input.cut_lineage_valid(space)) {
+                broken = true;
+                continue;
+            }
             space = input.cut_parent(space);
             if (space == no_space)
                 continue;
+            if (input.cut_owner(space) == no_space) {
+                broken = true;
+                continue;
+            }
             const auto parent = get(space);
-            if (!link(parent, input))
-                return false;
+            link(parent, input, broken);
             const auto kind = child.lower > height                    ? membership_cut::above
                               : child.upper && *child.upper <= height ? membership_cut::below
                                                                       : membership_cut::active;
@@ -130,7 +137,17 @@ class membership_point_cuts {
                 }
             }
         }
-        return true;
+        if (broken)
+            build_refusals(parts, input.cut_spaces());
+    }
+
+    template <typename Part, typename Input>
+    void check_refusal(const Part& part, std::span<const Part> parts, const Input& input) const {
+        if (!refusals_)
+            return;
+        const auto failed = refusals_->first_unmatched({occupied(part), part.owner});
+        if (failed != no_space)
+            static_cast<void>(input.ancestor(occupied(part), occupied(parts[failed])));
     }
 
     template <typename Part>
@@ -153,6 +170,7 @@ class membership_point_cuts {
             ranks_[row.space] = no_space;
         rows_.clear();
         targets_.clear();
+        refusals_.reset();
     }
 
     [[nodiscard]] std::size_t get(std::size_t space) {
@@ -164,12 +182,13 @@ class membership_point_cuts {
         return ranks_[space];
     }
 
-    template <typename Input> [[nodiscard]] bool link(std::size_t rank, const Input& input) {
+    template <typename Input> void link(std::size_t rank, const Input& input, bool& broken) {
         while (rank != no_space && !rows_[rank].linked) {
-            const auto space = rows_[rank].space;
-            if (!input.cut_path_valid(space))
-                return false;
-            const auto ancestor = input.cut_parent(space);
+            auto ancestor = input.cut_parent(rows_[rank].space);
+            if (ancestor != no_space && input.cut_owner(ancestor) == no_space) {
+                broken = true;
+                ancestor = no_space;
+            }
             const auto parent = ancestor == no_space ? no_space : get(ancestor);
             rows_[rank].linked = true;
             rows_[rank].parent = parent;
@@ -177,12 +196,26 @@ class membership_point_cuts {
                 ++rows_[parent].pending;
             rank = parent;
         }
-        return true;
+    }
+
+    template <typename Part>
+    void build_refusals(std::span<const Part> parts, std::span<const membership_space> spaces) {
+        membership_cut_tree tree;
+        tree.build(spaces);
+        refusals_.emplace(tree);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const auto space = occupied(parts[i]);
+            const auto attached = tree.attachment(space);
+            if (tree.must_check(space, attached))
+                refusals_->add(tree, attached, {i, parts[i].owner});
+        }
+        refusals_->finish(tree);
     }
 
     std::vector<std::size_t> ranks_;
     std::vector<space_row> rows_;
     std::vector<summary> targets_;
+    std::optional<membership_cut_refusals> refusals_;
 };
 
 } // namespace khaoz::worlddata::map

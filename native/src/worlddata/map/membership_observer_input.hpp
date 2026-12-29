@@ -32,9 +32,8 @@ class membership_observer_input {
     [[nodiscard]] int direction(const membership_part& part, bool upper) const noexcept;
     [[nodiscard]] bool ancestor(std::size_t ancestor, std::size_t child) const noexcept;
     [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
-    [[nodiscard]] bool cut_path_valid(std::size_t space) const noexcept {
-        return spaces_[space].parent_valid && spaces_[space].owner != no_space;
-    }
+    [[nodiscard]] bool cut_lineage_valid(std::size_t space) const noexcept { return spaces_[space].parent_valid; }
+    [[nodiscard]] auto cut_spaces() const noexcept { return spaces_.spaces(); }
     [[nodiscard]] std::size_t cut_parent(std::size_t space) const noexcept { return parent(space); }
     [[nodiscard]] std::size_t cut_owner(std::size_t space) const noexcept { return owner(space); }
     // The preflight refused every parent cycle and broken link.

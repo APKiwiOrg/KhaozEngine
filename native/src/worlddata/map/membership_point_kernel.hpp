@@ -145,8 +145,9 @@ template <typename Input> class membership_point_kernel {
         const bool nested = input_.prism_count() != 0;
         if (!build_raw(y))
             return {status_, {}};
-        const bool indexed_cuts =
-            nested && raw_ > max_direct_cut_parts && work_.point_cuts.build(raw_parts(), input_, y);
+        const bool indexed_cuts = nested && raw_ > max_direct_cut_parts;
+        if (indexed_cuts)
+            work_.point_cuts.build(raw_parts(), input_, y);
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& part = work_.raw[i];
             if (!membership_contains(part, y))
@@ -278,6 +279,7 @@ template <typename Input> class membership_point_kernel {
     [[nodiscard]] std::optional<membership_part> carve_indexed(const membership_part& part) {
         const auto raw = raw_parts();
         const auto& index = work_.point_cuts;
+        index.check_refusal(part, raw, input_);
         if (index.choose(membership_cut::active, part, raw) != nullptr)
             return std::nullopt;
         const auto* floor = index.choose(membership_cut::below, part, raw);

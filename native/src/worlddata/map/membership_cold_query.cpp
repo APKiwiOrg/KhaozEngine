@@ -94,9 +94,8 @@ class cold_kernel_input {
     }
 
     bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
-    bool cut_path_valid(std::size_t space) const noexcept {
-        return input_.spaces()[space].parent_valid && input_.spaces()[space].owner != no_space;
-    }
+    bool cut_lineage_valid(std::size_t space) const noexcept { return input_.spaces()[space].parent_valid; }
+    auto cut_spaces() const noexcept { return input_.spaces().spaces(); }
     std::size_t cut_parent(std::size_t space) const noexcept { return input_.spaces()[space].parent; }
     std::size_t cut_owner(std::size_t space) const noexcept { return input_.spaces()[space].owner; }
 

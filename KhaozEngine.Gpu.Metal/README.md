@@ -166,12 +166,49 @@ right after the last frame can therefore be inconclusive. `AppWindow` then hides
 [repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). It hides the
 window only when every submitted frame is done, because macOS does not give back the drawable of a frame that
 finishes in a hidden window. The close of a lost device waits for no drawable, so that window is hidden at once. A
-foreign host cannot read from the failure whether a frame is still open
-([#2402](https://github.com/APKiwiOrg/KhaozEngine/issues/2402)). It stops presenting on every thread and calls
-`WaitForIdle` while its window is on screen, so that the close has only the last present to wait for. While the close
-is inconclusive, it keeps the window alive, processes events and retries on the owner thread. It orders the window out
-only after the time that this present can still take. A present that finishes later keeps its drawable, and the window
-can then no longer be closed.
+host with its own window stops presenting on every thread and calls `Dispose` on AppKit main after active device
+calls have returned. `GpuCloseException` means the device or its hold on the window remains. Keep the window alive and
+hide it only when `MayHideWindow` allows it. A plain `GpuDiagnosticFailureException` reports a completed close.
+
+```csharp
+bool CloseGpuOnAppKitMain()
+{
+    bool hidden = false;
+    while (true)
+    {
+        try
+        {
+            context.Dispose();
+            return true;
+        }
+        catch (GpuCloseException failure)
+        {
+            if (failure.Reason == GpuCloseRefusal.OwnerThreadRequired) throw;
+            if (failure.MayHideWindow && !hidden)
+            {
+                OrderWindowOut();
+                hidden = true;
+            }
+            if (failure.Reason == GpuCloseRefusal.Unrecoverable)
+            {
+                ReportCloseFailure(failure);
+                return false;
+            }
+            ProcessWindowEvents();
+        }
+        catch (GpuDiagnosticFailureException failure)
+        {
+            ReportCloseFailure(failure);
+            return true;
+        }
+    }
+}
+
+if (CloseGpuOnAppKitMain()) DestroyWindow();
+```
+
+If a close starts from a different thread, schedule it on the owner thread. If the device is busy in a
+callback, return from it before trying again.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

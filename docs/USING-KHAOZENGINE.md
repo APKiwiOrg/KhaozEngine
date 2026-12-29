@@ -22015,6 +22015,14 @@ promise that it does, and a device built around the outside of that gate races e
 The resulting `Selection.Source` is `UserPreference`, the same provenance the windowed named-backend overload
 reports, since neither the environment nor the probe chose it.
 
+### Closing a GPU context over your own window
+
+`GpuDeviceContext.Dispose()` throws `GpuCloseException` exactly when the device or its hold on the window remains.
+Keep the window alive and hide it only if `MayHideWindow` is true. Process events and retry after `WorkPending`,
+wait for the active call to return after `DeviceBusy`, and retry on the window owner thread after
+`OwnerThreadRequired`. For `Unrecoverable`, keep the window until the process ends. A successful return or
+a plain `GpuDiagnosticFailureException` allows the host to destroy the window.
+
 ### Applying the change
 
 The backend is chosen once, at device creation, so applying a new one means restarting. Use
@@ -31918,8 +31926,9 @@ custody failures. When the C++ backend cannot load a matching native library, he
 throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The C++ backend opens borrowed Cocoa windows through
-`GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
-Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window once the GPU has finished its
+`GpuDeviceContext.CreateForWindow`. For a host that owns the window, see
+[closing a GPU context over your own window](#closing-a-gpu-context-over-your-own-window).
+`AppWindow` hides the window once the GPU has finished its
 last frame or is lost, processes events and repeats the close for up to two seconds, and keeps the context if it
 still remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).

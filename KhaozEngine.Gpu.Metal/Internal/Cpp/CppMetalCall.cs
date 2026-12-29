@@ -20,6 +20,18 @@ internal static unsafe class CppMetalCall
         throw Refusal(status, in refusal, command, NativeGpuApi.Message(command), parameter, kind);
     }
 
+    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, bool windowed)
+    {
+        try { Check(status, in refusal, nameof(IDisposable.Dispose)); }
+        catch (Exception error) when (error is not IGpuCloseOutcome { CloseRefusal: not null }
+            && refusal.reason != (uint)KHAOZ_GPU_REASON_STALE)
+        {
+            var reason = (khaoz_gpu_reason)refusal.reason is KHAOZ_GPU_REASON_DEVICE_STATE or KHAOZ_GPU_REASON_VALIDATION_REENTRY
+                ? GpuCloseRefusal.DeviceBusy : GpuCloseRefusal.WorkPending;
+            throw new GpuCloseFailure(error, reason, mayHideWindow: false, windowed ? GpuWindowKind.Cocoa : null);
+        }
+    }
+
     internal static Exception Refusal(int status, in khaoz_gpu_refusal refusal, string command, string message,
         string? parameter = null, string kind = "device")
     {
@@ -100,14 +112,24 @@ internal static unsafe class CppMetalCall
             KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE => MetalPresentationRefusal.CloseInconclusive,
             _ => MetalPresentationRefusal.QueueBusy,
         };
+        string? operation = Marshal.PtrToStringUTF8((nint)refusal.driver_call);
         return new(reason, command, message)
         {
+            CloseRefusal = command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose) ? reason switch
+            {
+                MetalPresentationRefusal.OwnerThreadRequired => GpuCloseRefusal.OwnerThreadRequired,
+                MetalPresentationRefusal.QueueBusy => GpuCloseRefusal.DeviceBusy,
+                MetalPresentationRefusal.CloseInconclusive when operation is "submission_admission" or "device_activity"
+                    => GpuCloseRefusal.DeviceBusy,
+                MetalPresentationRefusal.CloseInconclusive => GpuCloseRefusal.WorkPending,
+                _ => null,
+            } : null,
             SubjectHandle = refusal.subject == 0 ? null : refusal.subject,
             WindowKind = reason == MetalPresentationRefusal.CloseInconclusive && refusal.actual_kind == 0
                 ? null : GpuWindowKind.Cocoa,
             RecordedSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.dynamic_offset.ring_base : null,
             CurrentSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.limit : null,
-            NativeOperation = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
+            NativeOperation = operation,
             DeviceLossCode = reason == MetalPresentationRefusal.CloseInconclusive && refusal.driver_result != 0
                 ? refusal.driver_result : null,
         };

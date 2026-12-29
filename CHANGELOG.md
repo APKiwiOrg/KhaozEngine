@@ -227,6 +227,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   by up to 57/255. Near and middle water keep the same appearance.
 
 - Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
+- GPU hosts can read whether a failed close still holds their window, whether they may hide it, and how to proceed. (Closes #2402)
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

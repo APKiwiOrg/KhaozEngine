@@ -105,10 +105,16 @@ public sealed class VulkanWindowCloseTests
         var window = new AppWindow(host, fixture.Device) { CloseRetry = new() { LimitMilliseconds = 0 } };
 
         var failure = Assert.Throws<VulkanResultException>(window.Dispose);
-        var subsequent = Assert.Throws<VulkanResultException>(fixture.Dispose);
+        var context = new GpuDeviceContext(fixture.Device, null, null,
+            new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
+        var subsequent = Assert.Throws<GpuCloseException>(context.Dispose);
 
         Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, failure.Reason);
-        Assert.Equal(failure.Reason, subsequent.Reason);
+        Assert.Equal(GpuCloseRefusal.Unrecoverable, ((IGpuCloseOutcome)failure).CloseRefusal);
+        Assert.Equal(GpuCloseRefusal.Unrecoverable, subsequent.Reason);
+        Assert.True(subsequent.MayHideWindow);
+        Assert.Equal(GpuWindowKind.X11, subsequent.WindowKind);
+        Assert.Same(failure, Assert.Single(subsequent.Failures).Error);
         Assert.Equal("vkDestroySurfaceKHR", failure.Call);
         Assert.Null(failure.DeviceHandle);
         Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
@@ -159,7 +165,16 @@ public sealed class VulkanWindowCloseTests
         using var driver = new CloseDriver(Result.ErrorOutOfHostMemory);
         VulkanDeviceFixture fixture = Open(driver, out var lease, out var loss);
 
-        var failure = Assert.Throws<VulkanResultException>(fixture.Dispose);
+        var context = new GpuDeviceContext(fixture.Device, null, null,
+            new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
+        var close = Assert.Throws<GpuCloseException>(context.Dispose);
+        Assert.Equal(GpuCloseRefusal.Unrecoverable, close.Reason);
+        Assert.True(close.MayHideWindow);
+        Assert.Equal(GpuWindowKind.X11, close.WindowKind);
+        var failure = Assert.IsType<VulkanResultException>(Assert.Single(close.Failures).Error);
+        var subsequent = Assert.Throws<GpuCloseException>(context.Dispose);
+        Assert.Equal(close.Reason, subsequent.Reason);
+        Assert.Same(failure, Assert.Single(subsequent.Failures).Error);
 
         Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, failure.Reason);
         Assert.Equal((int)Result.ErrorOutOfHostMemory, failure.ResultCode);

@@ -108,7 +108,9 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
         {
             beforeDestroy?.Invoke();
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
+            int status = khaoz_gpu_device_destroy(handle, &refusal);
+            NoteLoss(in refusal);
+            CppMetalCall.CheckDestroy(status, in refusal, windowed: _presentation is not null);
             Volatile.Write(ref _fencePollTerminal, true);
         }
         catch

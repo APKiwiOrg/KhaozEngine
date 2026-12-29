@@ -20,12 +20,14 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
     Queue<ulong>? _deferredChildReleases;
     readonly bool _softwareAdapter;
     readonly CppValidationDelivery? _validation;
+    readonly GpuWindowKind? _windowKind;
 
     internal CppGpuDevice(ulong handle, CppValidationDelivery? validation, GpuPipelineDiagnosticRequest diagnostics,
-        VulkanValidationMode validationMode, string? pipelineCache, bool frameFixture = false)
+        VulkanValidationMode validationMode, string? pipelineCache, bool frameFixture = false, GpuWindowKind? windowKind = null)
     {
         _handle = handle;
         _validation = validation;
+        _windowKind = windowKind;
         PipelineCache = CppPipelineCache.Open(handle, pipelineCache);
         var current = Describe();
         var info = current.legacy;
@@ -112,7 +114,10 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
         ulong handle;
         lock (Lifetime)
         {
-            if (IsDisposed || IsDisposing) return;
+            if (IsDisposed) return;
+            if (IsDisposing)
+                throw new VulkanResultException(VulkanResultRefusal.CandidateDeviceFaulted, "The Vulkan device is already closing.")
+                { Call = nameof(Dispose), CloseRefusal = GpuCloseRefusal.DeviceBusy, WindowKind = _windowKind };
             handle = _handle;
             IsDisposing = true;
             Monitor.PulseAll(Lifetime);
@@ -122,7 +127,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
         {
             PipelineCache?.Persist(handle, windowed: SwapchainFramebuffer is not null);
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
+            CheckDestroy(khaoz_gpu_device_destroy(handle, &refusal), in refusal, _windowKind);
             lock (Lifetime)
             {
                 Volatile.Write(ref _handle, 0);

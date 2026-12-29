@@ -24,8 +24,9 @@ internal sealed class MetalPresentationException(MetalPresentationRefusal reason
     public string? NativeOperation { get; init; }
     public int? DeviceLossCode { get; init; }
 
-    bool IGpuCloseOutcome.CloseInconclusive => Command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose)
-        && Reason is MetalPresentationRefusal.CloseInconclusive or MetalPresentationRefusal.QueueBusy;
+    internal GpuCloseRefusal? CloseRefusal { get; init; }
+
+    GpuCloseRefusal? IGpuCloseOutcome.CloseRefusal => CloseRefusal;
 
     // The device reaches these steps only after every submitted frame is done, and a lost device waits for no frame.
     bool IGpuCloseOutcome.MayHideWindow => DeviceLossCode is not null || NativeOperation is "CAMetalDrawable.retirement"

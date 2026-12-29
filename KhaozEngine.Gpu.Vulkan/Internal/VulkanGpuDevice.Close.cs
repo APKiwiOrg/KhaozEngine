@@ -5,7 +5,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 
 internal sealed unsafe partial class VulkanGpuDevice
 {
-    VulkanResultException? _terminalCloseFailure;
+    Exception? _terminalCloseFailure;
 
     /// <summary>Closes the device and releases its instance lease after its native objects.</summary>
     public void Dispose()
@@ -22,16 +22,23 @@ internal sealed unsafe partial class VulkanGpuDevice
                 return;
             }
 
+            bool destroyDevice = _instance is not null && !_liveness.IsDead;
             try
             {
-                bool destroyDevice = _instance is not null && !_liveness.IsDead;
                 ReleaseDeviceChildren(destroyDevice && WaitForHeadlessTeardown());
                 if (destroyDevice) DestroyNativeDevice();
             }
-            finally
+            catch (Exception error) when (destroyDevice)
+            {
+                throw _terminalCloseFailure = new GpuCloseFailure(error, GpuCloseRefusal.Unrecoverable,
+                    mayHideWindow: true, windowKind: null);
+            }
+            catch
             {
                 _instance?.Dispose();
+                throw;
             }
+            _instance?.Dispose();
         }
     }
 
@@ -87,6 +94,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             ResultToken = result?.ResultToken,
             DeviceHandle = liveDevice,
             WindowKind = _windowKind,
+            CloseRefusal = GpuCloseRefusal.Unrecoverable,
         };
     }
 

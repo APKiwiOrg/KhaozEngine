@@ -1665,8 +1665,10 @@ device, surface, instance lease and borrowed host window with `VulkanResultRefus
 This includes a release that failed earlier when recreating the swapchain or switching to the orphan target.
 If an earlier drain failed before release began, final close can drain and release that generation.
 A failed surface release after device destruction retains the surface, instance lease and host.
-Retry of an inconclusive close is deferred in the managed Vulkan backend. Another disposal attempt
-reports its stored refusal. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
+`GpuDeviceContext.Dispose()` reports these stored managed Vulkan failures as
+`GpuCloseException` with `GpuCloseRefusal.Unrecoverable`. Another disposal attempt gives the same refusal.
+The host may hide the window and must keep it alive until the process ends.
+[Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -2019,9 +2021,12 @@ It leaves device ownership intact and can be tried again after a timeout. On a l
 returns at once. Definitive close retains all outstanding presentation ownership until graphics work and
 the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance.
 On MoltenVK close retires completed timestamp submissions without allocating a fence snapshot.
-`VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease live for owner-thread retry.
-`GpuDeviceContext.Dispose` exposes that exception in the `gpu.context.dispose.native` failure of
-`GpuDiagnosticFailureException`. A timeout waiting for an unused acquire reports `vkWaitSemaphores` and the
+`GpuDeviceContext.Dispose()` throws `GpuCloseException` exactly when the device or its host lease remains.
+Vulkan allows the host to hide the window during close. Process window events and retry after `WorkPending`,
+wait for the active call to return after `DeviceBusy`, and move to the window owner thread after `OwnerThreadRequired`.
+A successful return or a plain `GpuDiagnosticFailureException` allows the host to destroy the window. A
+`VulkanResultException` with `PresentationCloseInconclusive` remains in the `gpu.context.dispose.native` failure
+when the backend reports that refusal. A timeout waiting for an unused acquire reports `vkWaitSemaphores` and the
 `Timeout` result token. A timestamp fence
 timeout reports `vkWaitForFences` with the same result token. A post-drain registry
 allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
@@ -2293,7 +2298,8 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses an operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a drain when the wait was inconclusive. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Retains the borrowed window while GPU ownership is unresolved. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
+| `GpuCloseException`, `GpuCloseRefusal` | Reports that the device or its hold on the borrowed window remains after context disposal. For `Unrecoverable`, keep the window until the process ends. | `Reason`, `MayHideWindow`, `WindowKind`, `Failures`. |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Reports the Vulkan failure behind a close that retained the borrowed window. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
 | `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |

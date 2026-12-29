@@ -41,5 +41,6 @@ internal sealed class GpuCloseRetry
         }
     }
 
-    internal static bool IsInconclusive(Exception failure) => failure is IGpuCloseOutcome { CloseInconclusive: true };
+    internal static bool IsInconclusive(Exception failure)
+        => failure is IGpuCloseOutcome { CloseRefusal: not (null or GpuCloseRefusal.OwnerThreadRequired) };
 }

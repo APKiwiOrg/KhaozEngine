@@ -81,10 +81,11 @@ internal unsafe partial class CppMetalDevice
                 return;
             if (Environment.CurrentManagedThreadId != _presentationOwnerThread)
                 throw new MetalPresentationException(MetalPresentationRefusal.OwnerThreadRequired, nameof(Dispose),
-                    "Cocoa presentation requires the AppKit main thread.");
+                    "Cocoa presentation requires the AppKit main thread.") { CloseRefusal = GpuCloseRefusal.OwnerThreadRequired };
             if (_presentationDisposing)
                 throw new MetalPresentationException(MetalPresentationRefusal.QueueBusy, nameof(Dispose),
-                    "The Metal window device is already closing.") { SubjectHandle = Identity };
+                    "The Metal window device is already closing.")
+                { SubjectHandle = Identity, CloseRefusal = GpuCloseRefusal.DeviceBusy };
             _presentationDisposing = true;
         }
 

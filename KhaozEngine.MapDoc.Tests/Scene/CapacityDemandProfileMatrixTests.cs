@@ -282,6 +282,8 @@ public sealed class CapacityDemandProfileMatrixTests
             const int recordLimit = 1536;
             var set = MapOccupiedPartitionRefusalTests.Scene(0);
             var patch = set.Patches.Values.Single();
+            var scope = new MapSurfaceScope(WorldFrame.Origin, new(-.75f, -.75f), new(.75f, .75f),
+                null, null, [MapSurfaceRole.SupportFloor], null, new(MaxRecordReads: 0));
             while (patch.Records.Count < recordLimit) AddSpace();
             Assert.Equal(MapAcquireStatus.Complete, AcquireEffectiveWindow().Status);
             AddSpace();
@@ -293,16 +295,17 @@ public sealed class CapacityDemandProfileMatrixTests
             Row(rows[0], 0, recordLimit, recordLimit, false);
             Row(rows[1], 0, recordLimit + 1, recordLimit, true);
 
+            using var session = Source().OpenAcquisition(scope);
+            Assert.Equal(refused.Capacity, session.FindPatches().Capacity);
+            var retry = session.FindPatches();
+            Assert.Equal(refused.Capacity, retry.Capacity);
+            Assert.Empty(retry.Patches);
+
             void AddSpace() => patch.Records.Add(new MapSpaceDoc($"space-{patch.Records.Count:D4}",
                 MapSpaceKind.Cave, null, null, [], [], [], []));
-            MapScopedSurfaces AcquireEffectiveWindow()
-            {
-                var source = new MapEffectiveSurfaceSource(new MapEffectiveContext(set, new Dictionary<string, MapEffectiveTransform>(),
-                    new string('a', 64)));
-                var scope = new MapSurfaceScope(WorldFrame.Origin, new(-.75f, -.75f), new(.75f, .75f),
-                    null, null, [MapSurfaceRole.SupportFloor], null, new(MaxRecordReads: 0));
-                return MapScopedSurfaces.Acquire(source, scope, []);
-            }
+            MapEffectiveSurfaceSource Source() =>
+                new(new MapEffectiveContext(set, new Dictionary<string, MapEffectiveTransform>(), new string('a', 64)));
+            MapScopedSurfaces AcquireEffectiveWindow() => MapScopedSurfaces.Acquire(Source(), scope, []);
         }
         using (var probe = new CapacityDemandProbe())
         {

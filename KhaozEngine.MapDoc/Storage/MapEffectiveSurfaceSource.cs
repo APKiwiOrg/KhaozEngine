@@ -175,13 +175,14 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         MapPatchRead Serve(MapPatchKey key)
         {
             using var admitted = _scope.SceneAdmission?.Enter();
-            if (_served.Add(key) && _source.EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch))
+            if (!_served.Contains(key) && _source.EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch))
             {
                 long next = checked(_recordsCharged + patch.Records.Count);
                 if (DemandDiagnostics.Check(this, "MapEffectiveSurfaceSource.MaxWindowRecords.1", WindowRecordsBudget, 0,
                     next, MaxWindowRecords, next > MaxWindowRecords, CapacityDemandLifetime.Cumulative))
                     throw new MapSurfaceCapacityException(WindowRecordsBudget, next, MaxWindowRecords);
                 _recordsCharged = next;
+                _served.Add(key);
             }
             Scene.MapSceneAdmission.Current?.BeforePayload(0);
             MapPatchRead read = _source.ReadPatch(key);

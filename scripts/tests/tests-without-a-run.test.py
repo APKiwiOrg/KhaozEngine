@@ -186,9 +186,9 @@ class PullRequestJudgementTests(unittest.TestCase):
 
     def test_a_new_gpu_fact_can_run_in_metal_rest(self):
         old = {self.EXISTING_GPU_FACT: self.GPU_REASON}
-        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **old, **{self.GPU_FACT: self.GPU_REASON})}
-        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **old),
-                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        pr = {"Linux x64 product": trx("KhaozEngine.TileEdit.Tests", **old, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx("KhaozEngine.TileEdit.Tests", **old),
+                 "Metal rest": trx("KhaozEngine.TileEdit.Tests", **{self.EXISTING_GPU_FACT: None})}
         status, output = self.compare(pr, queue)
         self.assertEqual(0, status, output)
 
@@ -210,7 +210,7 @@ class PullRequestJudgementTests(unittest.TestCase):
     def test_the_weekly_managed_renderer_receipt_needs_its_entry(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.RECEIPT: "Requires the weekly managed renderer receipt."})}
         queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
-                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
         status, output = self.compare(pr, queue)
         self.assertEqual(1, status)
         self.assertIn(self.RECEIPT, output)
@@ -220,13 +220,13 @@ class PullRequestJudgementTests(unittest.TestCase):
     def test_a_job_that_skipped_for_the_reason_cannot_vouch_for_it(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: self.GPU_REASON})}
         queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
-                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, LATER: self.GPU_REASON})}
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, LATER: self.GPU_REASON})}
         self.assertEqual(1, self.compare(pr, queue)[0])
 
     def test_a_test_taken_off_the_list_warns_when_a_landing_job_can_run_it(self):
         blocked = "These mutations target the bundled HLSL compiled by Direct3D 11."
         queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON, self.GPU_FACT: self.GPU_REASON}),
-                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, self.GPU_FACT: blocked})}
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, self.GPU_FACT: blocked})}
         for reason, expected in ((self.GPU_REASON, 0), (blocked, 1)):
             with self.subTest(reason):
                 status, output = self.compare({"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: reason})}, queue)
@@ -236,12 +236,12 @@ class PullRequestJudgementTests(unittest.TestCase):
 
     def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
-        queue = {"Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        queue = {"Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
         self.assertEqual(0, self.compare(pr, queue, names=[(self.GPU_PROJECT, self.EXISTING_GPU_FACT)])[0])
 
     def test_a_test_in_an_unknown_project_warns(self):
         pr = {"New project": trx("New.Tests", **{LATER: "needs a window"})}
-        status, output = self.compare(pr, {"Metal rest": trx(**{RUNS: None})})
+        status, output = self.compare(pr, {"Metal render-1": trx(**{RUNS: None})})
         self.assertEqual(0, status)
         self.assertIn("::warning ", output)
         self.assertIn("New.Tests", output)
@@ -307,6 +307,10 @@ def listing(key, *rows):
     return json.dumps({"total_count": len(rows), key: rows}).encode()
 
 
+def short_listing(key, total, *rows):
+    return json.dumps({"total_count": total, key: rows}).encode()
+
+
 def job(name, *steps, conclusion="success"):
     return dict(name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
 
@@ -316,7 +320,13 @@ VERDICT = job(RULE.VERDICT, ("Check", None), conclusion=None)
 ARCHIVE = dict(id=1, name="linux", expired=False, created_at="2026-01-01T10:00:00Z")
 MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T11:00:00Z")
 LANDINGS = "workflows/product-ci.yml/runs"
-GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+
+
+def results(**outcomes):
+    return archive(**{"tests.trx": trx(**outcomes), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+
+
+GOOD = results(**{RUNS: None})
 # The middle of the compressed data, so that the archive itself still opens.
 DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
 
@@ -390,47 +400,56 @@ class DownloadTests(unittest.TestCase):
                                  (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
 
     def pull_request(self, answers):
+        """A pull request that skipped a test. Landing 8 ran it, and the archives of the other landings do not have it."""
         def action(folder):
             command = ["script", "pull-request", str(folder), "--run", "7", "--full", "true"]
-            with patch.object(sys, "argv", command):
+            roster = folder.with_name("roster.json")
+            roster.write_text(json.dumps(dict(groups=[], tests=[])))
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
                 return RULE.main()
 
+        ran, other = dict(ARCHIVE, id=2), dict(ARCHIVE, id=4)
         return self.ask(action, {
-            "runs/7/jobs": listing("jobs", LINUX, VERDICT),
+            **{f"runs/{run}/jobs": listing("jobs", LINUX, VERDICT) for run in (6, 7, 8, 9, 10)},
+            **{f"runs/{run}/artifacts": listing("artifacts", other, MARKER) for run in (6, 9, 10)},
             "runs/7/artifacts": listing("artifacts", ARCHIVE),
-            "runs/8/jobs": listing("jobs", LINUX, VERDICT),
-            "runs/8/artifacts": listing("artifacts", ARCHIVE, MARKER),
-            LANDINGS: listing("workflow_runs", dict(id=8)),
-            "artifacts/1/zip": GOOD,
+            "runs/8/artifacts": listing("artifacts", ran, MARKER),
+            LANDINGS: listing("workflow_runs", dict(id=8), dict(id=6)),
+            "artifacts/1/zip": results(**{RUNS: None, LATER: "needs a window"}),
+            "artifacts/2/zip": results(**{RUNS: None, LATER: None}),
+            "artifacts/4/zip": results(**{RUNS: None}),
             **answers,
         })
 
     def test_the_pr_uses_the_newest_landing_with_a_full_pass_marker(self):
-        status = self.pull_request({
-            LANDINGS: listing("workflow_runs", *(dict(id=number) for number in (10, 9, 8))),
-            "runs/10/artifacts": listing("artifacts", dict(MARKER, expired=True)),
-            "runs/9/artifacts": listing("artifacts", ARCHIVE),
-        })
-        self.assertEqual(0, status)
-        self.assertIn("full landing run 8", self.output.getvalue())
-        self.assertIn("No unlisted tests lack landing coverage.", self.output.getvalue())
+        self.assertEqual(0, self.pull_request({}))
+        self.assertEqual(1, self.pull_request({LANDINGS: listing("workflow_runs", dict(id=6), dict(id=8))}))
+        self.assertEqual(0, self.pull_request({
+            LANDINGS: listing("workflow_runs", *(dict(id=number) for number in (10, 9, 8, 6))),
+            "runs/10/artifacts": listing("artifacts", dict(ARCHIVE, id=4), dict(MARKER, expired=True)),
+            "runs/9/artifacts": listing("artifacts", dict(ARCHIVE, id=4)),
+        }))
 
     def test_a_landing_that_cannot_be_read_warns_and_cannot_fail_a_pr(self):
+        gone = {"artifacts/2/zip": results(**{RUNS: None})}
+        self.assertEqual(1, self.pull_request(gone))
         for label, answers in (
                 ("no landing", {LANDINGS: listing("workflow_runs")}),
                 ("unreadable jobs", {"runs/8/jobs": refused(403)}),
+                ("a job is not listed", {"runs/8/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
                 ("missing archive", {"runs/8/artifacts": listing("artifacts", MARKER)}),
                 ("no results kept", {"runs/8/jobs": listing("jobs", job("Linux"), VERDICT)})):
             with self.subTest(label):
-                self.assertEqual(0, self.pull_request(answers))
+                self.assertEqual(0, self.pull_request(gone | answers))
                 self.assertIn("::warning ", self.output.getvalue())
-                self.assertNotIn("No unlisted tests lack landing coverage.", self.output.getvalue())
 
     def test_incomplete_results_of_the_pr_itself_are_an_error(self):
+        self.assertEqual(0, self.pull_request({}))
         for label, answers in (
                 ("unfinished job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion=None))}),
                 ("cancelled job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
                 ("failed job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))}),
+                ("a job is not listed", {"runs/7/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
                 ("unreadable jobs", {"runs/7/jobs": refused(403)}),
                 ("missing archive", {"runs/7/artifacts": listing("artifacts")}),
                 ("damaged archive", {"artifacts/1/zip": DAMAGED}),
@@ -438,7 +457,6 @@ class DownloadTests(unittest.TestCase):
             with self.subTest(label):
                 self.assertEqual(1, self.pull_request(answers))
                 self.assertIn("::error ", self.output.getvalue())
-                self.assertNotIn("No unlisted tests lack landing coverage.", self.output.getvalue())
 
     def test_a_fault_is_repeated_three_times_with_longer_waits(self):
         for name, endpoint, fault in (
@@ -648,6 +666,20 @@ class RepositoryTests(unittest.TestCase):
         checkout = steps[0]["with"]
         self.assertFalse(checkout["persist-credentials"])
         self.assertEqual(2, LoggerTests.Row(workflow, "ci-passed", {}, "pull_request").resolve(checkout["fetch-depth"]))
+
+    def test_a_gap_fails_the_pr_and_a_time_limit_does_not(self):
+        step, = (step for step in WORKFLOWS["product-ci.yml"]["jobs"]["ci-passed"]["steps"]
+                 if "tests-without-a-run.py pull-request" in step.get("run", ""))
+        with tempfile.TemporaryDirectory() as scratch:
+            stub = Path(scratch) / "timeout"
+            stub.write_text("#!/bin/sh\nexit $ENDED\n")
+            stub.chmod(0o755)
+            for ended, expected in ((0, 0), (1, 1), (2, 2), (124, 0), (137, 0)):
+                with self.subTest(ended):
+                    env = {**os.environ, "PATH": f"{scratch}{os.pathsep}{os.environ['PATH']}", "NEEDS": "{}", "FULL": "true",
+                           "ENDED": str(ended), "RUNNER_TEMP": scratch, "GITHUB_RUN_ID": "7", "GITHUB_SHA": "0" * 40}
+                    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
+                    self.assertEqual(expected, done.returncode, done.stderr)
 
     def test_every_job_that_runs_tests_keeps_its_results(self):
         found = 0

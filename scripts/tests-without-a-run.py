@@ -127,18 +127,22 @@ class GitHub:
             sleep(wait)
 
     def pages(self, endpoint, key, *, route=None, **query):
+        count, number = 0, 1
+
         def page(content):
             answer = json.load(content)
-            return list(answer[key]), int(answer["total_count"])
+            rows, total = list(answer[key]), int(answer["total_count"])
+            if not rows and count < total:
+                raise ValueError(f"only {count} of {total} {key} are listed")
+            return rows, total
 
-        count, number = 0, 1
         while True:
             params = urlencode(dict(per_page=PAGE, page=number, **query))
             more, total = self.ask(f"{endpoint}/{route or key}?{params}", page)
             yield more
             count += len(more)
             number += 1
-            if count >= total or not more:
+            if count >= total:
                 return
 
     def rows(self, endpoint, key):

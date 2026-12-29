@@ -2039,8 +2039,15 @@ jobs:
             echo 'A job failed, so its results are incomplete.'
             exit 0
           fi
-          python3 -B scripts/tests-without-a-run.py pull-request "$RUNNER_TEMP/pull-request-tests" \
-            --run "$GITHUB_RUN_ID" --full "$FULL" --head "$GITHUB_SHA"
+          # Its own budget does not count every wait inside a single request, and a slow download says nothing about a test.
+          status=0
+          timeout -k 10 240 python3 -B scripts/tests-without-a-run.py pull-request "$RUNNER_TEMP/pull-request-tests" \
+            --run "$GITHUB_RUN_ID" --full "$FULL" --head "$GITHUB_SHA" || status=$?
+          if [[ "$status" == 124 || "$status" == 137 ]]; then
+            echo '::warning title=Not checked for tests that no landing runs::The downloads took more than four minutes.'
+            exit 0
+          fi
+          exit "$status"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}

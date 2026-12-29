@@ -2027,7 +2027,7 @@ jobs:
           reused=()
           if [[ -n "$REUSED" ]]; then reused=(--reused "$REUSED"); fi
           python3 -B scripts/tests-without-a-run.py landing "$RUNNER_TEMP/landing" --run "$GITHUB_RUN_ID" --full "$FULL" "${reused[@]}"
-      - name: Check pull request test coverage against the last full landing
+      - name: 'Test: every test of the pull request runs in a job of a landing or is on the list'
         if: github.event_name == 'pull_request'
         timeout-minutes: 5
         env:

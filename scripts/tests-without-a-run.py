@@ -365,22 +365,31 @@ def landing_capabilities(landing):
     return by_reason
 
 
+def warn(title, message):
+    print(f"::warning title={title}::" + escaped_annotation(message))
+
+
 def check_pull_request(current, landing, entries):
     capabilities = landing_capabilities(landing)
-    known = landing.known
-    projects = {project for project, _ in known}
-    gaps, unknown_projects = [], defaultdict(list)
+    projects = {project for project, _ in landing.known}
+    gaps, dropped, unknown_projects = [], [], defaultdict(list)
     unlisted = unlisted_tests(sorted(current.known - current.ran - landing.ran), entries)
     for test in unlisted:
         project, name = test
         if project not in projects:
             unknown_projects[project].append(name)
-        elif test in known or not any(project in capabilities[reason]
-                                      for reasons in current.skipped.get(test, {}).values() for reason in reasons):
+        elif not any(project in capabilities[reason]
+                     for reasons in current.skipped.get(test, {}).values() for reason in reasons):
             gaps.append(test)
+        elif test in landing.known:
+            dropped.append(name)
     for project, tests in sorted(unknown_projects.items()):
-        message = f"{project} has no inventory in the last full landing. Skipping {len(tests)} unlisted tests: {', '.join(tests[:SHOWN])}"
-        print("::warning title=Project missing from last full landing::" + escaped_annotation(message))
+        warn("Project missing from last full landing", f"{project} has no inventory in the last full landing. "
+             f"Skipping {len(tests)} unlisted tests: {', '.join(tests[:SHOWN])}")
+    # Its entry is gone. The condition that kept it from running may be gone too, which only the landing shows.
+    for name in dropped:
+        warn("Test taken off the list", f"No job of the last full landing ran {name}, and scripts/{ROSTER.name} "
+             "no longer names it. The landing of this pull request must run it.")
     if gaps:
         report(f"Tests with no run in this pull request or its landing evidence: {len(gaps)}", [
             *(line for test in gaps for line in describe(test, current)), "", *gap_remedies()], True)

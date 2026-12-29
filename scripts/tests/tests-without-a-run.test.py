@@ -223,11 +223,16 @@ class PullRequestJudgementTests(unittest.TestCase):
                  "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, LATER: self.GPU_REASON})}
         self.assertEqual(1, self.compare(pr, queue)[0])
 
-    def test_a_test_already_known_to_the_landing_needs_its_own_run(self):
-        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: self.GPU_REASON})}
+    def test_a_test_taken_off_the_list_warns_when_a_landing_job_can_run_it(self):
+        blocked = "These mutations target the bundled HLSL compiled by Direct3D 11."
         queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON, self.GPU_FACT: self.GPU_REASON}),
-                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
-        self.assertEqual(1, self.compare(pr, queue)[0])
+                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, self.GPU_FACT: blocked})}
+        for reason, expected in ((self.GPU_REASON, 0), (blocked, 1)):
+            with self.subTest(reason):
+                status, output = self.compare({"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: reason})}, queue)
+                self.assertEqual(expected, status, output)
+                self.assertIn("::error " if expected else "::warning ", output)
+                self.assertIn(self.GPU_FACT, output)
 
     def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
@@ -280,7 +285,6 @@ class PullRequestJudgementTests(unittest.TestCase):
         self.assertEqual(3, len(notices))
         for entry in (entries[0], entries[2], entries[3]):
             self.assertTrue(any(entry["test"] in line and entry["reason"] in line for line in notices), notices)
-
 
 
 def archive(**files):

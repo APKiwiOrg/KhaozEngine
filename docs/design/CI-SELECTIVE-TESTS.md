@@ -364,10 +364,12 @@ brought in, and the message says so.
 
 The pull request's `CI passed` also looks for unlisted tests with no run. It compares a full PR run with the newest
 successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered.
-For a test absent from the landing's inventory, a landing job must have results for its project and have passed
-tests that other jobs skipped for the same reason. The job must have no skips for that reason. A new GPU fact
-can meet this rule when the Metal `rest` shard runs its project, even though the PR runs only a subset of the
-GPU suite. An unknown project produces a warning. A missing or unreadable result leaves the check undecided.
+For any other test, a landing job must have results for its project and have passed tests that other jobs skipped
+for the same reason. The job must have no skips for that reason. A new GPU fact can meet this rule when the Metal
+`rest` shard runs its project, even though the PR runs only a subset of the GPU suite. A test that no job of that
+landing ran and that the PR takes off the list produces a warning when it meets the rule, because the PR may have
+removed the condition that kept it from running, and only the landing can show that. An unknown project produces a
+warning too. A missing or unreadable result leaves the check undecided.
 
 Scope's `pr-full` output tells the PR check when every PR suite was selected. A selective or held PR and a
 label-removal run have an incomplete inventory, so they skip gap detection. A failed or cancelled job prevents

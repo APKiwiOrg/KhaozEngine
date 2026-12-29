@@ -1,10 +1,12 @@
 #include "khaoz/khaoz_shapes.h"
+#include "physics/shapes/mesh_ray_seams.hpp"
 #include "physics/world/solver_allocator.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #include <pthread.h>
@@ -17,6 +19,8 @@ khaoz::physics::SolverAllocationFunctions platform;
 size_t fail_size = 0;
 thread_local bool measure_allocations = false;
 thread_local size_t allocated_bytes = 0;
+thread_local size_t heap_allocations = 0;
+thread_local size_t heap_bytes = 0;
 
 void* allocate(size_t size) {
     if (measure_allocations)
@@ -109,6 +113,58 @@ int dense_static_query(khaoz_world_desc desc) {
     return EXIT_SUCCESS;
 }
 
+// Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2453
+struct FlatGround {
+    uint32_t cells;
+    size_t unused_points = 0;
+};
+
+struct HeapUse {
+    size_t allocations;
+    size_t bytes;
+};
+
+HeapUse seam_heap(FlatGround ground) {
+    const auto cells = ground.cells;
+    const size_t row = size_t(cells) + 1;
+    std::vector<khaoz_vec3> points;
+    points.reserve(row * row);
+    for (uint32_t z = 0; z <= cells; ++z)
+        for (uint32_t x = 0; x <= cells; ++x)
+            points.push_back({float(x), 0, float(z)});
+    points.resize(points.size() + ground.unused_points);
+    std::vector<uint32_t> indices;
+    indices.reserve(size_t(cells) * cells * 6);
+    for (uint32_t z = 0; z < cells; ++z)
+        for (uint32_t x = 0; x < cells; ++x) {
+            const uint32_t corner = z * (cells + 1) + x, next = corner + cells + 1;
+            indices.insert(indices.end(), {corner, corner + 1, next, corner + 1, next + 1, next});
+        }
+    std::vector<khaoz_geometry_triangle> triangles(indices.size() / 3);
+    for (uint32_t feature = 0; feature < triangles.size(); ++feature)
+        triangles[feature].feature_id = feature;
+
+    khaoz::physics::MeshRaySeams seams;
+    const HeapUse before{heap_allocations, heap_bytes};
+    seams.prepare(triangles, points, indices);
+    return {heap_allocations - before.allocations, heap_bytes - before.bytes};
+}
+
+int mesh_seams() {
+    const auto small = seam_heap({4}), large = seam_heap({32}), sparse = seam_heap({4, 4096});
+    if (small.allocations == 0 || large.allocations != small.allocations) {
+        std::fprintf(stderr, "Seams took %zu heap allocations for 32 triangles and %zu for 2048.\n", small.allocations,
+                     large.allocations);
+        return EXIT_FAILURE;
+    }
+    if (sparse.bytes != small.bytes) {
+        std::fprintf(stderr, "Seams took %zu heap bytes, and %zu with 4096 unused points.\n", small.bytes,
+                     sparse.bytes);
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}
+
 void attempt_allocation(std::string_view mode) {
 #ifndef _WIN32
     if (mode == "deferred-cancel") {
@@ -133,7 +189,19 @@ void attempt_allocation(std::string_view mode) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+void* operator new(size_t size) {
+    ++heap_allocations;
+    heap_bytes += size;
+    void* block = std::malloc(size == 0 ? 1 : size);
+    if (!block)
+        std::abort();
+    return block;
+}
+
+void operator delete(void* block) noexcept { std::free(block); }
+void operator delete(void* block, size_t) noexcept { std::free(block); }
+
+int main(int argc, char** argv) try {
     if (argc != 2)
         return EXIT_FAILURE;
     JPH::RegisterDefaultAllocator();
@@ -147,6 +215,8 @@ int main(int argc, char** argv) {
         return scratch_admission(desc);
     if (mode == "dense-static-query")
         return dense_static_query(desc);
+    if (mode == "mesh-seams")
+        return mesh_seams();
 
     khaoz_token token = 0;
     if (khaoz_physics_world_create(&desc, &token) != KHAOZ_OK || token == 0)
@@ -166,4 +236,6 @@ int main(int argc, char** argv) {
         worker.join();
     }
     return khaoz_physics_world_destroy(token) == KHAOZ_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+} catch (...) {
+    return EXIT_FAILURE;
 }

@@ -2730,6 +2730,9 @@ in the shipping build. Physics entry points and workers use round-to-nearest and
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.MeshAudit` CTest breaks a packed mesh once for each reason the audit refuses it. The
+`physics.MeshSeamsDoNotAllocatePerTriangle` CTest keeps the preparation of ray seams in flat tables sized by the
+triangles, because a server pays it for every ground mesh at start.
 The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
 It verifies that reinstall restores a single live owner.
 

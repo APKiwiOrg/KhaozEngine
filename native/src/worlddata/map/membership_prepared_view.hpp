@@ -44,7 +44,8 @@ class membership_prepared_view {
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
     [[nodiscard]] std::optional<membership_count_refusal> query_refusal() const noexcept {
-        return query_limited_ ? membership_prism_refusal(parts_or_prism_count_, prism_vertices_, source_->scope.limits)
+        return query_limited_ ? membership_prism_refusal({.records = parts_or_prism_count_, .corners = prism_vertices_},
+                                                         source_->scope.limits)
                               : std::nullopt;
     }
 

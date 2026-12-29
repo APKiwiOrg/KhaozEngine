@@ -279,13 +279,18 @@ template <typename Input> class membership_point_kernel {
         if (index.choose(membership_cut::active, part, raw) != nullptr)
             return std::nullopt;
         const auto* floor = index.choose(membership_cut::below, part, raw);
-        if (floor != nullptr && *floor->upper <= part.lower)
-            floor = nullptr;
+        auto lower = part.lower;
+        if (floor != nullptr) {
+            if (floor->upper && *floor->upper > lower)
+                lower = *floor->upper;
+            else
+                floor = nullptr;
+        }
         const auto* ceiling = index.choose(membership_cut::above, part, raw);
         if (ceiling != nullptr && part.upper && ceiling->lower >= *part.upper)
             ceiling = nullptr;
-        return input_.carve(part, floor != nullptr ? *floor->upper : part.lower,
-                            ceiling != nullptr ? std::optional{ceiling->lower} : part.upper, floor, ceiling);
+        return input_.carve(part, lower, ceiling != nullptr ? std::optional{ceiling->lower} : part.upper, floor,
+                            ceiling);
     }
 
     [[nodiscard]] std::optional<membership_part> carve_pairwise(const membership_part& part, exact_value y) {

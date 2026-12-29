@@ -653,7 +653,8 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         if (input.room_failure() != membership_room_failure::none)
             throw missing;
         const auto& budgets = view.scope.limits;
-        if (const auto refusal = membership_prism_refusal(input.prisms().size(), input.prism_vertices(), budgets))
+        if (const auto refusal = membership_prism_refusal(
+                {.records = input.prisms().size(), .corners = input.prism_vertices()}, budgets))
             throw membership_work_stopped{*refusal};
         if (!input.prisms().empty() && incomplete)
             throw membership_cold_failure{missing_geometry, incomplete_acquisition(view)};

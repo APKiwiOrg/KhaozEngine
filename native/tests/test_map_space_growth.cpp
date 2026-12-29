@@ -124,7 +124,7 @@ TEST_SUITE("map_space_growth") {
                 CHECK_FALSE(refusal);
             } else {
                 REQUIRE(refusal);
-                const auto finding = refusal->finding();
+                const auto finding = map::filled(refusal).finding();
                 CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
                 CHECK(finding.detail.budget().view() == "MaxMembershipCellTests");
                 CHECK(finding.detail.actual_count() == existing + 1);

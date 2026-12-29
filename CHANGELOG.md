@@ -105,10 +105,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
   footprints at the same spot. Preparation no longer refuses a window for the possible number of parts.
 - **Breaking.** A render window above the room record or prism corner query limit prepares with its
-  automatic roofs visible. The room query reports the exceeded limit. Membership preparation skips
-  ring and patch validation, precision checks and prepared face admission for that window.
-  `MapRoofPolicy.Evaluate` can now report `CapacityExceeded` where one of those checks reported
-  `Invalid`, `NotRepresentable` or a preparation capacity refusal. Use a smaller window.
+  automatic roofs visible. Membership preparation skips validation of rings, patches, room references,
+  storeys, prisms, footprints, openings and portal bands. It also skips their precision checks and
+  the byte and face admission for the geometry they would build. `MapRoofPolicy.Evaluate` can now
+  report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
+  scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
   Placement-cell preparation still requires complete room policy.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.

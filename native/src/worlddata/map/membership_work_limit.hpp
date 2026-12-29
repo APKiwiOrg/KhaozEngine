@@ -45,10 +45,15 @@ inline void check_membership_part(std::size_t existing) {
     return std::nullopt;
 }
 
+struct membership_prism_counts {
+    std::size_t records;
+    std::size_t corners;
+};
+
 [[nodiscard]] inline std::optional<membership_count_refusal>
-membership_prism_refusal(std::size_t prisms, std::size_t corners, const space_query_limits& limits) noexcept {
-    const auto count = static_cast<std::int64_t>(prisms);
-    const auto vertices = static_cast<std::int64_t>(corners);
+membership_prism_refusal(membership_prism_counts work, const space_query_limits& limits) noexcept {
+    const auto count = static_cast<std::int64_t>(work.records);
+    const auto vertices = static_cast<std::int64_t>(work.corners);
     if (count > limits.record_reads)
         return membership_count_refusal{"MaxRecordReads", count, limits.record_reads};
     if (vertices > limits.inspected_faces)

@@ -160,7 +160,8 @@ membership_inventory_result measure_membership(const map_effective_view& view,
             result.prism_vertices += prism_vertex_count(prism->footprint);
         }
     }
-    result.query_refusal = membership_prism_refusal(result.prisms, result.prism_vertices, view.scope.limits);
+    result.query_refusal =
+        membership_prism_refusal({.records = result.prisms, .corners = result.prism_vertices}, view.scope.limits);
     if (result.query_refusal)
         return result;
 

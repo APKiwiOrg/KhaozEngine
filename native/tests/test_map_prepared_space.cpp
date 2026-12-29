@@ -268,30 +268,33 @@ TEST_SUITE("map_spaces") {
                 const std::string_view budget = vertices ? "MaxInspectedFaces" : "MaxRecordReads";
                 const auto actual = vertices ? 4 : static_cast<std::int64_t>(rooms);
                 const auto limit = vertices ? corner_limit : 64;
-                CHECK(answer.work_refusal->budget == budget);
-                CHECK(answer.work_refusal->actual == actual);
-                CHECK(answer.work_refusal->limit == limit);
+                const auto& refusal = map::filled(answer.work_refusal);
+                CHECK(refusal.budget == budget);
+                CHECK(refusal.actual == actual);
+                CHECK(refusal.limit == limit);
                 const auto strict = map::roof_evaluation_buffer::prepare({scene.view, {}, {}, true, false}, true);
                 CHECK(strict.status() == map::roof_prepare_status::capacity_exceeded);
                 CHECK_FALSE(strict.buffer);
                 REQUIRE(strict.reason());
-                CHECK(strict.reason()->detail.budget().view() == budget);
-                CHECK(strict.reason()->detail.actual_count() == actual);
-                CHECK(strict.reason()->detail.limit() == limit);
+                const auto& detail = map::filled(strict.reason()).detail;
+                CHECK(detail.budget().view() == budget);
+                CHECK(detail.actual_count() == actual);
+                CHECK(detail.limit() == limit);
             }
         }
     }
 
     TEST_CASE("preflight face admission counts the window before preparing geometry") {
         map_space_tests::prepared_fixture fixture(6);
-        const auto prepared = map::membership_prepared_view::build(fixture.view, {0, 64U * 1024U * 1024U});
+        const auto prepared = map::membership_prepared_view::build(fixture.view, {0, std::size_t{64} * 1024 * 1024});
         const auto* failure = std::get_if<map::membership_prepare_failure>(&prepared);
         REQUIRE(failure != nullptr);
         CHECK(failure->status() == map::membership_prepare_status::capacity_exceeded);
         REQUIRE(failure->reason());
-        CHECK(failure->reason()->detail.budget().view() == "MaxPreparedFaces");
-        CHECK(failure->reason()->detail.actual_count() > 0);
-        CHECK(failure->reason()->detail.limit() == 0);
+        const auto& detail = map::filled(failure->reason()).detail;
+        CHECK(detail.budget().view() == "MaxPreparedFaces");
+        CHECK(detail.actual_count() > 0);
+        CHECK(detail.limit() == 0);
     }
 
     TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {

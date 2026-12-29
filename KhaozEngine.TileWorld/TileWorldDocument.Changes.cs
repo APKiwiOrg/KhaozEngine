@@ -25,6 +25,9 @@ public sealed partial class TileWorldDocument
     internal TileSavedContent? SavedContent { get; set; }
     internal bool TracksSavedContent { get; private set; }
     internal ulong AuthoredAt { get; private set; }
+    internal ulong RegionMembershipVersion { get; private set; }
+
+    internal void RegionMembershipChanged() => RegionMembershipVersion++;
 
     internal void TrackSavedContent()
     {

@@ -88,6 +88,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         _departed.EnsureCapacity(checked(_departed.Count + 1));
         TakeOut(key);
         _departed[key] = world.Tick();
+        world.RegionMembershipChanged();
         return true;
     }
 
@@ -99,6 +100,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         foreach (var entry in _order) _departed[entry.Key] = at;
         _known.Clear();
         _order.Clear();
+        world.RegionMembershipChanged();
     }
 
     internal void ReserveKnown()
@@ -117,6 +119,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     {
         _departed.Remove(key);
         if (TakeOut(key)) world.Tick();
+        world.RegionMembershipChanged();
     }
 
     internal void Left(TileRegion region, bool edited)
@@ -128,6 +131,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         else _departed[key] = at;
         ulong edit = edited ? at : region.EditedAt;
         if (edit > _forgottenThrough && edit > _edits.GetValueOrDefault(key)) _edits[key] = edit;
+        world.RegionMembershipChanged();
     }
 
     internal void Deleted(RegionCoord key)
@@ -137,6 +141,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         ulong at = world.TickAuthored();
         _departed[key] = at;
         _edits[key] = at;
+        world.RegionMembershipChanged();
     }
 
     internal IReadOnlyDictionary<RegionCoord, TileDeparture> Since(ulong? time)
@@ -171,6 +176,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
             (node, _spare) = (_spare!, null);
             _known.Add(key, node);
             _order.AddLast(node);
+            world.RegionMembershipChanged();
         }
         node.Value = new(key, new(world.Tick(), true, hash));
         _departed.Remove(key);

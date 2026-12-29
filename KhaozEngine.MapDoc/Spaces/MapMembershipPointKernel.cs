@@ -112,27 +112,58 @@ internal static class MapMembershipPointKernel
         if (nested)
             for (int i = 0; i < input.Prisms.Length; i++)
                 if (!AddPrism(input, i, 0, scratch)) return;
-        bool indexed = scratch.RawCount > MapMembershipPointCuts.DirectParts;
-        if (indexed && scratch.IncludedOwners is null)
-            scratch.PrepareIndex(nested || input.PruneAncestors ? input.SpaceTree() : null, scratch.RawCount, nested);
-        var cuts = indexed ? scratch.PointCuts : null;
-        cuts?.Build(y);
-        var included = indexed ? scratch.IncludedOwners : null;
-        included?.Clear();
-        for (int i = 0; i < scratch.RawCount; i++)
+        if (scratch.RawCount > MapMembershipPointCuts.DirectParts)
+            SelectIndexed(input, y, scratch, nested);
+        else
         {
-            var part = scratch.Raw[i];
-            if (!Contains(part, y)) continue;
-            var selected = part;
-            if (nested && !(cuts?.TryCarve(input, part, out selected) ?? CarveDirect(input, y, scratch, part, out selected)))
-                continue;
-            if (included?.Add(selected.Owner) ?? FirstOwner(scratch, selected.Owner))
-                scratch.Included[scratch.IncludedCount++] = selected;
-        }
-        if (input.PruneAncestors)
-        {
-            if (indexed && scratch.Tree is { } tree) MapMembershipAncestorPruning.Mark(input, tree, scratch);
-            else PruneDirect(input, scratch);
+            for (int i = 0; i < scratch.RawCount; i++)
+            {
+                var part = scratch.Raw[i];
+                if (!Contains(part, y)) continue;
+                int count = 0;
+                if (nested)
+                    for (int j = 0; j < scratch.RawCount; j++)
+                    {
+                        var child = scratch.Raw[j];
+                        if (child.Owner == part.Owner || !input.Ancestor(part.Cold?.SpaceId ?? part.OccupiedSpaceId ?? part.Space.Id, child.Cold?.SpaceId ?? child.OccupiedSpaceId ?? child.Space.Id)) continue;
+                        int at = count;
+                        while (at > 0 && Before(child, scratch.Raw[scratch.Cuts[at - 1]]))
+                        { scratch.Cuts[at] = scratch.Cuts[at - 1]; at--; }
+                        scratch.Cuts[at] = j; count++;
+                    }
+                MapExactValue cursor = part.Lower;
+                MapMembershipPart? low = null, high = null;
+                bool removed = false;
+                MapExactValue? ceiling = part.Upper;
+                for (int c = 0; c < count; c++)
+                {
+                    var cut = scratch.Raw[scratch.Cuts[c]];
+                    if (cut.Upper is { } end && end.CompareTo(cursor) <= 0) continue;
+                    if (ceiling is { } top && cut.Lower.CompareTo(top) >= 0) break;
+                    if (cut.Lower.CompareTo(y) > 0) { ceiling = cut.Lower; high = cut; break; }
+                    if (cut.Upper is not { } upper || y.CompareTo(upper) < 0) { removed = true; break; }
+                    cursor = upper; low = cut;
+                }
+                if (removed) continue;
+                var selected = nested ? input.Carve(part, cursor, ceiling, low, high) : part;
+                bool duplicate = false;
+                for (int j = 0; j < scratch.IncludedCount; j++) duplicate |= scratch.Included[j].Owner == selected.Owner;
+                if (!duplicate) scratch.Included[scratch.IncludedCount++] = selected;
+            }
+            // Released effective membership removes ancestor owners after first-owner deduplication.
+            for (int i = 0; input.PruneAncestors && i < scratch.IncludedCount; i++)
+            {
+                var entry = scratch.Included[i];
+                if (entry.Space is null) continue;
+                var ancestors = input.Ancestors(entry.Space);
+                for (int a = 1; a < ancestors.Count; a++)
+                {
+                    string owner = input.Owner(ancestors[a]);
+                    for (int j = 0; j < scratch.IncludedCount; j++)
+                        if (scratch.Included[j].Space is not null && scratch.Included[j].Owner == owner)
+                            scratch.Removed[j] = true;
+                }
+            }
         }
         int found = 0;
         for (int i = 0; i < scratch.IncludedCount; i++)
@@ -140,63 +171,31 @@ internal static class MapMembershipPointKernel
         scratch.Status = found > 1 ? MapMembershipStatus.Ambiguous : found == 1 ? MapMembershipStatus.Resolved : MapMembershipStatus.Outside;
         if (found != 1) scratch.Selected = null;
     }
-    static bool FirstOwner(MapMembershipPointScratch scratch, string owner)
+    static void SelectIndexed(IMapMembershipPointInput input, MapExactValue y,
+        MapMembershipPointScratch scratch, bool nested)
     {
-        for (int i = 0; i < scratch.IncludedCount; i++)
-            if (scratch.Included[i].Owner == owner) return false;
-        return true;
-    }
-    static bool CarveDirect(IMapMembershipPointInput input, MapExactValue y, MapMembershipPointScratch scratch,
-        MapMembershipPart part, out MapMembershipPart selected)
-    {
-        int count = 0;
-        for (int j = 0; j < scratch.RawCount; j++)
+        if (scratch.IncludedOwners is null)
+            scratch.PrepareIndex(nested || input.PruneAncestors ? input.SpaceTree() : null, scratch.RawCount, nested);
+        var cuts = nested ? scratch.PointCuts : null;
+        cuts?.Build(y);
+        var included = scratch.IncludedOwners!;
+        included.Clear();
+        for (int i = 0; i < scratch.RawCount; i++)
         {
-            var child = scratch.Raw[j];
-            if (child.Owner == part.Owner || !input.Ancestor(MapMembershipPointCuts.Occupied(part), MapMembershipPointCuts.Occupied(child))) continue;
-            int at = count;
-            while (at > 0 && Before(child, scratch.Raw[scratch.Cuts[at - 1]]))
-            { scratch.Cuts[at] = scratch.Cuts[at - 1]; at--; }
-            scratch.Cuts[at] = j; count++;
+            var part = scratch.Raw[i];
+            if (!Contains(part, y)) continue;
+            var selected = part;
+            if (cuts is not null && !cuts.TryCarve(input, part, out selected)) continue;
+            if (included.Add(selected.Owner)) scratch.Included[scratch.IncludedCount++] = selected;
         }
-        MapExactValue cursor = part.Lower;
-        MapMembershipPart? low = null, high = null;
-        bool removed = false;
-        MapExactValue? ceiling = part.Upper;
-        for (int c = 0; c < count; c++)
-        {
-            var cut = scratch.Raw[scratch.Cuts[c]];
-            if (cut.Upper is { } end && end.CompareTo(cursor) <= 0) continue;
-            if (ceiling is { } top && cut.Lower.CompareTo(top) >= 0) break;
-            if (cut.Lower.CompareTo(y) > 0) { ceiling = cut.Lower; high = cut; break; }
-            if (cut.Upper is not { } upper || y.CompareTo(upper) < 0) { removed = true; break; }
-            cursor = upper; low = cut;
-        }
-        selected = removed ? default : input.Carve(part, cursor, ceiling, low, high);
-        return !removed;
-    }
-    static void PruneDirect(IMapMembershipPointInput input, MapMembershipPointScratch scratch)
-    {
-        for (int i = 0; i < scratch.IncludedCount; i++)
-        {
-            var entry = scratch.Included[i];
-            if (entry.Space is null) continue;
-            var ancestors = input.Ancestors(entry.Space);
-            for (int a = 1; a < ancestors.Count; a++)
-            {
-                string owner = input.Owner(ancestors[a]);
-                for (int j = 0; j < scratch.IncludedCount; j++)
-                    if (scratch.Included[j].Space is not null && scratch.Included[j].Owner == owner)
-                        scratch.Removed[j] = true;
-            }
-        }
+        if (input.PruneAncestors) MapMembershipAncestorPruning.Mark(input, scratch.Tree!, scratch);
     }
     static bool Before(MapMembershipPart a, MapMembershipPart b)
     {
         int compare = a.Lower.CompareTo(b.Lower);
-        return compare < 0 || compare == 0 && StringComparer.Ordinal.Compare(MapMembershipPointCuts.Occupied(a), MapMembershipPointCuts.Occupied(b)) < 0;
+        return compare < 0 || compare == 0 && StringComparer.Ordinal.Compare(a.Cold?.SpaceId ?? a.OccupiedSpaceId ?? a.Space.Id, b.Cold?.SpaceId ?? b.OccupiedSpaceId ?? b.Space.Id) < 0;
     }
-    static bool Contains(MapMembershipPart part, MapExactValue y) => y.CompareTo(part.Lower) >= 0 &&
+    internal static bool Contains(MapMembershipPart part, MapExactValue y) => y.CompareTo(part.Lower) >= 0 &&
         (part.Upper is not { } end || y.CompareTo(end) < 0);
     static void AddRaw(MapMembershipPart part, MapMembershipPointScratch scratch)
     {

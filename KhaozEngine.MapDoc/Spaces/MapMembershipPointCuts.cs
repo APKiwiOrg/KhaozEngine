@@ -23,6 +23,8 @@ internal sealed class MapMembershipPointCuts
     readonly MapMembershipPointScratch _scratch;
     readonly Summary[] _targets;
     readonly Summary[] _descendants;
+    readonly int[] _targetsSeen, _rowsSeen, _pending, _visited;
+    int _generation, _visitCount;
     MapMembershipCutRefusals? _refusals;
     Dictionary<(int, string), int>? _unmatched;
     MapMembershipPart[] Parts => _scratch.Raw;
@@ -33,18 +35,44 @@ internal sealed class MapMembershipPointCuts
         _scratch = scratch;
         _targets = new Summary[tree.Ids.Length];
         _descendants = new Summary[tree.Ids.Length];
+        _targetsSeen = new int[tree.Ids.Length];
+        _rowsSeen = new int[tree.Ids.Length];
+        _pending = new int[tree.Ids.Length];
+        _visited = new int[tree.Ids.Length];
     }
 
     internal void Build(MapExactValue height)
     {
-        Array.Clear(_targets);
-        Array.Clear(_descendants);
+        _generation = unchecked(_generation + 1);
+        if (_generation == 0)
+        {
+            Array.Clear(_targetsSeen);
+            Array.Clear(_rowsSeen);
+            _generation = 1;
+        }
+        _visitCount = 0;
         _refusals = null;
         _unmatched = null;
         var tree = _tree;
+        string? activeOwner = null;
+        bool differentActiveOwners = false;
         for (int i = 0; i < _scratch.RawCount; i++)
         {
             var part = Parts[i];
+            if (!MapMembershipPointKernel.Contains(part, height)) continue;
+            activeOwner ??= part.Owner;
+            differentActiveOwners |= part.Owner != activeOwner;
+            int target = tree.Find(Occupied(part));
+            if (target < 0 || _targetsSeen[target] == _generation) continue;
+            _targetsSeen[target] = _generation;
+            _targets[target] = default;
+        }
+        if (activeOwner is null) return;
+
+        for (int i = 0; i < _scratch.RawCount; i++)
+        {
+            var part = Parts[i];
+            if (!differentActiveOwners && part.Owner == activeOwner) continue;
             int space = tree.Find(Occupied(part));
             int parent = space < 0 ? MapMembershipSpaceTree.Broken : tree.Parents[space];
             if (parent == MapMembershipSpaceTree.None) continue;
@@ -54,23 +82,49 @@ internal sealed class MapMembershipPointCuts
                 continue;
             }
             if (tree.BrokenCuts[parent]) (_refusals ??= new(tree, index => Parts[index].Owner)).Add(parent, i);
+            Link(parent);
             Kind kind = part.Lower.CompareTo(height) > 0 ? Kind.Above :
                 part.Upper is { } end && end.CompareTo(height) <= 0 ? Kind.Below : Kind.Active;
             Offer(ref Cuts(ref _descendants[parent], kind), kind, i + 1);
         }
 
-        for (int i = tree.Count - 1; i >= 0; i--)
-        {
-            int row = tree.Order[i];
-            ref var selected = ref _descendants[row];
-            Merge(ref _targets[tree.Owners[row]], selected);
-            int parent = tree.CutParent(row);
-            if (parent >= 0) Merge(ref _descendants[parent], selected);
-        }
+        for (int i = 0; i < _visitCount; i++)
+            for (int row = _visited[i]; row >= 0 && _pending[row] == 0;)
+            {
+                _pending[row] = -1;
+                var selected = _descendants[row];
+                int owner = tree.Owners[row];
+                if (_targetsSeen[owner] == _generation) Merge(ref _targets[owner], selected);
+                int parent = tree.CutParent(row);
+                if (parent >= 0)
+                {
+                    Merge(ref _descendants[parent], selected);
+                    _pending[parent]--;
+                }
+                row = parent;
+            }
         if (_refusals is not null)
         {
             _refusals.Finish();
             _unmatched = [];
+        }
+    }
+
+    void Link(int row)
+    {
+        bool hasChild = false;
+        for (; row >= 0; row = _tree.CutParent(row))
+        {
+            if (_rowsSeen[row] == _generation)
+            {
+                if (hasChild) _pending[row]++;
+                return;
+            }
+            _rowsSeen[row] = _generation;
+            _pending[row] = hasChild ? 1 : 0;
+            _descendants[row] = default;
+            _visited[_visitCount++] = row;
+            hasChild = true;
         }
     }
 
@@ -86,7 +140,7 @@ internal sealed class MapMembershipPointCuts
                 _unmatched[key] = unmatched = _refusals.FirstUnmatched(row, part.Owner);
             if (unmatched >= 0) _ = input.Ancestor(occupied, Occupied(Parts[unmatched]));
         }
-        var cuts = row >= 0 ? _targets[row] : default;
+        var cuts = row >= 0 && _targetsSeen[row] == _generation ? _targets[row] : default;
         if (Choose(cuts.Active, part.Owner) is not null) return false;
         var low = Choose(cuts.Below, part.Owner);
         var high = Choose(cuts.Above, part.Owner);

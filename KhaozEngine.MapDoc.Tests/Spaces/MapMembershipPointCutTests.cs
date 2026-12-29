@@ -57,16 +57,21 @@ public sealed class MapMembershipPointCutTests
                     LowerSource: i, UpperSource: i);
             }).ToArray();
             var input = new Forest(spaces, parts) { PruneAncestors = trial % 2 == 0 };
-            var expected = Capture(() => Pairs(input));
-            var actual = Capture(() =>
+            var scratch = new MapMembershipPointScratch(parts.Length, 1);
+            foreach (int level in new[] { 0, 1, 0 })
             {
-                var scratch = AskPoint(input);
-                return (scratch.Status, scratch.Included.Take(scratch.IncludedCount)
-                    .Where((_, index) => !scratch.Removed[index]).ToArray());
-            });
-            Assert.Equal(expected.Error, actual.Error);
-            Assert.Equal(expected.Status, actual.Status);
-            Assert.Equal(expected.Included, actual.Included);
+                var height = new MapExactValue(level, 1);
+                var expected = Capture(() => Pairs(input, height));
+                var actual = Capture(() =>
+                {
+                    MapMembershipPointKernel.Query(input, height, scratch);
+                    return (scratch.Status, scratch.Included.Take(scratch.IncludedCount)
+                        .Where((_, index) => !scratch.Removed[index]).ToArray());
+                });
+                Assert.Equal(expected.Error, actual.Error);
+                Assert.Equal(expected.Status, actual.Status);
+                Assert.Equal(expected.Included, actual.Included);
+            }
         }
     }
 
@@ -84,11 +89,11 @@ public sealed class MapMembershipPointCutTests
         }
     }
 
-    static (MapMembershipStatus, MapMembershipPart[]) Pairs(Forest input)
+    static (MapMembershipStatus, MapMembershipPart[]) Pairs(Forest input, MapExactValue height)
     {
         var parts = input.Parts;
         var kept = new List<MapMembershipPart>();
-        foreach (var target in parts.Where(part => Contains(part)))
+        foreach (var target in parts.Where(part => Contains(part, height)))
         {
             var cuts = parts.Where(child => target.Owner != child.Owner && input.Ancestor(target.Space.Id, child.Space.Id))
                 .OrderBy(child => child.Lower).ThenBy(child => child.Space.Id, StringComparer.Ordinal).ToArray();
@@ -100,13 +105,13 @@ public sealed class MapMembershipPointCutTests
             {
                 if (cut.Upper is { } end && end.CompareTo(lower) <= 0) continue;
                 if (upper is { } top && cut.Lower.CompareTo(top) >= 0) break;
-                if (cut.Lower.Sign > 0)
+                if (cut.Lower.CompareTo(height) > 0)
                 {
                     upper = cut.Lower;
                     highCut = cut;
                     break;
                 }
-                if (Contains(cut))
+                if (Contains(cut, height))
                 {
                     removed = true;
                     break;
@@ -130,7 +135,8 @@ public sealed class MapMembershipPointCutTests
         }, kept.ToArray());
     }
 
-    static bool Contains(MapMembershipPart part) => part.Lower.Sign <= 0 && (part.Upper is not { } end || end.Sign > 0);
+    static bool Contains(MapMembershipPart part, MapExactValue height) =>
+        part.Lower.CompareTo(height) <= 0 && (part.Upper is not { } end || end.CompareTo(height) > 0);
 
     static MapSpaceDoc Space(int row, int parent, int alias = -1) =>
         new($"space-{row}", MapSpaceKind.Cave, parent >= 0 ? new($"space-{parent}", default) : null,

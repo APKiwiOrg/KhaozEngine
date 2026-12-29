@@ -9,7 +9,17 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 
 internal static class VersionedSaveJudge
 {
-    internal static IEnumerable<WantedDifference> ReadWanted(string path)
+    internal static IEnumerable<WantedDifference> ReadWanted(string fixtures, string group)
+    {
+        var rows = ReadRows(Path.Combine(fixtures, "versioned-wanted", group + ".tsv"))
+            .ToDictionary(row => row.Key, StringComparer.Ordinal);
+        string windows = Path.Combine(fixtures, "versioned-wanted-windows", group + ".tsv");
+        if (OperatingSystem.IsWindows() && File.Exists(windows))
+            foreach (var row in ReadRows(windows)) rows[row.Key] = row;
+        return rows.Values;
+    }
+
+    private static IEnumerable<WantedDifference> ReadRows(string path)
     {
         foreach (string line in File.ReadLines(path))
         {

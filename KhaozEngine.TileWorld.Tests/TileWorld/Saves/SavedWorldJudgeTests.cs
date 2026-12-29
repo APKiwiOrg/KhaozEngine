@@ -42,7 +42,7 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
         var native = new SaveReceipt { Observer = witness.Watch, RecordUnreadableManifest = true };
         TilePendingSave.WithVersionWriterForTests(() =>
             SaveScripts.Run(group, native, nativeScratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1")));
-        var wanted = VersionedSaveJudge.ReadWanted(Path.Combine(Fixtures, "versioned-wanted", group + ".tsv"));
+        var wanted = VersionedSaveJudge.ReadWanted(Fixtures, group);
         VersionedSaveJudge.Compare(group, receipt, native, witness, wanted);
     }
 

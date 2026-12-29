@@ -57,7 +57,8 @@ void sample_marker(const fp::FpScope& scope, effective_marker& resolved, prefab_
 effective_marker_resolution_result resolve_effective_markers(std::span<const effective_marker_candidate> candidates,
                                                              const effective_product_source& source,
                                                              std::span<const std::string_view> asset_hashes,
-                                                             const space_query_limits& limits) noexcept {
+                                                             const space_query_limits& limits,
+                                                             scene_surface_admission* admission) noexcept {
     try {
         const fp::FpScope scope;
         effective_marker_resolution output;
@@ -77,7 +78,7 @@ effective_marker_resolution_result resolve_effective_markers(std::span<const eff
                 effective_marker{candidate.value, point, row.yaw_radians, candidate.instance, {}});
             if (row.height_mode == "Support" && row.support_binding)
                 sample_marker(scope, resolved, row, *row.support_binding, candidate.frame,
-                              {source, asset_hashes, limits, row.id, true}, output.supports);
+                              {source, asset_hashes, limits, row.id, true, admission}, output.supports);
             else if (row.height_mode == "Explicit")
                 resolved.height = effective_marker_height{"Explicit", {}, {}, {}, {}, {}};
             output.intent.push_back(std::move(row));

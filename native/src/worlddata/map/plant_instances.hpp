@@ -43,10 +43,20 @@ struct plant_decision {
     const plant_instance* instance;
 };
 
+class plant_retention;
+class scene_plant_input;
+
 struct plant_instance_options {
     bool cache_cells = true;
     plant_cell_metrics* cell_metrics = nullptr;
+    plant_work* work = nullptr;
+    scene_plant_input* inputs = nullptr;
+    plant_retention* retention = nullptr;
+    std::optional<plant_rect> clip{};
 };
+
+/// Tests the affine instance basis with the managed Matrix4x4.Decompose acceptance rule.
+[[nodiscard]] bool plant_basis_decomposes(const fp::FpScope& scope, const tiles::world_matrix& transform) noexcept;
 
 /// MapFoliageDistribution.GenerateInstances. `observe` sees every candidate up to a refusal.
 [[nodiscard]] plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& chunk,

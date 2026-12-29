@@ -38,6 +38,8 @@ struct membership_context_bound {
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
+    std::size_t* compiled_faces = nullptr;
+    bool admit_only = false;
 };
 
 /// The patches one plan has validated, with their number carried along.
@@ -88,6 +90,7 @@ class membership_bound_context {
                         membership_context_limits, membership_patch_validation = {},
                         membership_opening_mode = membership_opening_mode::point_kernel) = delete;
 
+    [[nodiscard]] std::size_t face_count() const noexcept { return face_count_; }
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const membership_patch_validation& validation() const noexcept { return validated_; }
@@ -121,6 +124,7 @@ class membership_bound_context {
     };
 
     const map_effective_view* view_ = nullptr;
+    std::size_t face_count_ = 0;
     std::vector<std::size_t> surfaces_by_id_;
     membership_patch_validation validated_;
     std::vector<patch> patches_;
@@ -138,6 +142,18 @@ count_membership_opening_faces(const surface_patch_view& patch, std::int32_t slo
 /// The cell of a slot that an opening may name, which is absent from its patch.
 [[nodiscard]] std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
                                                                                   std::int32_t slot) noexcept;
+
+struct opening_surface_faces {
+    std::array<surface_triangle, max_cell_triangles> triangles;
+    std::size_t count = 0;
+};
+
+[[nodiscard]] std::variant<std::size_t, membership_cold_failure>
+count_opening_surface_faces(const surface_patch_view& patch, std::int32_t slot) noexcept;
+
+[[nodiscard]] std::variant<opening_surface_faces, membership_cold_failure>
+opening_surface_geometry(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot,
+                         const resource_pose* pose);
 
 /// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
 struct membership_face_tally {

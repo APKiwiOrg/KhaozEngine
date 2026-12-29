@@ -208,7 +208,11 @@ std::optional<prefab_child_refusal> validate_document(const map_root& document, 
             check_intent(intent->data(), set);
             written_capacity(scope, *intent);
         }
-        check_prism_storeys(document.patches(), intent == nullptr ? nullptr : &intent->data(), set);
+        const auto* building = intent == nullptr ? nullptr : &intent->data();
+        if (options.patches)
+            check_prism_storeys(*options.patches, building, set);
+        else
+            check_prism_storeys(document.patches(), building, set);
         if (poses != nullptr) {
             check_poses(poses->rows());
             written_capacity(scope, *poses);
@@ -243,11 +247,12 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
 }
 
 prefab_base_result prepare_prefab_document(const map_root& document, std::shared_ptr<const verified_assets> assets,
-                                           bool partial) noexcept {
+                                           bool partial,
+                                           std::optional<std::span<const effective_authored_patch>> patches) noexcept {
     try {
         auto cache = std::make_shared<prefab_document::prefab_base_cache>();
         cache->assets = std::move(assets);
-        if (auto error = validate_document(document, {cache->assets.get(), partial}, cache.get()))
+        if (auto error = validate_document(document, {cache->assets.get(), partial, patches}, cache.get()))
             return std::move(*error);
         return std::shared_ptr<const prefab_document::prefab_base_cache>(std::move(cache));
     } catch (const std::bad_alloc&) {

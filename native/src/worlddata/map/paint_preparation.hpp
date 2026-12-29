@@ -2,6 +2,7 @@
 
 #include "ground_shape.hpp"
 #include "membership_byte_request.hpp"
+#include "paint_regions.hpp"
 #include "refusal_error.hpp"
 #include "space_effective_view.hpp"
 
@@ -18,8 +19,18 @@ class preparation_bytes {
     static constexpr std::size_t target_copies = 464;
     static constexpr std::size_t source_polygon_workspace = 384;
 
-    explicit preparation_bytes(std::size_t limit, std::size_t previous) : limit_(limit), remaining_(limit) {
-        reserve(previous);
+    struct checkpoint {
+        std::size_t bytes;
+    };
+
+    struct face_counts {
+        std::size_t candidates;
+        std::uint64_t edges;
+    };
+
+    explicit preparation_bytes(const paint_allowance& allowance)
+        : limit_(allowance.prepared_bytes), remaining_(limit_), scene_faces_(allowance.scene_faces) {
+        reserve(allowance.previously_retained);
     }
 
     void reserve(std::size_t count, std::size_t stride = 1) {
@@ -27,8 +38,9 @@ class preparation_bytes {
         if (!reserve_membership_bytes(count, stride, remaining_, &capacity)) {
             const auto maximum = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
             const auto used = current();
+            const auto request = capacity.value_or(membership_byte_request{});
             const auto actual =
-                capacity->asked > maximum - std::min<std::uint64_t>(used, maximum) ? maximum : used + capacity->asked;
+                request.asked > maximum - std::min<std::uint64_t>(used, maximum) ? maximum : used + request.asked;
             reject(refusal(refusal_reason::work_capacity_exceeded)
                        .budget("MaxPreparedBytes")
                        .actual_count(static_cast<std::int64_t>(actual))
@@ -39,8 +51,8 @@ class preparation_bytes {
 
     void release(std::size_t bytes) noexcept { remaining_ += bytes; }
 
-    void complete(std::size_t start, std::size_t retained) {
-        const auto workspace = current() - start;
+    void complete(checkpoint start, std::size_t retained) {
+        const auto workspace = current() - start.bytes;
         if (retained > workspace)
             reserve(retained - workspace);
         else
@@ -48,6 +60,7 @@ class preparation_bytes {
     }
 
     [[nodiscard]] std::size_t current() const noexcept { return limit_ - remaining_; }
+    [[nodiscard]] checkpoint mark() const noexcept { return {current()}; }
     [[nodiscard]] std::size_t peak() const noexcept { return peak_; }
 
     [[nodiscard]] static std::size_t subdivisions(const surface_patch& patch) noexcept {
@@ -56,7 +69,17 @@ class preparation_bytes {
     }
 
     void before_compile(const validated_ground& patch, const cell_mask& cells, std::size_t subdivision_bytes) {
-        reserve(static_cast<std::size_t>(count_faces(patch, cells)), 1280);
+        const auto faces = static_cast<std::size_t>(count_faces(patch, cells));
+        reserve(faces, 1280);
+        if (scene_faces_) {
+            const auto total = scene_faces_->admitted + faces;
+            if (total > scene_faces_->limit)
+                reject(refusal(refusal_reason::work_capacity_exceeded)
+                           .budget("MaxPreparedFaces")
+                           .actual_count(static_cast<std::int64_t>(total))
+                           .limit(static_cast<std::int64_t>(scene_faces_->limit)));
+            scene_faces_->admitted = total;
+        }
         reserve(subdivision_bytes);
         release(subdivision_bytes);
     }
@@ -69,11 +92,12 @@ class preparation_bytes {
     [[nodiscard]] static std::size_t source_polygon(std::size_t vertices) noexcept { return 128U + 64U * vertices; }
     [[nodiscard]] static std::size_t region(std::size_t vertices) noexcept { return 128U + 48U * vertices; }
 
-    [[nodiscard]] static std::size_t face_workspace(std::size_t candidates, std::uint64_t edges,
+    [[nodiscard]] static std::size_t face_workspace(face_counts counts,
                                                     const space_refinement_limits& limits) noexcept {
-        if (candidates <= 1)
+        const auto edges = counts.edges;
+        if (counts.candidates <= 1)
             return static_cast<std::size_t>(512U + 1024U * edges);
-        const auto e = std::min(edges, std::uint64_t{1} << 30);
+        const auto e = std::min(edges, std::uint64_t{1} << 30U);
         const auto cells = std::min(static_cast<std::uint64_t>(limits.faces) + 1, e * e + e + 1);
         const auto vertices = std::min(static_cast<std::uint64_t>(limits.vertices) + edges + 3, 4 * e * e + 4 * e + 3);
         return static_cast<std::size_t>(512U + 4U * (128U * cells + 64U * vertices) + 256U * edges);
@@ -83,6 +107,7 @@ class preparation_bytes {
     std::size_t limit_;
     std::size_t remaining_;
     std::size_t peak_{};
+    paint_face_work* scene_faces_;
 };
 
 } // namespace khaoz::worlddata::map::paint

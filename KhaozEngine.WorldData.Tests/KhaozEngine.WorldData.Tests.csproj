@@ -28,6 +28,7 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterContainmentFixtures.cs" Link="Map/Shared/WaterContainmentFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterFixtures.cs" Link="Map/Shared/WaterFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Prefabs/Prefab*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

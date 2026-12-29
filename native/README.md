@@ -218,8 +218,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -3880,6 +3881,44 @@ The managed traces compare 49 directed and 60 seeded effective windows, includin
 resident and tiled inputs, and 24 observed local windows against the native halo. Complete
 windows also compare cold membership at three points.
 
+**Scene acquisition oracle**
+
+`MapSceneAcquisitionTraceTests` captures whole, tiled and loaded-tile scene sources for all five
+public maps. It traces the joined scene after acquisition, including the ordered witness, effective
+poses and placement seats, water, annotations, roofs, paint, foliage and the separate surface view.
+The cases include 60 seeded village windows, isolated reach and seat requests, damaged payloads,
+a changed manifest at publication and paired capacity boundaries. Each logical work count is
+recorded beside the CLR preparation and retained byte counts.
+
+`KE_MAP_SCENE_OUTPUT` names the directory to write `scene-windows-*.tsv`. Without that variable
+the tests compare the fixtures. An `O` row records a capture. `W` rows record a window and its
+answer. `L` rows add the allowance for a capture and `F` rows describe explicit foliage seats.
+Each ordered list column contains a count and the lower-case SHA-256 of compact JSON entries in
+UTF-8, each followed by LF. The empty list hashes the empty stream. Small full-scene rows append
+the JSON array of those entry strings. Float fields are eight lowercase hex digits for binary32
+or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
+ordinal order. Work columns retain their numeric values, and finding text is excluded.
+
+**Native scene dependencies**
+
+[Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
+from a pinned generation. It visits them in surface, Z and X order, skipping any already
+returned by an earlier window. Each remaining key opens one full 64 by 64 cell window on its
+surface and follows the normal scoped dependencies across surfaces. Only that surface counts
+toward discovery metadata. Record and page allowances still apply to the full dependency
+traversal. The first unavailable window stops the acquisition, with corrupt ahead of missing
+within the window.
+
+The result borrows descriptors in first-arrival order and holds each verified patch payload
+and digest in key order. Directory, index and payload cells keep their usual generation
+ownership. The reader makes no additional cache of completed windows.
+
+`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+and a resident record chain. It checks three patch damages and their precedence, keys
+covered by one window, and tight scope, page, patch and record allowances. The allocation
+suite sweeps the native reader and checks that another call can still use the same generation.
+`MapSceneNativeTraceTests` writes the inputs and answers with `KE_MAP_SCENE_OUTPUT`.
+
 **Scene discovery**
 
 Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and
@@ -4327,6 +4366,23 @@ context can produce a complete answer again.
 
 **Map foliage**
 
+Scene generations retain per-patch support-floor bounds, first surface poses, placement and layer
+proxies, and exceptional-owner seat poses. The layer indexes return the managed candidate counts
+and owner order. Floor searches grow their read rectangle until it reaches no new surface and
+visit newly reached buckets as it grows.
+
+The metadata trace compares 72 window queries over whole, tiled and loaded tiled public map inputs.
+A window counts every generation chunk whose model reach intersects its draw bounds. Candidates
+outside the raster count without opening a support scope. The selected read rectangles, seat
+scopes and named bindings feed scene discovery under the same prepared-byte allowance. The
+window trace compares 90 scopes and six capacity refusals.
+
+The retained foliage kernel accepts the acquired product, density packs and witness counts.
+It serves floor, paint and clearance lookups through spatial indexes, narrows future surface
+requests to the retained query allowances, and hashes the input and window identities separately.
+Clearance looks up seats after an enabled rule or mask reaches its owner. Each exceptional
+owner takes one point preparation per chunk and counts against the remaining scope and face allowances.
+
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same
 authored projection with the raw density digest for each chunk. The projection preserves authored layer
@@ -4448,8 +4504,17 @@ Then copy the refreshed fixtures with a managed build, reconfigure the CMake bui
 
 **Map foliage chunk preparation**
 
-The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
-supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+The retained window can generate one chunk of compact plant columns from a layer and key. It acquires
+support and clearance on the first in-raster candidate, or when an empty in-raster chunk needs its digest.
+Each call owns its preparation, columns and admission work, so calls can share a window across threads.
+The dependency digest covers the selected support and clearance inputs, density, models and their resources.
+A wholly off-raster chunk prepares nothing and binds the raster and policy.
+An area query clips each chunk to a half-open rectangle and returns chunks in Z then X order.
+All chunks share the query sample and retained-byte allowances. A refusal returns the work
+charged before it and publishes no chunks.
+
+The isolated plant reader tests can also supply a validated layer and effective view directly. These inputs
+include one density entry per advertised chunk and one owner entry per exception mask. An unloaded
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
@@ -4457,7 +4522,9 @@ partial-paint regions. A posed floor applies world paint before transforming the
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
-refusal because the refusal can come from a temporary allocation failure.
+refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
+input order by row position. Only the cell proof and cache may fall back to uncached selection on
+allocation failure. All other interruptions report missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
@@ -4537,12 +4604,16 @@ lower-cell classification still use the authored patch and slot.
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
-It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
 segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
 A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
 allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
 Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
-then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
 their point-time status. Footprint cells
@@ -4578,14 +4649,20 @@ The prepared roof buffer admits the borrowed scene header before checking the ro
 geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
 planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
 are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
-reader admits the scene at the same limit that C# does.
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
 Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
 is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
 before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
-allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
-coverage reports a dedicated unavailable stage.
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy roof
+preparation validates each prism against its parent's exact occupied pieces before planning membership.
+It charges the scoped validation workspace, checks vertical separation, and checks unrelated pieces
+for positive-volume overlap. Temporary validation storage is released before membership rows are built.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4595,11 +4672,17 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
-including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+same update setting. `worlddata.MapRoofSeeds` compares 802 admission, validation and observation rows over 72 scenes,
+including preparation counts and the four channels in every mode. The strict cases cover concave and
+nested rooms, a prepared-byte refusal, peer overlap, parent containment and vertical separation.
+The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
-`worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, the first
+query, scratch reuse across a change of membership and complete-policy recovery after failed allocations.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
@@ -5924,6 +6007,21 @@ WorldData.Tests checks the bytes regenerated by that builder, reads the same
 logical products from all three forms and checks the answers against `answers.tsv`.
 The tiled read measures the pinned source directly for root, authored content,
 patches and whole identity. The world hash comes from the fully loaded document.
+
+Complete expansion counts authored and expanded work before checking ownership,
+document completeness and numeric IDs. It resolves one product against the
+retained root, tiles and patch payloads. When the document declares foliage,
+expansion fingerprints the authored inputs without density data and checks
+foliage owners and support against the completed product. The managed replay
+compares five public scenes in three storage forms and seven ordered refusal cases.
+
+Scene acquisition admits foliage density before merging the selected owners and
+loading native patch dependencies. Its effective product discovers only the
+declared and acquired native surfaces. The scene keeps the product and the main
+surface view alive and indexes the union of their patches by key. Explicit
+foliage seats contribute their facts to the scene witness without expanding the
+main surface view. A refusal retains the facts known at that stage and omits
+known-empty ranges.
 The builder inputs for whole identity are `public-map-scenes`, version 1,
 `map-scenes/1` and resolver version 2.
 

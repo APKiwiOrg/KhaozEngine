@@ -10,8 +10,9 @@ struct composed_source_data;
 
 class composed_source {
   public:
-    [[nodiscard]] static lattice_result<composed_source> build(map_lease lease, effective_source_input input,
-                                                               std::shared_ptr<const void> owner) noexcept;
+    [[nodiscard]] static lattice_result<composed_source>
+    build(map_lease lease, effective_source_input input, std::shared_ptr<const void> owner,
+          std::optional<std::span<const std::size_t>> native_rows = {}) noexcept;
 
     [[nodiscard]] effective_session_result open(const space_scope& scope,
                                                 const effective_session_options& options = {}) const noexcept;

@@ -11,7 +11,11 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
+[CollectionDefinition(nameof(MapSpacePointRefusalTests), DisableParallelization = true)]
+public sealed class MapSpacePointRefusalCollection;
+
 /// <summary>Writes which refusal one point gives, with every identifier.</summary>
+[Collection(nameof(MapSpacePointRefusalTests))]
 public sealed class MapSpacePointRefusalTests
 {
     [Fact]
@@ -109,10 +113,10 @@ public sealed class MapSpacePointRefusalTests
         {
             if (Environment.CurrentManagedThreadId == thread && e.Exception is MapDocumentException error) thrown = error;
         };
-        AppDomain.CurrentDomain.FirstChanceException += watch;
         MapMembershipResult result;
         var world = new MapExactPoint(point.X, new(3, 2), point.Z);
         var membership = new MapSpaceMembership(view);
+        AppDomain.CurrentDomain.FirstChanceException += watch;
         try { result = column ? membership.Column(MapEffectiveGeometry.Presentation(view, world), out _) : membership.QueryExact(world); }
         finally { AppDomain.CurrentDomain.FirstChanceException -= watch; }
         string status = FormattableString.Invariant($"{(int)result.Status}|");

@@ -35,7 +35,14 @@ class validated_ground {
         return legacy() && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0);
     }
 
+    /// Checks cells in order until a refusal or the patch face limit, returning the physical count reached.
+    [[nodiscard]] static std::variant<validated_ground, refusal>
+    for_membership(const ground_surface& surface, const surface_patch& patch, std::int64_t& faces) noexcept;
+
   private:
+    static std::optional<refusal> check_surface(const ground_surface& surface, patch_key_view key) noexcept;
+    static std::optional<refusal> check_cell(const ground_surface& surface, const surface_patch_view& patch,
+                                             std::size_t index) noexcept;
     friend std::variant<validated_ground, refusal> validate_ground(const ground_surface&,
                                                                    const surface_patch&) noexcept;
     validated_ground(const ground_surface& surface, const surface_patch_view& patch) noexcept
@@ -48,9 +55,6 @@ class validated_ground {
 /// MapSurfaceCompiler.Validate. The patch passed its local rules when it was decoded.
 [[nodiscard]] std::variant<validated_ground, refusal> validate_ground(const ground_surface& surface,
                                                                       const surface_patch& patch) noexcept;
-/// The cells before the first that validate_ground refuses, in z then x order. None for a refused surface.
-[[nodiscard]] std::optional<std::size_t> leading_valid_cells(const ground_surface& surface,
-                                                             const surface_patch& patch) noexcept;
 
 [[nodiscard]] inline std::int32_t corner_height(const surface_patch_view& patch, std::int32_t x,
                                                 std::int32_t z) noexcept {

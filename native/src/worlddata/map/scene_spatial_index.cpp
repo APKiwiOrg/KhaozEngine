@@ -28,8 +28,8 @@ class scene_spatial_index::builder {
         for (std::size_t axis = 0; axis < ordered_.size(); ++axis) {
             auto& rows = ordered_[axis];
             rows.resize(source.size());
-            for (std::size_t index = 0; index < rows.size(); ++index)
-                rows[index] = index;
+            for (std::size_t i = 0; i < rows.size(); ++i)
+                rows[i] = i;
             std::ranges::sort(rows, [&](std::size_t left, std::size_t right) {
                 const auto a = centre(source[left]->bounds, axis);
                 const auto b = centre(source[right]->bounds, axis);

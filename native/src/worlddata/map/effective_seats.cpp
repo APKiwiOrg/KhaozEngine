@@ -78,7 +78,8 @@ void apply_deltas(effective_seats& result, const effective_enumeration& enumerat
 effective_seat_result resolve_effective_seats(const effective_enumeration& enumeration,
                                               const effective_product_source& source,
                                               std::span<const std::string_view> asset_hashes,
-                                              const space_query_limits& limits) noexcept {
+                                              const space_query_limits& limits,
+                                              scene_surface_admission* admission) noexcept {
     try {
         const fp::FpScope scope;
         const effective_annotation_frames frames(enumeration.transforms);
@@ -122,7 +123,7 @@ effective_seat_result resolve_effective_seats(const effective_enumeration& enume
             const auto& binding = bindings[index++];
             if (!row->y) {
                 auto support = sample_effective_support(scope, point, require_binding(id, binding),
-                                                        {source, asset_hashes, limits, id, false});
+                                                        {source, asset_hashes, limits, id, false, admission});
                 if (support.result.face) {
                     const auto owner = provider.find(support.result.face->owner);
                     if (owner != provider.end() && missing.contains(owner->second))

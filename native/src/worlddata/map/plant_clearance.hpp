@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -17,7 +18,8 @@ class plant_clearance {
   public:
     /// Or the status every point of the chunk would report.
     [[nodiscard]] static std::variant<plant_clearance, plant_failure> prepare(const fp::FpScope& scope,
-                                                                              const plant_ground& ground) noexcept;
+                                                                              const plant_ground& ground,
+                                                                              plant_work* work = nullptr) noexcept;
 
     /// MapPreparedFoliageClearance.Evaluate of a sampled point of the chunk.
     [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,
@@ -38,6 +40,7 @@ class plant_clearance {
         double max_z;
         /// The level of the managed spatial index, which orders what a point query returns.
         std::int32_t level;
+        std::size_t rank;
     };
     struct builder;
     using tile = std::variant<plant_reason, plant_status>;

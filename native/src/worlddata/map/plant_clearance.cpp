@@ -1,14 +1,22 @@
 #include "plant_clearance.hpp"
 
+#include "answer_errors.hpp"
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "member_name.hpp"
+#include "plant_dependencies.hpp"
 #include "plant_raster.hpp"
+#include "refusal_error.hpp"
+#include "scene_capture_checks.hpp"
+#include "scene_foliage_kernel.hpp"
 #include "worlddata/math/portable_math.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -131,13 +139,31 @@ bool in_bounds(float x, float z, double min_x, double min_z, double max_x, doubl
 
 struct plant_clearance::builder {
     plant_clearance& into;
+    const fp::FpScope& scope;
+    plant_work& work;
+    std::map<scene_dependency_key, plant_owner, scene_key_less> seats{};
+
+    [[nodiscard]] plant_owner seat(scene_dependency_key key, const plant_owner& fallback) {
+        const auto& chunk = *into.chunk_;
+        if (chunk.kernel == nullptr)
+            return fallback;
+        const auto found = seats.find(key);
+        if (found != seats.end())
+            return found->second;
+        const auto selected = chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work, chunk.dependencies);
+        if (!selected)
+            return {fallback.pose, {}, plant_status::missing_support};
+        if (selected->refused == plant_status::complete)
+            seats.emplace(key, *selected);
+        return *selected;
+    }
 
     [[nodiscard]] plant_status add(const plant_owner& owner, clearance_kind kind, const foliage::rect& footprint,
                                    const foliage::binding* target) {
         if (owner.refused != plant_status::complete)
             return owner.refused;
         const float door = into.chunk_->layer->door_clearance;
-        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0};
+        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0, into.entries_.size()};
         const std::array<std::pair<float, float>, 4> corners{{{footprint.min_x, footprint.min_z},
                                                               {footprint.max_x, footprint.min_z},
                                                               {footprint.max_x, footprint.max_z},
@@ -167,22 +193,31 @@ struct plant_clearance::builder {
         return plant_status::complete;
     }
 
-    [[nodiscard]] plant_status rules() {
+    [[nodiscard]] plant_status rules(const bounds& read) {
         const auto& chunk = *into.chunk_;
         const auto& layer = *chunk.layer;
-        if (chunk.blocker_candidates > chunk.limits.rule_candidates)
+        foliage_placements rows;
+        if (chunk.kernel != nullptr)
+            rows = chunk.kernel->placements_in({read.min_x, read.min_z, read.max_x, read.max_z});
+        const auto inspected = chunk.kernel != nullptr ? static_cast<std::int64_t>(rows.candidates)
+                                                       : chunk.blocker_candidates;
+        if (inspected > chunk.limits.rule_candidates) {
+            work.rule_candidates = inspected;
             return plant_status::capacity_exceeded;
-        std::vector<const foliage::rule*> ordered;
-        ordered.reserve(layer.rules.size());
-        for (const auto& rule : layer.rules)
-            ordered.push_back(&rule);
-        std::ranges::stable_sort(ordered, ordinal_less{}, [](const foliage::rule* rule) { return rule->id; });
-        std::int64_t candidates = 0;
-        for (const auto& blocker : chunk.blockers) {
-            for (const auto* rule : ordered) {
-                if (rule->asset_id != blocker.asset_id)
-                    continue;
-                if (++candidates > chunk.limits.rule_candidates)
+        }
+        const auto blockers = chunk.kernel != nullptr ? std::span<const plant_blocker>(rows.blockers) : chunk.blockers;
+        std::map<std::string_view, std::vector<const foliage::rule*>, ordinal_less> rules_by_asset;
+        const auto ordered = stable_row_order(std::span(layer.rules), [](const auto& a, const auto& b) {
+            return ordinal_compare(a.id, b.id);
+        });
+        for (const auto* rule : ordered)
+            rules_by_asset[rule->asset_id].push_back(rule);
+        for (const auto& blocker : blockers) {
+            const auto rules = rules_by_asset.find(blocker.asset_id);
+            if (rules == rules_by_asset.end())
+                continue;
+            for (const auto* rule : rules->second) {
+                if (++work.rule_candidates > chunk.limits.rule_candidates)
                     return plant_status::capacity_exceeded;
                 if (!enabled(layer, rule->kind))
                     continue;
@@ -190,19 +225,71 @@ struct plant_clearance::builder {
                         return same_member_name(tag, *rule->placement_tag);
                     }))
                     continue;
-                if (const auto status = add(blocker.owner, rule->kind, rule->footprint, nullptr);
+                const auto owner = seat({"Placement", blocker.id}, blocker.owner);
+                if (const auto status = add(owner, rule->kind, rule->footprint, nullptr);
                     status != plant_status::complete)
                     return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("rule", rule->id, rule->asset_id, rule->placement_tag.value_or(""),
+                               foliage::clearance_names[static_cast<std::size_t>(rule->kind)],
+                               plant_footprint_part(rule->footprint));
+                    describe_plant_pose(*parts, "clearance-owner", "Placement", blocker.id, owner.pose);
+                }
             }
         }
         return plant_status::complete;
+    }
+
+    void describe() const {
+        auto* parts = into.chunk_->dependencies;
+        if (parts == nullptr)
+            return;
+        const auto& layer = *into.chunk_->layer;
+        if (!into.entries_.empty()) {
+            std::set<std::string_view, ordinal_less> consulted;
+            for (const auto& row : into.entries_)
+                consulted.insert(row.seated);
+            for (const auto& grid : into.ground_->grids_)
+                if (!grid.rows.empty() && grid.meets_binding_band(scope, layer.support))
+                    consulted.insert(grid.surface->ground.id);
+            for (const auto id : consulted) {
+                const auto ordinal = ordinal_of(layer, id);
+                parts->add("ordinal", id, ordinal ? std::to_string(*ordinal) : "absent");
+            }
+        }
+        parts->add("clearance", layer.exclude_indoors ? "True" : "False",
+                   layer.exclude_solid_objects ? "True" : "False", std::bit_cast<std::int32_t>(layer.door_clearance),
+                   std::bit_cast<std::int32_t>(layer.edge_fade));
     }
 
     /// The layer's masks whose proxy meets the read rectangle, by id.
     [[nodiscard]] plant_status masks(const bounds& read) {
         const auto& chunk = *into.chunk_;
         const auto& layer = *chunk.layer;
-        if (chunk.masks_inspected > chunk.limits.mask_candidates)
+        if (chunk.kernel != nullptr) {
+            auto nearby = chunk.kernel->masks_in(layer, {read.min_x, read.min_z, read.max_x, read.max_z});
+            work.mask_candidates = static_cast<std::int64_t>(nearby.candidates);
+            if (work.mask_candidates > chunk.limits.mask_candidates)
+                return plant_status::capacity_exceeded;
+            for (const auto& [mask, raw] : nearby.rows) {
+                if (!enabled(layer, mask->kind))
+                    continue;
+                const auto kind = foliage::child_names[static_cast<std::size_t>(mask->owner.kind)];
+                const auto owner = seat({kind, mask->owner.id}, raw);
+                if (const auto status = add(owner, mask->kind, mask->footprint, &mask->support);
+                    status != plant_status::complete)
+                    return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("mask", mask->id, kind, mask->owner.id,
+                               foliage::clearance_names[static_cast<std::size_t>(mask->kind)],
+                               plant_footprint_part(mask->footprint), plant_binding_digest(scope, mask->support));
+                    describe_plant_pose(*parts, "clearance-owner", kind, mask->owner.id, owner.pose);
+                }
+            }
+            return plant_status::complete;
+        }
+        work.mask_candidates = chunk.masks_inspected;
+        if (work.mask_candidates > chunk.limits.mask_candidates)
             return plant_status::capacity_exceeded;
         struct owned_mask {
             const foliage::mask* mask;
@@ -223,7 +310,10 @@ struct plant_clearance::builder {
                 found->max_z >= read.min_z)
                 near.push_back({&mask, &*owner});
         }
-        std::ranges::stable_sort(near, ordinal_less{}, [](const owned_mask& entry) { return entry.mask->id; });
+        std::ranges::sort(near, [](const owned_mask& a, const owned_mask& b) {
+            const auto order = ordinal_compare(a.mask->id, b.mask->id);
+            return order == 0 ? a.mask < b.mask : order < 0;
+        });
         for (const auto& [mask, owner] : near) {
             if (!enabled(layer, mask->kind))
                 continue;
@@ -236,11 +326,12 @@ struct plant_clearance::builder {
 };
 
 std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::FpScope& scope,
-                                                                      const plant_ground& ground) noexcept try {
+                                                                      const plant_ground& ground,
+                                                                      plant_work* work) noexcept try {
     const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
-    if (chunk.mask_owners.size() != layer.masks.size() ||
-        std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0)
+    if (chunk.kernel == nullptr && (chunk.mask_owners.size() != layer.masks.size() ||
+        std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0))
         return plant_status::invalid;
     plant_read_reach padding;
     for (const auto& grid : ground.grids_)
@@ -257,18 +348,41 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
                       outward(static_cast<double>(static_cast<float>(rectangle->max_z)) + reach, false)};
 
     plant_clearance made(ground);
-    builder build{made};
-    if (const auto status = build.rules(); status != plant_status::complete)
+    plant_work unused;
+    builder build{made, scope, work != nullptr ? *work : unused};
+    if (const auto status = build.rules(read); status != plant_status::complete)
         return status;
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
-    std::ranges::stable_sort(made.entries_, {}, &entry::level);
+    build.describe();
+    std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
             made.cardinals_.push_back(std::make_unique<std::atomic<std::uint32_t>[]>(grid.index.size()));
     }
     return made;
+} catch (const limit_reached&) {
+    return plant_status::capacity_exceeded;
+} catch (const not_exact&) {
+    return plant_status::not_representable;
+} catch (const scene_refused& error) {
+    if (error.status == scene_status::out_of_memory)
+        return plant_allocation_failure();
+    if (error.status == scene_status::capacity_exceeded)
+        return plant_status::capacity_exceeded;
+    return error.status == scene_status::not_representable ? plant_status::not_representable : plant_status::unavailable;
+} catch (const refusal_error& error) {
+    switch (scene_classify(error.detail)) {
+    case scene_status::out_of_memory:
+        return plant_allocation_failure();
+    case scene_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case scene_status::not_representable:
+        return plant_status::not_representable;
+    default:
+        return plant_status::unavailable;
+    }
 } catch (const std::bad_alloc&) {
     return plant_allocation_failure();
 } catch (const std::length_error&) {

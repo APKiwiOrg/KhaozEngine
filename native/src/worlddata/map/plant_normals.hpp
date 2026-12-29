@@ -32,6 +32,7 @@ class plant_lattice {
     /// Nothing when a height it reads is refused, which error() names.
     [[nodiscard]] std::optional<float3> normal(const fp::FpScope& scope, std::int64_t x, std::int64_t z);
     [[nodiscard]] plant_status error() const noexcept { return error_; }
+    [[nodiscard]] const auto& slots() const noexcept { return slots_; }
 
   private:
     [[nodiscard]] std::optional<float> height(const fp::FpScope& scope, std::int64_t x, std::int64_t z);

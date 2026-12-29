@@ -133,9 +133,6 @@ compile_ground(const validated_ground& ground, const ground_compile& request = {
 /// Counts and checks only the requested cell of an acquired patch.
 [[nodiscard]] std::variant<std::int64_t, refusal>
 count_acquired_cell_faces(const ground_surface& surface, const surface_patch_view& patch, std::int32_t slot) noexcept;
-/// The physical faces of the first `cells` cells of a patch that may be refused further on. Those must be valid.
-[[nodiscard]] std::int64_t count_leading_faces(const ground_surface& surface, const surface_patch& patch,
-                                               std::size_t cells) noexcept;
 /// The fallback cells a physical compile of the mask lists. Writes what fits and returns their number.
 std::size_t list_fallback_cells(const validated_ground& ground, const cell_mask& cells,
                                 std::span<fallback_cell> into) noexcept;

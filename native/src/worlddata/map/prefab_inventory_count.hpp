@@ -30,6 +30,7 @@ inline constexpr std::array budget_fields{
 };
 
 [[nodiscard]] refusal overflow(std::string_view operation, std::optional<std::string_view> document_id = {}) noexcept;
+[[nodiscard]] std::int64_t count_inventory_faces(const surface_patch& patch, bool legacy) noexcept;
 [[nodiscard]] inline std::int64_t length(auto&& range) noexcept { return static_cast<std::int64_t>(range.size()); }
 
 class counter {

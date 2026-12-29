@@ -153,9 +153,7 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
         return *failure;
     demands_ = std::get<membership_demands>(std::move(planned));
     if (limits_.byte_refusal != nullptr)
-        limits_.bytes -= demands_.patches.size() * membership_byte_sizes::patch_demand +
-                         demands_.bounds.size() * membership_byte_sizes::bound_demand +
-                         demands_.associations * membership_byte_sizes::cell_demand + demands_.prisms.bytes();
+        limits_.bytes -= demands_.retained_bytes();
     return std::nullopt;
 }
 
@@ -194,12 +192,16 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         !reserve_items(result.portals_, portals, membership_byte_sizes::portal, available) ||
         !reserve_items(result.prisms_, inventory_.prisms, membership_byte_sizes::prism, available))
         return capacity;
-    for (const auto& footprint : demands_.bounds) {
-        auto built = prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, available.bytes,
-                                       available.byte_refusal, counts);
-        if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
-            return *failure;
-        result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
+    {
+        membership_ceiling_marks marks;
+        for (const auto& footprint : demands_.bounds) {
+            auto built = prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, marks,
+                                           available.bytes, available.byte_refusal, counts);
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
+                return *failure;
+            result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
+        }
+        available.bytes += marks.stamps.size() * membership_byte_sizes::rank;
     }
     if (portals != 0) {
         constexpr auto node_bytes = membership_byte_sizes::band_entry + membership_byte_sizes::tree_links;

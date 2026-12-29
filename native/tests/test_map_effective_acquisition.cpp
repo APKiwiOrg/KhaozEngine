@@ -257,8 +257,8 @@ space_scope request_scope(const std::vector<std::string>& row) {
     space_scope scope{};
     scope.minimum = {static_cast<float>(number_of<int>(corners[0])), static_cast<float>(number_of<int>(corners[1]))};
     scope.maximum = {static_cast<float>(number_of<int>(corners[2])), static_cast<float>(number_of<int>(corners[3]))};
-    scope.min_y = -12;
-    scope.max_y = 24;
+    scope.min_y = -12.0F;
+    scope.max_y = 24.0F;
     scope.roles =
         row[0] == "incidence" ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
     scope.limits.candidate_patches = number_of<std::int32_t>(limits[0]);
@@ -340,8 +340,8 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
                          static_cast<float>(number_of<int>(corners[1]))};
         scope.maximum = {static_cast<float>(number_of<int>(corners[2])),
                          static_cast<float>(number_of<int>(corners[3]))};
-        scope.min_y = -1;
-        scope.max_y = 3;
+        scope.min_y = -1.0F;
+        scope.max_y = 3.0F;
         scope.roles = roles;
         const auto projected = composed_local_scope(scope, pose);
         const auto* local = std::get_if<space_scope>(&projected);

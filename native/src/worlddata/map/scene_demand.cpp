@@ -23,7 +23,9 @@ namespace {
 using reason = refusal_reason;
 constexpr auto infinity = std::numeric_limits<double>::infinity();
 
-std::string scope_identity(const fp::FpScope& fp, const scene_scope& scope, std::string_view surfaces) {
+} // namespace
+
+std::string scene_scope_identity(const fp::FpScope& fp, const scene_scope& scope, std::string_view surfaces) {
     sha256_stream hash;
     std::string text;
     form_writer out(fp, text, member_order::written, hash);
@@ -39,14 +41,14 @@ std::string scope_identity(const fp::FpScope& fp, const scene_scope& scope, std:
     return hex_text(hash.digest());
 }
 
-scene_box validate(const scene_scope& scope) {
+scene_box scene_discovery_bounds(const scene_scope& scope) {
     if (auto error = check_scope(scope.surfaces))
         throw scene_refused{scene_status::invalid, std::move(error)};
     const auto& draw = scope.draw;
     const auto values =
         std::array{draw.min_x, draw.min_y, draw.min_z, draw.max_x, draw.max_y, draw.max_z, scope.motion_padding};
     const auto channels = static_cast<std::uint8_t>(scope.channels);
-    if (channels > static_cast<unsigned>(scene_channels::all) || scope.motion_padding < 0 ||
+    if (channels > static_cast<std::uint8_t>(scene_channels::all) || scope.motion_padding < 0 ||
         !std::ranges::all_of(
             values, [](double value) { return std::isfinite(value); }) ||
         draw.min_x > draw.max_x || draw.min_y > draw.max_y || draw.min_z > draw.max_z)
@@ -58,6 +60,8 @@ scene_box validate(const scene_scope& scope) {
         throw scene_refused{scene_status::invalid, refusal(reason::bounds_invalid).operation("SceneScope")};
     return expanded;
 }
+
+namespace {
 
 scene_box world_box(const fp::FpScope& fp, const space_scope& scope) {
     membership_rect rect{};
@@ -101,7 +105,9 @@ class scene_discovery {
              scene_merge_mode mode) {
         if (limits_.selected_resources < 0 || limits_.prepared_bytes < 0)
             throw scene_refused{scene_status::invalid, refusal(reason::value_outside_range).operation("SceneDemand")};
-        const auto draw = validate(scope);
+        const auto draw = scene_discovery_bounds(scope);
+        if (foliage)
+            reserve(foliage->prepared_bytes);
         reserve(128U + 4U * scope.surfaces.roles.size() +
                 8U * (scope.surfaces.space_ids ? scope.surfaces.space_ids->size() : 0));
         const std::vector roles(scope.surfaces.roles.begin(), scope.surfaces.roles.end());
@@ -111,7 +117,7 @@ class scene_discovery {
             space_ids.assign(scope.surfaces.space_ids->begin(), scope.surfaces.space_ids->end());
             scope.surfaces.space_ids = space_ids;
         }
-        result_.scope_digest = scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
+        result_.scope_digest = scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
         scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
         attest_scene_manifest(map, capture_.lease(), manifest);
         if (foliage)
@@ -139,6 +145,8 @@ class scene_discovery {
     }
 
     void publish() {
+        result_.prepared_bytes = prepared_;
+        result_.foliage_work = foliage_work_;
         result_.metadata_rows = required_.size();
         result_.required.assign(required_.begin(), required_.end());
         result_.native_patches.assign(native_patches_.begin(), native_patches_.end());
@@ -151,15 +159,10 @@ class scene_discovery {
         }
     };
 
-    struct consumption {
-        std::uint64_t requested;
-        std::int64_t ceiling;
-    };
-
-    [[noreturn]] static void limit(std::string_view name, consumption work) {
-        auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(work.ceiling);
-        if (work.requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-            error.actual_count(static_cast<std::int64_t>(work.requested));
+    [[noreturn]] void limit(std::string_view name, scene_capacity_demand demand) const {
+        auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(demand.allowance);
+        if (demand.requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            error.actual_count(static_cast<std::int64_t>(demand.requested));
         throw limit_reached(std::move(error));
     }
 
@@ -346,12 +349,7 @@ class scene_discovery {
     scene_demand_result& result_;
     scene_demand_limits limits_;
     std::uint64_t prepared_ = 0;
-    struct foliage_work {
-        std::uint64_t source_bytes = 0;
-        std::uint64_t chunks = 0;
-        std::uint64_t placements = 0;
-        std::uint64_t patches = 0;
-    } foliage_work_;
+    scene_foliage_discovery_work foliage_work_;
     std::set<scene_dependency_key, scene_key_less> required_;
     std::set<std::string_view, ordinal_less> owners_;
     std::deque<std::string_view> pending_;
@@ -360,6 +358,19 @@ class scene_discovery {
 };
 
 } // namespace
+
+std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept {
+    try {
+        const fp::FpScope fp;
+        return scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
+    } catch (const refusal_error& failure) {
+        return failure.detail;
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
+}
 
 scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                    const scene_scope& scope, scene_demand_limits limits,

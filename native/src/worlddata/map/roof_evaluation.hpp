@@ -39,6 +39,12 @@ struct roof_scene_header {
 struct roof_preparation_counts : membership_geometry_counts {
     roof_scene_header header;
     membership_demand_counts plan;
+    std::size_t validation_peak_bytes = 0;
+    std::size_t validation_raw_pieces = 0;
+    std::size_t validation_vertices = 0;
+    std::size_t peak_validation_candidates = 0;
+    std::size_t peak_validation_uncovered = 0;
+    std::size_t validation_fragment_steps = 0;
 };
 
 enum class roof_prepare_status : std::uint8_t {
@@ -47,11 +53,9 @@ enum class roof_prepare_status : std::uint8_t {
     invalid,
     capacity_exceeded,
     not_representable,
-    not_built,
 };
 
 enum class roof_capacity_limit : std::uint8_t { prepared_bytes, prepared_faces };
-enum class roof_unbuilt_stage : std::uint8_t { complete_prism_coverage };
 
 struct roof_capacity {
     roof_capacity_limit limit;
@@ -104,7 +108,6 @@ struct roof_prepare_result : refused_status<roof_prepare_status> {
     std::optional<roof_evaluation_buffer> buffer;
     std::optional<roof_preparation_counts> counts;
     std::optional<roof_capacity> capacity;
-    std::optional<roof_unbuilt_stage> unbuilt;
 };
 
 struct roof_resources {

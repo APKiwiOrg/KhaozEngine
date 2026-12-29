@@ -4,6 +4,7 @@
 #include "effective_annotation_geometry.hpp"
 #include "effective_source_geometry.hpp"
 #include "map_text.hpp"
+#include "scene_surface_admission.hpp"
 #include "surface_ranges.hpp"
 
 #include "common/fp_scope.hpp"
@@ -123,6 +124,7 @@ class paint_target_rows {
 effective_product_paint_result compile_targets(const map_effective_view& view,
                                                const std::set<std::string_view, ordinal_less>& targets,
                                                const space_query_limits& limits, std::size_t prepared_bytes,
+                                               paint_face_work* scene_faces, scene_surface_admission* admission,
                                                const refusal* capacity = nullptr) {
     std::vector<paint_region_set> regions;
     regions.reserve(targets.size());
@@ -131,6 +133,8 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
     const auto input_rows = view.surfaces.size() + static_cast<std::size_t>(present);
     std::size_t retained = 0;
     for (const auto target : targets) {
+        if (admission)
+            admission->before_paint_target(target);
         std::vector<effective_surface> surfaces;
         std::vector<space_patch_read> reads;
         // The first target checks role and priority across the original window.
@@ -138,7 +142,7 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
             index.emplace(view);
         const auto selected = index ? index->select(target, surfaces, reads) : view;
         auto result = compile_paint_regions(selected, target, limits.refinement.value_or(space_refinement_limits{}),
-                                            {capacity, prepared_bytes, retained, input_rows});
+                                            {capacity, prepared_bytes, retained, input_rows, scene_faces});
         if (auto* set = std::get_if<paint_region_set>(&result)) {
             retained += set->retained_bytes;
             regions.push_back(std::move(*set));
@@ -156,8 +160,9 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
 
 effective_product_paint_result compile_effective_paint(const effective_context& context,
                                                        const effective_product_source& source,
-                                                       const space_query_limits& limits,
-                                                       std::size_t prepared_bytes) noexcept {
+                                                       const space_query_limits& limits, std::size_t prepared_bytes,
+                                                       paint_face_work* scene_faces,
+                                                       scene_surface_admission* admission) noexcept {
     try {
         const auto input = context.source();
         std::set<std::string_view, ordinal_less> targets;
@@ -186,6 +191,8 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
         const fp::FpScope scope;
         complete.scope = complete_scope(scope, complete, limits);
         if (const auto* composed = std::get_if<composed_source>(&source)) {
+            if (admission)
+                admission->before_scope(complete.scope);
             const std::vector<std::string_view> selected(discovery.begin(), discovery.end());
             const std::array lens{input.digest};
             const auto window = acquire_effective(*composed, {complete.scope, lens, 2, 2}, {std::span(selected)});
@@ -196,9 +203,10 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
                 return refusal(refusal_reason::prefab_state_unreadable);
             const auto& acquired = **read;
             const auto& capacity = acquired.capacity();
-            return compile_targets(acquired.view(), targets, limits, prepared_bytes, capacity ? &*capacity : nullptr);
+            return compile_targets(acquired.view(), targets, limits, prepared_bytes, scene_faces, admission,
+                                   capacity ? &*capacity : nullptr);
         }
-        return compile_targets(complete, targets, limits, prepared_bytes);
+        return compile_targets(complete, targets, limits, prepared_bytes, scene_faces, admission);
     } catch (refusal_error& error) {
         return std::move(error.detail);
     } catch (const std::bad_alloc&) {

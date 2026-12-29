@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -238,7 +237,8 @@ template <typename Input> class membership_point_kernel {
     [[nodiscard]] std::span<const std::size_t> order_by_owner(std::span<const membership_part> answers,
                                                               std::span<std::uint8_t> removed) noexcept {
         const auto ranks = std::span{work_.cuts}.first(answers.size());
-        std::iota(ranks.begin(), ranks.end(), std::size_t{0});
+        for (std::size_t i = 0; i < ranks.size(); ++i)
+            ranks[i] = i;
         std::ranges::sort(ranks, [&](std::size_t a, std::size_t b) {
             ++work_.comparisons;
             return answers[a].owner != answers[b].owner ? answers[a].owner < answers[b].owner : a < b;

@@ -21,15 +21,17 @@ internal sealed class MapPreparedRoofFixture
     internal MapEffectiveResources Resources { get; }
     readonly string _fault;
 
-    internal MapPreparedRoofFixture(MapSceneSource source, int seed, string geometry, string fault, bool complete, bool whole)
+    internal MapPreparedRoofFixture(MapSceneSource source, int seed, string geometry, string fault, bool complete, bool whole, int distant = 0)
     {
         _fault = fault;
         Geometry = MapPreparedSpaceFixture.Make(seed, geometry, fault == "query-failure" ? new(MaxRecordReads: 0) : null);
+        if (distant != 0)
+            Geometry = Geometry with { View = SparseView(Geometry.View, geometry == "open-top", distant) };
         var view = Geometry.View;
         var context = view.EffectiveContext ?? new MapEffectiveContext(new(), new Dictionary<string, MapEffectiveTransform>(), new string('0', 64));
         if (fault == "view-incomplete")
             view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Unloaded, far: true), view.Scope, []);
-        var roofs = (seed % 5 == 4 ? Array.Empty<string>() : seed % 2 == 0 ? new[] { "a", "b", "c", "d" } : ["a", "b", "c"]).Select(Roof).ToArray();
+        var roofs = (distant != 0 || seed % 5 == 4 ? Array.Empty<string>() : seed % 2 == 0 ? new[] { "a", "b", "c", "d" } : ["a", "b", "c"]).Select(Roof).ToArray();
         MapPrefabReference[] rooms = seed % 3 == 0 ? [Room("d-room")] : [];
         var groups = roofs.Length == 0 ? [] : new MapRoofGroupDoc[] { new("outer", rooms), new("inner", rooms) };
         var links = roofs.Length == 0 ? [] : new MapRoofLinkDoc[]
@@ -85,6 +87,40 @@ internal sealed class MapPreparedRoofFixture
         var witness = new MapSceneWitness("", "", "", [], [], [], [], complete, whole);
         Scene = new MapScopedScene(source, scope, witness, product, view, null);
         Resources = new MapEffectiveResources(product);
+    }
+
+    static MapScopedSurfaces SparseView(MapScopedSurfaces source, bool open, int distant)
+    {
+        var set = new MapSurfaceSet();
+        foreach (var surface in source.Surfaces)
+            if (!open || surface.Id == "floor")
+                set.Refs.Add(surface with { IndoorSpan = null });
+        foreach (var read in source.Witness.Present)
+        {
+            if (open && read.Key.SurfaceId != "floor") continue;
+            Assert.True(source.TryAcquiredPatch(read.Key, out var acquired, out _));
+            var patch = acquired!.Clone();
+            if (read.Key.SurfaceId == "floor")
+            {
+                patch.Records.RemoveAll(row => row is MapCavePortal or MapBoundaryChain || row.Id == "c-outside");
+                if (open)
+                {
+                    int slot = patch.Records.FindIndex(row => row is MapSpaceFootprint);
+                    patch.Records[slot] = (MapSpaceFootprint)patch.Records[slot] with { Upper = new(MapBoundKind.OpenTop, null, null) };
+                }
+            }
+            set.Patches.Add(read.Key, patch);
+        }
+        for (int i = 0; i < distant; i++)
+        {
+            var key = new MapPatchKey(open ? "floor" : "other-ceiling", 128 + i, 128);
+            set.Patches.Add(key, new MapSurfacePatch
+            {
+                Key = key, Width = 1, Depth = 1, Heights = new int[4],
+                Cells = [new(1, 0, default, 0, default, default)], Presence = [1],
+            });
+        }
+        return MapScopedSurfaces.CompleteView(set);
     }
 
     internal static MapSceneSource Capture(MapDocumentSource documents) => MapSceneSource.Capture(documents,

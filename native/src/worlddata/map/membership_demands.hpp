@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -70,7 +71,7 @@ struct membership_bound_demand {
 
 struct membership_patch_demand {
     cell_mask cells;
-    bool used = false;
+    std::unique_ptr<cell_mask> portal_slots;
     std::size_t chart_faces = 0;
 };
 
@@ -90,13 +91,25 @@ class portal_prism_spaces {
 };
 
 struct membership_demands {
-    std::vector<membership_patch_demand> patches;
+    std::vector<std::unique_ptr<membership_patch_demand>> patches;
+    std::size_t touched = 0;
     std::vector<membership_bound_demand> bounds;
     portal_prism_spaces prisms;
     std::size_t cells = 0;
     std::size_t associations = 0;
     std::size_t extra_faces = 0;
     std::size_t chart_faces = 0;
+
+    [[nodiscard]] membership_patch_demand* touch(std::size_t read, std::size_t& remaining,
+                                                 membership_byte_refusal* refusal);
+    [[nodiscard]] std::size_t patch_bytes() const noexcept {
+        return patches.size() * membership_byte_sizes::rank + touched * membership_byte_sizes::patch_demand;
+    }
+    [[nodiscard]] std::size_t retained_bytes() const noexcept {
+        return patch_bytes() + bounds.size() * membership_byte_sizes::bound_demand +
+               associations * membership_byte_sizes::cell_demand + prisms.bytes();
+    }
+    [[nodiscard]] std::size_t release_patches();
 };
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;

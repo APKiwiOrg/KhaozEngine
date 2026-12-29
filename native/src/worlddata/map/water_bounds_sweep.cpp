@@ -57,7 +57,7 @@ bool visit_water_bound_pairs(std::span<const water_geometry::bounds> pieces, wat
             static_cast<std::size_t>(std::ranges::lower_bound(coordinates, box.minimum.z, less) - coordinates.begin());
         const auto high =
             static_cast<std::size_t>(std::ranges::lower_bound(coordinates, box.maximum.z, less) - coordinates.begin());
-        spans.push_back(ring_stab_index::layout(width, low, high, places));
+        spans.push_back(ring_stab_index::layout(width, {low, high, 0}, places));
     }
 
     ring_stab_index stabs(coordinates.size(), memory, places);

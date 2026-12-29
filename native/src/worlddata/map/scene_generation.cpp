@@ -108,10 +108,11 @@ class scene_capture {
                                       : scene_value(scene_metadata_root_digest(root_, root_fp));
 
         auto registry = scene_value(prefab_identity_registry::start(root_));
-        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_);
+        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
+                                      output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
                                    scan_, foliage);
-        capture_native(metadata.entries(), owners, *registry, world, foliage);
+        capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
             tile_hashes.reserve(resident->buckets.tiles.size());
@@ -127,9 +128,10 @@ class scene_capture {
                 const map_tile_coord coord{row.x, row.z};
                 const auto content = metadata_value(read_scene_tile(files, coord, scan_));
                 const auto& lists = content->lists;
-                if (!lists.placements)
+                const auto& placements = lists.placements;
+                if (!placements)
                     reject(refusal(reason::prefab_state_unreadable));
-                for (const auto& placed : *lists.placements)
+                for (const auto& placed : *placements)
                     add_placement(owners, *registry, lists, placed, coord);
             }
         }
@@ -160,8 +162,8 @@ class scene_capture {
         owners.add_placement(effective_placement(lists, *placed), coord);
     }
 
-    void capture_native(std::span<const surface_index_entry* const> entries, const scene_owner_capture& owners,
-                        prefab_identity_registry& registry, scene_box world, scene_foliage_capture& foliage) {
+    void capture_native(const scene_owner_capture& owners, prefab_identity_registry& registry, scene_box world,
+                        scene_foliage_capture& foliage, std::span<const surface_index_entry* const> entries) {
         auto& native = output_.native_;
         auto& rows = output_.contents_;
         for (const auto* entry : entries)
@@ -203,7 +205,7 @@ class scene_capture {
                 foliage.add_native({"Record", record}, owners.native_pose({"Record", record}));
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
-                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, row.pose);
+                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
     }
 
     scene_generation& output_;

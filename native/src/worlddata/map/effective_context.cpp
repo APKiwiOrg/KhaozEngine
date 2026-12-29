@@ -173,12 +173,12 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        for (const auto& row : effective_rows_or_empty(authored.geometry.surfaces)) {
+        authored.geometry.each_surface([&](const root_surface& row) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
             surface(value, row.semantic_sha256 ? std::string_view(*row.semantic_sha256) : std::string_view{});
-        }
+        });
         if (authored.geometry.patches)
             patches.add_authored(*authored.geometry.patches);
         else

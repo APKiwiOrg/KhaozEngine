@@ -21,9 +21,10 @@ template <typename T> T require(std::variant<T, refusal> input) {
 }
 
 effective_product_source make_source(const std::shared_ptr<const effective_context>& context,
-                                     const std::shared_ptr<const map_lease>& native) {
-    if (native)
-        return annotation_geometry(composed_source::build(map_lease::of(native), context->source(), context));
+                                     const effective_product_request& request) {
+    if (request.native)
+        return annotation_geometry(
+            composed_source::build(map_lease::of(request.native), context->source(), context, request.native_rows));
     return annotation_geometry(effective_source::build(context->source(), context));
 }
 
@@ -55,17 +56,17 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         if (!initial)
             return refusal(reason::prefab_state_unreadable);
         const auto& enumeration = initial->enumeration();
-        auto source = make_source(initial, request.native);
+        auto source = make_source(initial, request);
         std::vector<std::string_view> hashes;
         for (const auto* root : enumeration.assets->graph().roots())
             hashes.push_back(root->sha256);
-        auto seating = require(resolve_effective_seats(enumeration, source, hashes, request.limits));
+        auto seating = require(resolve_effective_seats(enumeration, source, hashes, request.limits, request.admission));
         std::span<const standalone_transform> transforms = enumeration.transforms;
         auto context = std::move(initial);
         if (!seating.supports.empty()) {
             transforms = seating.seated_transforms;
             context = require(rebuild_effective_context(context, transforms));
-            source = make_source(context, request.native);
+            source = make_source(context, request);
         }
         auto product = std::unique_ptr<effective_product>(new effective_product(context, std::move(source)));
         auto& output = *product;
@@ -76,11 +77,13 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto candidates =
             require(capture_effective_markers(selected(authored.markers), selected(authored.transforms),
                                               selected(authored.transfers), enumeration.children));
-        output.markers_ = require(resolve_effective_markers(candidates, output.source_, hashes, request.limits));
+        output.markers_ =
+            require(resolve_effective_markers(candidates, output.source_, hashes, request.limits, request.admission));
         const auto live = live_ids(seating);
+        const auto instances = authored.instances.value_or(effective_authored_instances{});
         output.roof_ = require(build_effective_roof_intent(
             {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
-             *authored.instances, selected(authored.transfers), live, enumeration.children, transforms}));
+             instances, selected(authored.transfers), live, enumeration.children, transforms}));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
                                                       output.markers_.intent, live, context->source().patches);
@@ -90,7 +93,8 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
             return std::move(*error);
         output.annotation_digest_ = require(
             effective_annotations_digest(output.roof_.view(), output.annotations_.lights, output.markers_.markers));
-        auto paint = compile_effective_paint(output.context(), output.source_, request.limits, request.prepared_bytes);
+        auto paint = compile_effective_paint(output.context(), output.source_, request.limits, request.prepared_bytes,
+                                             request.scene_faces, request.admission);
         if (auto* error = std::get_if<paint_capacity_refusal>(&paint))
             return std::move(*error);
         if (auto* error = std::get_if<refusal>(&paint))

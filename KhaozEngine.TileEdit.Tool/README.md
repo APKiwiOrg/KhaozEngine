@@ -264,10 +264,13 @@ block, the solid model and its limit are in the [`KhaozEngine.TileWorld` README]
 A changed world on disk reports `WorldChangedOnDisk` with the changed regions when available. Reopen it,
 save a copy, or use `world_save(replace: true)` to overwrite it with a fully loaded document. A refused or
 uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination.
-`SavedWithLeftovers` has committed and clears covered dirty marks at home. Run `world_finish_save` to recover
-staged files and clean up writer scratch files. A blocked deletion reports `WorldSaveIoFailed` with
-`SavedWithLeftovers`, `Region` and `SourceName`. The world loads without that region, and the unlisted
-normal file stays through later saves and recovery. Remove the obsolete file named in the error by hand.
+`SavedWithLeftovers` has committed and clears covered dirty marks at home. Run `world_finish_save` to move
+staged region files into place. It counts writer scratch files and leaves them for the next save that commits.
+A blocked deletion reports `WorldSaveIoFailed` with `SavedWithLeftovers`, `Region` and `SourceName`. The world
+loads without that region, and the unlisted normal file stays through later saves and recovery. The error names
+only the first file that failed, which can be a staged `.new` file. Never delete a `.new` file, because it can
+be the only copy of a saved region. Delete a normal region file by hand only when `world.json` no longer lists
+its region.
 `WorldStaleRegionDeleteFailed` is no longer raised.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator

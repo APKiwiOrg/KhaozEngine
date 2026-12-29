@@ -24,8 +24,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save at the same destination.
 - **Breaking.** A blocked region-file deletion after a committed save reports `WorldSaveIoFailed` with
   `SavedWithLeftovers`, `Region` and `SourceName`. `WorldStaleRegionDeleteFailed` is no longer raised.
-  A home save clears covered dirty marks and the world loads without the deleted region. Remove the obsolete
-  normal file named by the error by hand. Use `TileWorldFiles.FinishSave` to recover staged and scratch files.
+  A home save clears covered dirty marks and the world loads without the deleted region. Later saves and
+  `TileWorldFiles.FinishSave` leave that file in place. Delete a normal region file by hand only when `world.json`
+  no longer lists its region. Never delete a `.new` file, because it can be the only copy of a saved region.
 - **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
   should stay out of the saved world.
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to

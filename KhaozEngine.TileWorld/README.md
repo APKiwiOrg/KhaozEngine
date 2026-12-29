@@ -440,10 +440,14 @@ A failed save reports `TileWorldException.SaveOutcome`. `Refused` leaves the pre
 `Uncertain` leaves the document dirty and keeps both candidate revisions. Retry the same save to settle
 the destination. `SavedWithLeftovers` means the revision committed and promotion or cleanup could not
 finish. A committed home save clears the dirty marks covered by that revision, including on
-`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` to recover staged and writer scratch files
-before copying the folder. A blocked deletion reports `WorldSaveIoFailed` and `SavedWithLeftovers` with
-the obsolete file in `SourceName` and its coordinate in `Region`. The world loads without that region.
-Save and `FinishSave` preserve the unlisted normal file, so remove it by hand.
+`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` to move staged region files into place
+before copying the folder. It counts writer scratch files and leaves them for the next save that commits.
+
+A blocked deletion reports `WorldSaveIoFailed` and `SavedWithLeftovers` with the obsolete file in `SourceName`
+and its coordinate in `Region`. The world loads without that region, and later saves and `FinishSave` leave the
+unlisted normal file in place. The error names only the first file that failed, which can be a staged `.new`
+file. Never delete a `.new` file, because it can be the only copy of a saved region. Delete a normal region file
+by hand only when `world.json` no longer lists its region.
 
 Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
 captures and admits the manifest once. Registered migrations run on that capture in version order, and an
@@ -600,12 +604,12 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
 | `WorldSaveLockBusy` | Another writer is holding the world's save lock | `SourceName` |
 | `WorldSaveLockUnavailable` | The save lock could not be opened, for example on a read-only drive | `SourceName`, original I/O cause |
-| `WorldChangedOnDisk` | The tracked save destination changed on disk | `WorldDirectory`, `DiskChange`, expected and actual hashes when available, and `Region` for a changed retained payload |
+| `WorldChangedOnDisk` | The tracked save destination changed on disk | `WorldDirectory`, `SourceName`, and expected and actual hashes when available. `DiskChange` lists the changed regions when `RegionComparisonAvailable` is true |
 | `WorldSaveRequiresLoadedRegions` | Replacement requires all regions loaded, or the destination cannot carry an unloaded region with its recorded hash | `WorldDirectory`, plus `SourceName`, `Region` and available hashes for a carried-region refusal |
 | `WorldSaveReadBackMismatch` | The encoded world or region did not preserve the prepared content when read back | `SourceName`, plus `Region` for a region file |
 | `WorldSaveCopyIsHome` | The copy destination resolves to the world's home directory | `WorldDirectory` |
 | `WorldSaveRegionUnavailable` | Save planning or recovery could not verify a required region payload | `SourceName`, `Region`, hashes when available |
-| `WorldSaveIoFailed` | A file operation failed during save or recovery | `SourceName`, `Region` for a region operation, original I/O cause and `SaveOutcome` for a save |
+| `WorldSaveIoFailed` | A file operation failed during save or recovery | `SourceName`, original I/O cause and `SaveOutcome` for a save. `Region` when the file belongs to one region, but not when a save removes an obsolete staged file |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, projected file-read cause in `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |

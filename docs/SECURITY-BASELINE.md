@@ -125,15 +125,12 @@ that is the transport's and the game's responsibility.
   either posture. Audit it in `KhaozEngine.Persistence/SaveEncoding.cs` and `GameStorage.cs`.
 - **Serialization** (`KhaozEngine.Serialization`): shared `System.Text.Json` defaults (tolerant-read).
   The engine does not use `BinaryFormatter` or any known-unsafe deserializer; JSON is the wire/disk format.
-- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader.Load` / `LoadSkinned` parse mesh data. Meshes a
-  game ships are trusted. `LoadSkinned` validates the rig at load (rejects a joint count over the
-  128-bone per-draw cap and any `JOINTS_0` index outside `[0, jointCount)`) so a malformed skin fails
-  cleanly at load instead of indexing past the bone palette mid-frame. A game that loads meshes from an
-  untrusted source is still parsing untrusted bytes in managed code (bounded by managed memory-safety,
-  but it can throw or produce degenerate geometry); the game owns that decision.
-- **Native glTF reader** (`native/src/render/gltf/`): reads a GLB as hostile input, with constant limits on size,
-  nesting, table lengths, decoded bytes and visited elements, and refuses what it cannot bound or verify. Nothing in
-  the product calls it, so the loader above is still the one a game runs. See
+- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader` passes model bytes to the native reader, which
+  bounds size, nesting, table lengths, decoded bytes and visited elements. It checks rig size and
+  joint indices before skinning. For path imports, managed code opens declared external resources,
+  checks the opened file type and caps bytes per file and across the load. The default resolution
+  follows filesystem links. Callers that load against a restricted content root can supply an internal
+  file policy to select or refuse each path. See
   [Model files (glTF)](../native/README.md#model-files-gltf).
 
 ### 3. Monetized or leaderboard-scored currency

@@ -65,8 +65,7 @@ std::shared_ptr<const asset_graph> graph(std::span<const std::optional<asset_ref
     return verified;
 }
 
-inline std::shared_ptr<const asset_graph> source(const map_root& document, std::string_view scene,
-                                                 const char* packed_file = "fixtures/map/prefab-inventory-files.json") {
+template <typename Reply> std::shared_ptr<const asset_graph> document_graph(const map_root& document, Reply reply) {
     const auto reference_rows = document.member("nativeAssets");
     std::vector<asset_reference> addresses;
     if (reference_rows)
@@ -77,16 +76,30 @@ inline std::shared_ptr<const asset_graph> source(const map_root& document, std::
     roots.reserve(addresses.size());
     for (const auto& row : addresses)
         roots.emplace_back(asset_reference_input{row.id, row.path, row.sha256, row.payload_version});
+    return graph(roots, reply);
+}
+
+inline std::shared_ptr<const asset_graph> source(const map_root& document, std::string_view scene,
+                                                 const char* packed_file = "fixtures/map/prefab-inventory-files.json") {
     if (scene.starts_with("packed")) {
         const auto packed = file(packed_file);
         const auto index = json_value::document(packed);
         const auto assets = member_named(index, scene);
         REQUIRE(assets.has_value());
         if (assets)
-            return graph(roots, [&](const asset_reference& row) { return unhex(member_text(*assets, row.path)); });
+            return document_graph(document,
+                                  [&](const asset_reference& row) { return unhex(member_text(*assets, row.path)); });
     }
-    return graph(roots, [&](const asset_reference& row) {
+    return document_graph(document, [&](const asset_reference& row) {
         return file(std::filesystem::path("fixtures/map/maps") / scene / row.path);
+    });
+}
+
+inline std::shared_ptr<const asset_graph> placement_union_graph(const map_root& document) {
+    return document_graph(document, [](const asset_reference& row) {
+        const auto folder =
+            row.id.starts_with("placement-union-") ? "fixtures/map/placement-cell-union" : "fixtures/map/maps/shore";
+        return file(std::filesystem::path(folder) / row.path);
     });
 }
 

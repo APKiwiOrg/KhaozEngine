@@ -95,11 +95,20 @@ void effective_patch_storage::put_authored(const surface_patch& patch, const pat
     row.digest = hex_text(row.hash);
 }
 
-std::vector<effective_patch_input> effective_patch_storage::input() const {
-    std::vector<effective_patch_input> result;
-    result.reserve(patches_.size());
-    for (const auto& [key, row] : patches_)
-        result.push_back({row.installed ? &*row.installed : row.source, row.digest});
+effective_patch_payload effective_patch_storage::finish() && {
+    effective_patch_payload result;
+    result.supplemented.reserve(static_cast<std::size_t>(
+        std::ranges::count_if(patches_, [](const auto& entry) { return entry.second.installed.has_value(); })));
+    result.digests.reserve(patches_.size());
+    result.rows.reserve(patches_.size());
+    for (auto& [key, row] : patches_) {
+        const surface_patch* patch = row.source;
+        if (auto* installed = row.installed ? &*row.installed : nullptr) {
+            auto& owned = result.supplemented.emplace_back(std::move(row.records), std::move(*installed));
+            patch = &owned.patch;
+        }
+        result.rows.push_back({patch, result.digests.emplace_back(std::move(row.digest))});
+    }
     return result;
 }
 

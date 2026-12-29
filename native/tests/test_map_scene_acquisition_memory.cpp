@@ -2,6 +2,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_preparation_inventory.hpp"
 
 #include <doctest/doctest.h>
 
@@ -94,4 +95,51 @@ TEST_CASE("measure one public scene acquisition" * doctest::test_suite("map_scen
     std::printf("scope=%s us=%" PRId64 " metadata=%" PRIu64 " visits=%" PRIu64 " required=%zu patches=%zu\n",
                 whole ? "whole" : "window", static_cast<std::int64_t>(elapsed), answer.work.metadata_rows,
                 answer.work.index_nodes_visited, answer.witness.required.size(), answer.scene->patches().size());
+}
+
+TEST_CASE("resident scenes account for their owned storage over authored patches" *
+          doctest::test_suite("map_scene_acquisition_allocations")) {
+    for (const std::string_view name : {"cave", "river", "shore", "stacked"}) {
+        CAPTURE(name);
+        const test_scene captured(false, name);
+        const auto scope = query(-8, -8, 16, 12);
+        scene_acquisition_admission admission({});
+        auto scene = acquire_scene(*captured.map, captured.generation, scope, {}, {}, &admission).scene;
+        REQUIRE(scene);
+        const auto counts = admission.counts();
+        const auto excluded = scene_publication_excluded_bytes(*scene);
+        const auto live = khaoz::test::live_bytes();
+        scene.reset();
+        CHECK(live - khaoz::test::live_bytes() <= static_cast<std::ptrdiff_t>(counts.retained_bytes + excluded));
+        CHECK(counts.transient_bytes == 0);
+        CHECK(admission.counts().retained_bytes == 0);
+    }
+}
+
+TEST_CASE("only a window-owned patch uses a payload debit" * doctest::test_suite("map_scene_acquisition_allocations")) {
+    for (const bool tiled : {false, true}) {
+        CAPTURE(tiled);
+        test_scene captured(tiled, "cave");
+        scene_acquisition_admission admission({});
+        const auto scope = query(-8, -8, 16, 12);
+        auto result = acquire_scene(*captured.map, captured.generation, scope, {}, {}, &admission);
+        REQUIRE(result.scene);
+        const auto& view = result.scene->acquisition();
+        REQUIRE_FALSE(view.view().reads.empty());
+        const std::weak_ptr<const surface_patch> patch = view.patch_owner(view.view().reads.front().key);
+        REQUIRE_FALSE(patch.expired());
+        const auto counted_rows = scene_publication_inventory(*result.scene, result.witness);
+        const auto charged = admission.counts().retained_bytes;
+        CHECK(charged == result.work.retained_bytes);
+        if (tiled) {
+            CHECK(charged == counted_rows + 4592);
+            captured.map.reset();
+            CHECK_FALSE(patch.expired());
+        } else
+            CHECK(charged == counted_rows);
+        result.scene.reset();
+        CHECK(patch.expired() == tiled);
+        CHECK(admission.counts().retained_bytes == 0);
+        CHECK(admission.counts().transient_bytes == 0);
+    }
 }

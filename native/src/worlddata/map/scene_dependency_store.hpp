@@ -75,18 +75,18 @@ class scene_dependency_store {
     [[nodiscard]] std::shared_ptr<const scoped_acquisition>
     borrow_query(patch_key_view key, const scene_query_profile& limits,
                  scene_acquisition_admission::workspace& workspace);
-    void remember_query(patch_key_view key, const scene_query_profile& limits,
-                        std::shared_ptr<const scoped_acquisition> view, std::uint64_t bytes, payload_capture& capture);
+    void
+    remember_query(patch_key_view key, const scene_query_profile& limits,
+                   std::shared_ptr<const scoped_acquisition> view, std::uint64_t bytes, payload_capture& capture,
+                   std::optional<std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>> patches);
     void record_query(patch_key_view key);
 
     [[nodiscard]] bool same_resolution(std::span<const std::string_view> owners,
                                        std::span<const std::string_view> declared, const scene_query_profile& limits);
-    [[nodiscard]] std::shared_ptr<const effective_product>
-    borrow_resolution(scene_acquisition_admission::workspace& workspace);
+    [[nodiscard]] std::shared_ptr<const effective_product> borrow_resolution();
     void break_resolution_run() noexcept;
     void forget_cached_resolution() noexcept;
-    void remember_resolution(std::shared_ptr<const effective_product> product, std::uint64_t bytes,
-                             payload_capture& capture);
+    void remember_resolution(std::shared_ptr<const effective_product> product, payload_capture& capture);
 
   private:
     struct query_key {
@@ -97,6 +97,7 @@ class scene_dependency_store {
         bool operator()(const query_key& left, const query_key& right) const noexcept;
     };
     struct cached_query {
+        std::vector<std::shared_ptr<const scene_acquisition_admission::retention>> patches;
         std::shared_ptr<const scoped_acquisition> view;
         std::uint64_t bytes = 0;
         stamps files{};
@@ -109,7 +110,6 @@ class scene_dependency_store {
     };
     struct cached_product {
         std::shared_ptr<const effective_product> product;
-        std::uint64_t bytes;
         std::uint64_t metadata;
         stamps files;
     };

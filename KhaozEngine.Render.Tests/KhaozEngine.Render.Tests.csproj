@@ -215,6 +215,7 @@
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-roof-union.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/placement-cell-union/**/*" Link="Fixtures/map/placement-cell-union/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs" Link="MapDoc/MapScenesPart.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs" Link="MapDoc/MapScenesWindow.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs" Link="MapDoc/MapScenesWriter.cs" />

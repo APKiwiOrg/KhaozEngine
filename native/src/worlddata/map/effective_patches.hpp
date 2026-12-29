@@ -16,13 +16,24 @@ struct effective_patch_before {
     bool operator()(patch_key_view a, patch_key_view b) const noexcept { return key_compare(a, b) < 0; }
 };
 
+struct effective_patch_payload {
+    struct supplemented_patch {
+        std::vector<topology_record> records;
+        surface_patch patch;
+    };
+
+    std::vector<supplemented_patch> supplemented;
+    std::vector<std::string> digests;
+    std::vector<effective_patch_input> rows;
+};
+
 struct effective_patch_storage {
     void add_surface(const prefab_surface_child& child);
     void add_record(const effective_child& child);
     void add_authored(const map_root& root);
     void add_authored(std::span<const effective_authored_patch> selected);
     void seal_generated();
-    [[nodiscard]] std::vector<effective_patch_input> input() const;
+    [[nodiscard]] effective_patch_payload finish() &&;
     [[nodiscard]] std::vector<patch_digest> surface(std::string_view id) const;
 
   private:

@@ -3,6 +3,7 @@
 #include "acquisition_window.hpp"
 
 #include "answer_errors.hpp"
+#include "membership_byte_sizes.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
@@ -124,6 +125,36 @@ std::string_view acquisition_facts::text(std::string_view value) {
     return known != strings_.end() ? *known : *strings_.emplace(value).first;
 }
 
+std::uint64_t acquisition_facts::retained_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t surface_row = 240, read_row = 64, record_row = 128, empty_row = 64, unavailable_row = 64;
+    static_assert(sizeof(space_empty_range) <= empty_row && sizeof(space_unavailable) <= unavailable_row);
+    static_assert(sizeof(effective_surface) <= surface_row && sizeof(space_patch_read) <= read_row &&
+                  sizeof(space_record_read) <= record_row);
+    static_assert(sizeof(std::shared_ptr<const surface_patch>) <= charge::id);
+    return charge::rank * strings_.size() + charge::id * tag_rows_.size() + surface_row * surface_rows_.size() +
+           (read_row + charge::id) * read_rows_.size() + record_row * record_rows_.size() +
+           empty_row * empty_rows_.size() + unavailable_row * unavailable_rows_.size();
+}
+
+std::uint64_t acquisition_facts::excluded_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t base = 896, text_node = 64;
+    static_assert(!charge::release_container_layout || sizeof(acquisition_facts) <= base);
+    static_assert(!charge::release_container_layout || sizeof(std::string) + charge::tree_links <= text_node);
+    auto bytes = base;
+    for (const auto& value : strings_)
+        bytes += text_node - charge::rank + value.size() + 16;
+    return bytes;
+}
+
+std::shared_ptr<const surface_patch> acquisition_facts::patch_owner(patch_key_view key) const noexcept {
+    const auto found = std::ranges::lower_bound(read_rows_, key, surface_detail::key_less{}, &space_patch_read::key);
+    if (found == read_rows_.end() || found->key != key)
+        return {};
+    return patch_owners_[static_cast<std::size_t>(found - read_rows_.begin())];
+}
+
 patch_key_view acquisition_facts::key(patch_key_view value) {
     value.surface_id = text(value.surface_id);
     return value;
@@ -133,12 +164,17 @@ record_ref acquisition_facts::reference(record_ref value) { return {text(value.i
 
 const effective_surface* acquisition_facts::surface(std::string_view id) const noexcept {
     const auto at = surfaces_.find(id);
-    return at == surfaces_.end() ? nullptr : &at->second;
+    return at == surfaces_.end() ? nullptr : &at->second.row;
 }
 
-void acquisition_facts::add_surface(const effective_surface& value) {
-    auto owned = value;
-    owned.ground.id = text(value.ground.id);
+void acquisition_facts::add_surface(const effective_surface& value, bool borrowed_tags) {
+    const auto id = text(value.ground.id);
+    const auto [at, added] = surfaces_.try_emplace(id);
+    if (!added)
+        return;
+    auto& [owned, tags] = at->second;
+    owned = value;
+    owned.ground.id = id;
     owned.semantic_digest = text(value.semantic_digest);
     if (value.paint_target)
         owned.paint_target = text(*value.paint_target);
@@ -146,15 +182,14 @@ void acquisition_facts::add_surface(const effective_surface& value) {
         auto& span = *owned.indoor;
         span.id = text(span.id);
         span.parent_space = reference(span.parent_space);
-        auto& tags = tags_.emplace_back();
-        tags.reserve(span.domain_tags.size());
-        for (auto tag : span.domain_tags)
-            tags.push_back(text(tag));
-        span.domain_tags = tags;
+        if (!borrowed_tags) {
+            tags.reserve(span.domain_tags.size());
+            for (auto tag : span.domain_tags)
+                tags.push_back(text(tag));
+            span.domain_tags = tags;
+        }
     }
-    const auto [at, added] = surfaces_.emplace(owned.ground.id, owned);
-    if (added)
-        capture_order_.push_back(&at->second);
+    capture_order_.push_back(&owned);
 }
 
 void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
@@ -241,18 +276,38 @@ acquisition_keys acquisition_facts::empty_reservations(const acquisition_keys& r
 }
 
 void acquisition_facts::publish(map_effective_view& view, const acquisition_window& window) {
+    std::size_t tags = 0;
+    for (const auto& [id, surface] : surfaces_)
+        tags += surface.tags.size();
+    tag_rows_.reserve(tags);
     surface_rows_.reserve(surfaces_.size());
-    for (const auto& [id, row] : surfaces_)
-        surface_rows_.push_back(row);
+    for (const auto& [id, surface] : surfaces_) {
+        auto& row = surface_rows_.emplace_back(surface.row);
+        if (row.indoor && !surface.tags.empty()) {
+            const auto first = tag_rows_.size();
+            tag_rows_.insert(tag_rows_.end(), surface.tags.begin(), surface.tags.end());
+            row.indoor->domain_tags = std::span(tag_rows_).subspan(first, surface.tags.size());
+        }
+    }
     read_rows_.reserve(reads_.size());
-    for (const auto& [anchor, answer] : reads_)
-        read_rows_.push_back({anchor, answer.status, answer.patch.get(), answer.semantic_sha256});
+    patch_owners_.reserve(reads_.size());
+    for (auto& [anchor, answer] : reads_) {
+        read_rows_.push_back({anchor, answer.status, answer.patch.get(), text(answer.semantic_sha256)});
+        patch_owners_.push_back(std::move(answer.patch));
+    }
     empty_rows_.assign(empty_.begin(), empty_.end());
     unavailable_rows_.assign(unavailable_.begin(), unavailable_.end());
     record_rows_.reserve(record_ids_.size());
     for (const auto& [id, anchor] : record_ids_)
         record_rows_.push_back({{id, anchor}, window.record_pose(id)});
     std::ranges::sort(record_rows_, acquisition_record_order{}, &space_record_read::reference);
+    decltype(capture_order_){}.swap(capture_order_);
+    surfaces_.clear();
+    reads_.clear();
+    record_ids_.clear();
+    footprints_.clear();
+    empty_.clear();
+    unavailable_.clear();
     view.surfaces = surface_rows_;
     view.reads = read_rows_;
     view.known_empty = empty_rows_;

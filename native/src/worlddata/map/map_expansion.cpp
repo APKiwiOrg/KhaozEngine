@@ -67,13 +67,17 @@ struct expansion_rows {
     [[nodiscard]] std::optional<std::span<const effective_authored_patch>> tiled_patches() const noexcept {
         if (input->whole)
             return std::nullopt;
-        return std::span(input->patches);
+        return patch_rows();
+    }
+
+    [[nodiscard]] std::span<const effective_authored_patch> patch_rows() const noexcept {
+        return input->patches ? std::span(input->patches->rows) : std::span<const effective_authored_patch>{};
     }
 
     [[nodiscard]] std::vector<prefab_identity_record> indexed_records() const {
         std::vector<prefab_identity_record> result;
         if (root().prefabs())
-            for (const auto& row : input->patches)
+            for (const auto& row : patch_rows())
                 for (const auto& record : row.patch->data().records)
                     result.push_back({record.id, row.patch->data().key});
         return result;
@@ -103,8 +107,9 @@ struct expansion_rows {
                     lists.player_spawns && lists.player_spawns->empty() && lists.sculpt.empty())
                     empty_tiles.push_back(at);
             }
-            digests.reserve(input->patches.size());
-            for (const auto& row : input->patches) {
+            const auto patches = patch_rows();
+            digests.reserve(patches.size());
+            for (const auto& row : patches) {
                 if (!row.digest)
                     refuse_unreadable();
                 digests.push_back({row.patch->data().key, *row.digest});
@@ -162,6 +167,7 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
     options.authored.backing = rows;
     options.authored.placements = rows->placements;
     options.authored.geometry.patches = rows->tiled_patches();
+    options.authored.geometry.backing = rows->input->patches;
     options.checked_bases = std::move(std::get<std::shared_ptr<const prefab_document::prefab_base_cache>>(prepared));
     auto enumeration = admitted(enumerate_effective_children(rows->input->lease.picture().root, assets, options));
     auto context = admitted(build_effective_context(std::move(enumeration)));

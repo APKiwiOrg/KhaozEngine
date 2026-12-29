@@ -4,6 +4,7 @@
 #include "exact_value.hpp"
 #include "membership_byte_request.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -26,8 +27,47 @@ struct roof_intent_row {
     bool sky_picking_blocks = true;
 };
 
+class roof_reference_view {
+  public:
+    roof_reference_view() noexcept = default;
+
+    template <typename Rows>
+        requires std::constructible_from<std::span<const prefab_reference>, const Rows&>
+    roof_reference_view(const Rows& rows) noexcept : authored_(rows) {}
+
+    [[nodiscard]] static roof_reference_view resolved(std::span<const std::string_view> ids) noexcept {
+        roof_reference_view view;
+        view.resolved_ = ids;
+        return view;
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept { return authored_.size() + resolved_.size(); }
+    [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+    [[nodiscard]] prefab_reference operator[](std::size_t index) const noexcept {
+        if (authored_.empty())
+            return {"World", "Placement", resolved_[index]};
+        return authored_[index];
+    }
+
+    struct iterator {
+        const roof_reference_view* view;
+        std::size_t index;
+
+        [[nodiscard]] prefab_reference operator*() const noexcept { return (*view)[index]; }
+        void operator++() noexcept { ++index; }
+        bool operator==(const iterator&) const noexcept = default;
+    };
+
+    [[nodiscard]] iterator begin() const noexcept { return {this, 0}; }
+    [[nodiscard]] iterator end() const noexcept { return {this, size()}; }
+
+  private:
+    std::span<const prefab_reference> authored_;
+    std::span<const std::string_view> resolved_;
+};
+
 struct roof_intent_view {
-    std::span<const prefab_reference> roofs;
+    roof_reference_view roofs;
     std::span<const prefab_roof_group> groups;
     std::span<const prefab_roof_link> links;
 };

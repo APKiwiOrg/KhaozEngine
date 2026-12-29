@@ -1,0 +1,366 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "instance",
+        "resourceId": "prototype",
+        "resourceSha256": "21ac6db3cac5fdc3b083f0b9fcbe402a3b8e1a9469464f23bd9ef3685ee2ab66",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "yawRadians": 0,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-0"
+              },
+              "worldId": "instance/leaf-0",
+              "numericId": "1",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-1"
+              },
+              "worldId": "instance/leaf-1",
+              "numericId": "2",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-10"
+              },
+              "worldId": "instance/leaf-10",
+              "numericId": "11",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-11"
+              },
+              "worldId": "instance/leaf-11",
+              "numericId": "12",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-12"
+              },
+              "worldId": "instance/leaf-12",
+              "numericId": "13",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-13"
+              },
+              "worldId": "instance/leaf-13",
+              "numericId": "14",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-14"
+              },
+              "worldId": "instance/leaf-14",
+              "numericId": "15",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-15"
+              },
+              "worldId": "instance/leaf-15",
+              "numericId": "16",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-16"
+              },
+              "worldId": "instance/leaf-16",
+              "numericId": "17",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-17"
+              },
+              "worldId": "instance/leaf-17",
+              "numericId": "18",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-18"
+              },
+              "worldId": "instance/leaf-18",
+              "numericId": "19",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-19"
+              },
+              "worldId": "instance/leaf-19",
+              "numericId": "20",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-2"
+              },
+              "worldId": "instance/leaf-2",
+              "numericId": "3",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-20"
+              },
+              "worldId": "instance/leaf-20",
+              "numericId": "21",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-21"
+              },
+              "worldId": "instance/leaf-21",
+              "numericId": "22",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-22"
+              },
+              "worldId": "instance/leaf-22",
+              "numericId": "23",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-23"
+              },
+              "worldId": "instance/leaf-23",
+              "numericId": "24",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-24"
+              },
+              "worldId": "instance/leaf-24",
+              "numericId": "25",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-25"
+              },
+              "worldId": "instance/leaf-25",
+              "numericId": "26",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-26"
+              },
+              "worldId": "instance/leaf-26",
+              "numericId": "27",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-27"
+              },
+              "worldId": "instance/leaf-27",
+              "numericId": "28",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-28"
+              },
+              "worldId": "instance/leaf-28",
+              "numericId": "29",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-29"
+              },
+              "worldId": "instance/leaf-29",
+              "numericId": "30",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-3"
+              },
+              "worldId": "instance/leaf-3",
+              "numericId": "4",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-30"
+              },
+              "worldId": "instance/leaf-30",
+              "numericId": "31",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-31"
+              },
+              "worldId": "instance/leaf-31",
+              "numericId": "32",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-4"
+              },
+              "worldId": "instance/leaf-4",
+              "numericId": "5",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-5"
+              },
+              "worldId": "instance/leaf-5",
+              "numericId": "6",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-6"
+              },
+              "worldId": "instance/leaf-6",
+              "numericId": "7",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-7"
+              },
+              "worldId": "instance/leaf-7",
+              "numericId": "8",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-8"
+              },
+              "worldId": "instance/leaf-8",
+              "numericId": "9",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf-9"
+              },
+              "worldId": "instance/leaf-9",
+              "numericId": "10",
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "ee9b1b22f54acc13e9bfa9c14f4b0aa226551dce89d1ef1b69e54e8436404fd1",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

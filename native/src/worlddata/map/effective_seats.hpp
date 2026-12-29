@@ -37,6 +37,7 @@ struct effective_support_request_row {
 
 struct effective_seats {
     std::vector<effective_resolved_placement> placements;
+    std::vector<std::string_view> placement_tags;
     std::vector<effective_placement_support> supports;
     std::vector<effective_support_request_row> requests;
     std::vector<standalone_transform> seated_transforms;

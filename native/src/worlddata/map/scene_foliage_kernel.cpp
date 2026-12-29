@@ -350,10 +350,9 @@ scene_foliage_kernel_result build_scene_foliage_kernel(const scene_foliage_windo
         const effective_annotation_frames frames(captured.transforms());
         const clearance_bounds proxies(output->foliage_.get());
         std::vector<foliage_bounds> owner_bounds;
-        const auto placements = std::span(captured.seating().placements);
-        for (std::size_t index = 0; index < placements.size(); ++index) {
-            const auto& placement = placements[index];
-            auto owner = captured.plant_blockers()[index];
+        const auto& placements = captured.seating().placements;
+        for (const auto& placement : placements) {
+            auto owner = captured.plant_blocker_for(placement);
             const auto& p = owner.owner.pose;
             const auto* exact_pose = frames.find("Placement", placement.id);
             const auto pose = exact_pose ? *exact_pose : effective_transform{p.x, p.y, p.z, p.yaw_radians, p.scale};

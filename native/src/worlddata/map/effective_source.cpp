@@ -37,6 +37,7 @@ struct effective_bound_patch {
     membership_rect bounds;
     const effective_surface* surface;
 };
+static_assert(sizeof(effective_bound_patch) <= 96);
 
 [[noreturn]] void generated_limit() { throw limit_reached{refusal(reason::work_capacity_exceeded)}; }
 

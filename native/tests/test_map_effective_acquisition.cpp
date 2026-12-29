@@ -179,7 +179,6 @@ struct context_rows {
     std::vector<effective_surface> surfaces;
     std::vector<std::string> hashes;
     std::vector<effective_patch_input> patches;
-    std::vector<std::vector<std::string_view>> tags;
     std::map<std::string, space_pose, ordinal_less> record_map;
     std::vector<effective_record_pose> record_poses;
     std::deque<std::string> storey_text;
@@ -221,10 +220,9 @@ struct context_rows {
         const auto* session = std::get_if<std::unique_ptr<surface_session>>(&session_result);
         REQUIRE(session);
         surfaces.reserve(native_rows.size());
-        tags.reserve(native_rows.size());
         for (const auto& descriptor : native_rows) {
             const auto id = descriptor.ground.id;
-            const auto result = native_acquisition_surface(**session, id, tags.emplace_back());
+            const auto result = native_acquisition_surface(**session, id);
             const auto* surface = std::get_if<std::optional<effective_surface>>(&result);
             REQUIRE(surface);
             REQUIRE(*surface);

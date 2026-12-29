@@ -145,7 +145,7 @@ void scene_dependency_store::discard() noexcept {
 
 void scene_dependency_store::forget_cached_resolution() noexcept {
     if (product_) {
-        cache_.release(product_->metadata + product_->bytes + stamp_row_bytes * product_->files.size());
+        cache_.release(product_->metadata + stamp_row_bytes * product_->files.size());
         product_.reset();
     }
 }
@@ -180,15 +180,19 @@ scene_dependency_store::borrow_query(patch_key_view key, const scene_query_profi
     return kept;
 }
 
-void scene_dependency_store::remember_query(patch_key_view key, const scene_query_profile& limits,
-                                            std::shared_ptr<const scoped_acquisition> view, std::uint64_t bytes,
-                                            payload_capture& capture) {
+void scene_dependency_store::remember_query(
+    patch_key_view key, const scene_query_profile& limits, std::shared_ptr<const scoped_acquisition> view,
+    std::uint64_t bytes, payload_capture& capture,
+    std::optional<std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>> patches) {
     ++work_.native_queries;
+    if (!patches)
+        return;
+    bytes += 16 * patches->size();
     if (auto found = native_.find({key, limits});
         found != native_.end() && capture.valid_ && cache_.try_reserve(query_cache_row_bytes + bytes)) {
         if (found->second.view)
             cache_.release(query_cache_row_bytes + found->second.bytes + stamp_row_bytes * found->second.files.size());
-        found->second = {std::move(view), bytes, std::exchange(capture.files_, {})};
+        found->second = {std::move(*patches), std::move(view), bytes, std::exchange(capture.files_, {})};
     }
 }
 
@@ -207,19 +211,14 @@ bool scene_dependency_store::same_resolution(std::span<const std::string_view> o
     return false;
 }
 
-std::shared_ptr<const effective_product>
-scene_dependency_store::borrow_resolution(scene_acquisition_admission::workspace& workspace) {
+std::shared_ptr<const effective_product> scene_dependency_store::borrow_resolution() {
     if (!product_)
         return {};
     if (!matches(product_->files)) {
         forget_cached_resolution();
         return {};
     }
-    if (!admission_.can_reserve(product_->bytes))
-        return {};
-    const auto kept = product_->product;
-    workspace.reserve(product_->bytes);
-    return kept;
+    return product_->product;
 }
 
 void scene_dependency_store::break_resolution_run() noexcept {
@@ -227,13 +226,13 @@ void scene_dependency_store::break_resolution_run() noexcept {
     previous_.reset();
 }
 
-void scene_dependency_store::remember_resolution(std::shared_ptr<const effective_product> product, std::uint64_t bytes,
+void scene_dependency_store::remember_resolution(std::shared_ptr<const effective_product> product,
                                                  payload_capture& capture) {
     ++work_.resolved_products;
     forget_cached_resolution();
     const auto metadata = resolution_metadata();
-    if (capture.valid_ && cache_.try_reserve(metadata + bytes))
-        product_.emplace(cached_product{std::move(product), bytes, metadata, std::exchange(capture.files_, {})});
+    if (capture.valid_ && cache_.try_reserve(metadata))
+        product_.emplace(cached_product{std::move(product), metadata, std::exchange(capture.files_, {})});
 }
 
 std::uint64_t scene_dependency_store::resolution_metadata() const noexcept {
@@ -246,11 +245,10 @@ std::uint64_t scene_dependency_store::cached_inventory_bytes() const noexcept {
     std::uint64_t bytes = file_source_ ? 128U + 4U * generation_.lease().picture().folder.size() : 0;
     for (const auto& [key, query] : native_)
         if (query.view)
-            bytes +=
-                query_cache_row_bytes + scene_view_inventory(query.view->view()) + stamp_row_bytes * query.files.size();
+            bytes += query_cache_row_bytes + query.view->retained_bytes() + 16 * query.patches.size() +
+                     stamp_row_bytes * query.files.size();
     if (const auto& cached = product_; cached)
-        bytes +=
-            resolution_metadata() + scene_product_inventory(*cached->product) + stamp_row_bytes * cached->files.size();
+        bytes += resolution_metadata() + stamp_row_bytes * cached->files.size();
     return bytes;
 }
 

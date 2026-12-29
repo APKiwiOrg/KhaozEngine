@@ -2,11 +2,40 @@
 
 #include "map_text.hpp"
 #include "scene_foliage_acquire.hpp"
+#include "scene_preparation_inventory.hpp"
 
-#include <map>
 #include <set>
 
 namespace khaoz::worlddata::map {
+namespace {
+
+template <typename Include>
+void merge_scene_patches(effective_source_input authored, const map_effective_view& acquired, Include include) {
+    auto patch = authored.patches.begin();
+    const auto end = authored.patches.end();
+    for (const auto& read : acquired.reads) {
+        while (patch != end && key_compare(patch->patch->data().key, read.key) < 0)
+            include(*patch++);
+        if (patch != end && key_compare(patch->patch->data().key, read.key) == 0)
+            include(*patch++);
+        else if (read.status == surface_patch_status::present)
+            include(effective_patch_input{read.payload, read.digest});
+    }
+    while (patch != end)
+        include(*patch++);
+}
+
+std::size_t patch_count(effective_source_input authored, const map_effective_view& acquired) noexcept {
+    std::size_t count = 0;
+    merge_scene_patches(authored, acquired, [&](const auto&) { ++count; });
+    return count;
+}
+
+} // namespace
+
+std::uint64_t scene_publication_index(const effective_source_input& source, const map_effective_view& view) noexcept {
+    return 128U + 56U * (source.surfaces.size() + view.surfaces.size()) + 32U * patch_count(source, view);
+}
 
 scoped_scene::scoped_scene(std::shared_ptr<const scene_generation> generation,
                            std::shared_ptr<const effective_product> product,
@@ -26,26 +55,19 @@ scoped_scene::scoped_scene(std::shared_ptr<const scene_generation> generation,
     include_surfaces(authored.surfaces);
     include_surfaces(acquired.surfaces);
 
-    std::map<patch_key_view, effective_patch_input, surface_detail::key_less> patches;
-    for (const auto& row : authored.patches)
-        patches.emplace(row.patch->data().key, row);
-    for (const auto& read : acquired.reads)
-        if (read.status == surface_patch_status::present)
-            patches.try_emplace(read.key, effective_patch_input{read.payload, read.digest});
-    patches_.reserve(patches.size());
-    for (const auto& row : patches)
-        patches_.push_back(row.second);
+    patches_.reserve(patch_count(authored, acquired));
+    merge_scene_patches(authored, acquired, [&](const auto& row) { patches_.push_back(row); });
 }
 
 std::uint64_t scoped_scene::retained_bytes() const noexcept {
     const auto& view = acquisition_->view();
     const auto context = product_->context().source();
-    std::uint64_t bytes =
-        sizeof(*this) + sizeof(effective_product) + sizeof(effective_context) + sizeof(scoped_acquisition) +
-        surfaces_.capacity() * sizeof(const effective_surface*) + patches_.capacity() * sizeof(effective_patch_input) +
-        context.surfaces.size_bytes() + context.patches.size_bytes() + view.surfaces.size_bytes() +
-        view.reads.size_bytes() + view.records.size_bytes() + view.known_empty.size_bytes() +
-        product_->transforms().size_bytes() + product_->building_intent().storeys.size() * sizeof(prefab_storey);
+    std::uint64_t bytes = sizeof(*this) + sizeof(effective_product) + sizeof(sealed_effective_context) +
+                          sizeof(scoped_acquisition) + surfaces_.capacity() * sizeof(const effective_surface*) +
+                          patches_.capacity() * sizeof(effective_patch_input) + context.surfaces.size_bytes() +
+                          context.patches.size_bytes() + view.surfaces.size_bytes() + view.reads.size_bytes() +
+                          view.records.size_bytes() + view.known_empty.size_bytes() +
+                          product_->transforms().size_bytes() + context.storeys.size_bytes();
     for (const auto& row : patches_) {
         const auto& patch = row.patch->data();
         bytes += patch.heights.size_bytes() + patch.cells.size_bytes() + patch.presence.size_bytes() +

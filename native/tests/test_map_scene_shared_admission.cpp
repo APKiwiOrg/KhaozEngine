@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 
 #include <doctest/doctest.h>
@@ -72,7 +73,7 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
         if (line.starts_with("partial-paint-product\t"))
             root.emplace(columns<4>(line, '\t')[2]);
     REQUIRE(root.has_value());
-    const auto map = map_trace::opened(open_map::from_memory(*root));
+    const auto map = map_trace::opened(open_map::from_memory(filled(root)));
     const auto source = capture(*map);
     const auto first = admission_window(40, 41);
     const auto second = admission_window(-1, 7);
@@ -91,7 +92,7 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
         if (row[0] == "MaxPreparedBytes") {
             if (!managed_byte_limit)
                 managed_byte_limit = amount;
-            if (amount != *managed_byte_limit)
+            if (amount != filled(managed_byte_limit))
                 continue;
         }
         CAPTURE(row[0]);
@@ -103,14 +104,15 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
             set_scene_admission_limit(limits, row[0], amount);
             admission.emplace(limits);
         }
-        REQUIRE(admission.has_value());
-        const auto result = row[2] == "2" ? acquire_scene_dependencies(*map, *current, second, &*admission)
-                                          : acquire_scene(*map, source, first, {}, {}, &*admission);
-        check_admission_row(result, *admission, row);
+        auto* shared = admission ? &*admission : nullptr;
+        REQUIRE(shared != nullptr);
+        const auto result = row[2] == "2" ? acquire_scene_dependencies(*map, *current, second, shared)
+                                          : acquire_scene(*map, source, first, {}, {}, shared);
+        check_admission_row(result, *shared, row);
         if (row[2] == "1")
             REQUIRE(result.scene);
         if (row[2] == "2" && result.scene) {
-            CHECK(admission->counts().retained_bytes == current_bytes + result.work.retained_bytes);
+            CHECK(shared->counts().retained_bytes == current_bytes + result.work.retained_bytes);
             current = result.scene;
         } else if (row[2] == "1") {
             current = result.scene;
@@ -118,9 +120,9 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
         }
         if (row[0] == "MaxPreparedBytes") {
             if (row[2] == "1")
-                first_peak = admission->counts().peak_bytes;
+                first_peak = shared->counts().peak_bytes;
             if (row[2] == "2")
-                replacement_peak = admission->counts().peak_bytes;
+                replacement_peak = shared->counts().peak_bytes;
         }
         ++tested;
     }
@@ -140,9 +142,10 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
     const auto refused = acquire_scene_dependencies(*map, *initial.scene, second, &capped);
     CHECK(refused.status == scoped_scene_status::capacity_exceeded);
     REQUIRE(refused.capacity);
-    CHECK(refused.capacity->budget().view() == "MaxPreparedBytes");
-    CHECK(refused.capacity->actual_count() == static_cast<std::int64_t>(peak));
-    CHECK(refused.capacity->limit() == limits.demand.prepared_bytes);
+    const auto& capacity = filled(refused.capacity);
+    CHECK(capacity.budget().view() == "MaxPreparedBytes");
+    CHECK(capacity.actual_count() == static_cast<std::int64_t>(peak));
+    CHECK(capacity.limit() == limits.demand.prepared_bytes);
     CHECK(capped.counts().retained_bytes == initial.work.retained_bytes);
     CHECK(capped.counts().transient_bytes == 0);
 }

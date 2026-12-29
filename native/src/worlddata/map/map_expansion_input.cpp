@@ -17,12 +17,13 @@ void load_tiles(map_expansion_input& input, const generation_files& files) {
     }
 }
 
-void load_patches(map_expansion_input& input, const generation_files& files) {
+std::shared_ptr<const map_expansion_patches> load_patches(const generation_files& files) {
     pinned_entries entries;
     if (auto error = read_generation_entries(files, entries))
         reject(error->first);
-    input.payloads.reserve(entries.size());
-    input.patches.reserve(entries.size());
+    auto output = std::make_shared<map_expansion_patches>();
+    output->payloads.reserve(entries.size());
+    output->rows.reserve(entries.size());
     for (const auto& [key, row] : entries) {
         auto read = files.patch(*row.entry, *row.cell);
         if (const auto* failed = std::get_if<surface_storage_failure>(&read))
@@ -30,9 +31,10 @@ void load_patches(map_expansion_input& input, const generation_files& files) {
                                                &row.entry->key, failed->detail)
                        .first);
         auto payload = std::move(std::get<patch_content_cell::content>(read));
-        input.patches.push_back({payload.get(), foliage::parse_digest(row.entry->semantic_sha256)});
-        input.payloads.push_back(std::move(payload));
+        output->rows.push_back({payload.get(), foliage::parse_digest(row.entry->semantic_sha256)});
+        output->payloads.push_back(std::move(payload));
     }
+    return output;
 }
 
 } // namespace
@@ -51,7 +53,7 @@ std::shared_ptr<const map_expansion_input> load_expansion_input(map_lease lease,
             reject(*failure);
         const auto& files = std::get<generation_files>(opened);
         load_tiles(*input, files);
-        load_patches(*input, files);
+        input->patches = load_patches(files);
     }
     return input;
 }

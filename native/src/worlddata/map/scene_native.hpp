@@ -33,6 +33,7 @@ struct scene_native_failure {
 };
 
 struct scene_native_patch {
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::shared_ptr<const surface_patch> payload;
     std::string digest;
 };
@@ -43,6 +44,7 @@ struct scene_native_input {
     std::vector<const map_surface*> surfaces;
     /// The admitted payloads in key order.
     std::vector<scene_native_patch> patches;
+    std::uint64_t retained_payload_bytes = 0;
 };
 
 using scene_native_result = std::variant<scene_native_input, scene_native_failure, refusal>;

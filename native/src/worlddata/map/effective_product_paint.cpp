@@ -158,7 +158,7 @@ effective_product_paint_result compile_targets(const map_effective_view& view,
 
 } // namespace
 
-effective_product_paint_result compile_effective_paint(const effective_context& context,
+effective_product_paint_result compile_effective_paint(const sealed_effective_context& context,
                                                        const effective_product_source& source,
                                                        const space_query_limits& limits, std::size_t prepared_bytes,
                                                        paint_face_work* scene_faces,

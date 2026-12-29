@@ -1,5 +1,7 @@
 #include "scoped_acquisition.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "acquisition_facts.hpp"
 #include "acquisition_window.hpp"
 #include "answer_errors.hpp"
@@ -151,7 +153,6 @@ class session_questions final : public acquisition_source {
   private:
     surface_session& session_;
     std::string_view request_digest_;
-    std::vector<std::string_view> tags_;
 };
 
 acquisition_observation<acquisition_discovery> session_questions::find() noexcept {
@@ -174,14 +175,13 @@ acquisition_observation<patch_answer> session_questions::read(patch_key_view key
 }
 
 lattice_result<std::optional<effective_surface>> session_questions::surface(std::string_view id) noexcept {
-    return native_acquisition_surface(session_, id, tags_);
+    return native_acquisition_surface(session_, id);
 }
 
 } // namespace
 
-lattice_result<std::optional<effective_surface>>
-native_acquisition_surface(surface_session& session, std::string_view id,
-                           std::vector<std::string_view>& tags) noexcept {
+lattice_result<std::optional<effective_surface>> native_acquisition_surface(surface_session& session,
+                                                                            std::string_view id) noexcept {
     try {
         auto found = session.surface(id);
         if (auto* error = std::get_if<refusal>(&found))
@@ -199,15 +199,11 @@ native_acquisition_surface(surface_session& session, std::string_view id,
             const auto& span = *row.indoor_span;
             if (!span.parent_space || !span.parent_space->id || !span.parent_space->anchor)
                 return refusal(reason::schema_value_required).surface_id(id).field_path("IndoorSpan.ParentSpace");
-            tags.clear();
-            tags.reserve(span.domain_tags.size());
-            for (const auto& tag : span.domain_tags)
-                tags.push_back(tag ? std::string_view(*tag) : std::string_view{});
             result.indoor = space_indoor_span{span.id ? std::string_view(*span.id) : std::string_view{},
                                               {*span.parent_space->id, span.parent_space->anchor->view()},
                                               span.lower_offset_units,
                                               span.upper_offset_units,
-                                              tags};
+                                              space_domain_tags(std::span(span.domain_tags))};
         }
         return std::optional(result);
     } catch (...) {
@@ -243,16 +239,18 @@ struct scoped_acquisition::storage {
     std::vector<surface_role> roles;
     std::vector<std::string> space_names;
     std::vector<std::string_view> space_views;
-    std::deque<std::string> storey_text;
+    std::vector<std::string> storey_text;
     std::vector<space_storey> storeys;
     std::string snapshot;
     std::string scope_digest;
     std::string identity;
     std::unique_ptr<acquisition_facts> facts;
+    std::shared_ptr<const void> pinned_text;
 };
 
 scoped_acquisition::scoped_acquisition(const acquisition_request& request) : data_(std::make_unique<storage>()) {
     view_.scope = request.scope;
+    data_->pinned_text = request.pinned_text;
     data_->roles.assign(request.scope.roles.begin(), request.scope.roles.end());
     view_.scope.roles = data_->roles;
     if (request.scope.space_ids) {
@@ -263,6 +261,31 @@ scoped_acquisition::scoped_acquisition(const acquisition_request& request) : dat
 }
 
 scoped_acquisition::~scoped_acquisition() = default;
+
+std::uint64_t scoped_acquisition::retained_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t storey_row = 48;
+    static_assert(sizeof(space_storey) <= storey_row);
+    const auto& data = *data_;
+    return data.roles.size() * sizeof(surface_role) + charge::id * data.space_views.size() +
+           storey_row * data.storeys.size() + charge::rank * (data.space_names.size() + data.storey_text.size()) +
+           (data.facts ? data.facts->retained_bytes() : 0);
+}
+
+std::uint64_t scoped_acquisition::excluded_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t base = 800, text_row = 32;
+    static_assert(!charge::release_container_layout ||
+                  sizeof(scoped_acquisition) + sizeof(storage) + charge::shared_control <= base);
+    static_assert(!charge::release_container_layout || sizeof(std::string) <= text_row);
+    const auto& data = *data_;
+    auto bytes = base + data.snapshot.size() + data.scope_digest.size() + data.identity.size() + 48;
+    for (const auto& text : data.space_names)
+        bytes += text_row - charge::rank + text.size() + 16;
+    for (const auto& text : data.storey_text)
+        bytes += text_row - charge::rank + text.size() + 16;
+    return bytes + (data.facts ? data.facts->excluded_bytes() : 0);
+}
 
 class acquisition_run {
   public:
@@ -337,15 +360,22 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
     }
     auto& data = *result_.data_;
     const auto storeys = window.storeys();
-    data.storeys.reserve(storeys.size());
-    for (const auto& storey : storeys) {
-        const auto id = std::string_view(data.storey_text.emplace_back(storey.id));
-        auto instance = storey.instance;
-        if (instance)
-            instance = data.storey_text.emplace_back(*instance);
-        data.storeys.push_back({id, instance, storey.version});
+    if (data.pinned_text)
+        view.building.storeys = storeys;
+    else {
+        const auto instances = static_cast<std::size_t>(
+            std::ranges::count_if(storeys, [](const auto& storey) { return storey.instance.has_value(); }));
+        data.storey_text.reserve(storeys.size() + instances);
+        data.storeys.reserve(storeys.size());
+        for (const auto& storey : storeys) {
+            const auto id = std::string_view(data.storey_text.emplace_back(storey.id));
+            auto instance = storey.instance;
+            if (instance)
+                instance = data.storey_text.emplace_back(*instance);
+            data.storeys.push_back({id, instance, storey.version});
+        }
+        view.building.storeys = data.storeys;
     }
-    view.building.storeys = data.storeys;
     window.publish(view);
     result_.pages_read_ = source_.pages_read();
     result_.data_->identity = scoped_digest(view, root_, request);
@@ -569,8 +599,9 @@ const effective_surface& acquisition_run::surface(std::string_view id) {
         }
         if (auto error = check_frame(ground.frame))
             reject(*error);
-        reserve(192U + (captured->indoor ? 16U * captured->indoor->domain_tags.size() : 0U));
-        facts_->add_surface(*captured);
+        const auto pinned = static_cast<bool>(result_.data_->pinned_text);
+        reserve(192U + (!pinned && captured->indoor ? 16U * captured->indoor->domain_tags.size() : 0U));
+        facts_->add_surface(*captured, pinned);
         const auto* owned = facts_->surface(next);
         reconcile();
         if (!owned->paint_target)
@@ -648,8 +679,7 @@ void acquisition_run::references(const record_payload& payload, std::int64_t dep
 }
 
 std::shared_ptr<const surface_patch> scoped_acquisition::patch_owner(patch_key_view key) const noexcept {
-    const auto* read = data_->facts ? data_->facts->read_at(key) : nullptr;
-    return read ? read->patch : nullptr;
+    return data_->facts ? data_->facts->patch_owner(key) : nullptr;
 }
 
 scoped_acquisition_result scoped_acquisition::acquire(acquisition_source& source,

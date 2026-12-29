@@ -168,7 +168,6 @@ class composed_session final : public acquisition_source {
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
     std::int32_t pages_ = 0;
-    std::vector<std::string_view> tags_;
 };
 
 void composed_session::reserve(patch_key_view key) {
@@ -252,7 +251,7 @@ acquisition_observation<patch_answer> composed_session::read(patch_key_view key)
 
 lattice_result<std::optional<effective_surface>> composed_session::surface(std::string_view id) noexcept {
     if (const auto at = data_->owners.find(id); at != data_->owners.end()) {
-        auto answer = native_acquisition_surface(*native_[at->second.group], id, tags_);
+        auto answer = native_acquisition_surface(*native_[at->second.group], id);
         if (auto* row = std::get_if<std::optional<effective_surface>>(&answer); row && *row)
             (*row)->pose = at->second.pose;
         return answer;

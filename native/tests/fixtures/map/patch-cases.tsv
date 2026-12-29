@@ -356,6 +356,8 @@ over-depth-cap	refused|25|patch=67726f756e64,0,0
 over-record-count	refused|103|field_path=7265636f726473|budget=7265636f726473|actual_count=43691|limit=43690
 over-dependency-count	refused|103|field_path=636f726e6572446570656e64656e63696573|budget=636f726e6572446570656e64656e63696573|actual_count=5|limit=4
 over-edge-count	refused|103|field_path=656467655375626469766973696f6e73|budget=656467655375626469766973696f6e73|actual_count=5|limit=4
+malformed-records-before-reservation	refused|25|patch=67726f756e64,0,0
+malformed-patch-lists	refused|30
 over-vertex-count	refused|103|field_path=7665727469636573|budget=7665727469636573|actual_count=4098|limit=4097
 over-slot-count	refused|103|field_path=736c6f7443656c6c73|budget=736c6f7443656c6c73|actual_count=4097|limit=4096
 encode-over-cap	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576

@@ -39,7 +39,8 @@ public sealed class MapWaterGeneratedScopeTraceTests
             string packed = "packed-" + name;
             bundles.Add(packed, MapWaterNativeDependencyTraceTests.AssetBytes(scenario));
             Append(receipts, packed, "whole", "generated", admission.RetainedBytes, peak.WorkspaceBytes,
-                WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes);
+                WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes,
+                admission.PreparedFaces);
             Row("scope", packed, "whole", "generated", scenario.MinX, scenario.MinZ, scenario.MaxX,
                 scenario.MaxZ, scenario.Padding, scenario.CellMetres, new MapWaterCompileLimits().MaxPairChecks,
                 result.Status, result.Capacity?.LimitName ?? "-", result.Capacity?.Requested ?? 0,

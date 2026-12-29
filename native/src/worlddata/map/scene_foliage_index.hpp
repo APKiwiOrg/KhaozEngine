@@ -34,12 +34,19 @@ struct foliage_hits {
     std::size_t candidates{};
 };
 
+struct foliage_query_progress {
+    std::span<std::uint32_t> emitted;
+    std::uint32_t epoch;
+    void* state;
+    void (*visit)(void*, std::size_t);
+};
+
 class scene_foliage_index {
   public:
     class growing_query;
 
     void build(std::span<const foliage_bounds> bounds);
-    [[nodiscard]] foliage_hits query(foliage_bounds bounds) const;
+    [[nodiscard]] foliage_hits query(foliage_bounds bounds, const foliage_query_progress* progress = nullptr) const;
 
   private:
     struct bucket_span {

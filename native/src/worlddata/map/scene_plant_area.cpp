@@ -121,8 +121,8 @@ scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::str
                 const foliage::coord key{x, z};
                 const auto before = budget.bytes();
                 plant_work chunk_work;
-                auto batch = scan_scene_plant_chunk(scope, kernel, *captured->description, {key, limits.chunk, area},
-                                                    budget, chunk_work);
+                auto batch = scan_scene_plant_chunk(scope, kernel, *captured->description,
+                                                    {key, limits.chunk, area, limits.admission}, budget, chunk_work);
                 batch.work.retained_bytes = budget.bytes() - before;
                 accumulate(work, batch.work);
                 if (batch.status != plant_status::complete)

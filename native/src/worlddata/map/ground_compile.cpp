@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "ground_paint_source.hpp"
 #include "ground_vertices.hpp"
 #include "membership_byte_sizes.hpp"
 #include "prefab_inventory_count.hpp"
@@ -416,11 +417,13 @@ std::optional<refusal> emitter::cell(const cell_at& at, edge_segments segments) 
 class ground_shape_builder {
   public:
     static ground_shape_result compile(const fp::FpScope& scope, const validated_ground& ground,
-                                       const ground_compile& request, std::pmr::memory_resource& memory);
+                                       const ground_compile& request, std::pmr::memory_resource& memory,
+                                       void* paint_owner = nullptr, ground_paint_reserve reserve = nullptr);
 };
 
 ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, const validated_ground& ground,
-                                                  const ground_compile& request, std::pmr::memory_resource& memory) {
+                                                  const ground_compile& request, std::pmr::memory_resource& memory,
+                                                  void* paint_owner, ground_paint_reserve reserve) {
     const auto& patch = ground.patch();
     const auto& id = ground.surface().id;
     const segment_table segments(patch);
@@ -444,14 +447,24 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
 
     const auto vertices = counted.vertices();
     const auto faces = static_cast<std::size_t>(counted.faces);
-    const layout sizes{.exact = vertices,
-                       .addresses = vertices,
-                       .faces = faces,
-                       .offsets = vertices,
-                       .fallback = counted.fallbacks,
-                       .first_face = request.table ? patch.cells.size() + 1 : 0,
-                       .paint = faces,
-                       .text = request.table ? patch.key.surface_id.size() : 0};
+    layout sizes{.exact = vertices,
+                 .addresses = vertices,
+                 .faces = faces,
+                 .offsets = vertices,
+                 .fallback = counted.fallbacks,
+                 .first_face = request.table ? patch.cells.size() + 1 : 0,
+                 .paint = faces,
+                 .text = request.table ? patch.key.surface_id.size() : 0};
+    bool table = request.table;
+    if (reserve != nullptr) {
+        auto borrowed = sizes;
+        borrowed.first_face = 0;
+        borrowed.text = 0;
+        if (reserve(paint_owner, faces != 0, charged_shape_bytes(borrowed))) {
+            sizes = borrowed;
+            table = false;
+        }
+    }
     const auto bytes = sizes.bytes();
     if (request.storage != nullptr) {
         static_assert(sizeof(boundary_point) <= membership_byte_sizes::ground_boundary_point);
@@ -469,7 +482,7 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
     shape.size_ = bytes;
     shape.block_ = memory.allocate(shape.size_, alignof(exact_point));
     const auto out = carve_all(shape.block_, sizes);
-    if (request.table)
+    if (table)
         std::ranges::copy(patch.key.surface_id, out.text.begin());
 
     emitter emit(scope, ground, *anchor, out, memory);
@@ -477,7 +490,7 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
     for (std::int32_t z = 0; z < patch.rectangle.depth; ++z) {
         for (std::int32_t x = 0; x < patch.rectangle.width; ++x) {
             const auto at = cell_of(patch, x, z);
-            if (request.table)
+            if (table)
                 out.first_face[at.index] = emit.faces();
             if (!request.cells.contains(at.slot) || !present(patch, at.index))
                 continue;
@@ -489,13 +502,13 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                 return *error;
         }
     }
-    if (request.table)
+    if (table)
         out.first_face[patch.cells.size()] = emit.faces();
     // The count and the emission follow one rule, so a difference is a fault of this file.
     if (emit.faces() != faces || emit.vertices() != vertices)
         std::abort();
 
-    const auto name = request.table ? std::string_view{out.text.data(), out.text.size()} : patch.key.surface_id;
+    const auto name = table ? std::string_view{out.text.data(), out.text.size()} : patch.key.surface_id;
     shape.view_ = {.key = {name, patch.key.slot_x, patch.key.slot_z},
                    .role = ground.role(),
                    .rectangle = patch.rectangle,
@@ -542,6 +555,14 @@ ground_shape_result compile_ground(const validated_ground& ground, const ground_
         // Only an allocation can throw here, the length check of a vector included.
         return refusal(out_of_memory);
     }
+}
+
+ground_shape_result compile_ground_paint_source(const validated_ground& ground, void* owner,
+                                                ground_paint_reserve reserve) noexcept try {
+    const fp::FpScope scope;
+    return ground_shape_builder::compile(scope, ground, {}, *std::pmr::get_default_resource(), owner, reserve);
+} catch (...) {
+    return refusal(out_of_memory);
 }
 
 std::int64_t count_faces(const validated_ground& ground, const cell_mask& cells, bool logical) noexcept {

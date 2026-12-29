@@ -261,7 +261,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     std::vector<std::size_t> per_patch(view.reads.size());
     std::vector<std::size_t> encounter;
     std::vector<bool> encountered;
-    if (limits.preparation)
+    if (limits.preparation || limits.progress.patch != nullptr)
         encountered.resize(view.reads.size());
     std::map<record_ref, opening_selection, record_reference_less> opening_requests;
     opening_sources sources;
@@ -328,6 +328,8 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return std::nullopt;
         if (limits.compiled_faces != nullptr)
             *limits.compiled_faces += per_patch[i];
+        if (const auto& progress = limits.progress; progress.patch != nullptr)
+            progress.patch(progress.state, *result.validated_.find(i), patch.mask);
         if (const auto& preparation = limits.preparation; preparation)
             preparation.compile(preparation.workspace, {per_patch[i], 512U * per_patch[i]});
         auto shape = compile_ground(*result.validated_.find(i), {patch.mask});
@@ -346,7 +348,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         }
         return std::nullopt;
     };
-    if (limits.preparation) {
+    if (!encountered.empty()) {
         for (const auto i : encounter)
             if (auto failure = compile(i))
                 return *failure;
@@ -363,6 +365,8 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     for (const auto& [reference, request] : opening_requests) {
         if (limits.compiled_faces != nullptr)
             *limits.compiled_faces += request.faces;
+        if (const auto& progress = limits.progress; progress.opening != nullptr)
+            progress.opening(progress.state, request.faces);
         if (const auto& preparation = limits.preparation; preparation) {
             std::size_t cells = 0;
             for (const auto mask : request.selected.rows)

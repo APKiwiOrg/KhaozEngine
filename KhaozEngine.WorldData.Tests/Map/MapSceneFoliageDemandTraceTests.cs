@@ -39,7 +39,7 @@ public sealed class MapSceneFoliageDemandTraceTests
             var captured = MapSceneSource.Capture(source, closure);
             Assert.Equal(MapSceneSourceStatus.Ready, captured.Status);
             var scene = captured.Source!;
-            Row(trace, "G", name, form);
+            Row(trace, "G", name, form, Number(scene.Data.FoliageMetadata.RuleChecks));
             foreach ((int x, int z, int width, double pad) in new (int, int, int, double)[]
             {
                 (0, 0, 4, 0), (1, 6, 2, 0.25), (-8, -8, 2, 0), (48, -64, 5, 0), (0, 0, 0, 0), (128, 128, 32, 0.5),
@@ -78,22 +78,27 @@ public sealed class MapSceneFoliageDemandTraceTests
         Bounds? reads = null;
         var draw = scope.DiscoveryBounds;
         var metadata = scene.Data.FoliageMetadata;
+        using var workspace = new MapSceneAdmission(new()).Workspace();
+        var ownerQueries = new MapFoliageWindowMetadata.OwnerQueries(metadata, workspace, MapFoliageWindowMetadata.OwnerQueries.MaxCandidates);
         foreach (var layer in scene.Data.Foliage?.Layers ?? [])
-        foreach (var chunk in MapFoliageWindowChunks.Discover(layer, scene.Data.Assets, draw))
         {
-            chunks.Add(FormattableString.Invariant($"{layer.Id}/{chunk.X}/{chunk.Z}"));
-            if (MapFoliageDistribution.KnownOffRaster(layer, MapFoliageDistribution.Rectangle(layer, chunk)))
-                continue;
-            var read = MapFoliageSupport.Scope(layer, chunk, metadata.FloorsFor(layer, chunk), metadata.Transforms).WorldRectangle();
-            reads = Bounds.Union(reads, Bounds.Of(read));
-            foreach (var owner in metadata.OwnersFor(layer, read))
+            ownerQueries.BeginLayer();
+            foreach (var chunk in MapFoliageWindowChunks.Discover(layer, scene.Data.Assets, draw))
             {
-                owners.Add(owner);
-                if (metadata.SeatFor(layer, owner) is { } seat)
-                    seats.TryAdd(owner, seat with { Limits = scope.Surfaces.Limits });
+                chunks.Add(FormattableString.Invariant($"{layer.Id}/{chunk.X}/{chunk.Z}"));
+                if (MapFoliageDistribution.KnownOffRaster(layer, MapFoliageDistribution.Rectangle(layer, chunk)))
+                    continue;
+                var read = MapFoliageSupport.Scope(layer, chunk, metadata.FloorsFor(layer, chunk), metadata.Transforms).WorldRectangle();
+                reads = Bounds.Union(reads, Bounds.Of(read));
+                foreach (var owner in ownerQueries.OwnersFor(layer, read))
+                {
+                    owners.Add(owner);
+                    if (ownerQueries.SeatFor(owner) is { } seat)
+                        seats.TryAdd(owner, seat with { Limits = scope.Surfaces.Limits });
+                }
+                if (layer.Support.SurfaceId is { } surface) owners.Add(new("Surface", surface));
+                if (layer.Support.SpaceId is { } room) owners.Add(new("Record", room));
             }
-            if (layer.Support.SurfaceId is { } surface) owners.Add(new("Surface", surface));
-            if (layer.Support.SpaceId is { } room) owners.Add(new("Record", room));
         }
         Bounds bounds = reads ?? new(draw.MinX, draw.MinZ, draw.MaxX, draw.MaxZ);
         var frame = WorldFrame.Nearest((float)((bounds.MinX + bounds.MaxX) / 2), (float)((bounds.MinZ + bounds.MaxZ) / 2));
@@ -106,7 +111,7 @@ public sealed class MapSceneFoliageDemandTraceTests
             bounds.MaxX, scope.DrawBounds.MaxY, bounds.MaxZ), reads is null ? 0 :
             MapSceneChannels.Terrain | MapSceneChannels.Rooms | MapSceneChannels.Annotations);
         Row(trace, "Q", Number(x), Number(z), Number(width), Number(BitConverter.DoubleToInt64Bits(pad)), scope.Digest,
-            dependency.Digest, Number(chunks.Count), string.Join(',', chunks),
+            dependency.Digest, Number(chunks.Count), Number(ownerQueries.Candidates), string.Join(',', chunks),
             string.Join(',', owners.Select(key => key.Kind + ":" + key.Id)), seats.Count == 0 ? "-" : string.Join(',', seats.Values.Select(seat => seat.Digest)));
     }
 

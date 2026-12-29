@@ -129,14 +129,17 @@ foliage_floor_window scene_foliage_metadata::floors_for(const fp::FpScope& scope
 
 std::vector<scene_dependency_key> scene_foliage_metadata::owners_for(const fp::FpScope& scope,
                                                                      const foliage::layer& layer,
-                                                                     membership_rect rectangle) const {
+                                                                     membership_rect rectangle,
+                                                                     const foliage_owner_queries* queries) const {
     const auto bounds = foliage_envelope(scope, rectangle);
     std::vector<scene_dependency_key> owners;
-    for (const auto hit : placement_index_.query(bounds).rows)
+    const auto* placements = queries ? &queries->placements : nullptr;
+    const auto* layer_owners = queries ? &queries->layer_owners : nullptr;
+    for (const auto hit : placement_index_.query(bounds, placements).rows)
         owners.push_back(placements_[hit]);
     if (const auto found = layers_.find(layer.id); found != layers_.end()) {
         const auto& index = found->second;
-        for (const auto hit : index.owner_index.query(bounds).rows) {
+        for (const auto hit : index.owner_index.query(bounds, layer_owners).rows) {
             const auto owner = index.owners[hit];
             owners.push_back(owner);
             if (const auto binding = index.supports.find(owner); binding != index.supports.end())
@@ -144,6 +147,13 @@ std::vector<scene_dependency_key> scene_foliage_metadata::owners_for(const fp::F
         }
     }
     return owners;
+}
+
+std::size_t scene_foliage_metadata::max_layer_owner_rows() const noexcept {
+    std::size_t count = 0;
+    for (const auto& [id, layer] : layers_)
+        count = std::max(count, layer.owners.size());
+    return count;
 }
 
 std::optional<space_scope> scene_foliage_metadata::seat_for(const fp::FpScope& scope, const foliage::layer& layer,

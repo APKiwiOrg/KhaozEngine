@@ -4642,13 +4642,17 @@ include one density entry per advertised chunk and one owner entry per exception
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
-partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+partial-paint regions. A caller with a scene admission can retain each compact world-paint source once
+while building the floor grids. Each use still charges the source faces, checks the patch limit, and clips
+against the current target. Geometry that cannot be retained is compiled directly. A posed floor applies
+world paint before transforming the logical faces. Its
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
 refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
-input order by row position. Only the cell proof and cache may fall back to uncached selection on
-allocation failure. All other interruptions report missing memory, including diagnostic storage.
+input order by row position. The cell proof and cache can fall back to uncached selection on allocation
+failure, and the world-paint cache can fall back to direct compilation. Other interruptions report
+missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
@@ -4665,6 +4669,14 @@ fallback path. The plant-cell fixtures count each proof result per theme. Direct
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
 sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
+The scene plant trace compares 430 chunks and 140 area results, including twelve painted seeds with surface
+and space bindings. The compact inventory charges shared string references once. In particular, one interned
+string can supply both the layer ID and policy ID while the managed reader holds two separate strings.
+Window planning remembers owner rows by their numeric index and keeps the order of the first sight in each
+layer. Bucket probes and owner rows debit a 262,144-step allowance across the window. A refusal carries
+`MaxFoliageOwnerWork`, the first refused count and the allowance.
+The earlier generation capture admits at most 262,144 rule checks across placements under
+`MaxFoliageRuleChecks`, before it projects any rules for the refused placement.
 
 **Ground shapes and answers**
 
@@ -4672,7 +4684,8 @@ The same decision fixtures also run with both implementations' cell caches disab
 `MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
 lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
 and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
-memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+memory resource serves a patch-sized point index of at most about 50 KB. The boundary row lives on the stack.
+A shared corner or side middle is found by its
 place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
 heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
 `map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.

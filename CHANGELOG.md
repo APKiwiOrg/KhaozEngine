@@ -10,9 +10,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
+- **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
+  and 1,048,576 owner planning steps per window (`MaxFoliageOwnerWork`).
 
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+- Fixed stale foliage chunk keys when swapping placement tags reassigns clearance rules.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.

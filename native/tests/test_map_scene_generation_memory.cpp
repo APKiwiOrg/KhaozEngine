@@ -1,6 +1,8 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/asset_manifest.hpp"
+#include "worlddata/map/plant_compact_budget.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
@@ -8,11 +10,38 @@
 #include <doctest/doctest.h>
 
 #include <ostream>
+#include <string>
+#include <string_view>
 
 namespace {
 using namespace map_prefab_inventory_trace;
 namespace counted = khaoz::test;
 } // namespace
+
+TEST_CASE("a plant batch charges a shared text reference only once" *
+          doctest::test_suite("map_scene_plant_chunk_allocations")) {
+    const auto opened = open_map::from_file("fixtures/map/maps/shore/whole.json");
+    const auto* map = std::get_if<std::unique_ptr<open_map>>(&opened);
+    REQUIRE(map != nullptr);
+    const auto layer_source = (*map)->lease().picture().root;
+    const auto* authored = layer_source->foliage();
+    REQUIRE(authored != nullptr);
+    REQUIRE_FALSE(authored->layers.empty());
+    const auto& layer = authored->layers.front();
+    const std::string own_text(layer.id);
+    asset_descriptor model;
+    model.id = "tuft";
+    const auto bytes = [&](std::string_view support) {
+        plant_work work;
+        const plant_limits limits;
+        plant_compact_budget budget(layer, limits, work, scene_plant_limits{}.bytes);
+        REQUIRE(budget.begin());
+        REQUIRE(budget.sample(support, model));
+        REQUIRE(budget.finish(1));
+        return work.retained_bytes;
+    };
+    CHECK(bytes(layer.id) < bytes(own_text));
+}
 
 TEST_CASE("a refused capture drops its draft and the same map can be captured again" *
           doctest::test_suite("map_scene_generation_allocations")) {

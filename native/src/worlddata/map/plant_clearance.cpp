@@ -227,7 +227,8 @@ struct plant_clearance::builder {
                     status != plant_status::complete)
                     return status;
                 if (auto* parts = chunk.dependencies) {
-                    parts->add("rule", rule->id, rule->asset_id, rule->placement_tag.value_or(""),
+                    parts->add("rule", utf16_length(blocker.id), blocker.id, rule->id, rule->asset_id,
+                               rule->placement_tag.value_or(""),
                                foliage::clearance_names[static_cast<std::size_t>(rule->kind)],
                                plant_footprint_part(rule->footprint));
                     describe_plant_pose(*parts, "clearance-owner", "Placement", blocker.id, owner.pose);

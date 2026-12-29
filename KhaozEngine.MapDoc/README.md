@@ -1575,6 +1575,11 @@ Full-request prepared support selection is shared with the
 seat query. A later geometric policy needs its own version and differential. Equal-priority world paint chooses the
 ascending ordinal ID winner. The native renderer preserves that winner independently of draw order.
 
+Managed foliage preparation can reuse a compiled world-paint source across floor patches under the same scene
+admission. The ledger admits the retained source geometry, and each use still charges its prepared faces and
+checks the patch limit before clipping against the current target. Preparation compiles the source directly
+when it cannot keep the geometry within the allowance.
+
 Both binding kinds normalize to the selected support surface owner. Occupied Space is a separate field. Clearance
 rules apply to effective placements after their effective transform once. Their seated support, not a roof's clearing
 target or geometric Y, supplies applicability through the layer's compatibility ordinal table.
@@ -1610,7 +1615,8 @@ including whole-layer and chunkless changes, then validate the candidate and pre
 
 `MapNativeEditEffects.FoliageChunks` contains per-chunk rows only when a side is added or removed, its bounds change
 or its digest changes. When preparation completes, a side's digest equals `MapFoliageSampleBatch.DependencyDigest`,
-including the raster-only digest off-raster. Deterministically refused preparation instead carries the refusal digest
+including the raster-only digest off-raster. Both use `kemap/foliage-batch/2`. Each matched clearance rule binds
+its placement so reassigning rules refreshes the affected chunk. Deterministically refused preparation carries the refusal digest
 from `MapFoliageDependents`. It binds `kemap/foliage-batch-refused/1`, the layer ID, batch chunk X/Z and refusal status,
 plus the density chunks read by float bilinear sampling over points owned by the rounded binary32 generation rectangle.
 This can include the preceding density chunk at a rounded lower edge. Each present read position contributes

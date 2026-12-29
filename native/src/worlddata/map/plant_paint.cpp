@@ -201,23 +201,6 @@ plant_status plant_point_transform_status(const refusal& error) {
                                                                       : plant_status::unavailable;
 }
 
-plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view& target,
-                                     const effective_surface& source, const surface_patch& patch,
-                                     std::span<paint_coverage> paint) {
-    auto surface = source.ground;
-    surface.role = static_cast<std::uint8_t>(surface_role::support_floor);
-    surface.paint_priority = 0;
-    const auto validated = validate_ground(surface, patch);
-    if (const auto* error = std::get_if<refusal>(&validated))
-        return plant_status_of(*error);
-    const auto compiled = compile_ground(std::get<validated_ground>(validated));
-    if (const auto* error = std::get_if<refusal>(&compiled))
-        return plant_status_of(*error);
-    const auto failure =
-        apply_compiled_world_paint(target, patch.data(), std::get<ground_shape>(compiled).data(), paint);
-    return failure ? plant_status_of(*failure) : plant_status::complete;
-}
-
 std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& target, const surface_patch_view& patch,
                                                   const ground_shape_view& regions,
                                                   std::span<paint_coverage> paint) noexcept {
@@ -247,14 +230,23 @@ std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& targe
         for (auto z = cells.min_z; z <= cells.max_z; ++z) {
             for (auto x = cells.min_x; x <= cells.max_x; ++x) {
                 const auto cell = static_cast<std::size_t>(z * regions.rectangle.width + x);
-                for (auto other = regions.first_face[cell]; other < regions.first_face[cell + 1]; ++other) {
+                const auto source_faces = [&] {
+                    if (!regions.first_face.empty()) {
+                        const auto start = regions.first_face[cell];
+                        return regions.faces.subspan(start, regions.first_face[cell + 1] - start);
+                    }
+                    const auto slot = static_cast<std::uint16_t>((z + patch.rectangle.min_z) * slot_cells_per_side + x +
+                                                                 patch.rectangle.min_x);
+                    const auto same_cell = std::ranges::equal_range(regions.faces, slot, {}, &ground_face::slot_cell);
+                    return std::span<const ground_face>(same_cell.begin(), same_cell.end());
+                }();
+                for (const auto& other : source_faces) {
                     exact_value area;
-                    if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3},
-                                           corners_of(regions, regions.faces[other]), area))
+                    if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3}, corners_of(regions, other), area))
                         return overflow();
                     if (area.sign() == 0)
                         continue;
-                    const auto& next = regions.paint[other];
+                    const auto& next = regions.paint[static_cast<std::size_t>(&other - regions.faces.data())];
                     if (selected != nullptr && !same(*selected, next))
                         return crosses(i, "Material");
                     selected = &next;

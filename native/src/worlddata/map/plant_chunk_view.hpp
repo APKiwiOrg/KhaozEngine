@@ -77,6 +77,7 @@ struct plant_work {
     bool operator==(const plant_work&) const noexcept = default;
 };
 
+class scene_acquisition_admission;
 class scene_foliage_kernel;
 class plant_dependency_parts;
 
@@ -141,6 +142,7 @@ struct plant_chunk_view {
     const scene_foliage_kernel* kernel = nullptr;
     plant_dependency_parts* dependencies = nullptr;
     std::size_t* grid_discovery_steps = nullptr;
+    scene_acquisition_admission* admission = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

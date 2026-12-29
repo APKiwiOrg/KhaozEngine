@@ -145,6 +145,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/plant_instances.cpp
     map/plant_normals.cpp
     map/plant_paint.cpp
+    map/plant_world_paint.cpp
     map/plant_pose_geometry.cpp
     map/plant_raster.cpp
     map/plant_scan.cpp
@@ -730,7 +731,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
-    khaoz_add_doctest(worlddata.MapPlants 19 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 21 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
@@ -1185,7 +1186,7 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapPaintRegionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPaintRegionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
@@ -1594,7 +1595,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
     khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_generation_allocations)
-    khaoz_add_doctest(worlddata.MapScenePlantChunkAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapScenePlantChunkAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_plant_chunk_allocations)
     set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand worlddata.MapSceneGenerationAllocations
         worlddata.MapScenePlantChunkAllocations
@@ -1620,7 +1621,7 @@ if(BUILD_TESTING)
     set(foliage_window_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_window.cpp")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${foliage_window_test}")
     set_property(SOURCE "${foliage_window_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapSceneFoliageWindowSeeds 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneFoliageWindowSeeds 3 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_foliage_window_seeds)
     set_tests_properties(worlddata.MapSceneFoliageWindowSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-foliage-demand.tsv"
@@ -1721,11 +1722,11 @@ if(BUILD_TESTING)
     set_property(SOURCE "${foliage_kernel_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneFoliageKernelSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_foliage_kernel_seeds)
-    khaoz_add_doctest(worlddata.MapScenePlantChunkSeeds 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapScenePlantChunkSeeds 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_plant_chunk_seeds)
     set_tests_properties(worlddata.MapSceneFoliageKernelSeeds worlddata.MapScenePlantChunkSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv)
+    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

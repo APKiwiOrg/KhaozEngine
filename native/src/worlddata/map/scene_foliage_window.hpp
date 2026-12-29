@@ -14,6 +14,8 @@ struct scene_foliage_window {
     std::uint64_t chunk_descriptors{};
     std::uint64_t prepared_bytes{};
     scene_demand_limits limits{};
+    std::uint64_t owner_candidates{};
+    std::uint64_t owner_key_visits{};
 
     [[nodiscard]] scene_foliage_demand demand() const noexcept { return {owners, seats, prepared_bytes}; }
 };
@@ -28,7 +30,7 @@ using scene_foliage_window_result = std::variant<scene_foliage_window, scene_fol
 
 [[nodiscard]] scene_foliage_window_result plan_scene_foliage(const open_map& map,
                                                              std::shared_ptr<const scene_generation> generation,
-                                                             const scene_scope& scope,
-                                                             scene_demand_limits limits = {}) noexcept;
+                                                             const scene_scope& scope, scene_demand_limits limits = {},
+                                                             std::int32_t owner_limit = 1'048'576) noexcept;
 
 } // namespace khaoz::worlddata::map

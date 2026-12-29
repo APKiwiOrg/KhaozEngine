@@ -63,6 +63,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal long RemainingPreparedFaces => limits.MaxPreparedFaces - PreparedFaces;
     internal int RemainingPatchScopes => limits.MaxPatchScopes - PatchScopes;
     internal MapPreparationReservation Workspace() => _bytes.Workspace(this);
+    internal MapPreparationLedger.PaintWorkspace? BeginPaintWorkspace(Action discard) => _bytes.BeginPaint(discard);
     internal MapPreparationLedger.OptionalWorkspace? OptionalWorkspace(Action discard) => _bytes.Optional(discard);
     internal MapPreparationScope? PreparationScope { get; set; }
     internal MapPreparationScope BeginPreparation() => new(this);
@@ -227,10 +228,12 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         ReserveCompilation(faces);
     }
 
+    internal static decimal CompilationWorkspaceBytes(long faces) => (decimal)faces * 1280;
+
     internal void ReserveCompilation(long faces, MapPreparationReservation? workspace = null)
     {
         if (faces < 0) throw new ArgumentOutOfRangeException(nameof(faces));
-        decimal demand = (decimal)faces * 1280;
+        decimal demand = CompilationWorkspaceBytes(faces);
         if (_bytes.CheckDemand(demand, demand > RemainingPreparedBytes)) throw new MapSceneCapacityException(PreparedByteCapacity(demand));
         long bytes = (long)demand;
         if (PreparationRefusal(bytes, faces) is { } capacity) throw new MapSceneCapacityException(capacity);

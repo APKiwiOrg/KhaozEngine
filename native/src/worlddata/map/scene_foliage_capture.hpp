@@ -1,5 +1,7 @@
 #pragma once
 
+#include "foliage_rule_matches.hpp"
+
 #include "scene_capture_checks.hpp"
 #include "scene_foliage_metadata.hpp"
 
@@ -10,7 +12,7 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets);
 class scene_foliage_capture {
   public:
     scene_foliage_capture(const foliage::block* block, const asset_graph& assets, scene_owners& output,
-                          scene_scan& scan, scene_foliage_metadata& metadata);
+                          scene_scan& scan, scene_foliage_metadata& metadata, std::uint64_t rule_limit = 2'097'152);
     void add_floor(std::string_view id, std::uint8_t role, lattice_rect cells, const ground_frame& frame,
                    const effective_transform& pose);
     void add_child(const prefab_child& child, const effective_transform& pose);
@@ -19,11 +21,8 @@ class scene_foliage_capture {
     void finish();
 
   private:
-    struct folded_less {
-        bool operator()(std::string_view left, std::string_view right) const;
-    };
     template <typename Row> using layer_rows = std::map<std::size_t, std::vector<const Row*>>;
-    using rule_rows = std::map<std::string_view, layer_rows<foliage::rule>, folded_less>;
+    using rule_rows = std::map<std::string_view, layer_rows<foliage::rule>, foliage_tag_less>;
 
     struct layer_bounds {
         std::vector<foliage_bounds> owners;
@@ -46,6 +45,8 @@ class scene_foliage_capture {
     std::vector<foliage_bounds> floor_bounds_;
     std::vector<foliage_bounds> placement_bounds_;
     std::map<scene_dependency_key, std::size_t, scene_key_less> placement_indices_;
+    std::uint64_t rule_checks_{};
+    std::uint64_t rule_limit_;
 };
 
 } // namespace khaoz::worlddata::map

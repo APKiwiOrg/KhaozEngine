@@ -29,9 +29,10 @@ using reason = refusal_reason;
 class window_planner {
   public:
     window_planner(const fp::FpScope& scope, scene_foliage_window& output, scene_demand_limits limits,
-                   space_query_limits query_limits)
+                   space_query_limits query_limits, std::int32_t owner_limit)
         : scope_(scope), output_(output), limits_(limits),
-          foliage_limits_(limits.foliage.value_or(scene_foliage_limits{})), query_limits_(query_limits) {}
+          foliage_limits_(limits.foliage.value_or(scene_foliage_limits{})), query_limits_(query_limits),
+          owner_limit_(owner_limit) {}
 
     [[nodiscard]] std::optional<foliage_bounds> run(foliage_bounds bounds) {
         if (const auto* foliage = output_.generation->lease().picture().root->foliage())
@@ -44,6 +45,8 @@ class window_planner {
     void layer_chunks(const foliage::layer& layer, foliage_bounds bounds) {
         if (bounds.min_x >= bounds.max_x || bounds.min_z >= bounds.max_z)
             return;
+        ++epoch_;
+        binding_added_ = false;
         const auto& assets = output_.generation->assets().graph();
         const auto radius = scene_value(scene_foliage_radius(layer, assets));
         const plant_chunk_axis x_axis(layer, plant_axis::x), z_axis(layer, plant_axis::z);
@@ -70,8 +73,8 @@ class window_planner {
         if (count > static_cast<std::uint64_t>(foliage_limits_.chunks))
             capacity("MaxChunkDescriptors", {count, foliage_limits_.chunks});
         const auto bytes = output_.prepared_bytes + 128U;
-        if (bytes > static_cast<std::uint64_t>(limits_.prepared_bytes))
-            capacity("MaxPreparedBytes", {bytes, limits_.prepared_bytes});
+        if (bytes + query_bytes_ > static_cast<std::uint64_t>(limits_.prepared_bytes))
+            capacity("MaxPreparedBytes", {bytes + query_bytes_, limits_.prepared_bytes});
         output_.prepared_bytes = bytes;
         output_.chunks.push_back({layer.id, key});
         plant_chunk_view input({0, 0});
@@ -91,7 +94,19 @@ class window_planner {
         require(scope_rectangle(read_scope, read));
         const auto world = foliage_envelope(scope_, read);
         reads_ = reads_ ? reads_->united(world) : world;
-        for (const auto owner : metadata.owners_for(scope_, layer, read)) {
+        prepare_queries(metadata);
+        const auto step = [](void* state, std::size_t steps) {
+            auto& planner = *static_cast<window_planner*>(state);
+            const auto maximum = static_cast<std::uint64_t>(planner.owner_limit_);
+            if (steps > maximum - planner.output_.owner_candidates)
+                capacity("MaxFoliageOwnerWork", {maximum + 1, planner.owner_limit_});
+            planner.output_.owner_candidates += steps;
+        };
+        const foliage_owner_queries queries{.placements = {placement_epochs_, epoch_, this, step},
+                                            .layer_owners = {owner_epochs_, epoch_, this, step}};
+        const auto candidates = metadata.owners_for(scope_, layer, read, &queries);
+        output_.owner_key_visits += candidates.size();
+        for (const auto owner : candidates) {
             add_owner(owner);
             if (!seats_.contains(owner))
                 if (const auto seat = metadata.seat_for(scope_, layer, owner, query_limits_)) {
@@ -99,8 +114,24 @@ class window_planner {
                     output_.seats.push_back(*seat);
                 }
         }
-        if (!layer.support.id.empty())
+        if (!binding_added_ && !layer.support.id.empty()) {
             add_owner({layer.support.kind == foliage::support_kind::surface ? "Surface" : "Record", layer.support.id});
+            binding_added_ = true;
+        }
+    }
+
+    void prepare_queries(const scene_foliage_metadata& metadata) {
+        if (queries_ready_)
+            return;
+        const auto placements = metadata.placement_rows();
+        const auto layer_owners = metadata.max_layer_owner_rows();
+        query_bytes_ = 4U * (placements + layer_owners);
+        const auto bytes = output_.prepared_bytes + query_bytes_;
+        if (bytes > static_cast<std::uint64_t>(limits_.prepared_bytes))
+            capacity("MaxPreparedBytes", {bytes, limits_.prepared_bytes});
+        placement_epochs_.resize(placements);
+        owner_epochs_.resize(layer_owners);
+        queries_ready_ = true;
     }
 
     void add_owner(scene_dependency_key owner) {
@@ -113,6 +144,13 @@ class window_planner {
     scene_demand_limits limits_;
     scene_foliage_limits foliage_limits_;
     space_query_limits query_limits_;
+    std::int32_t owner_limit_;
+    std::uint64_t query_bytes_ = 0;
+    std::uint32_t epoch_ = 0;
+    bool binding_added_ = false;
+    bool queries_ready_ = false;
+    std::vector<std::uint32_t> placement_epochs_;
+    std::vector<std::uint32_t> owner_epochs_;
     std::optional<foliage_bounds> reads_;
     std::set<scene_dependency_key, scene_key_less> owners_;
     std::set<scene_dependency_key, scene_key_less> seats_;
@@ -121,13 +159,14 @@ class window_planner {
 } // namespace
 
 scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_ptr<const scene_generation> generation,
-                                               const scene_scope& scope, scene_demand_limits limits) noexcept {
+                                               const scene_scope& scope, scene_demand_limits limits,
+                                               std::int32_t owner_limit) noexcept {
     scene_foliage_window result{std::move(generation), {}, {}, {}, {}, {}};
     const auto failed = [&](scene_status status, std::optional<refusal> detail = {}) {
         return scene_foliage_window_failure{status, std::move(detail), result.chunk_descriptors};
     };
     try {
-        if (!result.generation || limits.prepared_bytes < 0)
+        if (!result.generation || limits.prepared_bytes < 0 || owner_limit < 0)
             return failed(scene_status::invalid, refusal(reason::value_outside_range).operation("FoliageWindow"));
         if (!limits.foliage)
             limits.foliage.emplace();
@@ -141,7 +180,7 @@ scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_
         scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
         attest_scene_manifest(map, result.generation->lease(), manifest);
         const foliage_bounds discovery{draw.min_x, draw.min_z, draw.max_x, draw.max_z};
-        const auto reads = window_planner(fp, result, limits, scope.surfaces.limits).run(discovery);
+        const auto reads = window_planner(fp, result, limits, scope.surfaces.limits, owner_limit).run(discovery);
         const auto bounds = reads.value_or(discovery);
         const auto channels = reads ? static_cast<scene_channels>(static_cast<unsigned>(scene_channels::terrain) |
                                                                   static_cast<unsigned>(scene_channels::rooms) |

@@ -270,7 +270,7 @@ KhaozNativeStageLater=true sh scripts/build-release-tests.sh "$project" --no-res
 printf 'native staging is deferred only for an opted-in build\n'
 physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 status=0
-export FIXTURE_STAGE_FLAGS=--host
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects'
 run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
 unset FIXTURE_STAGE_FLAGS
 [ "$status" -eq 22 ]

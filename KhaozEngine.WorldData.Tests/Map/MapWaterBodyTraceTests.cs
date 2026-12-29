@@ -5,12 +5,14 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -18,6 +20,11 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapWaterBodyTraceTests
 {
     const string FileName = "water-body-compile.tsv";
+
+    enum Fixture
+    {
+        Ordinary, ReadGap, Ancestor, Disjoint, Unproven, ContourRefusal, AboveRoof, BelowFloor, ChildFootprint, PosedOpening
+    }
 
     [Fact]
     public void Water_bodies_publish_ordered_regions_and_the_reference_digest()
@@ -48,6 +55,16 @@ public sealed class MapWaterBodyTraceTests
             };
             Add("room-seed-" + seed.ToString(CultureInfo.InvariantCulture), "water", false, limits, occupied: true, seed: seed);
         }
+        Add("unavailable-patch-before-bound-gap", "water", false, new(), fixture: Fixture.ReadGap);
+        Add("nested-cover-ancestor-boundaries", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.Ancestor);
+        Add("disconnected-covers", "water", false, new(), fixture: Fixture.Disjoint);
+        Add("unproven-covers", "water", false, new(), fixture: Fixture.Unproven);
+        Add("contours-before-refused-bound", "water", false, new(Reads: new(MaxSourceFacesPerBound: 2)),
+            fixture: Fixture.ContourRefusal);
+        Add("room-above-roof", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.AboveRoof);
+        Add("room-below-floor", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.BelowFloor);
+        Add("child-footprint-first", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.ChildFootprint);
+        Add("posed-opening-crosses-cell", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.PosedOpening);
         string actual = text.ToString();
         if (Environment.GetEnvironmentVariable("KE_WATER_BODY_UPDATE") is { } output)
             File.WriteAllText(Path.Combine(output, FileName), actual);
@@ -56,13 +73,13 @@ public sealed class MapWaterBodyTraceTests
 
         void Add(string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false,
             MapBoundKind upper = MapBoundKind.OpenTop, bool missingLattice = false, bool connected = false,
-            bool overRoomLimit = false, bool roomTouches = true, int seed = -1, bool cycle = false)
+            bool overRoomLimit = false, bool roomTouches = true, int seed = -1, bool cycle = false, Fixture fixture = Fixture.Ordinary)
         {
             var key = new MapPatchKey("floor", 0, 0);
             var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
             var set = new MapSurfaceSet();
             set.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, new string('a', 64)));
-            int width = connected || seed >= 0 ? 2 : 1;
+            int width = fixture == Fixture.ContourRefusal ? 4 : connected || seed >= 0 ? 2 : 1;
             int depth = seed >= 0 ? 2 : 1;
             var patch = new MapSurfacePatch
             {
@@ -70,29 +87,97 @@ public sealed class MapWaterBodyTraceTests
                 Heights = Enumerable.Range(0, (width + 1) * (depth + 1))
                     .Select(i => -200 + (seed >= 0 ? (seed * 17 + i * 11) % 31 : 0)).ToArray(),
                 Cells = Enumerable.Repeat(new MapSurfaceCell(1, 0, default, 0, default, default), width * depth).ToArray(),
-                Presence = [seed >= 0 ? 15UL : 1UL]
+                Presence = [seed >= 0 || fixture == Fixture.ContourRefusal ? 15UL : 1UL]
             };
+            if (fixture == Fixture.ContourRefusal)
+                patch.EdgeSubdivisions.Add(new(2, 0, MapCellEdge.South, 2));
             var space = new MapRecordRef("pond", key);
             patch.Records.Add(new MapSpaceDoc("pond", MapSpaceKind.Exterior, null, null, [], [], [], []));
             var ceiling = new MapPatchKey("roof", 0, 0);
-            if (seed >= 0)
-            {
+            bool hasRoof = seed >= 0 || fixture is Fixture.ReadGap or Fixture.ContourRefusal;
+            bool storedRoof = hasRoof && fixture != Fixture.ReadGap;
+            if (hasRoof)
                 set.Refs.Add(new("roof", frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, new string('b', 64)));
-                set.Patches.Add(ceiling, new MapSurfacePatch
+            if (storedRoof)
+            {
+                var roof = new MapSurfacePatch
                 {
                     Key = ceiling, Width = width, Depth = depth,
-                    Heights = Enumerable.Range(0, 9).Select(i => 100 + (seed % 4 == 0 ? 0 : (seed * 13 + i * 7) % 19)).ToArray(),
-                    Cells = patch.Cells.ToArray(), Presence = [15]
+                    Heights = fixture switch
+                    {
+                        Fixture.ContourRefusal => Enumerable.Range(0, 2 * (width + 1)).Select(i => i <= width ? 0 : 100).ToArray(),
+                        Fixture.AboveRoof => Enumerable.Range(0, 9).Select(i => i % 3 == 0 ? 100 : 300).ToArray(),
+                        _ => Enumerable.Range(0, 9).Select(i => 100 + (seed % 4 == 0 ? 0 : (seed * 13 + i * 7) % 19)).ToArray()
+                    },
+                    Cells = patch.Cells.ToArray(),
+                    Presence = fixture == Fixture.PosedOpening ? [14] : patch.Presence.ToArray()
+                };
+                if (fixture == Fixture.PosedOpening)
+                    roof.Records.Add(new MapHorizontalOpening("lip", ceiling, [0]));
+                set.Patches.Add(ceiling, roof);
+            }
+            var floorBound = new MapBoundRef(MapBoundKind.SupportFloor, "floor", null);
+            var ceilingBound = fixture == Fixture.PosedOpening
+                ? new MapBoundRef(MapBoundKind.HorizontalOpening, null, new("lip", ceiling))
+                : hasRoof ? new MapBoundRef(MapBoundKind.Ceiling, "roof", null)
+                : new MapBoundRef(upper, upper == MapBoundKind.OpenTop ? null : "floor", null);
+            patch.Records.Add(new MapSpaceFootprint("footprint", space, missingLattice ? new("absent", 0, 0) : key,
+                fixture == Fixture.ContourRefusal ? [0, 2, 3] : seed >= 0 ? [0, 1, 64, 65] : [0], floorBound, ceilingBound));
+            bool stacked = fixture is Fixture.AboveRoof or Fixture.BelowFloor;
+            var highFloor = new MapPatchKey("high-floor", 0, 0);
+            var highRoof = new MapPatchKey("high-roof", 0, 0);
+            if (stacked)
+            {
+                AddBound(highFloor, MapSurfaceRole.SupportFloor, 200, 'd');
+                AddBound(highRoof, MapSurfaceRole.Ceiling, 300, 'e');
+                patch.Records.Add(new MapSpaceFootprint("upper-band", space, key, [0],
+                    new(MapBoundKind.SupportFloor, highFloor.SurfaceId, null), new(MapBoundKind.Ceiling, highRoof.SurfaceId, null)));
+            }
+
+            void AddBound(MapPatchKey boundKey, MapSurfaceRole role, int height, char digest)
+            {
+                set.Refs.Add(new(boundKey.SurfaceId, frame, role, MapPresencePolicy.Native, null, null, new string(digest, 64)));
+                set.Patches.Add(boundKey, new MapSurfacePatch
+                {
+                    Key = boundKey, Width = width, Depth = depth,
+                    Heights = fixture == Fixture.BelowFloor && role == MapSurfaceRole.SupportFloor
+                        ? Enumerable.Range(0, patch.Heights.Length).Select(i => i % 3 == 0 ? -50 : 150).ToArray()
+                        : Enumerable.Repeat(height, patch.Heights.Length).ToArray(),
+                    Cells = patch.Cells.ToArray(), Presence = patch.Presence.ToArray()
                 });
             }
-            patch.Records.Add(new MapSpaceFootprint("footprint", space, missingLattice ? new("absent", 0, 0) : key,
-                seed >= 0 ? [0, 1, 64, 65] : [0], new(MapBoundKind.SupportFloor, "floor", null),
-                seed >= 0 ? new(MapBoundKind.Ceiling, "roof", null) : new(upper, upper == MapBoundKind.OpenTop ? null : "floor", null)));
+
             var room = new MapRecordRef("room", key);
             var poses = new Dictionary<string, MapEffectiveTransform>();
+            if (fixture is Fixture.Disjoint or Fixture.Unproven)
+                patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, null, null, [], [], [], []));
+            var ghostKey = new MapPatchKey("floor", 1, 0);
+            if (fixture == Fixture.ReadGap)
+            {
+                var ghost = new MapSurfacePatch
+                {
+                    Key = ghostKey, Width = 1, Depth = 1, Heights = patch.Heights.ToArray(),
+                    Cells = patch.Cells.ToArray(), Presence = [1]
+                };
+                ghost.Records.Add(new MapSpaceDoc("ghost", MapSpaceKind.Exterior, null, null, [], [], [], []));
+                set.Patches.Add(ghostKey, ghost);
+            }
             if (occupied)
             {
-                if (cycle)
+                if (fixture == Fixture.PosedOpening)
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0.25, 0, 0, 0, 1));
+                else if (fixture == Fixture.ChildFootprint)
+                {
+                    patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, space, null, [], [], [], []));
+                    patch.Records.Add(new MapSpaceFootprint("early-footprint", room, key, [0], floorBound, ceilingBound));
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.WaterBody, "pool"), new(0, 0, 0, 0, 1));
+                }
+                else if (fixture is Fixture.AboveRoof or Fixture.BelowFloor)
+                {
+                    var range = fixture == Fixture.AboveRoof ? (2.25f, 2.75f) : (-1.5f, 0.5f);
+                    Room(room, space, "volume", new(frame, [new(0, 0, 1, 1)], []), range.Item1, range.Item2);
+                }
+                else if (cycle)
                 {
                     var peer = new MapRecordRef("peer", key);
                     var shape = new MapWaterDomainDoc(frame, [new(0, 0, 1, 1)], []);
@@ -134,17 +219,33 @@ public sealed class MapWaterBodyTraceTests
                 patch.Records.Add(new MapVerticalLink("link", space, room, [new("opening", key)], [], []));
             }
             set.Patches.Add(key, patch);
-            var view = occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
-                poses, new string('c', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]),
-                new MapQueryLimits(MaxRecordDepth: seed % 4 == 3 ? 0 : 8))
+            var source = fixture is Fixture.ReadGap or Fixture.Unproven
+                ? MapDocumentSurfaceSource.Capture(new MapDocument { Bounds = new() { MaxX = 65, MaxZ = 1 }, Surfaces = set }) : null;
+            var view = source is not null ? MapScopedSurfaces.Acquire(source,
+                new(WorldFrame.Origin, new(0, 0), new(1, 1), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()), [])
+                : occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
+                    poses, new string('c', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]),
+                    new MapQueryLimits(MaxRecordDepth: seed % 4 == 3 ? 0 : 8))
                 : MapScopedSurfaces.CompleteView(set);
             var water = new MapWaterSet();
             water.Media.Add(new MapWaterMediumDoc("water", MapWaterMediumKind.Water, 0.75f));
-            water.Bodies.Add(new MapWaterBodyDoc("pool", 0f, medium, "water-mat",
-                new(frame, empty ? [] : [new(0, 0, seed >= 0 ? 2 : 1, seed >= 0 ? 2 : 1)], []), connected ? [space, room] : [space]));
+            MapRecordRef[] covers = fixture switch
+            {
+                Fixture.ReadGap => [space, new("ghost", ghostKey)],
+                Fixture.Ancestor => [new("nested", key)],
+                Fixture.Disjoint or Fixture.Unproven => [space, room],
+                _ => connected ? [space, room] : [space]
+            };
+            var domain = fixture == Fixture.Ancestor
+                ? new MapWaterDomainDoc(frame with { CellUnitMetres = new(1, 16) }, [new(12, 19, 13, 20)], [])
+                : new MapWaterDomainDoc(frame, empty ? [] : [new(0, 0, fixture == Fixture.ContourRefusal ? 4 : seed >= 0 ? 2 : 1, depth)], []);
+            water.Bodies.Add(new MapWaterBodyDoc("pool", 0f, medium, "water-mat", domain, covers));
             var answer = MapWaterCompiler.Compile(view, water, limits).Single();
             text.Append(name).Append('\t').Append(view.Witness.Present.Single(p => p.Key == key).Value);
-            if (seed >= 0) text.Append(',').Append(view.Witness.Present.Single(p => p.Key == ceiling).Value);
+            if (storedRoof) text.Append(',').Append(view.Witness.Present.Single(p => p.Key == ceiling).Value);
+            if (stacked)
+                foreach (var bound in new[] { highFloor, highRoof })
+                    text.Append(',').Append(view.Witness.Present.Single(p => p.Key == bound).Value);
             text.Append('\t');
             text.Append(answer.Status).Append('\t').Append(answer.Detail ?? "-").Append('\t').Append(answer.Digest).Append('\t');
             text.Append(answer.DeepestBedY is { } bed ? BitConverter.SingleToUInt32Bits(bed).ToString("x8", CultureInfo.InvariantCulture) : "-").Append('\t');
@@ -165,7 +266,9 @@ public sealed class MapWaterBodyTraceTests
                 foreach (var triangle in region.Triangles)
                     text.Append(':').Append(Point(triangle.A)).Append(';').Append(Point(triangle.B)).Append(';').Append(Point(triangle.C));
             }
-            if (seed >= 0 && answer.Status == MapWaterCompileStatus.Complete)
+            if (fixture == Fixture.ContourRefusal)
+                text.Append('\t').Append(answer.ClosedContours.Count);
+            if (seed >= 0 && fixture is not (Fixture.Ancestor or Fixture.PosedOpening) && answer.Status == MapWaterCompileStatus.Complete)
             {
                 var parts = MapWaterOccupiedPieces.Of(view, new(default, default), new(new(2, 1), new(2, 1)),
                     limits.Reads ?? new(), new(limits));

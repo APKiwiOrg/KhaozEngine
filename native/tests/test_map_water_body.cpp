@@ -21,11 +21,25 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using namespace khaoz::worlddata::map;
+
+enum class body_fixture : std::uint8_t {
+    ordinary,
+    read_gap,
+    ancestor,
+    disjoint,
+    unproven,
+    contour_refusal,
+    above_roof,
+    below_floor,
+    child_footprint,
+    posed_opening
+};
 
 struct body_case {
     std::string_view name;
@@ -40,6 +54,7 @@ struct body_case {
     bool room_touches = true;
     std::int32_t seed = -1;
     bool cycle = false;
+    body_fixture variant = body_fixture::ordinary;
 };
 
 static constexpr std::array<body_case, 15> cases{{
@@ -68,8 +83,13 @@ std::string answer(const body_case& row, std::string_view digests) {
     static constexpr patch_key_view floor{"floor", 0, 0};
     static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
     static constexpr patch_key_view roof{"roof", 0, 0};
+    static constexpr patch_key_view high_floor{"high-floor", 0, 0}, high_roof{"high-roof", 0, 0};
+    const bool stacked = row.variant == body_fixture::above_roof || row.variant == body_fixture::below_floor;
     const bool seeded = row.seed >= 0;
-    const auto width = row.connected || seeded ? 2 : 1;
+    const auto width = row.variant == body_fixture::contour_refusal ? 4 : row.connected || seeded ? 2 : 1;
+    const bool has_roof =
+        seeded || row.variant == body_fixture::read_gap || row.variant == body_fixture::contour_refusal;
+    const bool stored_roof = has_roof && row.variant != body_fixture::read_gap;
     const auto depth = seeded ? 2 : 1;
     const auto columns = static_cast<std::size_t>(width);
     const auto rows_per_patch = static_cast<std::size_t>(depth);
@@ -79,14 +99,23 @@ std::string answer(const body_case& row, std::string_view digests) {
     for (std::size_t i = 0; i < corners; ++i) {
         const auto rank = static_cast<std::int32_t>(i);
         heights[i] = -200 + (seeded ? (row.seed * 17 + rank * 11) % 31 : 0);
-        ceiling[i] = 100 + (row.seed % 4 == 0 ? 0 : (row.seed * 13 + rank * 7) % 19);
+        ceiling[i] = row.variant == body_fixture::contour_refusal
+                         ? (i < columns + 1 ? 0 : 100)
+                         : 100 + (row.seed % 4 == 0 ? 0 : (row.seed * 13 + rank * 7) % 19);
+        if (row.variant == body_fixture::above_roof)
+            ceiling[i] = i % 3 == 0 ? 100 : 300;
     }
     const std::vector cells(columns * rows_per_patch, surface_cell{1, 0, 0, 0, 0, 0});
-    const std::array<std::uint64_t, 1> presence{seeded ? 15U : 1U};
+    const std::array<std::uint64_t, 1> presence{seeded || row.variant == body_fixture::contour_refusal ? 15U : 1U};
     static constexpr std::array<std::int32_t, 4> slots{0, 1, 64, 65};
-    const auto footprint_slots = std::span(slots).first(seeded ? 4U : 1U);
+    static constexpr std::array<std::int32_t, 3> spaced_slots{0, 2, 3};
+    const auto footprint_slots = row.variant == body_fixture::contour_refusal
+                                     ? std::span<const std::int32_t>(spaced_slots)
+                                     : std::span(slots).first(seeded ? 4U : 1U);
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
-    const std::array rects{water_rect{0, 0, seeded ? 2 : 1, seeded ? 2 : 1}};
+    const auto body_width = row.variant == body_fixture::contour_refusal ? 4 : seeded ? 2 : 1;
+    const std::array rects{row.variant == body_fixture::ancestor ? water_rect{12, 19, 13, 20}
+                                                                 : water_rect{0, 0, body_width, depth}};
     const auto room_start = row.room_touches ? 0 : 12;
     const std::array primary_rect{water_rect{room_start, 0, room_start + 1, 1}};
     static constexpr std::array distant_rect{water_rect{16, 0, 17, 1}};
@@ -95,19 +124,23 @@ std::string answer(const body_case& row, std::string_view digests) {
     static constexpr std::array peer_rect{water_rect{0, 0, 1, 2}};
     static constexpr lattice_frame half{{1, 2}, {1, 100}, row_direction::positive_z};
     static constexpr record_ref room{"room", floor};
+    static constexpr patch_key_view ghost_key{"floor", 1, 0};
+    static constexpr std::array gap_covers{record_ref{"pond", floor}, record_ref{"ghost", ghost_key}};
+    static constexpr std::array nested_cover{record_ref{"nested", floor}};
     static constexpr std::array covered{record_ref{"pond", floor}, room};
-    const auto covers = std::span(covered).first(row.connected ? 2U : 1U);
+    const bool compare_connection = row.variant == body_fixture::disjoint || row.variant == body_fixture::unproven;
+    const auto covers = std::span(covered).first(row.connected || compare_connection ? 2U : 1U);
     static constexpr std::array media{water_medium{"water", 0.75F}};
     const auto lattice = row.missing_lattice ? patch_key_view{"absent", 0, 0} : floor;
     const auto upper_surface =
         row.upper == bound_kind::open_top ? std::nullopt : std::optional<std::string_view>("floor");
+    const bound_ref low{bound_kind::support_floor, "floor", {}};
+    static constexpr record_ref lip{"lip", roof};
+    const auto top = row.variant == body_fixture::posed_opening ? bound_ref{bound_kind::horizontal_opening, {}, lip}
+                     : has_roof                                 ? bound_ref{bound_kind::ceiling, "roof", {}}
+                                                                : bound_ref{row.upper, upper_surface, {}};
     std::vector rows{
-        topology_record{"footprint", space_footprint{covers.front(),
-                                                     lattice,
-                                                     footprint_slots,
-                                                     {bound_kind::support_floor, "floor", {}},
-                                                     seeded ? bound_ref{bound_kind::ceiling, "roof", {}}
-                                                            : bound_ref{row.upper, upper_surface, {}}}},
+        topology_record{"footprint", space_footprint{covers.front(), lattice, footprint_slots, low, top}},
         topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
     };
     const auto add_room = [&](std::string_view volume, prism_domain room_shape) {
@@ -116,16 +149,31 @@ std::string answer(const body_case& row, std::string_view digests) {
     };
     std::vector<std::string> far_rooms;
     std::vector<std::string> far_volumes;
-    if (row.cycle) {
+    if (compare_connection)
+        rows.push_back({"room", space_record{space_kind::room, {}, {}, {}, {}, {}, {}}});
+    if (row.variant == body_fixture::child_footprint) {
+        rows.push_back({"room", space_record{space_kind::room, covers.front(), {}, {}, {}, {}, {}}});
+        rows.push_back({"early-footprint", space_footprint{room, floor, std::span(slots).first(1), low, top}});
+    } else if (row.variant == body_fixture::above_roof || row.variant == body_fixture::below_floor) {
+        const auto heights_of_room =
+            row.variant == body_fixture::above_roof ? std::pair{2.25F, 2.75F} : std::pair{-1.5F, 0.5F};
+        add_room("volume", {room,
+                            covers.front(),
+                            "",
+                            "storey",
+                            {frame.lattice, primary_rect, {}},
+                            heights_of_room.first,
+                            heights_of_room.second});
+    } else if (row.cycle) {
         static constexpr record_ref peer{"peer", floor};
         const water_domain shape{frame.lattice, primary_rect, {}};
         add_room("volume", {room, peer, "", "storey", shape, -0.5F, 0.5F});
         add_room("peer-volume", {peer, room, "", "storey", shape, -0.5F, 0.5F});
-    } else if (seeded) {
+    } else if (seeded && row.variant != body_fixture::posed_opening) {
         add_room("volume", {room, covers.front(), "", "storey", {half, extended_rects, {}}, -1.5F, 1.F});
         add_room("nested-volume", {{"nested", floor}, room, "", "storey", {half, nested_rect, {}}, -1.F, 0.5F});
         add_room("peer-volume", {{"peer", floor}, covers.front(), "", "storey", {half, peer_rect, {}}, -1.75F, 0.25F});
-    } else if (row.occupied) {
+    } else if (row.occupied && row.variant != body_fixture::posed_opening) {
         add_room("volume", {room, covers.front(), "", "storey", {frame.lattice, primary_rect, {}}, -0.5F, 0.5F});
         if (row.over_room_limit) {
             far_rooms.reserve(max_membership_rooms);
@@ -150,17 +198,56 @@ std::string answer(const body_case& row, std::string_view digests) {
         rows.push_back({"opening", horizontal_opening{floor, open_slots}});
         rows.push_back({"link", vertical_link{covers.front(), room, openings, {}, {}}});
     }
+    if (stacked)
+        rows.push_back({"upper-band", space_footprint{covers.front(),
+                                                      floor,
+                                                      std::span(slots).first(1),
+                                                      {bound_kind::support_floor, "high-floor", {}},
+                                                      {bound_kind::ceiling, "high-roof", {}}}});
     std::ranges::sort(rows, ordinal_less{}, &topology_record::id);
+    static constexpr std::array splits{edge_subdivision{2, 0, static_cast<std::uint8_t>(cell_edge::south), 2}};
+    const auto subdivisions = std::span(splits).first(row.variant == body_fixture::contour_refusal ? 1U : 0U);
     const auto patch =
-        patch_storage::retain_view({floor, {0, 0, width, depth}, heights, cells, presence, {}, {}, rows});
-    const auto split = digests.find(',');
-    std::vector<space_patch_read> reads{{floor, surface_patch_status::present, &patch, digests.substr(0, split)}};
+        patch_storage::retain_view({floor, {0, 0, width, depth}, heights, cells, presence, {}, subdivisions, rows});
+    std::array<std::string_view, 4> stamps{};
+    auto pending_stamps = digests;
+    for (auto& stamp : stamps) {
+        const auto split = pending_stamps.find(',');
+        stamp = pending_stamps.substr(0, split);
+        if (split == std::string_view::npos)
+            break;
+        pending_stamps.remove_prefix(split + 1);
+    }
+    std::vector<space_patch_read> reads{{floor, surface_patch_status::present, &patch, stamps[0]}};
     std::optional<surface_patch> roof_patch;
-    if (seeded) {
-        REQUIRE(split != std::string_view::npos);
+    const std::array<std::uint64_t, 1> roof_presence{row.variant == body_fixture::posed_opening ? 14
+                                                                                                : presence.front()};
+    static constexpr std::array roof_records{
+        topology_record{lip.id, horizontal_opening{roof, std::span(slots).first(1)}}};
+    if (row.variant == body_fixture::read_gap)
+        reads.push_back({ghost_key, surface_patch_status::unloaded, nullptr, {}});
+    if (stored_roof) {
+        REQUIRE(!stamps[1].empty());
+        const auto openings = std::span(roof_records).first(row.variant == body_fixture::posed_opening ? 1U : 0U);
         roof_patch.emplace(
-            patch_storage::retain_view({roof, {0, 0, width, depth}, ceiling, cells, presence, {}, {}, {}}));
-        reads.push_back({roof, surface_patch_status::present, &*roof_patch, digests.substr(split + 1)});
+            patch_storage::retain_view({roof, {0, 0, width, depth}, ceiling, cells, roof_presence, {}, {}, openings}));
+        reads.push_back({roof, surface_patch_status::present, &*roof_patch, stamps[1]});
+    }
+    std::array<std::int32_t, 9> high_floor_heights;
+    std::array<std::int32_t, 9> high_roof_heights;
+    std::optional<surface_patch> upper_floor, upper_roof;
+    if (stacked) {
+        high_floor_heights.fill(200);
+        if (row.variant == body_fixture::below_floor)
+            for (std::size_t index = 0; index < high_floor_heights.size(); ++index)
+                high_floor_heights[index] = index % 3 == 0 ? -50 : 150;
+        high_roof_heights.fill(300);
+        upper_floor.emplace(
+            patch_storage::retain_view({high_floor, {0, 0, 2, 2}, high_floor_heights, cells, presence, {}, {}, {}}));
+        upper_roof.emplace(
+            patch_storage::retain_view({high_roof, {0, 0, 2, 2}, high_roof_heights, cells, presence, {}, {}, {}}));
+        reads.insert(reads.begin() + 1, {high_floor, surface_patch_status::present, &*upper_floor, stamps[2]});
+        reads.insert(reads.begin() + 2, {high_roof, surface_patch_status::present, &*upper_roof, stamps[3]});
     }
     std::vector<space_record_read> witness;
     witness.reserve(rows.size());
@@ -170,20 +257,32 @@ std::string answer(const body_case& row, std::string_view digests) {
             pose.emplace(0.0625, 0.0625, 0.0625, row.seed % 2 == 0 ? 0.03125 : 0., 1.);
         witness.push_back({{record.id, floor}, pose});
     }
+    if (row.variant == body_fixture::posed_opening)
+        witness.push_back({lip, {}});
     const std::string semantic(64, 'a');
-    const std::string roof_semantic(64, 'b');
+    const std::string roof_semantic(64, 'b'), high_floor_semantic(64, 'd'), high_roof_semantic(64, 'e');
     std::vector surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, semantic}};
-    if (seeded) {
+    if (has_roof) {
         ground_surface upper{"roof", frame};
         upper.role = static_cast<std::uint8_t>(surface_role::ceiling);
-        surfaces.push_back({upper, {}, {}, {}, roof_semantic});
+        auto& surface = surfaces.emplace_back(effective_surface{upper, {}, {}, {}, roof_semantic});
+        if (row.variant == body_fixture::posed_opening)
+            surface.pose.emplace(0.25, 0., 0., 0., 1.);
+    }
+    if (stacked) {
+        ground_surface upper{"high-roof", frame};
+        upper.role = static_cast<std::uint8_t>(surface_role::ceiling);
+        surfaces.insert(surfaces.begin() + 1, {ground_surface{"high-floor", frame}, {}, {}, {}, high_floor_semantic});
+        surfaces.insert(surfaces.begin() + 2, {upper, {}, {}, {}, high_roof_semantic});
     }
     static constexpr std::array storeys{space_storey{"storey", std::nullopt, 1}};
     map_effective_view view{};
     view.scope.roles = roles;
-    view.scope.maximum = seeded ? float_xz{2.F, 2.F} : float_xz{1.F, 1.F};
+    view.scope.maximum = row.variant == body_fixture::contour_refusal ? float_xz{4.F, 1.F}
+                         : seeded                                     ? float_xz{2.F, 2.F}
+                                                                      : float_xz{1.F, 1.F};
     view.scope.limits.record_depth = row.seed % 4 == 3 ? 0 : 8;
-    view.lists_every_surface = true;
+    view.lists_every_surface = row.variant != body_fixture::unproven && row.variant != body_fixture::read_gap;
     view.surfaces = surfaces;
     view.reads = reads;
     view.records = witness;
@@ -193,10 +292,17 @@ std::string answer(const body_case& row, std::string_view digests) {
     view.witness.complete = true;
 
     const auto extent = row.empty ? std::span<const water_rect>{} : std::span<const water_rect>(rects);
-    const water_body body{"pool", 0.F, row.medium, "water-mat", {frame.lattice, extent, {}}, covers, {}};
+    auto body_lattice = frame.lattice;
+    if (row.variant == body_fixture::ancestor)
+        body_lattice.cell_unit_metres = {1, 16};
+    const auto body_covers = row.variant == body_fixture::ancestor   ? std::span<const record_ref>(nested_cover)
+                             : row.variant == body_fixture::read_gap ? std::span<const record_ref>(gap_covers)
+                                                                     : covers;
+    const water_body body{"pool", 0.F, row.medium, "water-mat", {body_lattice, extent, {}}, body_covers, {}};
     const khaoz::fp::FpScope scope;
     const resource_pose identity(effective_transform{0, 0, 0, 0, 1});
-    const auto result = compile_water_body(scope, view, {body, media, row.cycle ? &identity : nullptr}, row.limits);
+    const auto* pose = row.cycle || row.variant == body_fixture::child_footprint ? &identity : nullptr;
+    const auto result = compile_water_body(scope, view, {body, media, pose}, row.limits);
     const auto& compiled = std::get<water_body_geometry>(result);
     std::ostringstream out;
     out << row.name << '\t' << digests << '\t' << water_body_status_name(compiled.status) << '\t'
@@ -226,7 +332,10 @@ std::string answer(const body_case& row, std::string_view digests) {
         for (const auto& triangle : region.triangles)
             out << ':' << point(triangle[0]) << ';' << point(triangle[1]) << ';' << point(triangle[2]);
     }
-    if (seeded && compiled.status == water_body_status::complete) {
+    if (row.variant == body_fixture::contour_refusal)
+        out << '\t' << compiled.regions.closed_contours.size();
+    if (seeded && row.variant != body_fixture::ancestor && row.variant != body_fixture::posed_opening &&
+        compiled.status == water_body_status::complete) {
         REQUIRE(compiled.occupied != nullptr);
         std::string fragments;
         for (const auto& part : compiled.occupied->parts) {
@@ -269,6 +378,28 @@ TEST_SUITE("map_water_body") {
                 limits.reads.vertices = 9;
             compare({.name = label, .limits = limits, .occupied = true, .seed = seed});
         }
+        const std::array additional{
+            body_case{.name = "unavailable-patch-before-bound-gap", .variant = body_fixture::read_gap},
+            body_case{.name = "nested-cover-ancestor-boundaries",
+                      .occupied = true,
+                      .seed = 0,
+                      .variant = body_fixture::ancestor},
+            body_case{.name = "disconnected-covers", .variant = body_fixture::disjoint},
+            body_case{.name = "unproven-covers", .variant = body_fixture::unproven},
+            body_case{.name = "contours-before-refused-bound",
+                      .limits = {.reads = {.source_faces_per_bound = 2}},
+                      .variant = body_fixture::contour_refusal},
+            body_case{.name = "room-above-roof", .occupied = true, .seed = 0, .variant = body_fixture::above_roof},
+            body_case{.name = "room-below-floor", .occupied = true, .seed = 0, .variant = body_fixture::below_floor},
+            body_case{
+                .name = "child-footprint-first", .occupied = true, .seed = 0, .variant = body_fixture::child_footprint},
+            body_case{.name = "posed-opening-crosses-cell",
+                      .occupied = true,
+                      .seed = 0,
+                      .variant = body_fixture::posed_opening},
+        };
+        for (const auto& row : additional)
+            compare(row);
         CHECK(fixture.peek() == std::char_traits<char>::eof());
     }
 }

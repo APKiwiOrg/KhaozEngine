@@ -21,10 +21,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - With `TileWaterDepthMode.AuthoredBed`, an edit of a directly loaded region shows some frames later. Until then the
     old ground and its water stay on the screen. Call `Flush` after the edit to have it at once.
   - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
-    overlaps with theirs and may take long. From a scene callback during a publication they throw
-    `InvalidOperationException`. `Flush` takes back from the worker only what its budget lets it rebuild.
+    overlaps with theirs and may take long. `Flush` takes back from the worker only what its budget lets it rebuild.
   - With an authored bed a mark on a region of a residency profile stays in `PendingRebuilds` until the ground of the
     mark before it has landed through `Draw`, also across `Flush`.
+  - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
+    `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
+    views with and without an authored bed. With an authored bed they do so during the whole `Draw`.
+  - When the scene throws while it releases a replaced handle, the new ground and water stay, the other replaced handles
+    are released too and the exception goes on.
   - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
     every field covers it, where water used to disappear until then. A calmer swell applies at once and proves nothing,
     where every field used to be proven again. The wider fields and their memory stay until their ground changes.

@@ -13,6 +13,7 @@ public sealed partial class TileWorldView
     int _publicationDepth;
     // Set while an explicit call of an authored view runs.
     TileWaterProof? _proof;
+    // What the running explicit call has put on the screen.
     readonly List<TileWaterChange> _published = new();
     // How many publications of the running call marked a region-plane, and the last one that did.
     readonly Dictionary<(RegionCoord Region, int Plane), (int Count, long Last)> _markedWhilePublishing = new();
@@ -108,11 +109,10 @@ public sealed partial class TileWorldView
     }
 
     // Runs changes to their end on the calling thread and publishes them as one. A change that waited before keeps
-    // waiting when this throws, any other is dropped.
+    // waiting when this throws before the swap, any other is dropped.
     void Finish(ReadOnlySpan<TileWaterChange> changes)
     {
         bool waited = _changes.TryGetValue(changes[0].Key, out TileWaterChange? present) && ReferenceEquals(present, changes[0]);
-        bool finished = false;
         try
         {
             foreach (TileWaterChange change in changes)
@@ -138,17 +138,19 @@ public sealed partial class TileWorldView
                     }
                     foreach (TileWaterChange.Member member in change.Members) member.Outcome = member.Captured.Certify(_proof);
                 }
-                finished = Publish(changes);
-                if (finished) break;
+                if (Publish(changes))
+                {
+                    waited = false;
+                    return;
+                }
                 if (!IsWaiting(changes[0])) return;
                 if (attempt == MaxAttempts) throw Unsettled(changes[0].Key);
             }
-            if (_proof is not null) _published.AddRange(changes);
         }
         finally
         {
             foreach (TileWaterChange change in changes)
-                if (finished || !waited) Forget(change);
+                if (!waited || _published.Contains(change)) Forget(change);
                 else if (change.Job == 0) change.Captured = false;
         }
     }

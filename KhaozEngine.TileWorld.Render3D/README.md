@@ -396,7 +396,9 @@ false. **One look for the whole view** below says what a view does with the answ
   proof until the wider proof lands. A look that widens in every frame keeps it hidden until it stops widening.
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
-  group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
+  group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back
+  after the swap. When the scene throws while it releases a replaced handle, the other replaced handles are released
+  too and the exception goes on.
 - **`Draw` never proves a bed.** Whatever it finds changed goes to the build worker, for a region of a residency
   profile and for one loaded through `LoadRegion` alike: the ground, its own water and every field that reads it.
   The old ground and its water stay on the screen until the proven ones replace both, so an edit shows some frames
@@ -409,9 +411,12 @@ false. **One look for the whole view** below says what a view does with the answ
   changed, so with an authored bed each of them may take long. Call `Flush` after an edit of a directly loaded
   region to have it at once. `Flush` takes back from the worker only what its budget lets it rebuild, the oldest
   first, and the rest keeps its place there. A region of a residency profile that `Flush` rebuilds still lands through
-  the worker, and its next mark stays queued until then. Called from a scene callback while a publication is applied,
-  each of them and `Draw` throw `InvalidOperationException` before they change anything. A call whose own uploads keep
-  changing its sources ends with an `InvalidOperationException` that names the region and plane.
+  the worker, and its next mark stays queued until then. A call whose own uploads keep changing its sources ends with
+  an `InvalidOperationException` that names the region and plane.
+- **Calls from a scene callback.** While ground is uploaded and swapped, `LoadRegion(region)`, `Flush`, `Draw`,
+  `TileRegionResidency.PrimeAround`, `SettleForCapture` and `SettleInteriorCutForCapture` throw
+  `InvalidOperationException` before they change anything, in a `SceneDepth` view too. In an authored view that holds
+  for the whole `Draw`.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,

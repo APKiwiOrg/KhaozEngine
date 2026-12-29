@@ -395,8 +395,8 @@ public sealed partial class TileWorldView : IDisposable
     /// which may take long.</summary>
     public void LoadRegion(RegionCoord region)
     {
+        RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (GroundSurfaceRequested) RequireOutsidePublication();
         using var call = EnterExplicitCall();
         UnloadRegion(region);
         try
@@ -450,9 +450,12 @@ public sealed partial class TileWorldView : IDisposable
         if (_loaded.Remove(region, out RegionHandles? handles))
         {
             GeneratedCoverCount -= handles.Cover.Count;
-            FreeMeshes(handles);
-            // Fields elsewhere that consumed these surfaces cannot outlive the drawn bed.
-            for (int plane = 0; plane < _planes; plane++) _publication.SourceRemoved((region, plane));
+            try { FreeMeshes(handles); }
+            finally
+            {
+                // Fields elsewhere that consumed these surfaces cannot outlive the drawn bed.
+                for (int plane = 0; plane < _planes; plane++) _publication.SourceRemoved((region, plane));
+            }
         }
         SweepWaterMetadata();
     }

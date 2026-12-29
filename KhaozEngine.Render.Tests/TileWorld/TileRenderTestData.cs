@@ -433,6 +433,9 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     /// plane, which is the only way to reach the half-uploaded paths a real device reaches at 3am.</summary>
     public int ThrowOnMeshLoad { get; set; }
 
+    /// <summary>Runs before every ground-mesh upload, as a scene that calls back into the view.</summary>
+    public Action? BeforeMeshLoad { get; set; }
+
     /// <summary>The same for <see cref="LoadPropMeshes"/>, counted over archetypes rather than parts.</summary>
     public int ThrowOnPropMeshLoad { get; set; }
 
@@ -453,6 +456,7 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     /// <see cref="ThrowOnMeshLoad"/> names, which throws having uploaded nothing.</summary>
     public MeshHandle LoadMesh(GltfMesh mesh)
     {
+        BeforeMeshLoad?.Invoke();
         if (MeshLoads.Count + 1 == ThrowOnMeshLoad)
             throw new InvalidOperationException($"the fake refused ground-mesh upload {ThrowOnMeshLoad}.");
 

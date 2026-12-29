@@ -16,6 +16,8 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     [InlineData("flush")]
     [InlineData("prime")]
     [InlineData("load")]
+    [InlineData("draw")]
+    [InlineData("interior")]
     public async Task PublicationRejectsReentrantSettlementAtEntry(string operation)
     {
         await Task.Run(() =>
@@ -38,13 +40,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
                 scene.BeforeOpticalLoad = null;
                 TileGroundSurfaceSnapshot? before = view.AcceptedGroundSurface(Origin, 0);
                 int fields = scene.TriangleFields.Count, regions = view.LoadedRegionCount;
-                refusal = Record.Exception(() =>
-                {
-                    if (operation == "capture") view.SettleForCapture(Origin);
-                    else if (operation == "flush") view.Flush();
-                    else if (operation == "load") view.LoadRegion(East);
-                    else residency.PrimeAround(TileRenderTestData.CentreOf(Origin));
-                });
+                refusal = Record.Exception(() => Enter(operation, view, residency));
                 Assert.Same(before, view.AcceptedGroundSurface(Origin, 0));
                 Assert.Equal((fields, regions), (scene.TriangleFields.Count, view.LoadedRegionCount));
             }
@@ -62,6 +58,47 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
             Assert.IsType<InvalidOperationException>(refusal);
             Assert.Single(scene.TriangleFields);
         }).WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    static void Enter(string operation, TileWorldView view, TileRegionResidency residency)
+    {
+        switch (operation)
+        {
+            case "capture": view.SettleForCapture(Origin); break;
+            case "flush": view.Flush(); break;
+            case "load": view.LoadRegion(East); break;
+            case "draw": view.Draw(Focus); break;
+            case "interior": view.SettleInteriorCutForCapture(Focus); break;
+            default: residency.PrimeAround(TileRenderTestData.CentreOf(Origin)); break;
+        }
+    }
+
+    [Theory]
+    [Trait("Issue", "2423")]
+    [InlineData("capture")]
+    [InlineData("flush")]
+    [InlineData("prime")]
+    [InlineData("load")]
+    [InlineData("draw")]
+    [InlineData("interior")]
+    public void AGroundUploadOfASceneDepthViewRejectsTheSameCalls(string operation)
+    {
+        using var tmp = new TempDir();
+        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 2, 1));
+        source.EnsureLoaded(Origin);
+        source.EnsureLoaded(East);
+        var scene = new RecordingTileWorldScene();
+        using var view = View(scene, source.Document, new TileWorldViewOptions());
+        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        Exception? refusal = null;
+        scene.BeforeMeshLoad = () =>
+        {
+            scene.BeforeMeshLoad = null;
+            refusal = Record.Exception(() => Enter(operation, view, residency));
+        };
+        view.LoadRegion(Origin);
+        Assert.IsType<InvalidOperationException>(refusal);
+        Assert.Equal((1, TileRegionResidencyState.Gameplay), (view.LoadedRegionCount, view.ResidencyOf(Origin)));
     }
 
     [Theory]
@@ -128,6 +165,97 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         view.UnloadRegion(East);
         Assert.Empty(scene.TriangleFields);
         Assert.Equal(liveBefore, scene.AliveMeshCount);
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void ALoadWhoseReleaseThrowsStaysOnTheScreenAndReleasesTheRest()
+    {
+        // Two ponds at the edge of the world whose fields the arrival of East replaces, and a second level of Origin.
+        TileWorldDocument doc = Doc(Origin, South);
+        Fill(doc, TileRenderTestData.Grass, 40, 4, 64, 84);
+        Fill(doc, TileRenderTestData.Water, 62, 12, 64, 15);
+        Fill(doc, TileRenderTestData.Water, 62, 65, 64, 67);
+        Fill(doc, TileRenderTestData.Water, 50, 30, 52, 32);
+        for (int z = 28; z <= 34; z++)
+            for (int x = 48; x <= 54; x++) doc.SetCornerHeightCm(x, z, 0, 250);
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        TileWorldViewOptions options = Authored();
+        options.PropLayers = [TileWorldRoofPropLayerTests.Roofs()];
+        using var view = View(scene, doc, options, dispatcher);
+        int empty = scene.AliveMeshCount;
+        view.LoadRegion(Origin);
+        view.LoadRegion(South);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        int planes = frames.Settle().Length, meshes = scene.AliveMeshCount;
+        WaterOpticsHandle[] old = scene.TriangleFields.Keys.ToArray();
+        Assert.Equal(3, old.Length);
+        scene.OpticalUnloads.Clear();
+
+        doc.GetOrCreateRegion(East);
+        Fill(doc, TileRenderTestData.Grass, 64, 4, 80, 64);
+        doc.AddObject("roof_flat", 90, 30, 0, 0);
+        scene.ThrowOnOpticalUnload = 1;
+        frames.Call(() => Assert.Throws<InvalidOperationException>(() => view.LoadRegion(East)));
+
+        Assert.Equal(old.ToHashSet(), scene.OpticalUnloads.ToHashSet());
+        Assert.Equal((old.Length, old.Length), (scene.OpticalUnloads.Count, scene.TriangleFields.Count));
+        Assert.Equal(meshes + 1, scene.AliveMeshCount);
+        Assert.NotNull(view.AcceptedGroundSurface(East, 0));
+        Assert.Contains(view.WaterSourcesOf(Origin, 0), source => source.Region == East);
+        Assert.Equal(planes, frames.Draw().Length);
+        Assert.Equal(planes, frames.Settle().Length);
+        Assert.Contains(scene.ClusterBuildRequests, request => request.Placements.Count == 1);
+
+        foreach (RegionCoord region in new[] { Origin, South, East }) view.UnloadRegion(region);
+        Assert.Empty(scene.TriangleFields);
+        Assert.Equal(empty, scene.AliveMeshCount);
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void AWaitingChangeWhoseReleaseThrowsHasLanded()
+    {
+        TileWorldDocument doc = InteriorBesideEast();
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        using var view = View(scene, doc, dispatcher: dispatcher);
+        view.LoadRegion(East);
+        view.LoadRegion(Origin, TileRegionResidencyState.Decor);
+        view.SettleForCapture(Origin);
+        BeginPromotion(view, dispatcher, Origin);
+        doc.SetCornerHeightCm(65, 12, 0, 40);
+        view.MarkDirty(East, 0);
+        // The flush replaces the field over the edited East first and over the full Origin after it.
+        scene.ThrowOnOpticalUnload = scene.OpticalUnloads.Count + 2;
+        Assert.Throws<InvalidOperationException>(view.Flush);
+
+        Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(Origin, 0)?.Lod);
+        int loads = scene.MeshLoads.Count;
+        // What the call took back from the worker still runs there, without an effect.
+        dispatcher.RunAll();
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        Assert.Single(frames.Settle());
+        Assert.Equal((loads, 0), (scene.MeshLoads.Count, frames.Proofs));
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void AnUnloadThatThrowsLeavesNoWaterOverItsGround()
+    {
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        using var view = View(scene, Border(), dispatcher: dispatcher);
+        view.LoadRegion(East);
+        MeshHandle east = scene.MeshLoads[^1];
+        view.LoadRegion(Origin);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        Assert.Single(frames.Draw());
+        scene.UnloadMesh(east);
+        Assert.Throws<InvalidOperationException>(() => view.UnloadRegion(East));
+        Assert.Empty(frames.Draw());
+        Assert.Empty(scene.TriangleFields);
     }
 
     static TileWorldDocument DocWithTwoPlaneNeighbour()

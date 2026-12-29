@@ -21,6 +21,8 @@ public sealed partial class RecordingTileWorldScene
     /// with <see cref="WaterOpticsSurfaceException"/> before allocating.</summary>
     public int RefuseSurfaceOnOpticalLoad { get; set; }
     public Action? BeforeOpticalLoad { get; set; }
+    /// <summary>One-based release ordinal that throws after it freed the field.</summary>
+    public int ThrowOnOpticalUnload { get; set; }
 
     public WaterOpticsHandle LoadWaterOpticsTriangles(WaterOpticsTriangleField field)
     {
@@ -46,6 +48,7 @@ public sealed partial class RecordingTileWorldScene
         if (!TriangleFields.Remove(handle))
             throw new ArgumentException("Stale optical handle.", nameof(handle));
         OpticalUnloads.Add(handle);
+        if (OpticalUnloads.Count == ThrowOnOpticalUnload) throw new InvalidOperationException("Refused optical release.");
     }
 
     /// <summary>The reason an FFT look is refused. The shipped scene reports

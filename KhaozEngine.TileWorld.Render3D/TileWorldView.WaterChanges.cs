@@ -179,7 +179,8 @@ public sealed partial class TileWorldView
         _publication.Discard(change);
     }
 
-    // Every plane is in place before the first old handle is released, so a scene that throws there leaves no gap.
+    // Every plane is in place, and noted as published, before the first old handle is released. A release that throws
+    // undoes nothing and costs none of the others.
     void Swap(ReadOnlySpan<TileWaterChange> changes)
     {
         var meshes = new List<MeshHandle>();
@@ -196,8 +197,9 @@ public sealed partial class TileWorldView
             }
             _publication.Commit(change, _look.ProofPadding, fields);
         }
-        foreach (TileWaterGeneration field in fields) field.Dispose();
-        foreach (MeshHandle mesh in meshes) _scene.UnloadMesh(mesh);
+        if (_proof is not null) _published.AddRange(changes);
+        try { TileSceneRelease.Each(fields, static field => field.Dispose()); }
+        finally { TileSceneRelease.Each(meshes, _scene.UnloadMesh); }
     }
 
     // A change turned away goes back to its capture and keeps its age. One that throws is dropped.

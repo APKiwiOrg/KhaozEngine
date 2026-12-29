@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld.Render3D;
 
@@ -124,8 +125,23 @@ internal sealed class TileWaterGeneration : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        foreach (WaterOpticsHandle handle in _handles) _scene!.UnloadWaterOpticsField(handle);
+        TileSceneRelease.Each(_handles, _scene!.UnloadWaterOpticsField);
         _handles.Clear();
+    }
+}
+
+internal static class TileSceneRelease
+{
+    /// <summary>Releases every item even when one release throws, then lets the first exception go on.</summary>
+    internal static void Each<T>(List<T> items, Action<T> release)
+    {
+        ExceptionDispatchInfo? first = null;
+        foreach (T item in items)
+        {
+            try { release(item); }
+            catch (Exception failure) { first ??= ExceptionDispatchInfo.Capture(failure); }
+        }
+        first?.Throw();
     }
 }
 

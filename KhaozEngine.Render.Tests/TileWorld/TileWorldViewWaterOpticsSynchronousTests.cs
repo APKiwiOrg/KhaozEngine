@@ -353,6 +353,30 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(2, frames.Settle().Length);
     }
 
+    [Theory]
+    [Trait("Issue", "2423")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALoadThatFailsAfterAReleaseThrewReportsWhatEndedIt(bool uploads)
+    {
+        var scene = new RecordingTileWorldScene();
+        var witness = new ProfileBuildWitness();
+        using var view = View(scene, Ponds(Origin), witness: witness);
+        int empty = scene.AliveMeshCount;
+        view.LoadRegion(Origin);
+        if (uploads) scene.ThrowOnMeshLoad = scene.MeshLoads.Count + 1;
+        else witness.Refuse = static _ => true;
+
+        Exception? failure;
+        using (scene.ReleasesThrow()) failure = Record.Exception(() => view.LoadRegion(Origin));
+
+        Assert.NotEmpty(scene.ReleaseFailures);
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.DoesNotContain(failure, scene.ReleaseFailures);
+        Assert.Null(view.AcceptedGroundSurface(Origin, 0));
+        Assert.Equal((0, empty, 0), (scene.TriangleFields.Count, scene.AliveMeshCount, scene.StaleReleases));
+    }
+
     [Fact]
     [Trait("Issue", "2423")]
     public void AFlushWhoseReleasesThrowRebuildsEveryMarkFirst()

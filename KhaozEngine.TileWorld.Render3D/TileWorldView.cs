@@ -393,9 +393,10 @@ public sealed partial class TileWorldView : IDisposable
         return false;
     }
 
-    /// <summary>Loads or replaces every plane of a region before it returns, or nothing when it throws before the
-    /// swap. With an authored bed it also proves the region's water and every waiting change that overlaps with it,
-    /// which may take long.</summary>
+    /// <summary>Loads or replaces every plane of a region before it returns, or leaves it unloaded when the load
+    /// fails. When only the release of an old handle throws, that comes out after the new region has loaded. With an
+    /// authored bed it also proves the region's water and every waiting change that overlaps with it, which may take
+    /// long.</summary>
     public void LoadRegion(RegionCoord region)
     {
         RequireOutsidePublication();
@@ -512,7 +513,8 @@ public sealed partial class TileWorldView : IDisposable
     /// visible. A roof it HIDES is queued as a shadow-only caster instead of dropped, so the building it covers
     /// keeps its shade (see TileWorldView.Roofs.cs). <paramref name="focus"/> is the point the prop draw radius is
     /// measured from, which is the camera subject rather than the observer tile, so a camera pulled back from an
-    /// indoor observer still draws the props around it.</summary>
+    /// indoor observer still draws the props around it. When the release of an old handle throws, that comes out after
+    /// the whole frame is queued, except for the merged mesh of a prop cluster, which ends the frame.</summary>
     public void Draw(Vector3 focus)
     {
         RequireOutsidePublication();

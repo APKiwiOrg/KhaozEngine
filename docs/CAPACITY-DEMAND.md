@@ -117,11 +117,12 @@ footprint cells can share refinement while each authored occurrence retains its 
 piece checks. An optional refinement cache lives only through the footprint pass.
 
 `MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
-half-plane pass of a polygon intersection or difference. The charge applies when either starting
-polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
-Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
-has its own `MaxPrismFragmentWork` charge. Native strict roof and occupied water
-return the same typed clip-budget refusal as the managed paths.
+half-plane pass of a polygon intersection or difference. The charge applies when the starting subject
+corner count times the cutter edge count exceeds 128. One pair check covers cuts at or below that
+product. Strict coverage shares this counter with its occupied partition. Occupied water has one counter
+for each occupied partition it builds. Uncovered-fragment subtraction has its own
+`MaxPrismFragmentWork` charge.
+Native strict roof and occupied water return typed clip-budget refusals.
 
 | Limit | Evaluated sites |
 | --- | --- |
@@ -378,23 +379,25 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.3"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapCapacityDemandOrigin.cs | `site` | `LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapMembershipPointKernel.cs | `"MapMembershipPointKernel.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedClipWork.cs | `"MapOccupiedClipWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.2"` | `"MaxRecordDepth"` |
-| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.1"` | `"MaxMembershipRooms"` |
-| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.2"` | `"MaxMembershipRooms"` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.2"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementFaces.1"` | `"MaxRefinementFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.PrismVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapPrismFragmentWork.cs | `"MapPrismFragmentWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapPrismGeometry.cs | `"MapPrismGeometry.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismPeerWork.cs | `"MapPrismPeerWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |
-| KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxMembershipRooms.1"` | `"MaxMembershipRooms"` |
+| KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxFacesPerPatch"` | `"MaxFacesPerPatch"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |
-| KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxMembershipRooms.1"` | `"MaxMembershipRooms"` |
+| KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Storage/MapBoundAcquisition.cs | `"MapBoundAcquisition.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
 | KhaozEngine.MapDoc/Storage/MapComposedSurfaceSource.Admission.cs | `"MapComposedSurfaceSource.Admission.MaxPageMetadataChecks.1"` | `"MaxPageMetadataChecks"` |
 | KhaozEngine.MapDoc/Storage/MapComposedSurfaceSource.Admission.cs | `"MapComposedSurfaceSource.Admission.MaxPageMetadataChecks.2"` | `origin.LimitName` |
@@ -410,7 +413,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Storage/MapEffectiveAcquisition.cs | `"MapEffectiveAcquisition.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Storage/MapEffectiveAcquisition.cs | `"MapEffectiveAcquisition.MaxRecordReads.1"` | `"MaxRecordReads"` |
 | KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
-| KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxWindowRecords.1"` | `"MaxWindowRecords"` |
+| KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxWindowRecords.1"` | `WindowRecordsBudget` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageMetadataChecks.1"` | `"MaxPageMetadataChecks"` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageMetadataChecks.2"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageRangeOperations.1"` | `"MaxPageRangeOperations"` |

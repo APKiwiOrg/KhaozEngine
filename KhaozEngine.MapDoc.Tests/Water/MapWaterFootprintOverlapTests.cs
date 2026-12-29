@@ -1,5 +1,9 @@
+using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using Xunit;
@@ -23,6 +27,37 @@ public sealed class MapWaterFootprintOverlapTests
             Assert.True(overlap.Meets(rectangle, new MapWaterWorkBudget(new MapWaterCompileLimits().MaxPairChecks)));
         Assert.Equal(0, admission.WorkspaceBytes);
         Assert.Equal(0, admission.RetainedBytes);
+    }
+
+    [Fact]
+    public void TwoFootprintRectanglesShareTheCompileBudgetForIndexVisits()
+    {
+        var set = MapOccupiedPartitionRefusalTests.Scene(0);
+        var footprint = set.Patches.Values.Single().Records.OfType<MapSpaceFootprint>().Single();
+        var frame = set.Refs[0].Frame;
+        var view = MapScopedSurfaces.CompleteView(set);
+        var source = new MapWaterDomainDoc(frame,
+            Enumerable.Range(0, 16).Select(i => new MapWaterRect(2 * i, 0, 2 * i + 1, 1)).ToArray(), []);
+        var body = new MapWaterBodyDoc("pool", 0, "water", "water", source, [footprint.Space]);
+        var prepared = new MapWaterContainment.Prepared(new(0, 1), MapWaterDomain.Compile(source),
+            Footprints, new MapWaterWorkBudget(5, compile: true), new HashSet<MapPatchKey>());
+        MapWaterConnectivity? graph = null;
+
+        var refused = Assert.Throws<MapWaterCapacityException>(() =>
+            MapWaterContainment.ValidateBody(view, body, prepared, ref graph));
+
+        Assert.Equal(new MapSceneCapacity("MaxPairChecks", 6, 5), refused.Capacity);
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, refused.Finding.Reason);
+
+        IReadOnlyList<MapWaterFootprintRect> Footprints(string space, out bool complete)
+        {
+            complete = true;
+            return [Gap(space, 1), Gap(space, 3)];
+        }
+
+        MapWaterFootprintRect Gap(string space, int x) => new(space, footprint, frame,
+            x, 0, x + 1, 1, new(new(x, 1), new(0, 1)), new(new(x + 1, 1), new(1, 1)),
+            footprint.Lower, footprint.Upper);
     }
 
     [Theory]

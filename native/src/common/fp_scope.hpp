@@ -39,6 +39,16 @@ class FpScope {
         }
     }
 
+    // Without the exception flags and masks, which share the x64 register and change no result.
+    [[nodiscard]] static uint64_t arithmetic_controls() noexcept {
+#if defined(__x86_64__) || defined(_M_X64)
+        constexpr uint64_t arithmetic = (uint64_t{7} << 13u) | (uint64_t{1} << 6u);
+        return control() & arithmetic;
+#else
+        return control();
+#endif
+    }
+
   private:
     static uint64_t control() noexcept {
 #if defined(__aarch64__)

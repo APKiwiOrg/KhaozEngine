@@ -88,8 +88,14 @@ internal static partial class MapTiledFile
         // 2. Bucket and hash.
         MapSpatialIndex spatial = MapSpatialIndex.Build(doc);
         var entries = new List<MapTileEntry>(spatial.OccupiedTiles.Count);
+        var compactBytes = new Dictionary<MapTileCoord, long>(spatial.OccupiedTiles.Count);
         foreach (MapTileCoord tile in spatial.OccupiedTiles)
-            entries.Add(new MapTileEntry(tile, MapDocumentHash.OfTile(spatial, tile, registry), Loaded: true));
+        {
+            MapTileLists lists = MapTileLists.Of(spatial, tile);
+            if (lists.RowCount > save.Limits.TileRows) throw save.Limits.RowsWrite(lists.RowCount, directory, tile);
+            entries.Add(new MapTileEntry(tile, MapDocumentHash.OfLists(lists, registry, out long bytes), Loaded: true));
+            compactBytes.Add(tile, bytes);
+        }
 
         if (doc.Tiles is { IsPartial: true } window)
         {
@@ -104,17 +110,31 @@ internal static partial class MapTiledFile
         DeleteQuietly(Path.Combine(root, ManifestTempName));
         PreviousManifest? previous = ReadPrevious(current);
 
-        // 4. Write changed tiles, at names nothing points at yet.
-        JsonSerializerOptions indented = MapDocumentFile.CreateOptions(registry, write: true);
-        var touchedShards = new HashSet<string>(StringComparer.Ordinal);
-        foreach (MapTileEntry entry in entries)
-        {
-            if (!entry.Loaded) continue;
-            if (previous is { } p && p.Scheme == MapDocumentHash.SchemeVersion
-                && p.Hashes.TryGetValue(entry.Coord, out string? old)
-                && string.Equals(old, entry.Hash, StringComparison.Ordinal))
-                continue;   // unchanged tiles are not written at all
+        // Unchanged tiles are not written at all.
+        MapTileEntry[] changed = entries.Where(entry => entry.Loaded && !(previous is { } p &&
+            p.Scheme == MapDocumentHash.SchemeVersion && p.Hashes.TryGetValue(entry.Coord, out string? old) &&
+            string.Equals(old, entry.Hash, StringComparison.Ordinal))).ToArray();
 
+        // A file beyond its limit is refused here, before the first one is written.
+        JsonSerializerOptions indented = MapDocumentFile.CreateOptions(registry, write: true);
+        foreach (MapTileEntry entry in changed)
+            if (compactBytes[entry.Coord] > save.Limits.TileBytes / IndentedGrowth)
+            {
+                long bytes = MapJsonBuffer.Measure(TileBody(MapTileLists.Of(spatial, entry.Coord), indented));
+                if (bytes > save.Limits.TileBytes) throw save.Limits.TileWrite(bytes, directory, entry.Coord);
+            }
+        MapDocument manifestDoc = GlobalsOnly(doc);
+        manifestDoc.Surfaces = new MapSurfaceSet();
+        manifestDoc.Surfaces.Refs.AddRange(surfaces.Refs);
+        MapJsonBuffer manifest = MapJsonBuffer.Of(
+            ManifestBody(manifestDoc, entries, surfaces.Index.Directory, foliage.Index, indented), save.Limits.RootBytes);
+        if (manifest.Length > save.Limits.RootBytes) throw save.Limits.ManifestWrite(manifest.Length, manifestPath);
+        if (manifest.Containers > save.Limits.RootContainers) throw save.Limits.ManifestContainersWrite(manifest.Containers, manifestPath);
+
+        // 4. Write changed tiles, at names nothing points at yet.
+        var touchedShards = new HashSet<string>(StringComparer.Ordinal);
+        foreach (MapTileEntry entry in changed)
+        {
             save.OnStep?.Invoke(MapTiledSaveStep.BeforeTileWrite);
             WriteTile(root, entry.Coord, entry.Hash, MapTileLists.Of(spatial, entry.Coord), indented, save.Durability);
             touchedShards.Add(Normalize(MapTileFile.ShardPath(root, entry.Coord)));
@@ -125,10 +145,7 @@ internal static partial class MapTiledFile
 
         // 5. Commit: the manifest rename, and nothing before this mutated anything live.
         MapFoliageStorage.RequireUnchanged(doc, foliage);
-        MapDocument manifestDoc = GlobalsOnly(doc);
-        manifestDoc.Surfaces = new MapSurfaceSet();
-        manifestDoc.Surfaces.Refs.AddRange(surfaces.Refs);
-        WriteManifest(root, manifestDoc, entries, surfaces.Index.Directory, foliage.Index, indented, save.Durability);
+        WriteThroughTemp(Path.Combine(root, ManifestTempName), moveTo: null, save.Durability, manifest.CopyTo);
         string manifestSha256 = HashManifest(File.ReadAllBytes(Path.Combine(root, ManifestTempName)));
         save.OnStep?.Invoke(MapTiledSaveStep.BeforeManifestRename);
         MapFoliageStorage.RequireUnchanged(doc, foliage);
@@ -188,15 +205,24 @@ internal static partial class MapTiledFile
         Directory.CreateDirectory(MapTileFile.ShardPath(root, coord));
         string final = MapTileFile.PathOf(root, coord, hash);
         string temp = final + MapTileFile.TempSuffix;
-        MapTileLists local = lists;
-        WriteThroughTemp(temp, final, durability, w => MapCanonical.WriteTileBody(w, local, options, TileSchemaRef));
+        Action<Utf8JsonWriter> body = TileBody(lists, options);
+        WriteThroughTemp(temp, final, durability, stream =>
+        {
+            using var writer = new Utf8JsonWriter(stream, MapJsonTextOptions.IndentedWriter);
+            body(writer);
+            writer.Flush();
+        });
     }
 
-    static void WriteManifest(string root, MapDocument doc, List<MapTileEntry> entries,
-                              IReadOnlyList<MapDirectoryPageRef> surfaces, MapFoliageStorageIndex foliage, JsonSerializerOptions options, MapSaveDurability durability)
-    {
-        string temp = Path.Combine(root, ManifestTempName);
-        WriteThroughTemp(temp, moveTo: null, durability, w =>
+    /// <summary>More than the indentation of a tile file can make of one byte of its compact text.</summary>
+    const int IndentedGrowth = 16;
+
+    static Action<Utf8JsonWriter> TileBody(MapTileLists lists, JsonSerializerOptions options) =>
+        w => MapCanonical.WriteTileBody(w, lists, options, TileSchemaRef);
+
+    static Action<Utf8JsonWriter> ManifestBody(MapDocument doc, List<MapTileEntry> entries,
+                                               IReadOnlyList<MapDirectoryPageRef> surfaces, MapFoliageStorageIndex foliage, JsonSerializerOptions options) =>
+        w =>
         {
             w.WriteStartObject();
             w.WriteString("$schema", ManifestSchemaRef);
@@ -223,19 +249,14 @@ internal static partial class MapTiledFile
             }
             w.WriteEndArray();
             w.WriteEndObject();
-        });
-    }
+        };
 
     static void WriteThroughTemp(string temp, string? moveTo, MapSaveDurability durability,
-                                 Action<Utf8JsonWriter> body)
+                                 Action<Stream> body)
     {
         using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            using (var writer = new Utf8JsonWriter(stream, MapJsonTextOptions.IndentedWriter))
-            {
-                body(writer);
-                writer.Flush();
-            }
+            body(stream);
             if (durability == MapSaveDurability.PowerFail) stream.Flush(flushToDisk: true);
         }
         if (moveTo is not null) File.Move(temp, moveTo, overwrite: true);

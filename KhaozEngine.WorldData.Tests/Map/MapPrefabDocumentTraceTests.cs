@@ -25,7 +25,15 @@ public sealed class MapPrefabDocumentTraceTests
             var document = MapDocumentFile.ReadTextContents(text, new MapDocumentLoadOptions(), "prefab document trace");
             var findings = MapPrefabValidation.ValidateFindings(document, null);
             string result = findings.Count == 0 ? "ok" : string.Join('!', findings.Select(Fields));
-            rows.AppendJoin('\t', name, text, result).Append('\n');
+            rows.Append(name).Append('\t').Append(text).Append('\t');
+            if (name == "tiled-prism-missing-storey")
+            {
+                string tiled = File.ReadAllText(Path.Combine(Fixture, "maps", "rooms", "tiled", "map.json"));
+                JsonObject manifest = JsonNode.Parse(tiled)!.AsObject();
+                manifest.Remove("buildingIntent");
+                rows.Append(manifest.ToJsonString()).Append('\t');
+            }
+            rows.Append(result).Append('\n');
         }
         var canonical = cases.CanonicalSize();
         string canonicalText = canonical.ToJsonString();
@@ -51,6 +59,9 @@ public sealed class MapPrefabDocumentTraceTests
         var error = MapDocumentRefusalFactory.FromFinding(finding, finding.Message);
         string[] basis = MapRootReference.Refused(error).Split('|');
         var fields = basis.Skip(2).ToList();
+        fields.AddRange(MapRefusalRow.Of(error).Split('|').Where(field =>
+            field.StartsWith("reference_path=", StringComparison.Ordinal) ||
+            field.StartsWith("actual_anchor=", StringComparison.Ordinal)));
         Text("document_id", error.DocumentId);
         Text("instance_id", error.InstanceId);
         Text("world_id", error.WorldId);

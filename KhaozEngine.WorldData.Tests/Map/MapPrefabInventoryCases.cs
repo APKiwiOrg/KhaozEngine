@@ -70,6 +70,14 @@ internal sealed class MapPrefabInventoryCases(string fixture)
     {
         foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked" })
             Row("scene-" + scene, scene, Scene(scene));
+        var legacy = Scene("rooms");
+        var patch = legacy["surfacePatches"]!.AsArray().First()!;
+        string surface = patch["key"]!["surfaceId"]!.GetValue<string>();
+        legacy["surfaces"]!.AsArray().Single(row => (string?)row!["id"] == surface)!["presencePolicy"] = "LegacyTileWorld";
+        byte[] cells = Convert.FromBase64String(patch["cells"]!.GetValue<string>());
+        for (int at = 0; at < cells.Length; at += 8) cells[at + 6] |= (byte)MapCellFlags.NoDraw;
+        patch["cells"] = Convert.ToBase64String(cells);
+        Row("legacy-undrawn-faces", "rooms", legacy);
         var shuffled = Scene("rooms");
         shuffled["surfacePatches"] = Array(shuffled["surfacePatches"]!.AsArray().Reverse()
             .Select(patch => patch!.DeepClone()).ToArray());
@@ -253,6 +261,22 @@ internal sealed class MapPrefabInventoryCases(string fixture)
         Row("capacity-before-opaque-light", "packed", standalone, _normal with { MaxPatches = 2 }, assets);
 
         source.Snapshot();
+        var strict = Copy(rooms);
+        var strictSource = source.Fork();
+        var strictRoot = strictSource.Object("assets/root-a");
+        var opaqueFloor = strictSource.Add("opaque-floor", "opaque-floor", "legacy surface"u8.ToArray());
+        strictRoot["resources"]!.AsArray().Add(NativeAssetFixtures.Resource(opaqueFloor, "Surface"));
+        var strictLeaf = leaf.DeepClone();
+        strictLeaf["id"] = "opaque-floor-owner";
+        strictLeaf["supportResourceIds"] = Array(JsonValue.Create(opaqueFloor.Id));
+        strictRoot["assets"]!.AsArray().Add(strictLeaf);
+        var strictRef = strictSource.Add("root-a", "assets/root-a", Encoding.UTF8.GetBytes(strictRoot.ToJsonString()));
+        strict["nativeAssets"]!.AsArray().Single(node => (string?)node!["id"] == strictRef.Id)!["sha256"] = strictRef.Sha256;
+        Instance(strict)["overrides"] = Array(Object("""
+            {"type":"Placement","child":{"kind":"Placement","key":"roof"},"assetId":"opaque-floor-owner"}
+            """));
+        Row("strict-opaque-support", "packed-strict", strict, assets: MapAssetClosure.Load(Read(strict.ToJsonString()).NativeAssets, strictSource.Reader));
+
         var local = Copy(rooms);
         var house = source.Object("assets/house");
         house["children"]![0]!["value"]!["assetId"] = "attached";
@@ -301,10 +325,14 @@ internal sealed class MapPrefabInventoryCases(string fixture)
         var deferred = Assert.Throws<MapDocumentException>(() => MapAssetClosure.Load(damagedDoc.NativeAssets, source.Reader));
         Assert.Equal("s-00", deferred.ResourceId);
         Row("malformed-support-before-malformed-light", "packed-damaged", damaged, expected: Refusal(deferred));
-        Row("edge-check-before-malformed-leaves", "packed-damaged", damaged, _normal with { MaxChildren = 6 }, assets);
+        var limited = Copy(standalone);
+        limited["placements"] = Array(Placement("direct", "attached"));
+        Instance(limited)["overrides"] = Array();
+        Row("edge-check-before-leaf-borrow", "packed", limited, _normal with { MaxChildren = 6 }, assets);
         Compare("prefab-inventory-files.json", JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["packed"] = source.Original,
+            ["packed-strict"] = strictSource.Files,
             ["packed-local"] = localFiles,
             ["packed-damaged"] = source.Files,
         }) + "\n");

@@ -1,4 +1,5 @@
 #include "effective_children.hpp"
+#include "prefab_implicit_children.hpp"
 
 #include "effective_attachments.hpp"
 #include "map_tile_content.hpp"
@@ -123,16 +124,9 @@ bool same_asset_order(const prefab_asset& authored, const prefab_asset& checked)
                               });
 }
 
-void missing_leaf(const verified_assets& assets, std::string_view resource, bool support) {
-    if (assets.graph().find_resource(resource))
-        reject(refusal(reason::asset_typed_payload_opaque)
-                   .resource_id(resource)
-                   .expected_schema(support ? support_schema : light_schema)
-                   .subject_kind(support ? "support" : "light"));
-    reject(refusal(reason::asset_payload_not_captured)
-               .resource_id(resource)
-               .expected_resource_kind(
-                   static_cast<std::uint8_t>(support ? asset_resource_kind::surface : asset_resource_kind::light)));
+[[noreturn]] void missing_leaf(const verified_assets& assets, std::string_view resource, bool support) {
+    reject(typed_attachment_refusal(assets.graph(), resource,
+                                    support ? asset_resource_kind::surface : asset_resource_kind::light));
 }
 
 } // namespace
@@ -452,6 +446,12 @@ class enumeration {
             const auto digest = reconciled.effective_digests.find(child_pair(child.key));
             draft.append({&child, nullptr, nullptr, nullptr, nullptr, digest->second});
         }
+        std::vector<prefab_implicit_placement> placements;
+        for (const auto& row : draft.children)
+            if (const auto* placement = std::get_if<prefab_placement>(&row.child->value))
+                placements.push_back({row.child->key.key, placement->asset_id.value_or(std::string_view{})});
+        (void)require_implicit_children(assets_, placements, effective.materialized_attachments, source.id,
+                                        prefab_wire::limits{}.children);
         suppressions suppressed;
         for (const auto& row : effective.materialized_attachments) {
             suppressed.emplace(row.placement.id, row.kind, row.resource_id);

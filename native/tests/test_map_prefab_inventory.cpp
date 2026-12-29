@@ -2,6 +2,7 @@
 #include "worlddata/map/map_tile_content.hpp"
 #include "worlddata/map/prefab_child_codec.hpp"
 #include "worlddata/map/prefab_inventory_count.hpp"
+#include "worlddata/map/verified_assets.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -75,7 +76,15 @@ void compare_count(const std::array<std::string_view, 5>& row) {
     if (const auto* error = std::get_if<refusal>(&parsed))
         FAIL(refusal_text_row(*error));
     const auto& root = *std::get<std::shared_ptr<const map_root>>(parsed);
-    const auto assets = source(root, row[1]);
+    const auto verified = verify_assets(source(root, row[1]));
+    if (row[0] == "malformed-support-before-malformed-light") {
+        const auto* error = std::get_if<refusal>(&verified);
+        REQUIRE(error != nullptr);
+        CHECK(refusal_text_row(*error) == row[4]);
+        return;
+    }
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto& assets = std::get<std::shared_ptr<const verified_assets>>(verified);
     const auto lists_result = read_map_document_lists(root);
     REQUIRE(std::holds_alternative<map_tile_lists>(lists_result));
     const auto& lists = std::get<map_tile_lists>(lists_result);

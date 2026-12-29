@@ -244,7 +244,7 @@ public static class MapPrefabValidation
     internal static void RequireAsset(MapPrefabAsset asset) => RequireAsset(asset, null);
 
     internal static void RequireAsset(MapPrefabAsset asset, MapAssetClosure? assets,
-        IReadOnlyList<MapPrefabLocalMaterialization>? suppressed = null)
+        IReadOnlyList<MapPrefabLocalMaterialization>? suppressed = null, long? maximumImplicitChildren = null)
     {
         if (asset.PayloadVersion != 1) throw new MapDocumentException(MapDocumentRefusal.SchemaPayloadVersionUnsupported, "Unsupported prefab payload version.")
         { FieldPath = "$.payloadVersion", ActualVersion = asset.PayloadVersion, SupportedVersions = [1], AssetId = asset.Id };
@@ -255,7 +255,8 @@ public static class MapPrefabValidation
                 "Prefab child limit exceeded or collection missing.", assetId: asset.Id);
         Unique(asset.Children, c => c.Key, "prefab child");
         var children = asset.Children.ToDictionary(c => c.Key);
-        var targets = new ChildTargets(children, assets, suppressed ?? asset.MaterializedAttachments);
+        var targets = new ChildTargets(children, assets, suppressed ?? asset.MaterializedAttachments, asset.Id,
+            maximumImplicitChildren ?? MapPrefabJson.Limits.MaxChildren);
         foreach (MapPrefabChild child in asset.Children)
         {
             Child(child);
@@ -422,11 +423,12 @@ public static class MapPrefabValidation
         readonly IReadOnlyList<MapPrefabLocalMaterialization> _suppressed;
         readonly bool _closureFree;
         internal ChildTargets(IReadOnlyDictionary<MapPrefabChildKey, MapPrefabChild> children, MapAssetClosure? assets,
-            IReadOnlyList<MapPrefabLocalMaterialization> suppressed)
+            IReadOnlyList<MapPrefabLocalMaterialization> suppressed, string prefab, long maximumImplicitChildren)
         {
             _explicit = children; _suppressed = suppressed; _closureFree = assets is null;
             if (assets is null) return;
             var owned = children.Values.ToArray();
+            MapPrefabImplicitChildren.Require(prefab, assets, owned, suppressed, maximumImplicitChildren);
             foreach (var child in MapEffectiveSupport.Enumerate(assets, owned, suppressed).Concat(MapPrefabAttachedLights.Enumerate(assets, owned, suppressed)))
                 if (children.ContainsKey(child.Key) || !_implicit.TryAdd(child.Key, child))
                     throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "Implicit child collides with an explicit or implicit child.")

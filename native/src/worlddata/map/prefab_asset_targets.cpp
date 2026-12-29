@@ -1,62 +1,112 @@
 #include "prefab_asset_targets.hpp"
 
 #include "map_write.hpp"
+#include "prefab_implicit_children.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
 
-refusal unavailable(const asset_graph& graph, std::string_view id, asset_resource_kind kind) noexcept {
-    if (!graph.find_resource(id))
-        return refusal(reason::asset_payload_not_captured)
-            .resource_id(id)
-            .expected_resource_kind(static_cast<std::uint8_t>(kind));
-    const bool support = kind == asset_resource_kind::surface;
-    return refusal(reason::asset_typed_payload_opaque)
-        .resource_id(id)
-        .expected_schema(support ? support_schema : light_schema)
-        .subject_kind(support ? "support" : "light");
+std::size_t first_owner_split(std::string_view id, std::size_t after) noexcept {
+    while (after != 0) {
+        const auto split = id.rfind('/', after - 1);
+        if (split == std::string_view::npos)
+            break;
+        if (blank(clamped_substr(id, split + 1, after - split - 1)))
+            return after;
+        after = split;
+    }
+    return 0;
 }
 
 } // namespace
 
-int prefab_asset_targets::name::compare(const name& other) const noexcept {
-    auto a = pieces.begin();
-    auto b = other.pieces.begin();
-    std::string_view left;
-    std::string_view right;
-    for (;;) {
-        while (left.empty() && a != pieces.end())
-            left = *a++;
-        while (right.empty() && b != other.pieces.end())
-            right = *b++;
-        if (left.empty() || right.empty())
-            return left.empty() ? (right.empty() ? 0 : -1) : 1;
-        const auto extent = std::min(left.size(), right.size());
-        auto left_prefix = left;
-        auto right_prefix = right;
-        left_prefix.remove_suffix(left.size() - extent);
-        right_prefix.remove_suffix(right.size() - extent);
-        if (const auto order = left_prefix.compare(right_prefix); order != 0)
-            return order;
-        left.remove_prefix(extent);
-        right.remove_prefix(extent);
-    }
-}
+std::int64_t require_implicit_children(const verified_assets& assets,
+                                       std::span<const prefab_implicit_placement> placements,
+                                       std::span<const prefab_local_materialization> suppressed,
+                                       std::string_view prefab, std::int64_t limit) {
+    using attachment_key = std::pair<std::string_view, std::string_view>;
+    struct leaf_count {
+        std::uint64_t total = 0;
+        std::map<attachment_key, std::uint64_t> attachments;
+    };
+    const auto refuse = [&](std::int64_t count) {
+        reject(refusal(reason::work_capacity_exceeded)
+                   .operation("MapPrefabCapacity")
+                   .budget("MaxChildren")
+                   .field_path("$.children")
+                   .asset_id(prefab)
+                   .actual_count(count)
+                   .limit(limit));
+    };
+    const auto add = [&](std::uint64_t count, std::uint64_t increment) {
+        constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
+        if (increment > static_cast<std::uint64_t>(maximum) - count)
+            refuse(maximum);
+        return count + increment;
+    };
 
-refusal_text prefab_asset_targets::name::diagnostic() const noexcept {
-    std::array<char, refusal_text::capacity + 1> text{};
-    std::size_t used = 0;
-    for (const auto piece : pieces) {
-        const auto count = std::min(text.size() - used, piece.size());
-        if (count != 0)
-            std::copy_n(piece.begin(), count, text.begin() + static_cast<std::ptrdiff_t>(used));
-        used += count;
+    std::map<const support_payload*, std::uint64_t> supports;
+    std::map<const asset_descriptor*, leaf_count> leaves;
+    std::set<std::tuple<std::string_view, std::string_view, std::string_view>> omitted;
+    for (const auto& row : suppressed)
+        omitted.emplace(row.placement.id, row.kind, row.resource_id);
+    const auto support_count = [&](std::string_view resource) -> std::uint64_t {
+        const auto* support = assets.find_support(resource);
+        if (!support)
+            return 0;
+        auto [entry, fresh] = supports.try_emplace(support);
+        if (fresh) {
+            auto count = add(0, support->surfaces.size());
+            for (const auto& patch : support->patches)
+                count = add(count, patch.data().records.size());
+            entry->second = count;
+        }
+        return entry->second;
+    };
+    const auto leaf_counts = [&](const asset_descriptor& leaf) -> const leaf_count& {
+        auto [entry, fresh] = leaves.try_emplace(&leaf);
+        auto& amounts = entry->second;
+        if (fresh) {
+            const auto count = [&](std::string_view kind, std::string_view resource, std::uint64_t size) {
+                amounts.total = add(amounts.total, size);
+                if (!omitted.empty()) {
+                    auto& attachment = amounts.attachments[{kind, resource}];
+                    attachment = add(attachment, size);
+                }
+            };
+            for (const auto& id : leaf.support_resource_ids)
+                count("Support", id, support_count(id));
+            for (const auto& id : leaf.light_resource_ids)
+                count("Light", id, assets.find_light(id) != nullptr ? 1 : 0);
+        }
+        return amounts;
+    };
+
+    std::uint64_t total = 0;
+    for (const auto& placement : placements) {
+        const auto* leaf = assets.graph().find_asset(placement.asset);
+        if (!leaf)
+            continue;
+        const auto& amounts = leaf_counts(*leaf);
+        auto children = amounts.total;
+        for (auto it = omitted.lower_bound({placement.placement, {}, {}});
+             it != omitted.end() && std::get<0>(*it) == placement.placement; ++it) {
+            const auto found = amounts.attachments.find({std::get<1>(*it), std::get<2>(*it)});
+            if (found != amounts.attachments.end())
+                children -= found->second;
+        }
+        total = add(total, children);
     }
-    return std::string_view(text.data(), used);
+    const auto count = static_cast<std::int64_t>(total);
+    if (count > limit)
+        refuse(count);
+    return count;
 }
 
 bool prefab_asset_targets::key::operator<(const key& other) const noexcept {
@@ -88,8 +138,10 @@ bool prefab_asset_targets::support_catalog::has_patch(patch_key_view wanted) con
 }
 
 prefab_asset_targets::prefab_asset_targets(const prefab_definition_index& definitions, const verified_assets* assets,
-                                           std::span<const prefab_local_materialization> suppressed)
-    : definitions_(definitions), assets_(assets) {
+                                           std::span<const prefab_local_materialization> suppressed,
+                                           prefab_owner_lookup_work* work)
+    : definitions_(definitions), assets_(assets), materialized_(suppressed), work_(work),
+      suppressed_(attachment_before{work}) {
     for (const auto& row : suppressed)
         suppressed_.emplace(row.placement.id, row.kind, row.resource_id);
     for (const auto& [id, child] : definitions) {
@@ -100,6 +152,8 @@ prefab_asset_targets::prefab_asset_targets(const prefab_definition_index& defini
                 if (patch.data().key.surface_id == id.second)
                     explicit_patches_.insert(patch.data().key);
     }
+    for (const auto& row : placements_)
+        prefixes_[row.first.size()].push_back(&row);
 }
 
 void prefab_asset_targets::add(key candidate, target entry) {
@@ -107,29 +161,33 @@ void prefab_asset_targets::add(key candidate, target entry) {
         conflict_ = candidate;
 }
 
-void prefab_asset_targets::admit_implicit() {
+void prefab_asset_targets::admit_implicit(std::string_view prefab, std::int64_t limit) {
     if (!assets_)
         return;
+    std::vector<prefab_implicit_placement> placements;
+    placements.reserve(placements_.size());
+    for (const auto& [id, child] : placements_)
+        placements.push_back({id, std::get<prefab_placement>(child->value).asset_id.value_or(std::string_view{})});
+    (void)require_implicit_children(*assets_, placements, materialized_, prefab, limit);
     for (const auto& [id, child] : definitions_)
         add({id.first, {{id.second}}}, {nullptr, {id.first, id.second, {}}});
     std::vector<std::pair<std::string_view, const asset_descriptor*>> placed_leaves;
     placed_leaves.reserve(placements_.size());
     const auto& graph = assets_->graph();
-    for (const auto& [id, child] : placements_) {
-        const auto asset_id = std::get<prefab_placement>(child->value).asset_id.value_or(std::string_view{});
-        const auto* leaf = graph.find_asset(asset_id);
+    for (const auto& placement : placements) {
+        const auto* leaf = graph.find_asset(placement.asset);
         if (!leaf)
-            reject(refusal(reason::reference_missing).asset_id(asset_id).subject_kind("asset"));
-        placed_leaves.emplace_back(id, leaf);
+            reject(refusal(reason::reference_missing).asset_id(placement.asset).subject_kind("asset"));
+        placed_leaves.emplace_back(placement.placement, leaf);
         for (const auto& resource_id : leaf->support_resource_ids) {
-            if (suppressed_.contains({id, "Support", resource_id}))
+            if (suppressed_.contains({placement.placement, "Support", resource_id}))
                 continue;
             const auto* support = assets_->find_support(resource_id);
             if (!support)
-                reject(unavailable(graph, resource_id, asset_resource_kind::surface));
+                reject(typed_attachment_refusal(graph, resource_id, asset_resource_kind::surface));
             const auto& catalog = supports_.try_emplace(support, *support).first->second;
             for (const auto& symbol : catalog.symbols)
-                add({symbol.kind, {{id, "/", resource_id, "/", symbol.id}}}, {&catalog, symbol});
+                add({symbol.kind, {{placement.placement, "/", resource_id, "/", symbol.id}}}, {&catalog, symbol});
         }
     }
     for (const auto& [id, leaf] : placed_leaves) {
@@ -138,7 +196,7 @@ void prefab_asset_targets::admit_implicit() {
                 continue;
             const auto* light = assets_->find_light(resource_id);
             if (!light)
-                reject(unavailable(graph, resource_id, asset_resource_kind::light));
+                reject(typed_attachment_refusal(graph, resource_id, asset_resource_kind::light));
             add({"Light", {{id, "/", resource_id, "/", light->id}}}, {nullptr, {"Light", light->id, {}}});
         }
     }
@@ -158,32 +216,47 @@ const prefab_child* prefab_asset_targets::explicit_child(prefab_child_key query)
     return found == definitions_.end() ? nullptr : found->second;
 }
 
+const prefab_child*
+prefab_asset_targets::find_prefix(std::string_view prefix,
+                                  std::span<const placement_index::value_type* const> rows) const noexcept {
+    while (!rows.empty()) {
+        const auto middle = rows.size() / 2;
+        const auto& candidate = *rows[middle];
+        if (work_)
+            work_->prefix_bytes += prefix.size();
+        const auto order = ordinal_compare(candidate.first, prefix);
+        if (order == 0)
+            return candidate.second;
+        rows = order < 0 ? rows.subspan(middle + 1) : rows.first(middle);
+    }
+    return nullptr;
+}
+
 const prefab_child* prefab_asset_targets::owner(prefab_child_key query) const noexcept {
-    if (query.kind != "Surface" && query.kind != "Record" && query.kind != "Light")
+    if (prefixes_.empty() || (query.kind != "Surface" && query.kind != "Record" && query.kind != "Light"))
         return nullptr;
+    const auto last = query.key.rfind('/');
+    if (last == std::string_view::npos || blank(clamped_substr(query.key, last + 1, query.key.size() - last - 1)))
+        return nullptr;
+    // A blank component disqualifies shorter prefixes that would include it in their resource or local ID.
+    const auto first = first_owner_split(query.key, last);
     const std::string_view kind = query.kind == "Light" ? "Light" : "Support";
-    auto next = query.key.rfind('/');
-    if (next == std::string_view::npos)
-        return nullptr;
-    auto tail = query.key;
-    tail.remove_prefix(next + 1);
-    if (blank(tail))
-        return nullptr;
-    while (next > 0) {
-        const auto split = query.key.rfind('/', next - 1);
-        if (split == std::string_view::npos)
-            return nullptr;
-        auto resource = query.key;
-        resource.remove_suffix(query.key.size() - next);
-        resource.remove_prefix(split + 1);
-        if (blank(resource))
-            return nullptr;
-        auto prefix = query.key;
-        prefix.remove_suffix(query.key.size() - split);
-        if (const auto at = placements_.find(prefix);
-            at != placements_.end() && !suppressed_.contains({prefix, kind, resource}))
-            return at->second;
-        next = split;
+    auto group = prefixes_.lower_bound(last);
+    while (group != prefixes_.begin()) {
+        --group;
+        const auto split = group->first;
+        if (split < first)
+            break;
+        if (query.key[split] != '/')
+            continue;
+        const auto prefix = clamped_substr(query.key, 0, split);
+        const auto* candidate = find_prefix(prefix, group->second);
+        if (candidate == nullptr)
+            continue;
+        const auto end = query.key.find('/', split + 1);
+        const auto resource = clamped_substr(query.key, split + 1, end - split - 1);
+        if (!suppressed_.contains({prefix, kind, resource}))
+            return candidate;
     }
     return nullptr;
 }

@@ -1,4 +1,5 @@
 #include "prefab_materialization.hpp"
+#include "prefab_pose.hpp"
 
 #include "prefab_asset_admission.hpp"
 #include "prefab_asset_index.hpp"
@@ -69,10 +70,6 @@ struct row_context {
         reject(error);
     }
 };
-
-bool same_frame(const effective_transform& a, const effective_transform& b) noexcept {
-    return a.x == b.x && a.y == b.y && a.z == b.z && a.yaw_radians == b.yaw_radians && a.scale == b.scale;
-}
 
 refusal_pose diagnostic_pose(const effective_transform& value) noexcept {
     return {value.x, value.y, value.z, value.yaw_radians, value.scale};
@@ -150,7 +147,7 @@ struct materialization_structure {
                        .resource_id(row.resource_id)
                        .attachment_kind(attachment_kind(row)));
         const auto [frame, added] = frames.try_emplace(row.placement.id, row.placement_frame);
-        if (!added && !same_frame(frame->second, row.placement_frame))
+        if (!added && !same_prefab_pose(frame->second, row.placement_frame))
             reject(context.fail(reason::prefab_materialized_frame_mismatch, path + ".placementFrame")
                        .actual_transform(diagnostic_pose(row.placement_frame))
                        .expected_transform(diagnostic_pose(frame->second)));

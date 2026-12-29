@@ -34,6 +34,9 @@ class verified_assets {
     std::map<const prefab_asset*, refusal> materialization_failures_;
 };
 
+[[nodiscard]] refusal typed_attachment_refusal(const asset_graph& graph, std::string_view id,
+                                               asset_resource_kind kind) noexcept;
+
 /// Publishes a typed closure only after the managed registration-order checks have passed.
 [[nodiscard]] verified_assets_result verify_assets(std::shared_ptr<const asset_graph> graph) noexcept;
 

@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Identity;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Tests.MapDoc;
 using Xunit;
 
@@ -36,6 +37,33 @@ public sealed class MapPrefabInstanceTraceTests
         Implicit(rows, packed);
         Compare("prefab-instance-files.json", JsonSerializer.Serialize(packed) + "\n");
         Compare("prefab-instance.tsv", rows.ToString());
+    }
+
+    [Fact]
+    public void ImplicitChildrenAreAdmittedAtTheLimit()
+    {
+        var line = File.ReadLines(Path.Combine(Fixture, "prefab-instance.tsv"))
+            .Single(line => line.StartsWith("implicit-support-record-light-binding\t", StringComparison.Ordinal)).Split('\t');
+        var files = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixture, "prefab-instance-files.json")))![line[1]]!.AsObject();
+        var source = new MapAssetGraphSource(files.ToDictionary(row => row.Key,
+            row => new MapAssetGraphFile("bytes", Convert.FromHexString((string)row.Value!)), StringComparer.Ordinal));
+        var assets = MapAssetClosure.Load(Read(line[2]).NativeAssets, source);
+        var prefab = assets.GetPrefab("house");
+        MapPrefabValidation.RequireAsset(prefab, assets, maximumImplicitChildren: 5);
+        var children = MapPrefabChildSet.Compute(prefab, assets, [], maximumImplicitChildren: 5);
+        Assert.Equal(5, children.Live.Count - children.Known.Count);
+
+        Refused(() => MapPrefabValidation.RequireAsset(prefab, assets, maximumImplicitChildren: 4));
+        Refused(() => MapPrefabChildSet.Compute(prefab, assets, [], maximumImplicitChildren: 4));
+
+        static void Refused(Action run)
+        {
+            var error = Assert.Throws<MapDocumentException>(run);
+            Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+            Assert.Equal("MaxChildren", error.Budget);
+            Assert.Equal(5L, error.ActualCount);
+            Assert.Equal(4L, error.Limit);
+        }
     }
 
     static void Rooms(StringBuilder rows, JsonObject rooms, MapAssetClosure assets)
@@ -72,6 +100,22 @@ public sealed class MapPrefabInstanceTraceTests
                 """));
         });
         Case("parent-required", r => First(r).AsObject().Remove("parentSpace"));
+        Case("parent-required-without-overrides", r =>
+        {
+            First(r).AsObject().Remove("parentSpace");
+            First(r)["overrides"] = List();
+        });
+        Case("retained-replacement-checks-local-targets", r =>
+        {
+            var roof = assets.GetPrefab("house").Children.Single(child => child.Key.Key == "main-roof");
+            var replacement = JsonNode.Parse(MapPrefabJson.Bytes(roof))!;
+            replacement["value"]!["groups"] = List(Parse("""{"scope":"Local","kind":"RoofGroup","id":"unknown"}"""));
+            var remove = Override("Remove", replacement);
+            remove.Remove("value");
+            remove["previous"] = Override("Replace", replacement);
+            First(r)["overrides"] = List(remove);
+            Bindings(First(r)).Single(binding => (string?)binding!["child"]!["key"] == "main-roof")!["removed"] = true;
+        });
         Case("retained-removed-add", r =>
         {
             var row = Storey("dormant");
@@ -201,6 +245,17 @@ public sealed class MapPrefabInstanceTraceTests
              "transform":{"position":{"x":11,"y":-2,"z":6},"yawRadians":0.5,"scale":1.25}}
             """));
         Append(rows, "captured-owner-frame", "packed-structure", owner, assets);
+        var replaced = Copy(root);
+        var ownerReplacement = house["children"]!.AsArray().Single(c => (string?)c!["key"]!["key"] == "roof")!.DeepClone();
+        ownerReplacement["value"]!["x"] = 16;
+        First(replaced)["overrides"] = List(Override("Replace", ownerReplacement));
+        Append(rows, "captured-replaced-owner-frame", "packed-structure", replaced, assets);
+        var zero = Copy(root);
+        First(zero)["overrides"] = List(Parse("""
+            {"type":"Transform","child":{"kind":"Placement","key":"roof"},
+             "transform":{"position":{"x":-0.0,"y":4,"z":1},"yawRadians":-0.0,"scale":1}}
+            """));
+        Append(rows, "captured-negative-zero-frame", "packed-structure", zero, assets);
         var attached = Copy(root);
         var replacement = child.DeepClone();
         replacement["value"]!["intensity"] = 55;
@@ -220,6 +275,20 @@ public sealed class MapPrefabInstanceTraceTests
         Bindings(First(removed)).Single(binding => (string?)binding!["child"]!["key"] == "main-roof")!["removed"] = true;
         Append(rows, "captured-owner-cascade", "packed-structure", removed, assets);
         packed.Add("packed-structure", source.Files);
+
+        var heightless = Copy(root);
+        var heightlessSource = source.Fork();
+        var heightlessHouse = Copy(house);
+        heightlessHouse["children"]!.AsArray().Single(c => (string?)c!["key"]!["key"] == "roof")!["value"]!.AsObject().Remove("y");
+        heightlessHouse["materializedAttachments"]![0]!["placementFrame"]!["y"] = 0;
+        PinHouse(heightless, heightlessSource, heightlessHouse);
+        First(heightless)["overrides"] = List(Parse("""
+            {"type":"Transform","child":{"kind":"Placement","key":"roof"},
+             "transform":{"position":{"x":1,"y":12,"z":1},"yawRadians":0,"scale":1}}
+            """));
+        Append(rows, "heightless-placement-transform", "packed-heightless", heightless,
+            MapAssetClosure.Load(Read(heightless.ToJsonString()).NativeAssets, heightlessSource.Reader));
+        packed.Add("packed-heightless", heightlessSource.Files);
     }
 
     static void Implicit(StringBuilder rows, Dictionary<string, object> packed)
@@ -255,8 +324,69 @@ public sealed class MapPrefabInstanceTraceTests
         Append(rows, "implicit-support-record-light-binding", "packed-implicit", root, assets);
         packed.Add("packed-implicit", source.Files);
 
+        var collision = Copy(root);
+        var collisionSource = source.Fork();
+        var secondLight = collisionSource.Add("implicit-light-second", "assets/implicit-light-second", Payload("Light", "lamp"));
+        var collisionRoot = collisionSource.Object("assets/root-a");
+        collisionRoot["assets"]![0]!["lightResourceIds"]!.AsArray().Add(secondLight.Id);
+        collisionRoot["resources"]!.AsArray().Add(NativeAssetFixtures.Resource(secondLight, "Light"));
+        WriteRoot(collision, collisionSource, "root-a", collisionRoot);
+        var collisionManifest = collisionSource.Object("assets/root-scene");
+        collisionManifest["resources"]!.AsArray().Single(node => (string?)node!["reference"]!["id"] == "house")!
+            ["dependencies"]!.AsArray().Add(secondLight.Id);
+        WriteRoot(collision, collisionSource, "root-scene", collisionManifest);
+        var collisionHouse = collisionSource.Object("assets/house");
+        foreach (string id in new[] { light.Id, secondLight.Id })
+        {
+            string key = $"roof/{id}/glow";
+            var value = JsonNode.Parse(Payload("Light", "lamp"))!.AsObject();
+            value.Remove("resourceSchema");
+            value["id"] = key;
+            value["owner"]!["id"] = "roof";
+            collisionHouse["children"]!.AsArray().Add(new JsonObject
+            {
+                ["type"] = "Light", ["key"] = Key("Light", key), ["value"] = value,
+            });
+        }
+        PinHouse(collision, collisionSource, collisionHouse);
+        var firstCollision = AppendVerificationRefusal(rows, packed, "first-implicit-collision", collision, collisionSource);
+        Assert.Equal(MapDocumentRefusal.IdentityDuplicate, firstCollision.Reason);
+        Assert.Equal($"roof/{light.Id}/glow", firstCollision.Child!.Value.Key);
+
+        var wrongAnchor = Copy(root);
+        var wrongAnchorSource = source.Fork();
+        var anchorHouse = wrongAnchorSource.Object("assets/house");
+        var deck = anchorHouse["children"]!.AsArray().Single(node => (string?)node!["key"]!["key"] == "deck")!;
+        deck["surface"]!["indoorSpan"] = Parse("""
+            {"id":"volume","parentSpace":{"id":"roof/implicit-floor/room",
+               "anchor":{"surfaceId":"roof/implicit-floor/a-floor","slotX":"-1","slotZ":"0"}},
+             "lowerOffsetUnits":0,"upperOffsetUnits":100,"domainTags":[]}
+            """);
+        var (_, occurrences) = MapPrefabReferenceWalker.Child(MapPrefabJson.ReadChild(deck.ToJsonString()), MapPrefabReferenceMap.Identity);
+        deck["references"] = new JsonArray(occurrences.Select(slot => (JsonNode)new JsonObject
+        {
+            ["path"] = slot.Path, ["target"] = new JsonObject { ["scope"] = "Local", ["kind"] = slot.Kind.ToString(), ["id"] = slot.Id }
+        }).ToArray());
+        PinHouse(wrongAnchor, wrongAnchorSource, anchorHouse);
+        var anchorRefusal = AppendVerificationRefusal(rows, packed, "implicit-record-wrong-surface-anchor", wrongAnchor, wrongAnchorSource);
+        Assert.Equal(MapDocumentRefusal.AuthoredOwnershipMismatch, anchorRefusal.Reason);
+        Assert.Equal(new MapPatchKey("roof/implicit-floor/\uE000", -1, 0), anchorRefusal.ActualAnchor);
+
         byte[] Payload(string kind, string name) =>
             Convert.FromHexString(records.First(row => row[0] == "directed" && row[1] == kind && row[2] == name)[6]);
+    }
+
+    static MapDocumentException AppendVerificationRefusal(StringBuilder rows, Dictionary<string, object> packed,
+        string name, JsonObject root, MapPrefabInventorySource source)
+    {
+        string text = root.ToJsonString();
+        var error = Assert.Throws<MapDocumentException>(() => MapAssetClosure.Load(Read(text).NativeAssets, source.Reader));
+        var findings = error.Findings ?? new[] { MapDocumentFinding.FromException(error)! };
+        string key = "packed-" + name;
+        rows.AppendJoin('\t', name, key, text, string.Join('!', findings.Select(MapPrefabDocumentTraceTests.Fields)), "verification")
+            .Append('\n');
+        packed.Add(key, source.Files);
+        return error;
     }
 
     static void Append(StringBuilder rows, string name, string source, JsonObject root, MapAssetClosure assets)
@@ -271,9 +401,17 @@ public sealed class MapPrefabInstanceTraceTests
             {
                 var asset = assets.GetPrefab(row.ResourceId);
                 var reconciled = MapPrefabMaterializationOverrides.Reconcile(asset, row.Overrides);
-                return string.Join(',', reconciled.EffectiveAsset.Children.Select(child =>
+                string children = string.Join(',', reconciled.EffectiveAsset.Children.Select(child =>
                     string.Join("~", child.Key.Kind, child.Key.Key, reconciled.Removed.Contains(child.Key) ? "1" : "0",
                         reconciled.EffectiveDigests[child.Key])));
+                var captures = reconciled.EffectiveAsset.MaterializedAttachments;
+                return captures.Count == 0 ? children : children + ";" + string.Join(',', captures.Select(capture =>
+                {
+                    var frame = capture.PlacementFrame;
+                    return string.Join("~", capture.Placement.Id, capture.Kind, capture.ResourceId,
+                        string.Join(':', new[] { frame.X, frame.Y, frame.Z, frame.YawRadians, frame.Scale }
+                            .Select(value => BitConverter.DoubleToInt64Bits(value).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+                }));
             }));
         rows.AppendJoin('\t', name, source, text, result, detail).Append('\n');
     }
@@ -284,6 +422,16 @@ public sealed class MapPrefabInstanceTraceTests
             File.WriteAllText(Path.Combine(folder, name), rows);
         else
             Assert.Equal(File.ReadAllText(Path.Combine(Fixture, name)).ReplaceLineEndings("\n"), rows);
+    }
+
+    static void PinHouse(JsonObject root, MapPrefabInventorySource source, JsonObject house)
+    {
+        var reference = source.Add("house", "assets/house", Encoding.UTF8.GetBytes(house.ToJsonString()));
+        var manifest = source.Object("assets/root-scene");
+        manifest["resources"]!.AsArray().Single(node => (string?)node!["reference"]!["id"] == reference.Id)!
+            ["reference"]!["sha256"] = reference.Sha256;
+        WriteRoot(root, source, "root-scene", manifest);
+        foreach (var instance in Instances(root)) instance!["resourceSha256"] = reference.Sha256;
     }
 
     static void WriteRoot(JsonObject root, MapPrefabInventorySource source, string id, JsonObject manifest)

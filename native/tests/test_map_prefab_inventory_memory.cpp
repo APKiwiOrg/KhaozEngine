@@ -2,6 +2,7 @@
 #include "failing_allocations.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
 
@@ -40,7 +41,7 @@ TEST_CASE("failed prefab inventory allocations leave the decoded map and graph i
                           pin + R"(","payloadVersion":1},"kind":"Prefab","dependencies":[]}]})";
     const auto root_pin = hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(manifest))));
     const std::array<std::optional<asset_reference_input>, 1> roots{asset_reference_input{"root", "root", root_pin, 1}};
-    const auto assets = graph(
+    const auto graph_assets = graph(
         roots, [&](const asset_reference& row) { return row.id == "root" ? std::string_view(manifest) : payload; });
     constexpr auto text = R"({"formatVersion":9,"id":"memory","terrain":{},
         "bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},
@@ -50,7 +51,9 @@ TEST_CASE("failed prefab inventory allocations leave the decoded map and graph i
     const auto parsed = read_map_root(text);
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
     const auto& document = *std::get<std::shared_ptr<const map_root>>(parsed);
-    const prefab_inventory_input input{document, *assets, {}};
+    const auto verified = verify_assets(graph_assets);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const prefab_inventory_input input{document, *std::get<std::shared_ptr<const verified_assets>>(verified), {}};
     REQUIRE(std::holds_alternative<prefab_expansion_work>(count_prefab_inventory(input)));
     sweep([&] { return count_prefab_inventory(input); });
 }

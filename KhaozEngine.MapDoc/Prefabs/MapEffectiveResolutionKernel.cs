@@ -101,6 +101,8 @@ internal static class MapEffectiveResolutionKernel
             var reconciled = MapPrefabMaterializationOverrides.Reconcile(assets.BorrowPrefab(instance.ResourceId), instance.Overrides);
             var explicitChildren = reconciled.EffectiveAsset.Children.Where(c => !reconciled.Removed.Contains(c.Key)).ToArray();
             var suppression = reconciled.EffectiveAsset.MaterializedAttachments;
+            MapPrefabImplicitChildren.Require(reconciled.EffectiveAsset.Id, assets, explicitChildren, suppression,
+                MapPrefabJson.Limits.MaxChildren);
             var implicitOwners = new Dictionary<MapPrefabChildKey, MapPrefabChildKey>();
             var localChildren = explicitChildren.Concat(MapEffectiveSupport.Enumerate(assets, explicitChildren, suppression, owners: implicitOwners).Select(c => OwnerPose(c, explicitChildren, implicitOwners)))
                 .Concat(MapPrefabAttachedLights.Enumerate(assets, explicitChildren, suppression, owners: implicitOwners).Select(c => OwnerPose(c, explicitChildren, implicitOwners))).ToArray();

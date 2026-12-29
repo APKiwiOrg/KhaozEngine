@@ -8,6 +8,7 @@
 #include <fstream>
 #include <ostream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -45,7 +46,10 @@ void compare_structure(bool seeded) {
             continue;
         CAPTURE(line.substr(0, begin));
         const std::string_view input_row(line);
-        const auto result = read_map_root(input_row.substr(begin + 1, end - begin - 1));
+        const bool tiled = input_row.substr(0, begin) == "tiled-prism-missing-storey";
+        const auto whole_end = tiled ? input_row.find('\t', begin + 1) : end;
+        REQUIRE(whole_end != std::string_view::npos);
+        const auto result = read_map_root(input_row.substr(begin + 1, whole_end - begin - 1));
         if (const auto* error = std::get_if<refusal>(&result))
             FAIL(map_root_trace::refusal_row(*error));
         const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
@@ -62,6 +66,16 @@ void compare_structure(bool seeded) {
             } catch (const refusal_error& error) {
                 CHECK(map_root_trace::refusal_row(error.detail) == input_row.substr(end + 1));
             }
+        } else if (tiled) {
+            std::vector<effective_authored_patch> patches;
+            for (const auto& patch : root.patches())
+                patches.push_back({&patch, {}});
+            const auto manifest =
+                read_map_root(input_row.substr(whole_end + 1, end - whole_end - 1), {root_form::manifest, {}});
+            REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(manifest));
+            const auto& document = *std::get<std::shared_ptr<const map_root>>(manifest);
+            CHECK(describe(validate_prefab_document(document, {.patches = std::span{patches}})) ==
+                  input_row.substr(end + 1));
         } else {
             CHECK(describe(validate_prefab_document(root)) == input_row.substr(end + 1));
         }

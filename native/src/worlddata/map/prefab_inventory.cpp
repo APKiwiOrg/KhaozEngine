@@ -104,7 +104,7 @@ struct document_inventory {
         auto* base = assets.retained(row);
         if (base != nullptr)
             count.cached(base->measured, [&] {
-                const auto& file = base->file->data();
+                const auto& file = *base->asset;
                 for (const auto& value : file.children)
                     child(value, base->suppressed, true);
                 count.add(count.work.reference_edges, length(file.roofs));
@@ -221,8 +221,9 @@ prefab_inventory_result count_prefab_inventory(const prefab_inventory_input& inp
     try {
         document_inventory inventory(input, limits);
         auto& count = inventory.count;
-        for (std::size_t index = 0; index < input.assets.resource_count(); ++index) {
-            const auto& resource = input.assets.resource_at(index);
+        const auto& graph = input.assets.graph();
+        for (std::size_t index = 0; index < graph.resource_count(); ++index) {
+            const auto& resource = graph.resource_at(index);
             count.add(count.work.payload_bytes, length(resource.bytes()));
             count.add(count.work.reference_edges, length(resource.declaration().dependencies));
             count.check();

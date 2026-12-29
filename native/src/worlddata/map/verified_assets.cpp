@@ -68,6 +68,18 @@ const refusal* verified_assets::materialization_failure(const prefab_asset& asse
     return at == materialization_failures_.end() ? nullptr : &at->second;
 }
 
+refusal typed_attachment_refusal(const asset_graph& graph, std::string_view id, asset_resource_kind kind) noexcept {
+    if (!graph.find_resource(id))
+        return refusal(refusal_reason::asset_payload_not_captured)
+            .resource_id(id)
+            .expected_resource_kind(static_cast<std::uint8_t>(kind));
+    const bool support = kind == asset_resource_kind::surface;
+    return refusal(refusal_reason::asset_typed_payload_opaque)
+        .resource_id(id)
+        .expected_schema(support ? support_schema : light_schema)
+        .subject_kind(support ? "support" : "light");
+}
+
 verified_assets_result verify_assets(std::shared_ptr<const asset_graph> graph) noexcept {
     using reason = refusal_reason;
     try {

@@ -1,4 +1,5 @@
 #include "prefab_slots.hpp"
+#include "prefab_pose.hpp"
 
 #include "map_json.hpp"
 
@@ -10,12 +11,6 @@ namespace {
 
 using reason = refusal_reason;
 using role = prefab_occurrence_role;
-
-bool same_pose(const prefab_transform& first, const prefab_transform& second) noexcept {
-    return first.position.x == second.position.x && first.position.y == second.position.y &&
-           first.position.z == second.position.z && first.yaw_radians == second.yaw_radians &&
-           first.scale == second.scale;
-}
 
 struct slot_check {
     const prefab_slot_targets& targets;
@@ -147,7 +142,7 @@ struct slot_check {
             return failure(reason::reference_missing, &occurrence, &slot);
         if (record_pose && (target.kind == "Record" || target.kind == "Surface")) {
             const auto pose = targets.pose ? targets.pose(targets.context, key) : std::nullopt;
-            if (!pose || !same_pose(*pose, *record_pose))
+            if (!pose || !same_prefab_pose(*pose, *record_pose))
                 return failure(reason::authored_ownership_mismatch, &occurrence, &slot);
         }
         return {};

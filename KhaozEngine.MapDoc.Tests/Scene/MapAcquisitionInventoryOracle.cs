@@ -77,7 +77,7 @@ internal sealed class MapAcquisitionInventoryOracle(IEnumerable<MapPrefabAttachm
         IReadOnlyCollection<MapPatchRead> reads = facts.Reads.ToArray();
         var capacities = facts.CapacitiesForTests;
         long storage = (Unsafe.SizeOf<MapPatchKey>() + 32L) * capacities.Reads +
-            48L * capacities.RecordIds + 32L * (capacities.Empty + capacities.Unavailable) +
+            40L * capacities.RecordIds + 32L * (capacities.Empty + capacities.Unavailable) +
             64L * reads.Count + facts.Surfaces.Sum(s => 192L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0));
         return 256 + view.Surfaces.Sum(s => 128L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)) + 128L * view.Witness.Present.Count +
             64L * (view.Witness.Records.Count + view.Witness.KnownEmpty.Count + view.Witness.Unavailable.Count) +

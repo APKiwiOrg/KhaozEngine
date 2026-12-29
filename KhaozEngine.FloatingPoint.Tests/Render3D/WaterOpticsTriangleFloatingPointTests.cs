@@ -23,4 +23,29 @@ public sealed class WaterOpticsTriangleFloatingPointTests
         }
         Assert.Equal(1, bits);
     }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void SlopedBedErrorBoundSurvivesUpwardRounding()
+    {
+        var size = new Vector2(3, 2);
+        Vector3 a = Vector3.Zero, b = new(3, .125f, 0), c = new(3, .25f, 2), d = new(0, .125f, 2);
+        WaterOpticsTriangle[] triangles = [new(a, b, c), new(a, c, d)];
+        WaterOpticsRectangle[] certificates = [new(Vector2.Zero, size)];
+
+        int nearest, upward;
+        using (var environment = WaterFloatingPointEnvironment.Capture())
+        {
+            Assert.NotNull(environment);
+            Assert.True(environment.SetNearest());
+            nearest = ErrorBoundBits();
+            Assert.True(environment.Set("up"));
+            upward = ErrorBoundBits();
+        }
+        Assert.Equal(nearest, upward);
+
+        int ErrorBoundBits() =>
+            BitConverter.SingleToInt32Bits(
+                new WaterOpticsTriangleField(size, 1, 1, triangles, certificates).ReconstructionErrorBoundMetres);
+    }
 }

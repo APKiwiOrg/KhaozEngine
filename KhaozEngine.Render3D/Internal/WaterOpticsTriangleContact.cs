@@ -1,4 +1,3 @@
-
 using P = KhaozEngine.Render3D.Internal.WaterOpticsExactPoint;
 using R = KhaozEngine.Render3D.Internal.WaterOpticsExact;
 using Edge = KhaozEngine.Render3D.Internal.WaterOpticsTriangleClipper.Edge;

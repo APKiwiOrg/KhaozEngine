@@ -4,6 +4,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Render3D.WaterOpticsBigIntegerReference;
 using Xunit;
 using Xunit.Abstractions;
+using Interval = KhaozEngine.Render3D.Internal.WaterOpticsErrorInterval;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -28,6 +29,11 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
     [InlineData("subnormal", null)]
     [InlineData("subnormal-and-largest", null)]
     [InlineData("largest-sloped", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
+    [InlineData("subnormal-constant", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
+    [InlineData("numerator-overflow", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
+    [InlineData("division-overflow", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
+    [InlineData("sum-overflow", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
+    [InlineData("sampler-ceiling", WaterOpticsSurfaceFailure.UnrepresentableSurface)]
     [InlineData("inside-fast-denominator", null)]
     [InlineData("outside-fast-denominator", null)]
     [InlineData("inside-fast-numerator", null)]
@@ -71,6 +77,31 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Issue", "2423")]
+    public void ErrorIntervalEnclosesExactArithmetic()
+    {
+        const long limit = 1L << 53;
+        Interval positive = Interval.FromRatio(limit, 1);
+        Interval negative = Interval.FromRatio(-limit, 1);
+        Interval negativeQuarter = Interval.From(-.25f);
+
+        // The exact results lie between adjacent binary64 integers.
+        Interval sum = positive + negativeQuarter;
+        AssertContains(sum, limit - 1);
+        AssertContains(sum, limit);
+        Interval difference = negative - negativeQuarter;
+        AssertContains(difference, -limit);
+        AssertContains(difference, -limit + 1);
+
+        const long half = limit / 2;
+        Interval product = Interval.FromRatio(-half + 1, 1) * Interval.From(2);
+        AssertContains(product, -limit + 2);
+        AssertContains(product / Interval.From(-2), half - 1);
+        AssertContains(Interval.Abs(product), limit - 2);
+        AssertContains(Interval.Max(product, negativeQuarter - negativeQuarter), 0);
+    }
+
+    [Fact]
     [Trait("Category", "Diagnostic")]
     public void LargeSlopedGridConstructionThreadCpu()
     {
@@ -93,4 +124,18 @@ public sealed class WaterOpticsTriangleParityTests(ITestOutputHelper output)
 
     private static WaterOpticsTriangleField Build(WaterOpticsTriangleParityCases.Input input) =>
         new(input.Size, input.Columns, input.Rows, input.Triangles, input.Rectangles);
+
+    private static void AssertContains(Interval interval, long exact)
+    {
+        Interval point = Interval.FromRatio(exact, 1);
+        int comparison = 0;
+        Exception? undecided = Record.Exception(() =>
+        {
+            comparison = interval.CompareTo(point);
+        });
+        if (undecided is null)
+            Assert.Equal(0, comparison);
+        else
+            Assert.IsType<Interval.UndecidedException>(undecided);
+    }
 }

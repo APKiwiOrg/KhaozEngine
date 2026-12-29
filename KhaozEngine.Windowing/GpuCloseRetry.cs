@@ -12,10 +12,11 @@ internal sealed class GpuCloseRetry
     internal Func<long> Clock { get; init; } = static () => Environment.TickCount64;
     internal Action<int> Pause { get; init; } = Thread.Sleep;
 
-    /// <summary>Runs the close. While its outcome stays open, hides the window once and lets the system's events through.</summary>
+    /// <summary>Runs the close. While its outcome stays open, hides the window once the GPU is done and lets the system's events through.</summary>
     internal void Run(Action close, Action hide, Action processEvents)
     {
         long? start = null;
+        bool hidden = false;
         while (true)
         {
             try
@@ -25,10 +26,12 @@ internal sealed class GpuCloseRetry
             }
             catch (Exception failure) when (IsInconclusive(failure))
             {
-                if (start is null)
+                start ??= Clock();
+                // Core Animation can keep the drawables of a visible window for seconds. It never gives back one that a
+                // hidden window presents, so an unfinished frame comes first.
+                if (!hidden && failure is IGpuCloseOutcome { MayHideWindow: true })
                 {
-                    start = Clock();
-                    // Before the next attempt, because Core Animation can keep the drawables of a visible window for seconds.
+                    hidden = true;
                     hide();
                 }
                 if (Clock() - start >= LimitMilliseconds) throw;

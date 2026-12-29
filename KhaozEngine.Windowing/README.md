@@ -90,6 +90,9 @@ Windowing and input foundation for KhaozEngine.
     advancing. **Unfocused but visible:** render capped to `UnfocusedHz` (default 15, or lower). `Disabled` opts out
     (render full-rate in the background). `BackgroundThrottlePolicy.Plan(activity, baseCapHz)` is the pure,
     headless-tested per-frame decision (render gate + effective cap).
+  - A rendered frame that a C++ backend did not present, for example in a window that another one covers completely,
+    skips the usual wait for the display. `Run` holds it to the display's refresh rate, 60 when that is unknown, or to
+    the lower cap, whatever `FrameCap` and `BackgroundThrottle` say.
 - **Runtime display settings** (since 9.24.0). Present mode, frame cap, window mode, and resolution are all
   changeable live mid-session (no crash, no leaked swapchain), via the cohesive `IDisplaySettings` surface that
   `AppWindow` implements (also surfaced on `GameApp.Display`):
@@ -493,12 +496,14 @@ and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.
 When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
 thread can still dispose the window.
 
-The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen
-for seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is
-inconclusive, disposal attempts to hide the window first, processes the system's events and repeats the close for up
-to two seconds. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
-attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so
-a GPU that never finishes can block `Dispose` for about four seconds.
+The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen for
+seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is inconclusive,
+disposal hides the window, processes the system's events and repeats the close for up to two seconds. On the C++ Metal
+backend the window stays visible until every submitted frame is done, because macOS does not give back a picture that
+a hidden window presents. A lost device waits for no picture, so its window is hidden at once. No input filter, frame
+or resize of the game runs in that time. A GPU that is ready at the first attempt costs no wait. Each attempt can
+take the backend's own budget on top, a second for the C++ Metal backend, so a GPU that never finishes can block
+`Dispose` for about four seconds.
 
 A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
 window, so if its GPU never finishes, it stays hidden with its device until the process ends.
@@ -690,6 +695,10 @@ happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo
 `ApplyDisplay` asks for bounds the window does not have. Asking for the bounds it already has, as
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
 can move a window, so a new position or monitor leaves a maximized window alone.
+
+On macOS the size and position go to the window before its frame comes back from borderless, and once more after it.
+AppKit counts a window as zoomed when it gets its frame while it fills the display, and SDL drops the bounds of a zoomed
+window.
 
 Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
 reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized

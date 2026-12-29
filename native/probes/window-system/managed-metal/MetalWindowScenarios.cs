@@ -87,9 +87,9 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         });
         checkpoint("release-and-retire-held-drawable");
         Require(retry is { Reason: MetalPresentationRefusal.CloseInconclusive, NativeOperation: "MTLCommandBuffer.presentCompletion" } &&
-            admissionClosed && !window.App.IsDisposed && host.HasLiveAttachment && host.Visible == 0 &&
+            admissionClosed && !window.App.IsDisposed && host.HasLiveAttachment && host.Visible != 0 &&
             pending.Serial == held.Serial && pending.Drawable == held.Drawable && pending.Completed == 0,
-            "Close must pause with admission stopped and with the host and layer still attached to the pending drawable.");
+            "Close must pause with admission stopped and with the visible host and its layer still attached to the pending drawable.");
 
         window.Witness.ReleaseDrawable();
         CocoaWindowState retirementHost = default;

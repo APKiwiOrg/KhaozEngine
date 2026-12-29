@@ -14,6 +14,23 @@
 namespace khaoz::worlddata::map {
 namespace {
 
+/// Refuses a tile with too many rows before a row is made, since one takes many times the bytes of an empty object.
+void require_tile_rows(const json_value& root) {
+    std::int64_t rows = 0;
+    root.for_each_member([&](const raw_text& raw, const json_value& value) {
+        // A name that C# cannot read is refused by the member checks.
+        const auto name = value.kind() == json_kind::array ? raw.decoded() : std::nullopt;
+        if (name && (same_member_name(*name, "placements") || same_member_name(*name, "spawns") ||
+                     same_member_name(*name, "playerSpawns") || same_member_name(*name, "sculpt")))
+            value.for_each_element([&](std::size_t, const json_value&) { ++rows; });
+    });
+    if (rows > max_map_tile_rows)
+        reject(refusal(refusal_reason::work_capacity_exceeded)
+                   .budget("MaxTileRows")
+                   .actual_count(rows)
+                   .limit(max_map_tile_rows));
+}
+
 map_tile_lists read_tile_lists(std::string_view bytes) {
     if (bytes.size() > max_map_tile_bytes)
         reject(refusal(refusal_reason::work_capacity_exceeded)
@@ -25,6 +42,7 @@ map_tile_lists read_tile_lists(std::string_view bytes) {
     const auto root = json_value::document(text, &spans);
     if (root.kind() != json_kind::object)
         reject(refusal(refusal_reason::schema_object_required).field_path("$"));
+    require_tile_rows(root);
     require_unique_members(root);
     check_tile_members(root);
     if (!root.has_readable_text())

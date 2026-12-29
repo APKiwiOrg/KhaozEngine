@@ -14,9 +14,11 @@ internal static class MapSpaceBoundaryCoverage
         IReadOnlyList<MapSide>? Sides = null);
     readonly record struct Interval(MapWideRational Lower, MapWideRational? Upper, bool Authored);
     [ThreadStatic] static long t_neighbourTests;
+    [ThreadStatic] static long t_chainSegmentChecks;
 
     /// <summary>Column neighbour tests run on the calling thread. Bounds the side work of one validation.</summary>
     internal static long ThreadNeighbourTests => t_neighbourTests;
+    internal static long ThreadChainSegmentChecks => t_chainSegmentChecks;
 
     internal static void Validate(MapScopedSurfaces view, IReadOnlyList<MapTopologyRecord> records,
         IReadOnlyList<MapSpaceColumn> columns, Action<string, int, string> add,
@@ -148,22 +150,26 @@ internal static class MapSpaceBoundaryCoverage
         MapChainResolution Chain(MapRecordRef reference)
         {
             MapBoundaryChain chain = MapSpaceGeometry.Record<MapBoundaryChain>(view, reference);
-            MapChainResolution resolved = sources.Resolve(chain);
+            MapChainResolution resolved = sources.Resolve(reference, chain);
             if (resolved.Status != MapResolveStatus.Resolved) throw resolved.Refuse(resolved.Detail ?? "missing geometry: chain", reference);
             if (chain.SourcePatch is { } key)
-            {
-                MapBoundaryPatchSource source = sources.Read(key, out string? detail)
-                    ?? throw new MapDocumentException(MapDocumentRefusal.PatchUnavailable, detail ?? "missing geometry: chain source")
-                    { RecordId = chain.Id, Patch = key };
-                for (int i = 0; i + 1 < resolved.Points.Count; i++)
-                {
-                    MapExactXz a = MapSpaceGeometry.Xz(resolved.Points[i]), b = MapSpaceGeometry.Xz(resolved.Points[i + 1]);
-                    if (source.Along(a, b).Select(vertex => MapSpaceGeometry.Xz(vertex.Value)).Any(p => p != a && p != b && MapSpaceGeometry.OnSegment(p, a, b)))
-                        throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid, "vertex sequence: chain omits a source edge vertex")
-                        { RecordId = chain.Id, Patch = key, FieldPath = "Vertices", Index = i };
-                }
-            }
+                sources.CheckChainCoverage(reference, () => CheckSegments(chain, key, resolved));
             return resolved;
+        }
+
+        void CheckSegments(MapBoundaryChain chain, MapPatchKey key, MapChainResolution resolved)
+        {
+            MapBoundaryPatchSource source = sources.Read(key, out string? detail)
+                ?? throw new MapDocumentException(MapDocumentRefusal.PatchUnavailable, detail ?? "missing geometry: chain source")
+                { RecordId = chain.Id, Patch = key };
+            for (int i = 0; i + 1 < resolved.Points.Count; i++)
+            {
+                t_chainSegmentChecks++;
+                MapExactXz a = MapSpaceGeometry.Xz(resolved.Points[i]), b = MapSpaceGeometry.Xz(resolved.Points[i + 1]);
+                if (source.Along(a, b).Select(vertex => MapSpaceGeometry.Xz(vertex.Value)).Any(p => p != a && p != b && MapSpaceGeometry.OnSegment(p, a, b)))
+                    throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid, "vertex sequence: chain omits a source edge vertex")
+                    { RecordId = chain.Id, Patch = key, FieldPath = "Vertices", Index = i };
+            }
         }
 
         void Add(string id, int cell, MapDocumentFinding finding)

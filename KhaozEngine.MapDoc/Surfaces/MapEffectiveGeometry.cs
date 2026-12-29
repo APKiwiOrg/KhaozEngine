@@ -44,8 +44,8 @@ internal static class MapEffectiveGeometry
     {
         sources ??= new(view);
         return MapWallStripCompiler.Compile(strip,
-            sources.Resolve(MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.LowerChain)),
-            sources.Resolve(MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.UpperChain)));
+            sources.Resolve(strip.LowerChain, MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.LowerChain)),
+            sources.Resolve(strip.UpperChain, MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.UpperChain)));
     }
     internal static MapCompiledPatch TransformPatch(MapScopedSurfaces view, MapCompiledPatch local)
     {

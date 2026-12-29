@@ -28,6 +28,43 @@ internal sealed class MapBoundaryPatchGeometry
 
     internal MapExactPoint StoredCorner(int x, int z) => _builder.Point(x, z, MapLatticePoint.Sw).Exact;
 
+    internal bool TryEdgeVertex(int x, int z, MapCellEdge edge, int numerator, int denominator, out MapExactPoint point)
+    {
+        point = default;
+        if (!Patch.IsPresent(x, z)) return false;
+        int segments = _subdivisions?[4 * (z * Patch.Width + x) + (int)edge] ?? 0;
+        int scaled = numerator * segments;
+        bool divided = segments > 0 && scaled % denominator == 0;
+        bool midpoint = 2 * numerator == denominator;
+        if (!divided && !midpoint) return false;
+        int step = scaled / denominator;
+        MapLatticePoint middle = (MapLatticePoint)((int)MapLatticePoint.MidS + (int)edge);
+        Span<MapLatticeTriangle> parents = stackalloc MapLatticeTriangle[4];
+        Span<MapLatticePoint> corners = stackalloc MapLatticePoint[3];
+        int count = MapSurfaceCompiler.Describe(Patch, x, z, parents);
+        foreach (var parent in parents[..count])
+        {
+            (corners[0], corners[1], corners[2]) = (parent.A, parent.B, parent.C);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                MapLatticePoint a = corners[i], b = corners[(i + 1) % corners.Length];
+                if (midpoint && a == middle)
+                {
+                    point = _builder.Point(x, z, a).Exact;
+                    return true;
+                }
+                if (divided && MapSubdividedTriangle.Edge(a, b, out var current, out int from, out int to) &&
+                    current == edge && MapSubdividedTriangle.Between(step, segments, from, to))
+                {
+                    point = _builder.Insert(x, z, edge, step, segments, _builder.Point(x, z, a),
+                        _builder.Point(x, z, b), from, to).Exact;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     internal void VisitCell(int x, int z, Action<MapSurfaceVertex> visit)
     {
         // Stored corners remain addressable even beside an authored hole.

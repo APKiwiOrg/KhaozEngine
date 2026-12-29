@@ -18,7 +18,7 @@ public sealed class MapSpaceRelations
         _view = scoped;
     }
 
-    sealed record Edge(MapRecordRef Record, MapRecordRef From, MapRecordRef To, MapRecordRef? Link);
+    sealed record Edge(MapRecordRef Record, MapRecordRef From, MapRecordRef To, MapRecordRef? Link, MapCavePortal? Portal = null);
 
     public MapRelationResult Relate(MapFramePoint a, MapFramePoint b, MapRelationQuery query)
     {
@@ -47,7 +47,7 @@ public sealed class MapSpaceRelations
             foreach (MapCavePortal portal in records.OfType<MapCavePortal>())
             {
                 MapRecordRef reference = references[portal.Id];
-                edges.Add(new(reference, Owner(portal.FromSpace), Owner(portal.ToSpace), Link(reference, opening: false)));
+                edges.Add(new(reference, Owner(portal.FromSpace), Owner(portal.ToSpace), Link(reference, opening: false), portal));
             }
             if (query.IncludeVerticalLinks)
                 foreach (MapHorizontalOpening opening in records.OfType<MapHorizontalOpening>())
@@ -87,8 +87,15 @@ public sealed class MapSpaceRelations
                         for (MapRecordRef node = target; node != start; node = parents[node].From) path.Add(parents[node]);
                         path.Reverse();
                         var sources = new MapBoundarySources(_view);
-                        MapPortalFact[] facts = path.Select(step => MapRelationApertures.Compile(_view,
-                            step.Record, step.From, step.To, step.Link, sources)).ToArray();
+                        foreach (Edge pathEdge in path)
+                            if (pathEdge.Portal is { } portal) sources.Plan(portal);
+                        var facts = new MapPortalFact[path.Count];
+                        for (int i = 0; i < path.Count; i++)
+                        {
+                            Edge pathEdge = path[i];
+                            facts[i] = MapRelationApertures.Compile(_view, pathEdge.Record, pathEdge.From, pathEdge.To, pathEdge.Link, sources);
+                            if (pathEdge.Portal is { } portal) sources.Finish(portal);
+                        }
                         return Resolved(facts.Any(f => f.Kind == MapPortalKind.HorizontalOpening)
                             ? MapGeometricRelation.ConnectedThroughVerticalLink : MapGeometricRelation.ConnectedThroughPortals, facts);
                     }

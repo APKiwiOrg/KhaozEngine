@@ -43,19 +43,20 @@ internal sealed class MapBoundaryPatchSource : IMapBoundarySource
                 return true;
             }
 
-            int across = (int)x, along = (int)z;
-            int firstX = Math.Max(0, (across - 1) / d);
-            int firstZ = Math.Max(0, (along - 1) / d);
-            int lastX = Math.Min(patch.Width - 1, across / d);
-            int lastZ = Math.Min(patch.Depth - 1, along / d);
-            for (int row = firstZ; row <= lastZ; row++)
-                for (int column = firstX; column <= lastX; column++)
-                    foreach (var vertex in _cells.Read(Geometry, column, row))
-                        if (vertex.Key == address)
-                        {
-                            point = vertex.Value;
-                            return true;
-                        }
+            int column = (int)x / d, row = (int)z / d;
+            int alongX = (int)x % d, alongZ = (int)z % d;
+            if (alongX != 0 && alongZ == 0)
+            {
+                point = default;
+                return (row > 0 && Geometry.TryEdgeVertex(column, row - 1, MapCellEdge.North, alongX, d, out point)) ||
+                    (row < patch.Depth && Geometry.TryEdgeVertex(column, row, MapCellEdge.South, alongX, d, out point));
+            }
+            if (alongZ != 0 && alongX == 0)
+            {
+                point = default;
+                return (column > 0 && Geometry.TryEdgeVertex(column - 1, row, MapCellEdge.East, alongZ, d, out point)) ||
+                    (column < patch.Width && Geometry.TryEdgeVertex(column, row, MapCellEdge.West, alongZ, d, out point));
+            }
         }
         point = default;
         return false;

@@ -96,7 +96,7 @@ internal static class MapRelationApertures
         IReadOnlyList<MapExactPoint> Chain(MapRecordRef source)
         {
             MapBoundaryChain chain = MapSpaceGeometry.Record<MapBoundaryChain>(view, source);
-            MapChainResolution resolved = (sources ??= new(view)).Resolve(chain);
+            MapChainResolution resolved = (sources ??= new(view)).Resolve(source, chain);
             if (resolved.Status != MapResolveStatus.Resolved)
                 throw resolved.Refuse($"{(resolved.Status == MapResolveStatus.Invalid ? "invalid" : "missing geometry")}: chain '{source.Id}' {source.Anchor} ({resolved.Detail})",
                     source, diagnosticStatus: resolved.Status);

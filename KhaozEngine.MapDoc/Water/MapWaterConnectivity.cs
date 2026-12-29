@@ -50,7 +50,7 @@ internal sealed class MapWaterConnectivity
             if (record is MapCavePortal portal)
             {
                 _relations++;
-                Add(reference, portal.FromSpace, portal.ToSpace, null, $"portal '{reference.Id}'");
+                Add(reference, portal.FromSpace, portal.ToSpace, null, $"portal '{reference.Id}'", portal);
             }
             else if (record is MapVerticalLink link)
             {
@@ -142,13 +142,16 @@ internal sealed class MapWaterConnectivity
         }
     }
 
-    void Add(MapRecordRef aperture, MapRecordRef? from, MapRecordRef? to, MapRecordRef? link, string relation)
+    void Add(MapRecordRef aperture, MapRecordRef? from, MapRecordRef? to, MapRecordRef? link, string relation,
+        MapCavePortal? portal = null)
     {
         if (from is null || to is null) return;
         Endpoint a = Resolve(from), b = Resolve(to);
         if (a.Owner is not null && b.Owner is not null && a.Owner.Id == b.Owner.Id) return;
         int index = _edges.Count;
-        _edges.Add(new Edge(aperture, link, from, to, a, b, relation));
+        MapCavePortal? planned = a.Owner is not null && b.Owner is not null ? portal : null;
+        if (planned is not null) _boundarySources.Plan(planned);
+        _edges.Add(new Edge(aperture, link, from, to, a, b, relation, planned));
         if (a.Owner is null && b.Owner is null) _unresolved.Add(index);
         foreach (MapRecordRef? owner in new[] { a.Owner, b.Owner })
             if (owner is not null)
@@ -195,12 +198,16 @@ internal sealed class MapWaterConnectivity
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException) { edge.Overflow = true; }
         catch (MapDocumentException error) { edge.Error = error; }
+        finally
+        {
+            if (edge.Portal is { } portal) _boundarySources.Finish(portal);
+        }
     }
 
     sealed record Endpoint(MapRecordRef? Owner, MapDocumentException? Error);
 
     sealed class Edge(MapRecordRef aperture, MapRecordRef? link, MapRecordRef fromRef, MapRecordRef toRef, Endpoint from, Endpoint to,
-        string relation)
+        string relation, MapCavePortal? portal)
     {
         internal MapRecordRef Aperture { get; } = aperture;
         internal MapRecordRef? Link { get; } = link;
@@ -209,6 +216,7 @@ internal sealed class MapWaterConnectivity
         internal Endpoint From { get; } = from;
         internal Endpoint To { get; } = to;
         internal string Relation { get; } = relation;
+        internal MapCavePortal? Portal { get; } = portal;
         internal bool Compiled { get; set; }
         internal IReadOnlyList<MapRecordRef> Provenance { get; set; } = Array.Empty<MapRecordRef>();
         internal MapExactValue? BottomY { get; set; }

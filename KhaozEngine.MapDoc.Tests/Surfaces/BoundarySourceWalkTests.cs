@@ -37,8 +37,12 @@ public sealed class BoundarySourceWalkTests
         var view = MapScopedSurfaces.CompleteView(set);
 
         long before = MapBoundarySurface.ThreadPatchWalks;
+        long chainsBefore = MapBoundaryGeometry.ThreadChainResolutions;
+        long segmentsBefore = MapSpaceBoundaryCoverage.ThreadChainSegmentChecks;
         Assert.Empty(MapSpaceCoverageValidator.ValidateFindings(view));
         Assert.Equal(2, MapBoundarySurface.ThreadPatchWalks - before);
+        Assert.Equal(2, MapBoundaryGeometry.ThreadChainResolutions - chainsBefore);
+        Assert.Equal(lower.Vertices.Count - 1, MapSpaceBoundaryCoverage.ThreadChainSegmentChecks - segmentsBefore);
     }
 
     [Fact]

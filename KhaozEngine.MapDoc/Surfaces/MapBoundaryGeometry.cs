@@ -28,6 +28,10 @@ public sealed record MapChainResolution(MapResolveStatus Status, IReadOnlyList<M
 /// <summary>Resolves authored and source-edge chains without substituting missing geometry.</summary>
 public static class MapBoundaryGeometry
 {
+    [ThreadStatic] static long t_chainResolutions;
+
+    internal static long ThreadChainResolutions => t_chainResolutions;
+
     public static MapChainResolution ResolveChain(MapBoundaryChain chain, MapScopedSurfaces view)
         => ResolveChain(chain, view, null);
 
@@ -37,6 +41,7 @@ public static class MapBoundaryGeometry
     {
         ArgumentNullException.ThrowIfNull(chain);
         ArgumentNullException.ThrowIfNull(view);
+        t_chainResolutions++;
         try
         {
             if (!Enum.IsDefined(chain.Kind) || chain.Vertices.Count is < 2 or > 4097 ||

@@ -131,7 +131,8 @@ public static class NativeMapTerrain
                 throw new MapRenderAssetRefusal(MapRenderAssetStatus.Missing, "Terrain wall requires both acquired boundary chains.");
             using var stripPreparation = admission.BeginPreparation();
             int start = result.Count;
-            var compiled = MapWallStripCompiler.Compile(strip, sources.Resolve(low), sources.Resolve(high));
+            var compiled = MapWallStripCompiler.Compile(strip,
+                sources.Resolve(strip.LowerChain, low), sources.Resolve(strip.UpperChain, high));
             foreach (var face in compiled.Faces)
             {
                 admission.ReserveBytes(CanonicalRowBytes);

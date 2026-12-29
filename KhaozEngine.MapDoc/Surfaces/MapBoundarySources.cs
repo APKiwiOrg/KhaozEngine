@@ -14,8 +14,10 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
     Dictionary<MapPatchKey, Entry>? _entries;
     Dictionary<MapPatchKey, int>? _remaining;
     Dictionary<(MapPatchKey Anchor, string Id), MapPatchKey>? _chainSources;
+    MapBoundaryChainResults? _chains;
 
     internal int RetainedVerticesForTests => _cells.RetainedVertices;
+    internal long RetainedChainPointBytes => 48L * (_chains?.RetainedPoints ?? 0);
 
     internal void Plan<T>() where T : MapTopologyRecord
     {
@@ -44,26 +46,35 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
         _entries?.Clear();
         _remaining?.Clear();
         _chainSources?.Clear();
+        _chains = null;
     }
 
     void Count(MapTopologyRecord record, bool add)
     {
-        if (!add && _remaining is null) return;
+        if (!add && _remaining is null && _chains is null) return;
         switch (record)
         {
             case MapWallStrip strip:
-                Count(ChainSource(strip.LowerChain), add);
-                Count(ChainSource(strip.UpperChain), add);
+                CountChain(strip.LowerChain, add);
+                CountChain(strip.UpperChain, add);
                 break;
             case MapCavePortal portal:
-                Count(ChainSource(portal.BandBottom), add);
-                if (portal.BandTop is { } top) Count(ChainSource(top), add);
+                CountChain(portal.BandBottom, add);
+                CountChain(portal.BandTop, add);
                 break;
             case MapSurfaceSeam seam:
                 Count(seam.First?.Patch, add);
                 Count(seam.Second?.Patch, add);
                 break;
         }
+    }
+
+    void CountChain(MapRecordRef? reference, bool add)
+    {
+        if (reference is null) return;
+        if (add) (_chains ??= new()).Plan(reference);
+        else _chains?.Finish(reference);
+        Count(ChainSource(reference), add);
     }
 
     MapPatchKey? ChainSource(MapRecordRef? reference) =>
@@ -107,8 +118,10 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
         }
     }
 
-    internal MapChainResolution Resolve(MapBoundaryChain chain) =>
-        MapBoundaryGeometry.ResolveChain(chain, view, preparedSource: null, sources: this);
+    internal MapChainResolution Resolve(MapRecordRef reference, MapBoundaryChain chain) =>
+        (_chains ??= new()).Resolve(reference, chain, view, this);
+
+    internal void CheckChainCoverage(MapRecordRef reference, Action check) => (_chains ??= new()).CheckCoverage(reference, check);
 
     internal MapBoundaryPatchSource? Read(MapPatchKey key, out string? detail)
     {

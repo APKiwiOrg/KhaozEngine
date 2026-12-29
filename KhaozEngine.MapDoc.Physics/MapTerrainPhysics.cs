@@ -200,12 +200,12 @@ public static class MapTerrainPhysics
 
     static MapChainResolution Chain(MapScopedSurfaces view, MapBoundarySources sources, MapWallStrip strip, MapRecordRef reference)
     {
-        if (!view.TryRecord(reference, out MapTopologyRecord? record, out MapPatchStatus status) ||
+        if (!view.TryRecord(reference, out MapTopologyRecord? record, out MapPatchStatus status, borrow: true) ||
             record is not MapBoundaryChain chain)
             throw new MapDocumentException(MapDocumentRefusal.PhysicsWallChainUnresolved,
                 $"unresolved chain '{reference.Id}' for wall strip '{strip.Id}': no boundary chain in '{reference.Anchor}' ({status})")
             { RecordId = reference.Id, RelatedRecordId = strip.Id, Patch = reference.Anchor, PatchStatus = status };
-        MapChainResolution resolved = sources.Resolve(chain);
+        MapChainResolution resolved = sources.Resolve(reference, chain);
         if (resolved.Status != MapResolveStatus.Resolved)
             throw resolved.Refuse(
                 $"unresolved chain '{chain.Id}' for wall strip '{strip.Id}' ({resolved.Status}): {resolved.Detail}", reference,

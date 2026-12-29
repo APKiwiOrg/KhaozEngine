@@ -15,15 +15,19 @@ public sealed class BoundarySourceMemoryTests
     public void OverlappingSourceLifetimesKeepOnlyLocalCellVertices()
     {
         var set = Patches(6);
-        var chains = set.Patches.Values.Select(patch => (MapBoundaryChain)patch.Records.Single()).ToArray();
+        var chains = set.Patches.Values.Select(patch =>
+        {
+            var chain = (MapBoundaryChain)patch.Records.Single();
+            return (Reference: new MapRecordRef(chain.Id, patch.Key), Chain: chain);
+        }).ToArray();
         var sources = new MapBoundarySources(MapScopedSurfaces.CompleteView(set));
-        foreach (var chain in chains)
-            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(chain).Status);
+        foreach (var (reference, chain) in chains)
+            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(reference, chain).Status);
 
-        Assert.InRange(sources.RetainedVerticesForTests, 0, 128);
+        Assert.Equal(0, sources.RetainedVerticesForTests);
 
-        foreach (var chain in chains.Reverse())
-            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(chain).Status);
+        foreach (var (reference, chain) in chains.Reverse())
+            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(reference, chain).Status);
     }
 
     [Fact]

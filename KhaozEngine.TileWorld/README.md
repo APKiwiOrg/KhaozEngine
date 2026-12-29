@@ -169,9 +169,9 @@ before exchanging the delta. Existing regions keep their blocks and receive only
 dictionary applies the region changes in their original order.
 
 The edit can exchange again to restore the old flags and region order. Restore runs in reverse publication order.
-Releasing the edit keeps the map at its current state. If the map changes after an edit was staged or published,
-that edit cannot exchange until later edits have been restored. A refused stage, including a failed block adoption,
-leaves the live map and comparison marks alone.
+Releasing the edit keeps the map at its current state. An edit cannot exchange while a later one is published. Once
+`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A refused
+stage, including a failed block adoption, leaves the live map and comparison marks alone.
 
 The older comparison `Prepare` call reads the mirror and still produces an installable batch. It keeps checking the
 revision of the mirror and the shape and order of its copied result. A `Regions` view taken before either kind of

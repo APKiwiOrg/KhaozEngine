@@ -134,6 +134,72 @@ public sealed class TileBakeBridgeTests
         Assert.True(map.HasRegion(South));
     }
 
+    /// <summary>What a joined rebake has to answer like one rebake after the other, or has to leave to them.</summary>
+    [NativeTheory]
+    [InlineData("overlap")]
+    [InlineData("seam")]
+    [InlineData("large object")]
+    [InlineData("nothing")]
+    [InlineData("far over nothing")]
+    [InlineData("region comes and goes")]
+    [InlineData("stray object")]
+    [InlineData("empty footprint")]
+    public void ManyAreasRebakeTogetherAsOneAfterTheOther(string change)
+    {
+        var document = Soiled(Home, West, East);
+        var catalogs = Catalogs();
+        document.AddObject("oak", 20, 30, 0, rotation: 0);
+        using var lifetime = TileVersionReads.Open(document);
+        var managed = TileCollisionBaker.Bake(document, catalogs);
+        TileCollisionMap map;
+        using (var initial = Read(document, catalogs)) map = TileBakeAdapter.Bake(initial, 2);
+        var before = Stored(map);
+
+        List<(TileRect Rect, int Plane)> areas = [(new(18, 28, 6, 6), 0), (new(20, 30, 9, 2), 0), (new(3, 3, 0, 5), 0), (new(-2, 5, 4, 4), 1)];
+        document.SetSettings(19, 29, 0, TileSettings.Blocked);
+        document.SetSettings(28, 31, 0, TileSettings.Blocked);
+        switch (change)
+        {
+            case "seam":
+                document.AddObject("oak", -1, 6, 1, rotation: 0);
+                break;
+            case "large object":
+                catalogs.Archetypes["oak"].SizeX = 150;
+                document.AddObject("oak", -60, 7, 1, rotation: 0);
+                break;
+            case "nothing":
+                // The object stands on the last tiles beside an empty region, whose tiles are the dirty ones.
+                document.AddObject("oak", 62, 40, 0, rotation: 0);
+                areas.Add((new(65, 38, 8, 8), 0));
+                break;
+            case "far over nothing":
+                areas.Add((new(-3000, -3000, 6000, 6000), 0));
+                areas.Add((new(-3000, -3000, 6000, 6000), 1));
+                break;
+            case "region comes and goes":
+                document.RemoveRegion(West);
+                Soil(document, South);
+                areas.Add((new(5, -3, 2, 6), 0));
+                break;
+            case "stray object":
+                document.GetRegion(West)!.Objects.Add(new TileObject { Id = 900, ArchetypeId = "oak", X = 21, Z = 29, Plane = 0 });
+                break;
+            case "empty footprint":
+                catalogs.Archetypes["oak"].SizeZ = 0;
+                break;
+        }
+        foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(managed, document, catalogs, rect, plane);
+
+        using var current = Read(document, catalogs);
+        using var edit = TileBakeAdapter.Stage(current, map, [.. areas]);
+        Assert.NotNull(edit);
+        AssertRows(before, Stored(map));
+        edit.Exchange();
+        AssertRows(Stored(managed), Stored(map));
+        edit.Exchange();
+        AssertRows(before, Stored(map));
+    }
+
     [NativeFact]
     public void PublishedRebakesOnlyRestoreInReverseOrder()
     {
@@ -286,18 +352,39 @@ public sealed class TileBakeBridgeTests
             var map = TileRebakeParityTests.Live(stored[query.Map]);
             using var mirror = map.StartNativeMirror();
             var before = Stored(map);
+            TileRect dirty = new(query.X, query.Z, query.Width, query.Height);
+            var staged = TileRebakeParityTests.Live(stored[query.Map]);
+            IReadOnlyList<TileRow>? refused = null;
+            TileBakeAdapter.Edit? edit = null;
+            try
+            {
+                edit = TileBakeAdapter.Stage(read, staged, [(dirty, query.Plane)]);
+            }
+            catch (Exception error)
+            {
+                refused = TileOutcomeRows.Failure(error);
+            }
+            AssertRows(before, Stored(staged));
+            using var held = edit;
             TileCollisionBatch? batch;
             try
             {
-                batch = TileBakeAdapter.Prepare(read, map, new(query.X, query.Z, query.Width, query.Height), query.Plane);
+                batch = TileBakeAdapter.Prepare(read, map, dirty, query.Plane);
             }
             catch (Exception error)
             {
                 AssertRows(before, Stored(map));
-                return TileOutcomeRows.Failure(error);
+                var failure = TileOutcomeRows.Failure(error);
+                Assert.Equal(failure, refused);
+                return failure;
             }
+            Assert.Null(refused);
             if (batch is null) return Rows(new(before, []));
             map.Install(batch);
+            held?.Exchange();
+            AssertRows(Stored(map), Stored(staged));
+            held?.Exchange();
+            AssertRows(before, Stored(staged));
             using var next = TileMapMirror.Read(map);
             AssertRows(Stored(map), Stored(next.Copy()));
             return Rows(new(Stored(map), [.. batch.Changes.Where(change => change.Flags is null || !before.Stores(change.Region))
@@ -479,6 +566,30 @@ public sealed class TileBakeBridgeTests
             using var read = Read(document, catalogs);
             return TileBakeAdapter.Prepare(read, map, Seam, 0)!;
         }
+    }
+
+    [NativeFact]
+    public void PublishingAndRestoringAnEditAllocateNothing()
+    {
+        var document = Soiled(Home, West);
+        var catalogs = Catalogs();
+        using var worldLifetime = TileVersionReads.Open(document);
+        TileCollisionMap map;
+        using (var initial = Read(document, catalogs)) map = TileBakeAdapter.Bake(initial, 2);
+        using var mapMirror = map.StartNativeMirror();
+        document.RemoveRegion(West);
+        Soil(document, South);
+        document.SetSettings(1, 1, 0, TileSettings.Blocked);
+        using var read = Read(document, catalogs);
+        using var warm = TileBakeAdapter.Stage(read, map, [(Seam, 0)]);
+        warm!.Exchange();
+        warm.Exchange();
+        using var edit = TileBakeAdapter.Stage(read, map, [(Seam, 0)]);
+        Assert.Equal(0, AllocationMeasurement.Measure("publish and restore", () =>
+        {
+            edit!.Exchange();
+            edit.Exchange();
+        }));
     }
 
     [Fact]

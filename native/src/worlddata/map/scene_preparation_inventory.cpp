@@ -41,20 +41,21 @@ std::uint64_t records_bytes(std::span<const topology_record> records) noexcept {
             []<typename Row>(const Row& row) -> std::uint64_t {
                 if constexpr (std::is_same_v<Row, surface_seam>)
                     return 64U * row.pairs.size();
-                if constexpr (std::is_same_v<Row, boundary_chain>)
+                else if constexpr (std::is_same_v<Row, boundary_chain>)
                     return 40U * row.vertices.size();
-                if constexpr (std::is_same_v<Row, cave_portal>)
+                else if constexpr (std::is_same_v<Row, cave_portal>)
                     return 32U * row.interval.size();
-                if constexpr (std::is_same_v<Row, space_footprint> || std::is_same_v<Row, horizontal_opening>)
+                else if constexpr (std::is_same_v<Row, space_footprint> || std::is_same_v<Row, horizontal_opening>)
                     return 4U * row.slot_cells.size();
-                if constexpr (std::is_same_v<Row, vertical_link>)
+                else if constexpr (std::is_same_v<Row, vertical_link>)
                     return 48U * (row.openings.size() + row.portals.size() + row.geometry_owners.size());
-                if constexpr (std::is_same_v<Row, space_record>)
+                else if constexpr (std::is_same_v<Row, space_record>)
                     return 16U * row.domain_tags.size() + 56U * (row.walls.size() + row.portals.size()) +
                            48U * row.links.size();
-                if constexpr (std::is_same_v<Row, prism_domain>)
+                else if constexpr (std::is_same_v<Row, prism_domain>)
                     return domain_bytes(row.footprint);
-                return 0;
+                else
+                    return 0;
             },
             record.value);
     }

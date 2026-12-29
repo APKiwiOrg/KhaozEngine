@@ -75,8 +75,9 @@ internal static class MapSurfaceSaveGuard
                 MapSlotRect slots = MapSurfaceRanges.Slots(MapSurfaceRanges.Cells(world, surface.Frame));
                 foreach (MapDirectoryPageRef dir in index.Covering(surface.Id, slots))
                 {
-                    if (!index.DirectoryPages.TryGetValue(dir.Sha256, out var pages) ||
-                        pages.Any(p => p.Covers.Overlaps(slots) && !index.IndexPages.ContainsKey(p.Sha256)))
+                    if (index.DirectoryCacheStatus(dir) != MapPatchStatus.Present ||
+                        index.DirectoryPages[dir.Sha256].Any(p => p.Covers.Overlaps(slots) &&
+                            index.IndexCacheStatus(dir.SurfaceId, p) != MapPatchStatus.Present))
                         throw new MapDocumentException(MapDocumentRefusal.StorageReverseKnowledgeUnknown, "unloaded: reverse dependants unknown")
                         { Patch = key, SurfaceId = surface.Id, ExpectedHash = dir.Sha256 };
                 }

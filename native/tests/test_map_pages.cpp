@@ -141,7 +141,8 @@ TEST_SUITE("map_pages") {
 
         surface_index_entry entry{};
         entry.key = {"s", 0, 0};
-        const auto duplicate = surface_storage_index::make({}, surfaces, {}, {{name(1), {entry}}, {name(2), {entry}}});
+        const auto duplicate = surface_storage_index::make(
+            {}, surfaces, {}, {{name(1), "s", bounds, {entry}}, {name(2), "s", bounds, {entry}}});
         const auto* collision = std::get_if<refusal>(&duplicate);
         REQUIRE(collision != nullptr);
         CHECK(collision->reason == refusal_reason::identity_duplicate);

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -86,11 +87,17 @@ surface_storage_index::make(std::vector<directory_page_ref> manifest, std::span<
         result.directory_ = build_manifest(std::move(manifest), surfaces);
         result.lookup_.build(result.directory_);
         for (auto& page : directories) {
-            if (!result.directories_.try_emplace(std::move(page.sha256), std::move(page.pages)).second)
+            if (!result.directories_
+                     .try_emplace(std::move(page.sha256),
+                                  read_directory_page{std::move(page.surface), page.covers, std::move(page.pages)})
+                     .second)
                 return refusal(reason::identity_duplicate);
         }
         for (auto& page : indexes) {
-            if (!result.read_index_pages_.insert(page.sha256).second)
+            if (!result.read_index_pages_
+                     .try_emplace(page.sha256,
+                                  read_index_page{std::move(page.surface), page.covers, page.entries.size()})
+                     .second)
                 return refusal(reason::identity_duplicate);
             for (auto& entry : page.entries.rows_) {
                 if (!result.entries_.try_emplace(entry.key, std::move(entry)).second)
@@ -110,22 +117,22 @@ surface_storage_index::make(std::vector<directory_page_ref> manifest, std::span<
     }
 }
 
-const decoded_directory_page* surface_storage_index::read_directory(std::string_view sha256) const noexcept {
-    const auto found = directories_.find(sha256);
-    return found == directories_.end() ? nullptr : &found->second;
-}
-
 surface_patch_status surface_storage_index::status_of(patch_key_view key) const noexcept {
     if (const auto entry = entries_.find(key); entry != entries_.end())
         return entry->second.loaded ? surface_patch_status::present : surface_patch_status::unloaded;
     const auto* parent = lookup_.containing(directory_, key);
     if (!parent)
         return surface_patch_status::known_empty;
-    const auto* pages = read_directory(parent->sha256);
-    if (!pages)
+    const auto directory = directories_.find(parent->sha256);
+    if (directory == directories_.end() || directory->second.surface != parent->surface_id ||
+        directory->second.covers != parent->covers)
         return surface_patch_status::unloaded;
-    for (const auto& page : *pages) {
-        if (page.covers.contains(key.slot_x, key.slot_z) && !read_index_pages_.contains(page.sha256))
+    for (const auto& page : directory->second.pages) {
+        if (!page.covers.contains(key.slot_x, key.slot_z))
+            continue;
+        const auto known = read_index_pages_.find(page.sha256);
+        if (known == read_index_pages_.end() || known->second.surface != parent->surface_id ||
+            known->second.covers != page.covers || !std::cmp_equal(known->second.entries, page.entry_count))
             return surface_patch_status::unloaded;
     }
     return surface_patch_status::known_empty;

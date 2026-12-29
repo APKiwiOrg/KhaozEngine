@@ -3597,7 +3597,8 @@ The memory source uses the same snapshot checks.
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
 16. They check the closed tree before reading typed fields. Directory entries and patch metadata
 retain their stored order. Index entries must be in patch-key order. The sparse manifest index
-treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
+treats a covering unread page as unloaded. A resident page covers only its verified surface and
+range, with the verified entry count for index pages. The lookup visits pages in managed traversal order
 and charges metadata checks before testing node bounds. For an input of N bytes, the supported 64-bit
 Release builds request at most `(45 + 24 + 16 + 3)N + 16 KiB` of live decoder heap. The terms cover
 JSON parsing, simultaneous child-vector blocks, duplicate names and path growth. The later typed

@@ -160,6 +160,8 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
+        dispatcher.RunAll();
+        view.Draw(Focus);
         WaterOpticsHandle coarse = Assert.Single(scene.TriangleFields).Key;
 
         scene.OpticalPadding = .00005f;

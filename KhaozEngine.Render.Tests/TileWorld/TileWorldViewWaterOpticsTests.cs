@@ -491,6 +491,8 @@ public sealed class TileWorldViewWaterOpticsTests
         view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
+        dispatcher.RunAll();
+        view.Draw(Focus);
         var field = Assert.Single(scene.TriangleFields).Value;
         // Every certificate contains its displaced rectangle at the current padding.
         foreach (WaterPlane p in Water(view, scene))

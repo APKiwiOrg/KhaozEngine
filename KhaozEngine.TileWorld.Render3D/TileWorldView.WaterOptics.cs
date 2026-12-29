@@ -44,7 +44,8 @@ public sealed partial class TileWorldView
             foreach (RegionHandles handles in _loaded.Values)
                 foreach (TileGroundSurfaceSnapshot? surface in handles.Surfaces)
                     resident = checked(resident + (surface?.RetainedBytes ?? 0));
-            return new TileWaterOpticsSourceBytes(resident, _profileBuilds.ReadyBytes(PendingSurfaceBytes));
+            return new TileWaterOpticsSourceBytes(resident,
+                checked(_profileBuilds.ReadyBytes(PendingSurfaceBytes) + PendingCertificationSurfaceBytes()));
         }
     }
 
@@ -54,7 +55,7 @@ public sealed partial class TileWorldView
     internal TileWaterDependencyRegistry WaterRegistry => _publication.Registry;
     internal int WaterRefusalCount => _publication.Refused.Count;
     internal int WaterSourceRefusalCount => _waterSourceRefusals.Count;
-    internal int PendingWaterCount => _pendingWater.Count;
+    internal int PendingWaterCount => _pendingWater.Count + _waterCertifications.Count;
 
     /// <summary>The surface identities a resident field consumed, empty when none is resident.</summary>
     internal TileGroundSurfaceId[] WaterSourcesOf(RegionCoord region, int plane) =>
@@ -338,6 +339,7 @@ public sealed partial class TileWorldView
         float padding = _waterPadding;
         if (_waterDepthMode == TileWaterDepthMode.AuthoredBed)
         {
+            SupersedeObsoleteDisplacementCertifications();
             if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight)
             {
                 _waterTileSize = _doc.TileSize;
@@ -423,6 +425,7 @@ public sealed partial class TileWorldView
     IEnumerable<TileWaterSourceStamp> PendingStamps()
     {
         foreach (var entry in _pendingWater) yield return entry.Value.Water.Stamp;
+        foreach (TileWaterSourceStamp stamp in PendingCertificationStamps()) yield return stamp;
     }
 
     void TrackPendingWater(TileWorldBuildKey key, long generation, TileWaterPreparation water)

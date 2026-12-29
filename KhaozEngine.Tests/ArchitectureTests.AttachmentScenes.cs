@@ -29,6 +29,6 @@ public partial class ArchitectureTests
         string[] actual = LoadGraph()["KhaozEngine.TileWorld.Render3D"].ProjectRefs
             .Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray();
 
-        Assert.Equal(new[] { "Attachments.Render3D", "Render2D", "Render3D", "Terrain", "Terrain.Render3D", "TileWorld" }, actual);
+        Assert.Equal(new[] { "Attachments.Render3D", "Determinism", "Render2D", "Render3D", "Terrain", "Terrain.Render3D", "TileWorld" }, actual);
     }
 }

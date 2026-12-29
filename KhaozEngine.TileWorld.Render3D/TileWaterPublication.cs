@@ -35,9 +35,10 @@ internal sealed class TileWaterPublication
         bool own)
     {
         internal (RegionCoord Region, int Plane) Key { get; } = key;
-        internal TileWaterPreparation Preparation { get; } = preparation;
+        internal TileWaterPreparation Preparation { get; set; } = preparation;
         internal object? Previous { get; } = previous;
         internal bool Own { get; } = own;
+        internal TileWaterTrianglePreparation.Request Request { get; set; } = TileWaterTrianglePreparation.Request.Empty;
         internal TileWaterTriangleOutcome Outcome { get; set; } = TileWaterTriangleOutcome.Empty;
         internal TileWaterGeneration? Staged { get; set; }
         internal bool Dropped { get; set; }
@@ -77,9 +78,10 @@ internal sealed class TileWaterPublication
         Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation
         : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal : null;
 
-    internal Group Stage(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
+    internal Group Capture(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
         TileWaterPreparation? own, Func<RegionCoord, int, TileGroundSurfaceSnapshot?> accepted,
-        in TileWaterSourceContext context)
+        in TileWaterSourceContext context, Func<TileWaterPreparation, bool>? inputsCurrent = null,
+        Func<RegionCoord, int, TileWaterPreparation>? refresh = null)
     {
         var group = new Group(region, plane, changesSource, candidate, accepted);
         var key = (region, plane);
@@ -97,17 +99,36 @@ internal sealed class TileWaterPublication
                     group.Members.Add(new Member(dependent, refusal.Preparation, refusal, own: false));
             }
         }
+        foreach (Member member in group.Members)
+        {
+            if (!member.Own && inputsCurrent?.Invoke(member.Preparation) == false)
+                member.Preparation = refresh!(member.Key.Region, member.Key.Plane);
+            TileWaterPreparation preparation = member.Preparation;
+            if (preparation.Refusal is { } refusal && preparation.Planes.Length > 0)
+                member.Request = TileWaterTrianglePreparation.Request.Refused(refusal);
+            else if (_scene is not null)
+                member.Request = TileWaterTrianglePreparation.Capture(preparation, member.Key.Region,
+                    member.Key.Plane, group.Table, context);
+        }
+        return group;
+    }
+
+    internal Group Stage(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
+        TileWaterPreparation? own, Func<RegionCoord, int, TileGroundSurfaceSnapshot?> accepted,
+        in TileWaterSourceContext context)
+    {
+        Group group = Capture(region, plane, changesSource, candidate, own, accepted, context);
+        foreach (Member member in group.Members) member.Outcome = member.Request.Certify();
+        Upload(group);
+        return group;
+    }
+
+    internal void Upload(Group group)
+    {
         try
         {
             foreach (Member member in group.Members)
             {
-                TileWaterPreparation preparation = member.Preparation;
-                // Uncertified and latched preparations publish terrain only. Their water is the carried refusal.
-                if (preparation.Refusal is { } refusal && preparation.Planes.Length > 0)
-                    member.Outcome = TileWaterTriangleOutcome.Empty.Refused(refusal);
-                else if (_scene is not null)
-                    member.Outcome = TileWaterTrianglePreparation.Prepare(preparation, member.Key.Region,
-                        member.Key.Plane, group.Table, context);
                 if (member.Outcome.Failure is not null) continue;
                 try
                 {
@@ -127,7 +148,6 @@ internal sealed class TileWaterPublication
             Discard(group);
             throw;
         }
-        return group;
     }
 
     /// <summary>The second validation, after every upload and immediately before the swap.</summary>
@@ -145,6 +165,26 @@ internal sealed class TileWaterPublication
             member.Staged?.Dispose();
             member.Staged = null;
         }
+    }
+
+    internal bool RevalidateGroup(Group group, Func<TileWaterPreparation, bool> inputsCurrent,
+        in TileWaterSourceContext context, TileGroundSurfaceSnapshot? validatedCandidate)
+    {
+        var key = (group.Region, group.Plane);
+        _dependents.Clear();
+        Registry.CollectDependents(key, _dependents);
+        int memberIndex = 1;
+        foreach (var dependent in _dependents)
+        {
+            if (dependent == key) continue;
+            if (memberIndex == group.Members.Count || group.Members[memberIndex++].Key != dependent) return false;
+        }
+        if (memberIndex != group.Members.Count) return false;
+        foreach (Member member in group.Members)
+            if (!ReferenceEquals(Previous(member.Key), member.Previous) || !inputsCurrent(member.Preparation) ||
+                !member.Request.SourcesCurrent(group.Table, context, validatedCandidate))
+                return false;
+        return true;
     }
 
     internal void Discard(Group group)

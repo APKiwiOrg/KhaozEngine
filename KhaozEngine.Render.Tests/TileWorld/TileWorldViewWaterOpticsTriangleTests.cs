@@ -59,7 +59,7 @@ internal static class TileWaterBedOracle
         (double)p.X * m.M13 + (double)p.Y * m.M23 + (double)p.Z * m.M33 + m.M43);
 }
 
-public sealed class TileWorldViewWaterOpticsTriangleTests
+public sealed partial class TileWorldViewWaterOpticsTriangleTests
 {
     static readonly RegionCoord Origin = new(0, 0);
     static readonly RegionCoord East = new(1, 0);
@@ -303,6 +303,8 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         };
         dispatcher.RunAll();
         view.Draw(Focus);
+        dispatcher.RunAll();
+        view.Draw(Focus);
         scene.BeforeOpticalLoad = null;
 
         // The dependent upload ran while the coarse source and its matching field were still the visible pair.
@@ -377,6 +379,8 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(scene.TriangleFields);
         Assert.NotNull(view.AcceptedGroundSurface(Origin, 0));
 
+        dispatcher.RunAll();
+        view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
         TileGroundSurfaceSnapshot current = view.AcceptedGroundSurface(East, 0)!;
@@ -555,6 +559,9 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(1, view.PendingWaterCount);
         // Releasing the unrelated region prunes its metadata while Origin's request is still pending.
         view.UnloadRegion(far);
+        dispatcher.RunAll();
+        view.Draw(Focus);
+        view.Flush();
         dispatcher.RunAll();
         view.Draw(Focus);
         Assert.True(Assert.Single(Water(view, scene)).Optics.IsBound);

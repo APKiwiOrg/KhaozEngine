@@ -16,7 +16,7 @@ public sealed partial class TileWorldView
     public void SettleForCapture(RegionCoord focus, Vector3? interiorFocus = null)
     {
         Flush(int.MaxValue);
-        _profileBuilds.PrimeForCapture(focus);
+        PrimeProfileGround(focus, regions: null);
         _propClusters.PrimeForCapture(focus);
         SettleInteriorCutForCapture(interiorFocus ?? TileWorldSpace.ToWorld(
             focus.OriginX + TileRegion.Size * .5f, 0f, focus.OriginZ + TileRegion.Size * .5f, _doc.TileSize));

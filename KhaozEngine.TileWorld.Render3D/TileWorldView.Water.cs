@@ -91,6 +91,7 @@ public sealed partial class TileWorldView
 
     void ReleaseWater(RegionCoord region, int plane)
     {
+        CancelWaterCertifications(region, plane);
         _water.Remove((region, plane));
         _publication.Release((region, plane));
         _waterAttempts.Remove((region, plane));
@@ -103,5 +104,6 @@ public sealed partial class TileWorldView
         _waterAttempts.Clear();
         _waterSourceRefusals.Clear();
         _pendingWater.Clear();
+        _waterCertifications.Clear();
     }
 }

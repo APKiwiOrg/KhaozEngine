@@ -388,10 +388,12 @@ return withdraws the water, as an FFT look does.
 - **Publication.** A source replacement rebuilds every dependent field against one candidate surface table,
   uploads them all, validates again and swaps the mesh and the fields together. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
+  A queued profile ground replacement captures its sources on the scene thread and certifies its beds on the
+  build worker. If a source changes before the swap, the group is captured and certified again.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
-  Pending)`, the owned snapshot bytes of loaded regions and of completed worker results awaiting publication, and
+  Pending)`, the owned snapshot bytes of loaded regions and of ground results awaiting water certification or publication, and
   is zero under `SceneDepth`. The fields themselves are counted by the scene's `WaterOpticsStats`.
 
 ## Objects (`TileObjectProps`, `ITileMeshResolver`, `GreyboxMeshResolver`, `GltfMeshResolver`)
@@ -914,10 +916,13 @@ collision, navigation, simulation, replication or hashes.
 - **A promotion never stalls the frame.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
-  changes only that region's representation and marks no neighbour.
+  marks no neighbour for remeshing. With `AuthoredBed`, the coarse mesh and its water stay on screen while
+  the worker certifies the promoted ground and dependent beds. They can take an extra frame or more to arrive,
+  then switch together. A synchronous load, a settled prime arrival and an offline capture finish certification
+  before returning.
 - Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
   applied on the scene thread, nearest region first, with independent full-ground, cover, coarse-ground and HLOD
-  caps. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
+  caps. Water certification shares the apply budget of its ground LOD. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.
 - With `WaterDepthMode.AuthoredBed`, ground CPU results pair the uploaded mesh with an internal immutable

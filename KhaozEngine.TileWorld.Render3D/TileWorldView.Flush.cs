@@ -150,7 +150,7 @@ public sealed partial class TileWorldView
             AddSettledBorders(arrival, arrivals, promotions);
         }
         Flush(int.MaxValue);
-        _profileBuilds.PrimeGameplay(focus, _primeSettle);
+        PrimeProfileGround(focus, _primeSettle);
     }
 
     void AddSettledBorders(RegionCoord arrival, IReadOnlySet<RegionCoord> arrivals,

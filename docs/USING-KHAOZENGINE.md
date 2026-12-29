@@ -15920,9 +15920,11 @@ shape while large uniform interiors collapse.
 CPU ground, cover and HLOD builds run on background workers. The scene thread applies completed generations nearest
 first with independent caps for full ground, cover, coarse ground and HLOD. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
-coarse ground and far clusters drawing until the full ground replaces them, so a promotion neither stalls the frame
-nor shows a hole. `PrimeAround` settles synchronously only the regions it loaded from `Unloaded` straight into
-gameplay and the already gameplay ground borders its arrivals dirty. Promotions, coarse ground, HLOD and all cover
+coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
+certifies the promoted ground's water and dependent beds. The scene keeps the previous ground and water while
+certification runs, then swaps the ground and fields together when the results are current. This can take an extra
+frame or more. `PrimeAround` settles synchronously only the regions it loaded from `Unloaded` straight into
+gameplay and the already gameplay ground borders its arrivals dirty, including their authored beds. Promotions, coarse ground, HLOD and all cover
 stay budgeted, so arrival cover lands a few frames after its ground. Missing LOD1 retains LOD0. Flattened HLOD
 availability is decided per cluster from the archetypes it actually places. A cluster containing a missing source
 retains individual geometry in Gameplay and Decor instead of creating a hole, without disabling another cluster

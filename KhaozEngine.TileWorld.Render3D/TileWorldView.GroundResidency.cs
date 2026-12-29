@@ -68,6 +68,8 @@ public sealed partial class TileWorldView
     void RequestGroundPlane(RegionCoord region, RegionHandles handles, int plane, TileGroundLod lod,
                             TileWorldDocument snapshot, TileWorldCatalogs materials)
     {
+        TileWorldBuildKey key = GroundKey(region, plane, KindOf(lod));
+        CancelWaterCertification(CertificationKey(key));
         TileWaterPreparation water = CaptureWater(region, plane);
         long generation = NextProfileGeneration();
         if (lod == TileGroundLod.Full)
@@ -76,11 +78,12 @@ public sealed partial class TileWorldView
         }
         else
         {
-            _profileBuilds.Cancel(GroundKey(region, plane, TileWorldBuildKind.FullGround));
+            TileWorldBuildKey fullKey = GroundKey(region, plane, TileWorldBuildKind.FullGround);
+            _profileBuilds.Cancel(fullKey);
+            CancelWaterCertification(CertificationKey(fullKey));
             handles.FullGroundGenerations[plane] = 0;
             handles.CoarseGroundGenerations[plane] = generation;
         }
-        TileWorldBuildKey key = GroundKey(region, plane, KindOf(lod));
         _profileBuilds.Request(new TileWorldBuildRequest<TileProfileBuildInput>(key, generation,
             new TileGroundBuildInput(snapshot, materials, region, plane, lod, _mesher, water, GroundSurfaceRequested)));
         TrackPendingWater(key, generation, water);
@@ -105,7 +108,9 @@ public sealed partial class TileWorldView
             if (handles.Residency != TileRegionResidencyState.Gameplay ||
                 handles.FullGroundGenerations[plane] != generation)
                 return;
-            _profileBuilds.Cancel(GroundKey(key.Region, plane, TileWorldBuildKind.CoarseGround));
+            TileWorldBuildKey coarseKey = GroundKey(key.Region, plane, TileWorldBuildKind.CoarseGround);
+            _profileBuilds.Cancel(coarseKey);
+            CancelWaterCertification(CertificationKey(coarseKey));
             handles.CoarseGroundGenerations[plane] = 0;
         }
         else if (handles.CoarseGroundGenerations[plane] != generation)
@@ -113,11 +118,15 @@ public sealed partial class TileWorldView
             return;
         }
 
-        PublishGround(key.Region, plane, handles, ground, water);
+        if (GroundSurfaceRequested)
+            StartWaterCertification(CertificationKey(key), generation, ground, water);
+        else
+            PublishGround(key.Region, plane, handles, ground, water);
     }
 
     void CancelGround(RegionCoord region, int plane)
     {
+        CancelWaterCertifications(region, plane);
         _profileBuilds.Cancel(GroundKey(region, plane, TileWorldBuildKind.FullGround));
         _profileBuilds.Cancel(GroundKey(region, plane, TileWorldBuildKind.CoarseGround));
     }

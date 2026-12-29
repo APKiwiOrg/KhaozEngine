@@ -121,7 +121,9 @@ effective_seat_result resolve_effective_seats(const effective_enumeration& enume
         }
         std::size_t index = 0;
         for (const auto& [id, row] : placements) {
-            const auto& pose = *frames.find("Placement", id);
+            const auto* transform = frames.find_row("Placement", id);
+            const auto& pose = transform->pose;
+            const auto rank = static_cast<std::size_t>(transform - enumeration.transforms.data());
             exact_point point;
             auto display = presentation(scope, id, pose, point);
             const auto& binding = bindings[index++];
@@ -141,7 +143,7 @@ effective_seat_result resolve_effective_seats(const effective_enumeration& enume
             const auto first = output.placement_tags.size();
             output.placement_tags.insert(output.placement_tags.end(), row->tags.begin(), row->tags.end());
             const auto placement_tags = std::span(output.placement_tags).subspan(first, row->tags.size());
-            output.placements.push_back({id, row->kind, row->asset_id, row->numeric_id, display, placement_tags});
+            output.placements.push_back({id, row->kind, row->asset_id, row->numeric_id, display, placement_tags, rank});
         }
         apply_deltas(output, enumeration);
         return output;

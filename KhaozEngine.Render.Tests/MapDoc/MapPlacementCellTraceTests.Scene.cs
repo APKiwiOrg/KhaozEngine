@@ -4,9 +4,11 @@ using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Terrain;
+using KhaozEngine.Tests.MapDoc.Scene;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
@@ -17,7 +19,7 @@ public sealed partial class MapPlacementCellTraceTests
     [Fact]
     public void CompleteCellAcquisitionMatchesTheManagedRoofClosure()
     {
-        var rows = new List<string> { "map\twindow\tx\tz\tcohort\tstatus\titerations\tframe\tlocal\trequired\tpresent\trecords\tcapacity" };
+        var rows = new List<string> { "map\twindow\tx\tz\tcohort\tscope-limit\tstatus\titerations\tframe\tlocal\trequired\tpresent\trecords\tcapacity" };
         foreach (string name in new[] { "rooms", "cave" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -34,17 +36,55 @@ public sealed partial class MapPlacementCellTraceTests
                     new("props", -1, -1, 0) { Cohort = 1 } })
                 {
                     var status = Read(window, key, source, out var answer);
-                    rows.Add(FormattableString.Invariant($"{name}\t{(border ? "border" : "full")}\t{key.X}\t{key.Z}\t{key.Cohort}\t{status}\t{answer}"));
+                    rows.Add(FormattableString.Invariant($"{name}\t{(border ? "border" : "full")}\t{key.X}\t{key.Z}\t{key.Cohort}\t-\t{status}\t{answer}"));
                 }
             }
         }
+        AddPolicyChain(rows);
         Compare("placement-cell-scenes.tsv", rows);
     }
 
-    static MapSceneStatus Read(MapScopedScene window, PropClusterKey key, MapSceneSource source, out string answer)
+    static void AddPolicyChain(List<string> rows)
     {
-        var admission = new MapSceneAdmission(source.Data.Limits);
+        using var fixture = NativeSceneFixtures.PolicyChain();
+        var document = fixture.Document;
+        document.TileSize = 1;
+        document.TerrainOverrides = new(1.0f / TerrainSculpt.TileSize);
+        document.NativeAssets.Clear();
+        if (Environment.GetEnvironmentVariable("KE_MAP_SPACES_UPDATE") is { } directory)
+            MapDocumentFile.Save(document, Path.Combine(directory, "placement-cell-chain.json"));
+        using var documents = MapDocumentSource.FromDocument(document);
+        var source = MapScenesWindow.Open(documents, MapAssetClosure.Load(document.NativeAssets,
+            new MapDirectoryAssetSource(AppContext.BaseDirectory)));
+        var draw = new MapBox3(0, -64, 0, 1, 32, 1);
+        var scope = MapScenesWindow.Full with { DrawBounds = draw, Surfaces = MapRoofPolicyAcquisition.Scope(draw, MapScenesWindow.Full.Surfaces.Limits) };
+        var window = MapScenesWindow.Require("chain", source.Acquire(scope));
+        using var release = window.PreparationOwnership;
+        var key = new PropClusterKey("props", 0, 0, 0) { Cohort = 1 };
+        int secondLimit = -1;
+        var complete = Read(window, key, source, out string answer, onSecond: limit => secondLimit = limit);
+        Assert.Equal(MapSceneStatus.CompleteForScope, complete);
+        Assert.StartsWith("3\t", answer);
+        Assert.True(secondLimit > 0);
+        rows.Add(FormattableString.Invariant($"chain\tfull\t0\t0\t1\t-\t{complete}\t{answer}"));
+        var refused = Read(window, key, source, out answer, secondLimit);
+        Assert.Equal(MapSceneStatus.CapacityExceeded, refused);
+        Assert.StartsWith("2\t", answer);
+        rows.Add(FormattableString.Invariant($"chain\tfull\t0\t0\t1\t{secondLimit}\t{refused}\t{answer}"));
+    }
+
+    static MapSceneStatus Read(MapScopedScene window, PropClusterKey key, MapSceneSource source, out string answer,
+        int? patchScopes = null, Action<int>? onSecond = null)
+    {
+        var admission = new MapSceneAdmission(patchScopes is null ? source.Data.Limits :
+            source.Data.Limits with { MaxPatchScopes = patchScopes.Value });
         var diagnostics = admission.ObserveAcquisition();
+        int attempts = 0;
+        diagnostics.Boundary = boundary =>
+        {
+            if (boundary.Stage == MapAcquisitionStage.Policy && boundary.Entering && ++attempts == 2)
+                onSecond?.Invoke(admission.PatchScopes);
+        };
         using var active = admission.Enter();
         var bounds = MapPlacementCells.Coverage(key, source.Data.TileSize);
         var taken = window.AcquireDependencies(window.Scope with

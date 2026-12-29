@@ -459,7 +459,9 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                                  max_parent_children * membership_byte_sizes::ground_boundary_point;
         request.storage->retained = charged_shape_bytes(sizes);
         request.storage->requested = request.storage->retained + scratch;
-        if (request.storage->requested > request.storage->limit)
+        if (request.storage->requested > request.storage->limit ||
+            (request.storage->admit != nullptr &&
+             !request.storage->admit(request.storage->owner, request.storage->requested)))
             return refusal(work_capacity_exceeded).patch(patch.key).surface_id(id).budget("MaxCompileBytes");
     }
     ground_shape shape;

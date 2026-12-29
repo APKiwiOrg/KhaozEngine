@@ -54,7 +54,7 @@ class preparation_bytes {
         if (!reserve_membership_bytes(count, stride, remaining_, &capacity)) {
             const auto maximum = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
             const auto used = current();
-            const auto request = capacity.value_or(membership_byte_request{});
+            const auto& request = filled(capacity);
             const auto actual =
                 request.asked > maximum - std::min<std::uint64_t>(used, maximum) ? maximum : used + request.asked;
             reject(refusal(refusal_reason::work_capacity_exceeded)

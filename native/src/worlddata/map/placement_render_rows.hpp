@@ -1,6 +1,6 @@
 #pragma once
 
-#include "effective_annotation_geometry.hpp"
+#include "../common/sha256.hpp"
 #include "placement_cells.hpp"
 #include "placement_routing.hpp"
 
@@ -24,7 +24,7 @@ struct placement_render_row {
     std::optional<placement_cell_key> cell;
     std::optional<std::size_t> roof_index;
     placement_render_geometry geometry;
-    std::string stamp;
+    digest256 stamp;
     bool roof = false;
 };
 
@@ -33,10 +33,11 @@ struct placement_row_input {
     effective_transform pose;
     std::optional<placement_cell_key> cell;
     std::optional<std::size_t> roof_index;
+    bool roof;
 };
 
-[[nodiscard]] effective_transform placement_pose(const effective_annotation_frames& frames,
-                                                 const effective_resolved_placement& placement);
+[[nodiscard]] effective_transform placement_pose(std::span<const standalone_transform> frames,
+                                                 const effective_resolved_placement& placement) noexcept;
 
 [[nodiscard]] std::variant<placement_render_geometry, refusal>
 make_placement_geometry(const asset_descriptor& asset, effective_transform authored) noexcept;
@@ -47,7 +48,7 @@ make_placement_geometry(const asset_descriptor& asset, effective_transform autho
 /// The members are in ordinal placement ID order.
 [[nodiscard]] std::string managed_cluster_stamp(std::string_view closure,
                                                 std::span<const placement_render_row> members);
-[[nodiscard]] std::string placement_row_stamp(const asset_graph& graph, const asset_descriptor& asset,
-                                              const placement_render_row& row);
+[[nodiscard]] digest256 placement_row_stamp(const asset_graph& graph, const asset_descriptor& asset,
+                                            const placement_render_row& row);
 
 } // namespace khaoz::worlddata::map

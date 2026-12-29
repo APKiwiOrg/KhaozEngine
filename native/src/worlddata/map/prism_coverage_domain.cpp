@@ -66,13 +66,6 @@ void pair_budget::charge(std::int64_t count) {
 
 std::size_t domain_bytes(const prism_domain& prism) { return 4096 + 256 * prism_vertex_count(prism.footprint); }
 
-std::size_t convex_bytes(arithmetic& math, const room_domain& room) {
-    std::size_t result = 128;
-    for (const auto& ring : room.rings)
-        result += is_convex(math, ring) ? 512 : (512 + 256 * 3) * (ring.size() - 2);
-    return result;
-}
-
 void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_domain& room, arithmetic& math,
                     std::pmr::memory_resource& storage) {
     const auto& domain = room.prism->footprint;
@@ -127,19 +120,25 @@ void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_
 }
 
 std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair_budget& work,
-                                       std::pmr::memory_resource& storage) {
+                                       workspace::charge& bytes) {
+    constexpr std::size_t piece_bytes = 512;
+    static_assert(sizeof(convex_piece) <= piece_bytes);
+    const bool convex = is_convex(math, ring);
+    const auto count = convex ? std::size_t{1} : ring.size() - 2;
+    bytes.reserve(count, piece_bytes);
     std::vector<convex_piece> result;
-    if (is_convex(math, ring)) {
-        result.push_back({polygon(ring.begin(), ring.end(), &storage), paint::polygon_bounds(math, ring)});
+    result.reserve(count);
+    if (convex) {
+        result.push_back({ring, paint::polygon_bounds(math, ring)});
         return result;
     }
-    std::pmr::vector<std::size_t> remaining(ring.size(), &storage);
+    std::vector<std::size_t> remaining(ring.size());
     std::iota(remaining.begin(), remaining.end(), std::size_t{0});
     std::size_t cursor = 0, since_clip = 0;
     const auto emit = [&](std::size_t a, std::size_t b, std::size_t c) {
-        polygon triangle({ring[remaining[a]], ring[remaining[b]], ring[remaining[c]]}, &storage);
+        const convex_piece::triangle triangle{ring[remaining[a]], ring[remaining[b]], ring[remaining[c]]};
         const auto extent = paint::polygon_bounds(math, triangle);
-        result.push_back({std::move(triangle), extent});
+        result.push_back({triangle, extent});
     };
     while (remaining.size() > 3) {
         const auto size = remaining.size();

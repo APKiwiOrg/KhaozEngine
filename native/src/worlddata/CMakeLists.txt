@@ -365,7 +365,7 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/paint_regions.cpp map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp map/membership_prepared_view.cpp
     map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/placement_cells.cpp map/support_selection.cpp
-    map/placement_render_rows.cpp map/placement_row_stamps.cpp map/placement_window.cpp
+    map/placement_render_rows.cpp map/placement_row_stamps.cpp
     map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp" map/membership_demands.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
@@ -919,6 +919,7 @@ if(BUILD_TESTING)
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv room-byte-growth.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
             placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
+            placement-cell-chain.json placement-cell-shore-two-layers.json placement-cell-shore-moved-member.json
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
@@ -1189,7 +1190,7 @@ if(BUILD_TESTING)
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
-    khaoz_add_doctest(worlddata.MapPlacementWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlacementWindowAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_placement_window_allocations)
     set_tests_properties(worlddata.MapPlacementWindowAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 

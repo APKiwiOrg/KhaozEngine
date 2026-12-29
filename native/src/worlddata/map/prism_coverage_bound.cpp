@@ -1,6 +1,7 @@
 #include "prism_coverage_bound.hpp"
 
 #include "filled.hpp"
+#include "membership_byte_sizes.hpp"
 #include "membership_demands.hpp"
 #include "membership_patch_geometry.hpp"
 #include "paint_work.hpp"
@@ -146,18 +147,17 @@ void footprint_context::validate_cell(const topology_record& record, std::int32_
     for (const auto* bound : {&footprint.lower, &footprint.upper}) {
         const auto* surface = bound_surface(view_, *bound);
         if (surface != nullptr)
-            temporary.reserve(cell_count(cells_under(fp_, *surface, extent)), 256);
+            static_cast<void>(cells_under(fp_, *surface, extent));
     }
 }
 
-footprint_context::counted_patch* footprint_context::validated(const space_patch_read& patch,
-                                                               const effective_surface& surface) {
+const validated_ground* footprint_context::validated(const space_patch_read& patch, const effective_surface& surface) {
     const auto index = static_cast<std::size_t>(&patch - view_.reads.data());
-    if (const auto found = counted_.find(index); found != counted_.end())
+    if (const auto found = validated_.find(index); found != validated_.end())
         return &found->second;
-    if (too_many(counted_.size() + 1, limits_.context_patches)) {
+    if (too_many(validated_.size() + 1, limits_.context_patches)) {
         if (!refusal_)
-            refusal_ = count_pass("MaxContextPatches", counted_.size() + 1, limits_.context_patches)
+            refusal_ = count_pass("MaxContextPatches", validated_.size() + 1, limits_.context_patches)
                            .patch(patch.key)
                            .surface_id(surface.ground.id);
         return nullptr;
@@ -166,12 +166,12 @@ footprint_context::counted_patch* footprint_context::validated(const space_patch
     auto input = validate_ground(surface.ground, *patch.payload);
     if (const auto* error = std::get_if<refusal>(&input))
         reject(*error);
-    return &counted_.emplace(index, counted_patch{std::get<validated_ground>(input), 0, {}, {}, {}}).first->second;
+    return &validated_.emplace(index, std::get<validated_ground>(input)).first->second;
 }
 
-bound_plan footprint_context::plan(const footprint_bound& source) {
+bound_plan footprint_context::plan(const footprint_bound& source, workspace::charge& temporary) {
     if (source.bound.kind == bound_kind::horizontal_opening)
-        return opening(source);
+        return opening(source, temporary);
     const auto* surface = bound_surface(view_, source.bound);
     if (surface == nullptr)
         return {{}, from(refusal(reference_missing).record_id(source.record.id))};
@@ -180,6 +180,10 @@ bound_plan footprint_context::plan(const footprint_bound& source) {
     if (too_many(cells, limits_.source_faces_per_bound))
         return source_capacity(source, cells, limits_.source_faces_per_bound);
     bound_plan result;
+    constexpr std::size_t request_bytes = 72;
+    static_assert(sizeof(membership_bound_request) <= request_bytes);
+    temporary.reserve(cells, request_bytes);
+    result.requests.reserve(cells);
     std::size_t count = 0;
     for (auto z = range.min_z; z < range.max_z; ++z)
         for (auto x = range.min_x; x < range.max_x; ++x) {
@@ -201,17 +205,18 @@ bound_plan footprint_context::plan(const footprint_bound& source) {
             const auto* input = validated(*patch, *surface);
             if (input == nullptr)
                 return {{}, from(filled(refusal_))};
-            const auto faces = count_cell_faces(input->validated, slot);
+            const auto faces = count_cell_faces(*input, slot);
             count += faces;
             if (too_many(count, limits_.source_faces_per_bound))
                 return source_capacity(source, count, limits_.source_faces_per_bound, &key, slot);
             if (faces != 0)
                 result.requests.push_back({{static_cast<std::size_t>(patch - view_.reads.data()), slot}, {}});
         }
+    result.face_count = count;
     return result;
 }
 
-bound_plan footprint_context::opening(const footprint_bound& source) {
+bound_plan footprint_context::opening(const footprint_bound& source, workspace::charge& temporary) {
     if (!source.bound.opening) {
         auto error = bound_finding(source, schema_value_required);
         error.detail.field_path(source.lower ? "Lower.Opening" : "Upper.Opening");
@@ -253,21 +258,26 @@ bound_plan footprint_context::opening(const footprint_bound& source) {
         return {{}, from(filled(refusal_))};
     const auto pose = pose_for(surface->pose);
     const auto read = static_cast<std::size_t>(patch - view_.reads.data());
+    temporary.reserve(input->slot_cells.size(), sizeof(std::int32_t));
     auto slots = std::vector(input->slot_cells.begin(), input->slot_cells.end());
     std::ranges::sort(slots);
     std::size_t count = 0;
     bound_plan result;
+    constexpr std::size_t request_bytes = 72;
+    temporary.reserve(slots.size(), request_bytes);
+    result.requests.reserve(slots.size());
     for (const auto slot : slots) {
         const auto polygon =
             paint::take(surface_cell_polygon(fp_, surface->ground.frame, pose_ptr(pose), input->patch, slot));
         if (!overlaps_open(extent_of(polygon), source.extent))
             continue;
-        count += opening_count(compiled->validated.patch(), slot);
+        count += opening_count(compiled->patch(), slot);
         if (too_many(count, limits_.source_faces_per_bound))
             return named(
                 filled(source_capacity(source, count, limits_.source_faces_per_bound, &input->patch, slot).refusal));
         result.requests.push_back({{read, slot}, source.bound.opening});
     }
+    result.face_count = count;
     return result;
 }
 
@@ -276,17 +286,32 @@ void footprint_context::admit(std::span<const membership_bound_request> requests
         return;
     for (const auto& demand : requests) {
         const auto cell = demand.cell;
-        auto& patch = counted_.at(cell.read);
-        if (std::ranges::none_of(patch.physical.rows, [](std::uint64_t mask) { return mask != 0; }))
-            retained_.reserve(1024);
-        const auto physical = patch.physical.contains(cell.slot) ? 0 : count_cell_faces(patch.validated, cell.slot);
+        auto at = counted_.find(cell.read);
+        if (at == counted_.end()) {
+            constexpr std::size_t counted_bytes = 1280;
+            static_assert(!membership_byte_sizes::release_container_layout ||
+                          sizeof(decltype(counted_)::value_type) + membership_byte_sizes::tree_links <= counted_bytes);
+            retained_.reserve(counted_bytes);
+            at = counted_.emplace(cell.read, counted_patch{&validated_.at(cell.read), 0, {}, {}, {}}).first;
+        }
+        auto& patch = at->second;
+        const auto physical = patch.physical.contains(cell.slot) ? 0 : count_cell_faces(*patch.validated, cell.slot);
         static_cast<void>(patch.physical.add(cell.slot));
         patch.faces += physical;
         auto total = static_cast<std::size_t>(physical);
         if (demand.opening) {
-            auto& plane = openings_.try_emplace(*demand.opening, counted_opening{cell.read, {}, {}}).first->second;
+            auto opened = openings_.find(*demand.opening);
+            if (opened == openings_.end()) {
+                constexpr std::size_t opening_bytes = 704;
+                static_assert(!membership_byte_sizes::release_container_layout ||
+                              sizeof(decltype(openings_)::value_type) + 2 * membership_byte_sizes::tree_links <=
+                                  opening_bytes);
+                retained_.reserve(opening_bytes);
+                opened = openings_.emplace(*demand.opening, counted_opening{cell.read, {}, {}}).first;
+            }
+            auto& plane = opened->second;
             if (!plane.cells.contains(cell.slot)) {
-                total += opening_count(patch.validated.patch(), cell.slot);
+                total += opening_count(patch.validated->patch(), cell.slot);
                 static_cast<void>(plane.cells.add(cell.slot));
             }
         }
@@ -307,17 +332,29 @@ void footprint_context::compile() {
     if (refusal_)
         reject(*refusal_);
     for (auto& [read, patch] : counted_) {
-        if (std::ranges::none_of(patch.physical.rows, [](std::uint64_t mask) { return mask != 0; }))
-            continue;
-        retained_.reserve(patch.faces, 384);
         if (const auto failure = face_allowance_.reserve(patch.faces))
             throw prism_compilation_error(*failure);
-        auto product = compile_ground(patch.validated, {patch.physical});
-        if (const auto* error = std::get_if<refusal>(&product))
+        ground_compile_storage storage{std::numeric_limits<std::size_t>::max()};
+        storage.owner = &retained_;
+        storage.admit = [](void* charge, std::size_t bytes) noexcept {
+            return static_cast<workspace::charge*>(charge)->try_reserve(bytes);
+        };
+        auto product = compile_ground(*patch.validated, {.cells = patch.physical, .storage = &storage});
+        if (const auto* error = std::get_if<refusal>(&product)) {
+            if (error->budget().view() == "MaxCompileBytes")
+                throw exhausted_workspace{};
             reject(*error);
+        }
+        retained_.release(storage.requested - storage.retained);
         patch.local.emplace(std::get<ground_shape>(std::move(product)));
+        const auto& shape = patch.local->data();
         const auto pose = pose_for(view_.surface(view_.reads[read].key.surface_id)->pose);
-        auto placed = paint::take(transform_patch(fp_, patch.local->data(), pose_ptr(pose)));
+        if (pose && !shape.exact.empty()) {
+            namespace charge = membership_byte_sizes;
+            retained_.reserve(shape.exact.size(), charge::exact_point + charge::float3);
+            retained_.reserve(shape.faces.size(), charge::ground_face);
+        }
+        auto placed = paint::take(transform_patch(fp_, shape, pose_ptr(pose)));
         if (placed)
             patch.placed.emplace(std::move(*placed));
     }
@@ -328,13 +365,17 @@ void footprint_context::compile() {
             cells += static_cast<std::uint64_t>(std::popcount(row));
         if (const auto failure = face_allowance_.reserve(4 * cells))
             throw prism_compilation_error(*failure);
-        const auto& patch = counted_.at(plane.read);
+        const auto& patch = validated_.at(plane.read);
         const auto pose = pose_for(view_.surface(view_.reads[plane.read].key.surface_id)->pose);
+        constexpr std::size_t opening_cell_bytes = 640;
+        static_assert(sizeof(decltype(plane.geometry)::value_type) + membership_byte_sizes::tree_links <=
+                      opening_cell_bytes);
         for (std::size_t row = 0; row < plane.cells.rows.size(); ++row)
             for (auto bits = plane.cells.rows[row]; bits != 0; bits &= bits - 1) {
                 const auto slot =
                     static_cast<std::int32_t>(64 * row + static_cast<std::size_t>(std::countr_zero(bits)));
-                auto built = opening_surface_geometry(fp_, patch.validated, slot, pose_ptr(pose));
+                retained_.reserve(opening_cell_bytes);
+                auto built = opening_surface_geometry(fp_, patch, slot, pose_ptr(pose));
                 if (const auto* failure = std::get_if<membership_cold_failure>(&built))
                     throw *failure;
                 plane.geometry.emplace(slot, std::get<opening_surface_faces>(std::move(built)));
@@ -342,8 +383,12 @@ void footprint_context::compile() {
     }
 }
 
-std::vector<surface_triangle> footprint_context::faces(const bound_plan& plan) const {
+std::vector<surface_triangle> footprint_context::faces(const bound_plan& plan, workspace::charge& temporary) const {
+    constexpr auto triangle_bytes = 3 * membership_byte_sizes::exact_point;
+    static_assert(sizeof(surface_triangle) <= triangle_bytes);
+    temporary.reserve(plan.face_count, triangle_bytes);
     std::vector<surface_triangle> result;
+    result.reserve(plan.face_count);
     for (const auto& demand : plan.requests) {
         const auto cell = demand.cell;
         if (demand.opening) {
@@ -354,7 +399,7 @@ std::vector<surface_triangle> footprint_context::faces(const bound_plan& plan) c
         }
         const auto& patch = counted_.at(cell.read);
         const auto& shape = patch.placed ? patch.placed->data() : filled(patch.local).data();
-        const auto local = patch_coordinates(patch.validated.patch(), cell.slot);
+        const auto local = patch_coordinates(patch.validated->patch(), cell.slot);
         const auto index = static_cast<std::size_t>(local.z) * static_cast<std::size_t>(shape.rectangle.width) +
                            static_cast<std::size_t>(local.x);
         const auto first = shape.first_face[index], last = shape.first_face[index + 1];

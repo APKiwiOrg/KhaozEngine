@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory_resource>
 #include <optional>
 #include <span>
@@ -56,10 +57,17 @@ class bounds_index {
     bounds_index(arithmetic& math, std::span<const bounds> boxes);
 
     template <typename Admit>
-    [[nodiscard]] std::vector<std::size_t> overlapping(arithmetic& math, const bounds& query, Admit admit) const {
-        std::vector<std::size_t> result;
-        if (!nodes_.empty())
-            collect(math, query, 0, admit, result);
+    [[nodiscard]] std::vector<std::uint32_t> overlapping(arithmetic& math, const bounds& query, Admit admit) const {
+        if (nodes_.empty())
+            return {};
+        std::size_t count = 0;
+        auto measure = [&count](std::size_t) { ++count; };
+        collect(math, query, 0, measure);
+        admit(count, sizeof(std::uint32_t));
+        std::vector<std::uint32_t> result;
+        result.reserve(count);
+        auto append = [&result](std::size_t row) { result.push_back(static_cast<std::uint32_t>(row)); };
+        collect(math, query, 0, append);
         std::ranges::sort(result);
         return result;
     }
@@ -72,23 +80,20 @@ class bounds_index {
         std::size_t right = 0;
     };
 
-    template <typename Admit>
-    void collect(arithmetic& math, const bounds& query, std::size_t index, Admit& admit,
-                 std::vector<std::size_t>& result) const {
+    template <typename Visit>
+    void collect(arithmetic& math, const bounds& query, std::size_t index, Visit& visit) const {
         const auto& entry = nodes_[index];
         if (!paint::overlaps(math, entry.extent, query))
             return;
         if (entry.right == 0) {
             for (const auto row : std::span(order_).subspan(entry.first, entry.last - entry.first)) {
-                if (paint::overlaps(math, boxes_[row], query)) {
-                    admit();
-                    result.push_back(row);
-                }
+                if (paint::overlaps(math, boxes_[row], query))
+                    visit(row);
             }
             return;
         }
-        collect(math, query, entry.right, admit, result);
-        collect(math, query, index + 1, admit, result);
+        collect(math, query, entry.right, visit);
+        collect(math, query, index + 1, visit);
     }
 
     void build(arithmetic& math, std::size_t first, std::size_t last, bool split_x);

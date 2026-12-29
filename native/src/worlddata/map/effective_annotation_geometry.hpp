@@ -12,16 +12,21 @@ class effective_annotation_frames {
   public:
     explicit effective_annotation_frames(std::span<const standalone_transform> frames) {
         for (const auto& row : frames)
-            poses_.emplace(std::pair{row.kind, row.owner_id}, &row.pose);
+            poses_.emplace(std::pair{row.kind, row.owner_id}, &row);
     }
 
     [[nodiscard]] const effective_transform* find(std::string_view kind, std::string_view id) const {
+        const auto* row = find_row(kind, id);
+        return row == nullptr ? nullptr : &row->pose;
+    }
+
+    [[nodiscard]] const standalone_transform* find_row(std::string_view kind, std::string_view id) const {
         const auto at = poses_.find({kind, id});
         return at == poses_.end() ? nullptr : at->second;
     }
 
   private:
-    std::map<std::pair<std::string_view, std::string_view>, const effective_transform*> poses_;
+    std::map<std::pair<std::string_view, std::string_view>, const standalone_transform*> poses_;
 };
 
 inline void require_annotation_exact(exact_status status) {

@@ -1,8 +1,11 @@
 #pragma once
 
 #include "effective_seats.hpp"
+#include "scene_acquisition_admission.hpp"
 
 #include <cstdint>
+#include <map>
+#include <set>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -26,6 +29,11 @@ struct placement_routing_policy {
     std::span<const std::string_view> animated;
 };
 
+struct checked_placement_policy {
+    std::map<std::string_view, const placement_layer_routing*, std::less<>> layers;
+    std::set<std::string_view, std::less<>> animated;
+};
+
 struct routed_placement {
     const effective_resolved_placement* placement;
     const placement_layer_routing* layer;
@@ -33,8 +41,20 @@ struct routed_placement {
     bool roof;
 };
 
+inline constexpr std::size_t routed_placement_bytes = 24;
+static_assert(sizeof(routed_placement) <= routed_placement_bytes);
+
+[[nodiscard]] std::variant<checked_placement_policy, refusal>
+check_placement_policy(const scoped_scene& scene, placement_routing_policy policy,
+                       scene_acquisition_admission::workspace* memory);
+
+[[nodiscard]] std::variant<std::vector<routed_placement>, refusal>
+route_checked_placements(const scoped_scene& scene, const checked_placement_policy& policy,
+                         scene_acquisition_admission::workspace* memory);
+
 /// Rows borrow from the scene and policy and retain scene placement order.
 [[nodiscard]] std::variant<std::vector<routed_placement>, refusal>
-route_placements(const scoped_scene& scene, placement_routing_policy policy) noexcept;
+route_placements(const scoped_scene& scene, placement_routing_policy policy,
+                 scene_acquisition_admission::workspace* memory = nullptr);
 
 } // namespace khaoz::worlddata::map

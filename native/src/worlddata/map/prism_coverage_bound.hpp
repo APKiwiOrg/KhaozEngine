@@ -24,6 +24,7 @@ struct footprint_bound {
 struct bound_plan {
     std::vector<membership_bound_request> requests;
     std::optional<space_refusal> refusal;
+    std::size_t face_count = 0;
 };
 
 [[nodiscard]] cell_polygon corners(const fp::FpScope& fp, const map_effective_view& view, footprint_cell cell);
@@ -37,15 +38,15 @@ class footprint_context {
     footprint_context(const fp::FpScope& fp, const map_effective_view& view, const space_refinement_limits& limits,
                       workspace& bytes, membership_face_allowance& faces);
 
-    [[nodiscard]] bound_plan plan(const footprint_bound& source);
+    [[nodiscard]] bound_plan plan(const footprint_bound& source, workspace::charge& temporary);
     void validate_cell(const topology_record& record, std::int32_t slot, workspace::charge& temporary) const;
     void admit(std::span<const membership_bound_request> requests);
     void compile();
-    [[nodiscard]] std::vector<surface_triangle> faces(const bound_plan& plan) const;
+    [[nodiscard]] std::vector<surface_triangle> faces(const bound_plan& plan, workspace::charge& temporary) const;
 
   private:
     struct counted_patch {
-        validated_ground validated;
+        const validated_ground* validated;
         std::size_t faces = 0;
         cell_mask physical;
         std::optional<ground_shape> local;
@@ -58,14 +59,15 @@ class footprint_context {
         std::map<std::int32_t, opening_surface_faces> geometry;
     };
 
-    [[nodiscard]] bound_plan opening(const footprint_bound& source);
-    [[nodiscard]] counted_patch* validated(const space_patch_read& patch, const effective_surface& surface);
+    [[nodiscard]] bound_plan opening(const footprint_bound& source, workspace::charge& temporary);
+    [[nodiscard]] const validated_ground* validated(const space_patch_read& patch, const effective_surface& surface);
 
     const fp::FpScope& fp_;
     const map_effective_view& view_;
     const space_refinement_limits& limits_;
     membership_face_allowance& face_allowance_;
     workspace::charge retained_;
+    std::map<std::size_t, validated_ground> validated_;
     std::map<std::size_t, counted_patch> counted_;
     std::map<record_ref, counted_opening, record_reference_less> openings_;
     std::size_t faces_ = 0;

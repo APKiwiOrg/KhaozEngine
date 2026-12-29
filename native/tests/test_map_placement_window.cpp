@@ -1,10 +1,12 @@
 #include "map_placement_trace_scene.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/placement_window.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
-#include <charconv>
+#include <bit>
 #include <cstdint>
 #include <fstream>
 #include <optional>
@@ -19,42 +21,6 @@ namespace {
 namespace map = khaoz::worlddata::map;
 namespace trace = map_prefab_inventory_trace;
 
-map_placement_trace::captured_scene window(std::string_view name, bool border,
-                                           map::scene_acquisition_admission* shared) {
-    const bool roof_union = name == "shore-union";
-    auto opened = roof_union
-                      ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
-                      : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
-    REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
-    auto document = std::get<std::unique_ptr<map::open_map>>(std::move(opened));
-    const auto lease = document->lease();
-    const auto& root = *lease.picture().root;
-    auto graph = roof_union ? trace::placement_union_graph(root) : trace::source(root, name);
-    auto assets = map::verify_assets(std::move(graph));
-    REQUIRE(std::holds_alternative<std::shared_ptr<const map::verified_assets>>(assets));
-    auto captured = map::scene_generation::capture(
-        *document, std::get<std::shared_ptr<const map::verified_assets>>(std::move(assets)));
-    REQUIRE(std::holds_alternative<std::shared_ptr<const map::scene_generation>>(captured));
-    auto scope = map_placement_trace::full_window();
-    if (border) {
-        scope.draw = name == "cave" ? map::scene_box{2, -64, 2.5, 6, 32, 3.5} : map::scene_box{-1, -64, -1, 2, 32, 2};
-        scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
-        scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
-    }
-    auto selected = map::acquire_scene(
-        *document, std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope, {}, {}, shared);
-    REQUIRE(selected.scene);
-    return {std::move(document), std::move(selected)};
-}
-
-std::uint64_t number(std::string_view field) {
-    std::uint64_t value{};
-    const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
-    REQUIRE(result.ec == std::errc{});
-    REQUIRE(result.ptr == field.data() + field.size());
-    return value;
-}
-
 std::string serialized(const map::placement_window_result& result) {
     constexpr std::array<std::string_view, 10> states{
         "CompleteForScope", "WholeWorldComplete", "Incomplete", "Missing",    "Corrupt", "Stale",
@@ -68,7 +34,11 @@ std::string serialized(const map::placement_window_result& result) {
         } else {
             text << '-';
         }
-        text << "\t-\t-\t-";
+        text << "\t-\t-\t-\t-\t-\t";
+        if (result.detail && !result.detail->layer_id().view().empty() && !result.detail->asset_id().view().empty())
+            text << result.detail->layer_id().view() << ',' << result.detail->asset_id().view();
+        else
+            text << '-';
         return text.str();
     }
     text << "-\t";
@@ -112,6 +82,30 @@ std::string serialized(const map::placement_window_result& result) {
     }
     if (first_roof)
         text << '-';
+    text << '\t';
+    if (result.product->cells.empty())
+        text << '-';
+    for (const auto& cell : result.product->cells) {
+        if (&cell != result.product->cells.data())
+            text << ';';
+        const auto& domain = cell.domain;
+        text << domain.anchor.x << ',' << domain.anchor.y << ',' << domain.anchor.z << ','
+             << std::bit_cast<std::uint32_t>(domain.minimum.x) << ',' << std::bit_cast<std::uint32_t>(domain.minimum.z)
+             << ',' << std::bit_cast<std::uint32_t>(domain.maximum.x) << ','
+             << std::bit_cast<std::uint32_t>(domain.maximum.z);
+    }
+    text << '\t';
+    if (rows.empty())
+        text << '-';
+    for (const auto& row : rows) {
+        if (&row != rows.data())
+            text << ',';
+        if (row.roof_index)
+            text << *row.roof_index;
+        else
+            text << '-';
+    }
+    text << "\t-";
     return text.str();
 }
 
@@ -124,37 +118,33 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     REQUIRE(std::getline(input, line));
     std::size_t count = 0;
     std::size_t overlapping_windows = 0;
-    std::optional<std::array<std::string, 2>> cell_stamps;
-    const std::array<std::string_view, 1> tree{"tree"};
-    const std::array clustered{map::placement_layer_routing{"props", tree, 0, true}};
+    std::optional<std::array<khaoz::worlddata::digest256, 2>> cell_stamps;
+    std::optional<std::array<khaoz::worlddata::digest256, 2>> two_layer_stamps;
+    std::optional<khaoz::worlddata::digest256> roof_door;
     while (std::getline(input, line)) {
         const auto fields = trace::columns<9>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const auto managed_peak = number(fields[4]);
+        const auto managed_peak = map_placement_trace::trace_number(fields[4]);
         const bool saturate = fields[2].ends_with("-budget");
         map::scene_acquisition_limits limits;
-        limits.prepared_faces = static_cast<std::int32_t>(number(fields[3]));
+        limits.prepared_faces = static_cast<std::int32_t>(map_placement_trace::trace_number(fields[3]));
         limits.demand.prepared_bytes = static_cast<std::int64_t>(managed_peak);
         map::scene_acquisition_admission admission(limits);
-        auto captured = window(fields[0], fields[1] == "border", saturate ? nullptr : &admission);
+        auto captured =
+            map_placement_trace::capture_window(fields[0], fields[1] == "border", saturate ? nullptr : &admission);
         auto workspace = admission.begin();
         if (saturate)
             workspace.reserve(managed_peak);
-        const bool cluster = fields[2].starts_with("cluster");
-        const auto layers = cluster ? std::span<const map::placement_layer_routing>(clustered)
-                                    : std::span<const map::placement_layer_routing>{};
-        const auto animated = fields[2] == "cluster-animated-budget" ? std::span<const std::string_view>(tree)
-                                                                     : std::span<const std::string_view>{};
-        const auto result =
-            map::prepare_placement_window(*captured.document, captured.window, {layers, animated}, &admission);
+        const auto result = map::prepare_placement_window(*captured.document, captured.window,
+                                                          map_placement_trace::routing(fields[2]), &admission);
         CHECK(serialized(result) == fields[8]);
         const auto counts = admission.counts();
         CHECK(counts.peak_bytes <= managed_peak);
-        CHECK(counts.patch_scopes == static_cast<std::int32_t>(number(fields[5])));
-        CHECK(counts.prepared_faces == number(fields[6]));
-        CHECK(counts.selected_resources == number(fields[7]));
+        CHECK(counts.patch_scopes == static_cast<std::int32_t>(map_placement_trace::trace_number(fields[5])));
+        CHECK(counts.prepared_faces == map_placement_trace::trace_number(fields[6]));
+        CHECK(counts.selected_resources == map_placement_trace::trace_number(fields[7]));
         CHECK(counts.transient_bytes == (saturate ? managed_peak : 0));
         if (fields[0] == "shore" && fields[2] == "cluster") {
             REQUIRE(result.product);
@@ -166,8 +156,36 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
                 cell_stamps = stamps;
             ++overlapping_windows;
         }
+        if (fields[0] == "shore-union") {
+            REQUIRE(result.product);
+            const auto& rows = result.product->rows;
+            const auto door = std::ranges::find(rows, "door", &map::placement_render_row::id);
+            REQUIRE(door != rows.end());
+            CHECK_FALSE(door->roof_index);
+            if (fields[2] == "cluster") {
+                CHECK(door->roof);
+                roof_door = door->stamp;
+            } else {
+                REQUIRE(roof_door);
+                CHECK_FALSE(door->roof);
+                CHECK(door->stamp != map::filled(roof_door));
+            }
+        }
+        if (fields[2] == "cluster-two") {
+            REQUIRE(result.product);
+            REQUIRE(result.product->cells.size() == 2);
+            const std::array stamps{result.product->cells[0].stamp, result.product->cells[1].stamp};
+            if (fields[0] == "shore-two-layers")
+                two_layer_stamps = stamps;
+            else {
+                REQUIRE(two_layer_stamps);
+                const auto& previous = map::filled(two_layer_stamps);
+                CHECK(previous[0] == stamps[0]);
+                CHECK(previous[1] != stamps[1]);
+            }
+        }
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count > 0);
+    CHECK(count == 19);
 }

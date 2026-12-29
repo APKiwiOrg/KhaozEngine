@@ -14,12 +14,11 @@
 namespace khaoz::worlddata::map {
 
 struct placement_window_cell {
-    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     placement_cell_key key;
     placement_domain domain;
     std::size_t first;
     std::size_t count;
-    std::string stamp;
+    digest256 stamp;
     std::shared_ptr<const scoped_scene> scene;
     std::optional<placement_roof_product> roofs;
 };

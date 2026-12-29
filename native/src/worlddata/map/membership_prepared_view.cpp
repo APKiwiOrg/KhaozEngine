@@ -270,6 +270,10 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     result.parts_or_prism_count_ = inventory_.parts;
     result.prism_vertices_ = inventory_.prism_vertices;
     result.room_failure_ = unresolved_rooms(result.spaces_, witness_order);
+    if (available.byte_refusal != nullptr && available.byte_refusal->tracks_scene()) {
+        available.bytes += demands_.retained_bytes();
+        demands_ = {};
+    }
     if (remaining_bytes != nullptr)
         *remaining_bytes = available.bytes + ordered_bytes;
     return result;

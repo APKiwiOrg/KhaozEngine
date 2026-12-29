@@ -164,20 +164,17 @@ struct fragment_buffer {
 class uncovered {
   public:
     uncovered(polygon_view source, workspace& bytes, roof_preparation_counts& counts)
-        : charged_(bytes), counts_(counts) {
-        charged_.reserve(128);
-        buffer_ = std::make_unique<fragment_buffer>();
-        buffer_->pieces.emplace_back(source.begin(), source.end());
+        : charged_(bytes), counts_(counts), initial_(source) {
         observed();
     }
 
     void subtract(polygon_view parent) {
         std::size_t reserve = 128;
-        for (const auto& remaining : buffer_->pieces)
-            reserve += 128 + 256 * parent.size() * (remaining.size() + parent.size());
+        for_each(
+            [&](polygon_view remaining) { reserve += 128 + 256 * parent.size() * (remaining.size() + parent.size()); });
         charged_.reserve(reserve);
         auto next = std::make_unique<fragment_buffer>();
-        for (const auto& remaining : buffer_->pieces) {
+        for_each([&](polygon_view remaining) {
             std::pmr::monotonic_buffer_resource scratch;
             arithmetic math(scratch);
             std::pmr::vector<polygon> outputs(&scratch);
@@ -185,33 +182,43 @@ class uncovered {
             ++counts_.validation_fragment_steps;
             for (const auto& output : outputs)
                 next->pieces.push_back(copy_polygon(output, next->memory));
-        }
+        });
         std::size_t retained = 128;
         for (const auto& piece : next->pieces)
             retained += 128 + 256 * piece.size();
         if (retained > reserve)
             throw paint::precision_error{};
-        charged_.keep(retained);
         buffer_ = std::move(next);
+        charged_.keep(retained);
         observed();
     }
 
-    [[nodiscard]] bool any() const noexcept { return !buffer_->pieces.empty(); }
+    [[nodiscard]] bool any() const noexcept { return buffer_ ? !buffer_->pieces.empty() : !initial_.empty(); }
 
   private:
+    template <typename Visit> void for_each(Visit visit) const {
+        if (buffer_) {
+            for (const auto& piece : buffer_->pieces)
+                visit(piece);
+        } else
+            visit(initial_);
+    }
+
     void observed() const noexcept {
-        counts_.peak_validation_uncovered = std::max(counts_.peak_validation_uncovered, buffer_->pieces.size());
+        const auto size = buffer_ ? buffer_->pieces.size() : std::size_t{1};
+        counts_.peak_validation_uncovered = std::max(counts_.peak_validation_uncovered, size);
     }
 
     workspace::charge charged_;
     roof_preparation_counts& counts_;
+    polygon_view initial_;
     std::unique_ptr<fragment_buffer> buffer_;
 };
 
-std::vector<std::size_t> query(const bounds_index& index, const bounds& extent, arithmetic& math,
-                               workspace::charge& charge, roof_preparation_counts& counts) {
-    auto rows = index.overlapping(math, extent, [&] { charge.reserve(16); });
-    charge.keep(rows.empty() ? 0 : 4 * std::bit_ceil(std::max(std::size_t{4}, rows.size())));
+std::vector<std::uint32_t> query(const bounds_index& index, const bounds& extent, arithmetic& math,
+                                 workspace::charge& charge, roof_preparation_counts& counts) {
+    auto rows =
+        index.overlapping(math, extent, [&](std::size_t count, std::size_t stride) { charge.reserve(count, stride); });
     counts.peak_validation_candidates = std::max(counts.peak_validation_candidates, rows.size());
     return rows;
 }
@@ -241,21 +248,15 @@ void coverage_checks::parents(const fp::FpScope& fp, const map_effective_view& v
                               std::span<const room_domain> rooms) {
     for (const auto& room : rooms) {
         const auto heights = room_heights(fp, view, room);
-        std::pmr::monotonic_buffer_resource memory;
-        arithmetic math(memory);
-        {
-            workspace::charge plan(bytes_);
-            plan.kernel(room.largest);
-            retained_.reserve(convex_bytes(math, room));
-        }
         for (const auto& ring : room.rings) {
             std::pmr::monotonic_buffer_resource pieces;
+            workspace::charge piece_bytes(bytes_);
             std::vector<convex_piece> parts;
             {
                 workspace::charge triangulation(bytes_);
                 triangulation.kernel(room.largest);
                 arithmetic split(pieces);
-                parts = convex_parts(split, ring, work_, pieces);
+                parts = convex_parts(split, ring, work_, piece_bytes);
             }
             for (const auto& part : parts)
                 check_part(room, heights, part);
@@ -268,18 +269,17 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     std::pmr::monotonic_buffer_resource memory;
     arithmetic math(memory);
     workspace::charge kernel(bytes_);
-    kernel.kernel(part.points.size());
-    uncovered fragments(part.points, bytes_, counts_);
+    kernel.kernel(part.points().size());
+    uncovered fragments(part.points(), bytes_, counts_);
     auto& parents = geometry_.owner(room.parent);
     prepare_index(math, parents, bytes_);
     workspace::charge candidates(bytes_);
-    candidates.candidates(parents.rows.size());
     for (const auto local : query(filled(parents.index), part.extent, math, candidates, counts_)) {
         work_.charge();
         const auto& parent = geometry_.pieces()[parents.rows[local]];
         std::pmr::monotonic_buffer_resource scratch;
         arithmetic clip(scratch);
-        const auto common = paint::intersect(clip, {part.points, parent.points}, scratch);
+        const auto common = paint::intersect(clip, {part.points(), parent.points}, scratch);
         if (paint::area_sign(clip, common) == 0)
             continue;
         const bool separated = std::ranges::all_of(common, [&](const auto& point) {
@@ -344,7 +344,6 @@ void coverage_checks::peers(const membership_space_index& spaces) {
     const bounds_index index(math, extents);
     for (std::size_t i = 0; i < pieces.size(); ++i) {
         workspace::charge row(bytes_);
-        row.candidates(pieces.size());
         for (const auto j : query(index, pieces[i].extent, math, row, counts_)) {
             if (j <= i)
                 continue;

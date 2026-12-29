@@ -82,6 +82,7 @@ class membership_preparation {
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
     /// The bytes of the indexes and of the walks that built them.
     [[nodiscard]] std::size_t storage_bytes() const noexcept { return storage_; }
+    [[nodiscard]] std::size_t planning_bytes() const noexcept { return demands_.retained_bytes(); }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
     [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
     [[nodiscard]] map_effective_view indexed_view() const noexcept { return records_.bind(*source_); }

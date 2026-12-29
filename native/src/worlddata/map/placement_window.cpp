@@ -1,10 +1,7 @@
 #include "placement_window.hpp"
 
-#include "../common/sha256.hpp"
-#include "common/fp_scope.hpp"
 #include "filled.hpp"
 #include "membership_byte_sizes.hpp"
-#include "normal_form.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_generation.hpp"
@@ -13,6 +10,7 @@
 #include <exception>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <new>
 #include <set>
 #include <stdexcept>
@@ -67,23 +65,30 @@ struct cell_less {
     }
 };
 
-placement_cell_key member_key(const effective_annotation_frames& poses, const routed_placement& row, float tile) {
+placement_cell_key member_key(std::span<const standalone_transform> poses, const routed_placement& row, float tile) {
     const auto pose = placement_pose(poses, *row.placement);
     return demand(placement_cell_for(row.layer->id, {pose.x, pose.z}, tile, row.roof));
 }
 
-std::vector<selected_cell> select_cells(float tile, const effective_annotation_frames& poses,
-                                        std::span<const routed_placement> routes) {
-    std::set<placement_cell_key, cell_less> unique;
-    std::vector<selected_cell> cells;
+std::vector<selected_cell> select_cells(float tile, std::span<const standalone_transform> poses,
+                                        std::span<const routed_placement> routes, workspace& memory,
+                                        std::size_t cluster_count) {
+    auto index = memory.subscope();
+    const auto node_bytes = sizeof(selected_cell) + membership_byte_sizes::tree_links;
+    index.reserve(node_bytes * (cluster_count + 1));
+    std::map<placement_cell_key, std::size_t, cell_less> unique;
     for (std::size_t n = 0; n < routes.size(); ++n) {
         const auto& row = routes[n];
         if (row.route != placement_route::cluster)
             continue;
         const auto key = member_key(poses, row, tile);
-        if (unique.insert(key).second)
-            cells.push_back({key, n});
+        unique.try_emplace(key, n);
     }
+    memory.reserve(unique.size() * sizeof(selected_cell));
+    std::vector<selected_cell> cells;
+    cells.reserve(unique.size());
+    for (const auto& [key, ordinal] : unique)
+        cells.push_back({key, ordinal});
     std::ranges::sort(cells, [](const auto& first, const auto& second) {
         const auto layer = ordinal_compare(first.key.layer, second.key.layer);
         if (layer != 0)
@@ -133,32 +138,22 @@ struct prepared_cell {
 constexpr std::size_t prepared_cell_bytes = 640;
 constexpr std::size_t window_bytes = 640;
 constexpr std::size_t window_cell_bytes = 640;
-constexpr std::size_t route_row_bytes = 24;
-constexpr std::size_t cell_stamp_bytes = 2 * digest256{}.size() + 1;
+constexpr std::size_t window_row_bytes = 320;
 
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(prepared_cell) <= prepared_cell_bytes);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window) <= window_bytes);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window_cell) <= window_cell_bytes);
-static_assert(sizeof(routed_placement) <= route_row_bytes);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_render_row) <= window_row_bytes);
 
 struct scene_context {
     const open_map& document;
     const scene_acquisition_result& initial;
-    placement_routing_policy policy;
+    const checked_placement_policy& policy;
     float tile;
 };
 
-std::uint64_t cluster_assets(placement_routing_policy policy) noexcept {
-    std::uint64_t count = 0;
-    for (const auto& layer : policy.layers)
-        if (layer.clustered)
-            count += layer.assets.size();
-    return count;
-}
-
 prepared_cell prepare_cell(const scene_context& context, placement_cell_key key, scene_acquisition_admission& shared) {
     auto memory = shared.begin();
-    memory.reserve(prepared_cell_bytes);
     auto acquired = acquire_placement_cell(context.document, *context.initial.scene, key, &shared).acquired;
     if (!acquired.scene)
         throw window_refused({acquired.status, std::move(acquired.detail), std::move(acquired.capacity)});
@@ -166,11 +161,9 @@ prepared_cell prepare_cell(const scene_context& context, placement_cell_key key,
     if (key.cohort == 1)
         cell.roofs = roofs_for(acquired, true, shared);
     const auto& product = cell.scene->product();
-    const auto placements = product.seating().placements.size();
-    const auto roofs = product.roofs().intent.roofs.size();
-    cell.memory.reserve(512 + 128 * placements + 64 * roofs + 128 * cluster_assets(context.policy));
-    const auto routes = demand(route_placements(*cell.scene, context.policy));
-    const effective_annotation_frames poses(product.transforms());
+    auto routing = shared.begin();
+    const auto routes = demand(route_checked_placements(*cell.scene, context.policy, &routing));
+    const auto poses = product.transforms();
     const auto belongs = [&](const routed_placement& row) {
         return row.route == placement_route::cluster && row.layer->id == key.layer &&
                member_key(poses, row, context.tile) == key;
@@ -180,10 +173,10 @@ prepared_cell prepare_cell(const scene_context& context, placement_cell_key key,
         throw window_refused(
             {status::invalid,
              refusal(reason::acquisition_contract_mismatch).layer_id(key.layer).field_path("Instances")});
+    cell.memory.reserve(members * routed_placement_bytes);
     cell.members.reserve(members);
     static_cast<void>(std::ranges::copy_if(routes, std::back_inserter(cell.members), belongs));
     std::ranges::sort(cell.members, ordinal_less{}, [](const auto& row) { return row.placement->id; });
-    cell.memory.keep(prepared_cell_bytes + members * route_row_bytes);
     return cell;
 }
 
@@ -195,18 +188,13 @@ std::optional<std::size_t> roof_index(const std::optional<placement_roof_product
     throw window_refused({status::invalid, refusal(reason::reference_missing).placement_id(row.placement->id)});
 }
 
-std::string cell_content_stamp(std::span<const placement_render_row> rows) {
-    const fp::FpScope fp;
+digest256 cell_content_stamp(std::span<const placement_render_row> rows) {
     sha256_stream hash;
-    std::string buffer;
-    form_writer writer(fp, buffer, member_order::written, hash);
-    writer.array([&] {
-        writer.text("kemap/placement-cell/1");
-        for (const auto& row : rows)
-            writer.text(row.stamp);
-    });
-    writer.flush();
-    return hex_text(hash.digest());
+    constexpr std::string_view prefix = "kemap/placement-cell/2";
+    hash.append(std::as_bytes(std::span(prefix)));
+    for (const auto& row : rows)
+        hash.append(row.stamp);
+    return hash.digest();
 }
 
 std::vector<std::string_view> window_roof_ids(const effective_product& primary, std::span<const prepared_cell> cells,
@@ -230,24 +218,26 @@ std::vector<std::string_view> window_roof_ids(const effective_product& primary, 
     return ids;
 }
 
-void add_cell_rows(placement_window& product, const prepared_cell& cell, workspace& admission,
+void add_cell_rows(placement_window& product, const prepared_cell& cell,
                    std::span<const std::string_view> window_roofs) {
     const auto& scene = *cell.scene;
-    const effective_annotation_frames poses(scene.product().transforms());
+    const auto poses = scene.product().transforms();
     for (const auto& member : cell.members) {
-        admission.reserve(256);
-        auto row = demand(make_placement_row(
-            scene.generation().assets().graph(),
-            {*member.placement, placement_pose(poses, *member.placement), cell.key, roof_index(cell.roofs, member)}));
-        row.roof = std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
-        product.rows.push_back(std::move(row));
+        const bool roof = std::ranges::binary_search(window_roofs, member.placement->id, ordinal_less{});
+        auto row = demand(make_placement_row(scene.generation().assets().graph(),
+                                             {*member.placement, placement_pose(poses, *member.placement), cell.key,
+                                              roof_index(cell.roofs, member), roof}));
+        product.rows.push_back(row);
     }
 }
 
 void finish_cell(placement_window& product, prepared_cell cell, float tile, workspace& admission, std::size_t first) {
     auto layer = product.layer_ids.find(cell.key.layer);
     if (layer == product.layer_ids.end()) {
-        admission.reserve(64 + cell.key.layer.size() + 1);
+        constexpr std::size_t layer_bytes = 80;
+        static_assert(!membership_byte_sizes::release_container_layout ||
+                      sizeof(std::string) + membership_byte_sizes::tree_links + 16 <= layer_bytes);
+        admission.reserve(layer_bytes + cell.key.layer.size() + 1);
         layer = product.layer_ids.emplace(cell.key.layer).first;
     }
     cell.key.layer = *layer;
@@ -259,9 +249,8 @@ void finish_cell(placement_window& product, prepared_cell cell, float tile, work
     }
     auto domain = demand(placement_cell_domain(tile, cell.key, y));
     auto stamp = cell_content_stamp(rows);
-    auto ownership = cell.memory.publish(window_cell_bytes + cell_stamp_bytes);
-    product.cells.push_back({std::move(ownership), cell.key, domain, first, cell.members.size(), std::move(stamp),
-                             std::move(cell.scene), std::move(cell.roofs)});
+    product.cells.push_back(
+        {cell.key, domain, first, cell.members.size(), stamp, std::move(cell.scene), std::move(cell.roofs)});
 }
 
 } // namespace
@@ -280,47 +269,57 @@ placement_window_result prepare_placement_window(const open_map& document, const
             shared = &isolated.emplace(primary.limits());
         auto admission = shared->begin();
         auto routing = shared->begin();
-        const auto routes = demand(route_placements(primary, policy));
-        routing.reserve(256);
-        const effective_annotation_frames poses(product.transforms());
-        routing.keep(routes.size() * route_row_bytes);
-        const auto cluster_count =
-            static_cast<std::size_t>(std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
+        const auto poses = product.transforms();
+        auto cell_storage = shared->begin();
         std::vector<prepared_cell> cells;
-        if (cluster_count != 0) {
-            const auto roofs = product.roofs().intent.roofs.size();
-            const auto layers = static_cast<std::size_t>(
-                std::ranges::count_if(policy.layers, [](const auto& layer) { return layer.clustered; }));
-            const auto discovery = 512 + 128 * cluster_count + 64 * roofs + 8 * layers;
-            auto selection = shared->begin();
-            selection.reserve(discovery);
-            const auto keys = select_cells(tile, poses, routes);
-            const scene_context context{document, window, policy, tile};
-            cells.reserve(keys.size());
-            for (const auto& key : keys)
-                cells.push_back(prepare_cell(context, key.key, *shared));
+        std::vector<routed_placement> routes;
+        {
+            auto policy_memory = shared->begin();
+            const auto checked = demand(check_placement_policy(primary, policy, &policy_memory));
+            routes = demand(route_checked_placements(primary, checked, &routing));
+            const auto cluster_count = static_cast<std::size_t>(
+                std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
+            if (cluster_count != 0) {
+                auto selection = shared->begin();
+                const auto keys = select_cells(tile, poses, routes, selection, cluster_count);
+                const scene_context context{document, window, checked, tile};
+                cell_storage.reserve(keys.size() * prepared_cell_bytes);
+                cells.reserve(keys.size());
+                for (const auto& key : keys)
+                    cells.push_back(prepare_cell(context, key.key, *shared));
+            }
         }
 
-        admission.reserve(window_bytes);
+        admission.reserve(window_bytes + cells.size() * window_cell_bytes);
         auto result = std::make_unique<placement_window>();
+        result->cells.reserve(cells.size());
         result->scene = window.scene;
         auto roof_index_memory = shared->begin();
         const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
         if (std::ranges::any_of(routes,
                                 [](const auto& row) { return row.roof && row.route == placement_route::ordinary; }))
             result->roofs = roofs_for(window, false, *shared);
+        auto rows =
+            static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
+        for (const auto& cell : cells)
+            rows += cell.members.size();
+        admission.reserve(rows * window_row_bytes);
+        result->rows.reserve(rows);
         for (const auto& route : routes)
             if (route.route == placement_route::ordinary) {
-                admission.reserve(256);
-                auto row = demand(make_placement_row(
-                    primary.generation().assets().graph(),
-                    {*route.placement, placement_pose(poses, *route.placement), {}, roof_index(result->roofs, route)}));
-                row.roof = row.roof || std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
-                result->rows.push_back(std::move(row));
+                const bool roof =
+                    route.roof || std::ranges::binary_search(window_roofs, route.placement->id, ordinal_less{});
+                auto row = demand(
+                    make_placement_row(primary.generation().assets().graph(), {*route.placement,
+                                                                               placement_pose(poses, *route.placement),
+                                                                               {},
+                                                                               roof_index(result->roofs, route),
+                                                                               roof}));
+                result->rows.push_back(row);
             }
         auto first = result->rows.size();
         for (const auto& cell : cells)
-            add_cell_rows(*result, cell, admission, window_roofs);
+            add_cell_rows(*result, cell, window_roofs);
         for (auto& cell : cells) {
             const auto count = cell.members.size();
             finish_cell(*result, std::move(cell), tile, admission, first);

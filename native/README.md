@@ -4770,7 +4770,9 @@ the completed geometry counts. Posed prism sweeps admit their temporary storage 
 allowance. Portals that name the same anchored band share its prepared segments. Complete-policy roof
 preparation validates each prism against its parent's exact occupied pieces before planning membership.
 It charges the scoped validation workspace, checks vertical separation, and checks unrelated pieces
-for positive-volume overlap. Validation and membership construction spend one face allowance.
+for positive-volume overlap. The overlap query counts its 32-bit candidate rows before allocation.
+Convex rings and the first uncovered fragment borrow the existing polygon. Validation and membership
+construction spend one face allowance.
 The first refusal includes faces already admitted and the producer's geometry identifiers. Temporary
 validation storage is released before membership rows are built.
 
@@ -4807,29 +4809,33 @@ it to encompass any acquired prism. The replacement keeps the previous scene ali
 witnesses and candidate-patch refusals.
 
 Placement routing validates caller layer assets and LOD counts against the captured asset graph.
-It returns ordinary, clustered or animated placements in acquired scene order. Animated assets
-cannot belong to a clustered layer or an acquired roof. `worlddata.MapPlacementRouting` compares
-the caller policy checks and ordered routes with the managed reader.
+Each window shares its checked policy index with its cells. Routing returns ordinary, clustered
+or animated placements in acquired scene order. Animated assets cannot belong to a clustered layer
+or an acquired roof. `worlddata.MapPlacementRouting` compares the caller policy checks and ordered
+routes with the managed reader.
 
 Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
-the finished binary32 matrix and absolute binary64 bounds. Their content stamp follows the
-geometry and verified render resources. A roof index addresses a separate evaluator, so a change
-in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares matrix and
-bounds bits, the unwelded managed cluster digest, and roof row identity.
+the finished binary32 matrix and absolute binary64 bounds. Their 32-byte content stamp follows
+the row kind, geometry and verified render resources. A roof index addresses a separate evaluator,
+so a change in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares
+matrix and bounds bits, the unwelded managed cluster digest, and roof row identity.
 
 A placement window prepares the canonical cells selected by clustered placements. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
 contains that placement. `worlddata.MapPlacementWindowSeeds` compares
-16 window and routing combinations, including stable cell stamps across overlapping
-windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
-after allocation failure while preparing window rows.
+19 window and routing combinations, including stable cell stamps across overlapping windows
+and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` compares the storage
+each finished window holds with its debit. It also checks recovery after an allocation failure,
+two roof products held concurrently and the peak of an interrupted roof preparation.
 
 The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
 and selected resources accumulate across acquisitions. Prepared bytes follow the window,
-cell scenes and roof evaluators that own them. Placement inventory charges use fixed object
-sizes, row counts and encoded stamp lengths across the supported standard libraries.
+cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
+storage before allocation. Roof planning and validation use temporary workspace, and finished roof
+buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed
+object sizes and row counts across the supported standard libraries.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

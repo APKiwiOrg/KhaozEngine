@@ -69,7 +69,7 @@ std::string placement_geometry(const map::scoped_scene& scene, std::span<const s
         const auto& placements = scene.product().seating().placements;
         const auto found = std::ranges::find(placements, fields[1], &map::effective_resolved_placement::id);
         REQUIRE(found != placements.end());
-        const map::effective_annotation_frames poses(scene.product().transforms());
+        const auto poses = scene.product().transforms();
         pose = map::placement_pose(poses, *found);
         const auto expected = input(fields[3]);
         CHECK(std::bit_cast<std::uint64_t>(pose.x) == std::bit_cast<std::uint64_t>(expected.x));
@@ -123,7 +123,7 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
         const auto& scene = *window.scene;
         const auto& placements = scene.product().seating().placements;
         const auto& graph = scene.generation().assets().graph();
-        const map::effective_annotation_frames frames(scene.product().transforms());
+        const auto frames = scene.product().transforms();
         auto prepared = map::prepare_placement_roofs(window, {}, false);
         REQUIRE(std::holds_alternative<map::placement_roof_product>(prepared));
         const auto& roof = std::get<map::placement_roof_product>(prepared);
@@ -144,17 +144,20 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
             CHECK_FALSE(visibility.camera_boom_blocks);
             CHECK(visibility.sky_picking_blocks);
             const auto pose = map::placement_pose(frames, *found);
-            auto row = map::make_placement_row(graph, {*found, pose, {}, slot});
-            const auto alternate = map::make_placement_row(graph, {*found, pose, {}, {}});
+            auto row = map::make_placement_row(graph, {*found, pose, {}, slot, true});
+            const auto alternate = map::make_placement_row(graph, {*found, pose, {}, index + 1, true});
+            const auto ordinary = map::make_placement_row(graph, {*found, pose, {}, slot, false});
             auto translated = pose;
             translated.x += .25;
-            const auto moved = map::make_placement_row(graph, {*found, translated, {}, slot});
+            const auto moved = map::make_placement_row(graph, {*found, translated, {}, slot, true});
             REQUIRE(std::holds_alternative<map::placement_render_row>(row));
             REQUIRE(std::holds_alternative<map::placement_render_row>(alternate));
             REQUIRE(std::holds_alternative<map::placement_render_row>(moved));
             const auto& stamp = std::get<map::placement_render_row>(row).stamp;
             CHECK(stamp == std::get<map::placement_render_row>(alternate).stamp);
             CHECK(stamp != std::get<map::placement_render_row>(moved).stamp);
+            REQUIRE(std::holds_alternative<map::placement_render_row>(ordinary));
+            CHECK(stamp != std::get<map::placement_render_row>(ordinary).stamp);
             rows.push_back(std::get<map::placement_render_row>(std::move(row)));
         }
         REQUIRE_FALSE(rows.empty());

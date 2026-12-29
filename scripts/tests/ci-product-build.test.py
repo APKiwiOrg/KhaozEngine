@@ -1214,6 +1214,24 @@ def check_product_test_weights():
         except ValueError:
             continue
         raise AssertionError(f'Accepted invalid weight {weight!r} on {segment}')
+    manifest = {f'{weight}': {'role': 'test', 'roots': [f'{weight}.csproj'], 'seconds': weight} for weight in (900, 700, 400, 200)}
+    parts = module.partition_tests([entry['roots'][0] for entry in manifest.values()], manifest)
+    assert [sum(int(Path(root).stem) for root in part) for part in parts] == [1100, 1100], parts
+
+
+def check_product_archive(scratch):
+    """The landing check reports an archive as missing when its keep step ran, so that step needs results to keep."""
+    job = workflow_job((ROOT / '.github/workflows/product-ci.yml').read_text(), 'linux')
+    look, keep = job.split('        id: results\n', 1)[1].split("      - name: 'Keep test results: product-ci-linux-x64'\n", 1)
+    assert "steps.results.outputs.found == 'true'" in keep.splitlines()[0], keep
+    script = look.split('        run: ', 1)[1]
+    temporary, output = scratch / 'archive', scratch / 'archive-output'
+    for results, expected in ((False, ''), (True, 'found=true\n')):
+        (temporary / 'product-ci-results' if results else temporary).mkdir(parents=True, exist_ok=True)
+        output.write_text('')
+        subprocess.run(['bash', '-e', '-c', script], check=True,
+                       env={**os.environ, 'RUNNER_TEMP': str(temporary), 'GITHUB_OUTPUT': str(output)})
+        assert output.read_text() == expected, (results, output.read_text())
 
 
 def check_native_builds(matcher, rules, manifest, scratch):
@@ -1309,6 +1327,7 @@ def main():
         lambda scratch: check_merge_group_reuse(scratch),
         lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
         check_product_test_parts,
+        check_product_archive,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),

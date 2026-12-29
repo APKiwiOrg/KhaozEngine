@@ -2727,11 +2727,15 @@ peak fields on the shared result record are reserved for visual decode.
 
 The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas.
 It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
-cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
-build. Physics entry points and workers use round-to-nearest and preserve subnormals.
+cross-platform determinism enabled. Jolt uses C++ exceptions and RTTI on every platform so macOS
+shares the standard exception type information from libc++. Profiling and debug rendering are disabled
+in the shipping build. Physics entry points and workers use round-to-nearest and preserve subnormals.
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.MeshAudit` CTest breaks a packed mesh once for each reason the audit refuses it. The
+`physics.MeshSeamsDoNotAllocatePerTriangle` CTest keeps the preparation of ray seams in flat tables sized by the
+triangles, because a server pays it for every ground mesh at start.
 The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
 It verifies that reinstall restores a single live owner.
 
@@ -4254,9 +4258,19 @@ partial-paint regions. A posed floor applies world paint before transforming the
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
-refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
-input order by row position. Only the cell proof and cache may fall back to uncached selection on
-allocation failure. All other interruptions report missing memory, including diagnostic storage.
+refusal because the refusal can come from a temporary allocation failure. Solid and roof masks share
+the centre answer for a present cell's canonical support owner and occupied space. Each cell keeps
+one fixed-size answer, including the reason or status. The native preparation face limit bounds the
+size of the table. Managed preparation accounts for the answer in its per-face byte charge.
+Capacity refusals are retryable. Equal sort keys keep their input order by row position. Optional cell
+proof and clearance storage can fall back to exact selection on allocation failure.
+Doors use a spatial index of the sample point. A rule door can use its distance bound, clipped to
+the original proxy. A targeted door retains the original proxy because selecting its target can
+refuse outside the radius. Dense hits use the same ordered door list as the exact path. The index holds at most
+two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
+Support grids enumerate acquired patches and the set presence bits inside the grid window.
+The area limit still applies to the full window. Failed acquired patches are checked in patch
+order before compiling any faces of that grid.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
@@ -4343,8 +4357,7 @@ A posed target cell must be at least four coordinate quanta wide to certify the 
 allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
 Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
 then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
-the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
-reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
+a bound keeps one 40-byte row for each distinct patch that it checks, until the bound is ready. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
 their point-time status. Footprint cells
@@ -4377,28 +4390,65 @@ The first two seeded scenes and the nine directed scenes have readable rows. The
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
-geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
-planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
-are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
-reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
-the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
-eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
-ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
-selected patches get a compiled product. An opening uses the remaining bound associations.
-Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+geometry. The header uses the C# byte formula. It funds the native intent rows and their ID index, the
+record and space indexes and the state that keeps them. The planner and compiler spend the remaining
+allowance using fixed native row sizes so refusal byte demands are stable across platforms. A scoped
+scene's native byte demand is at most its C# demand, so the native reader admits the scene at the same
+limit that C# does.
+
+That follows from this table of the bytes above the header, which is the same on both sides. The C# demand
+is at least what C# holds at the end of the plan, and at least what it holds at the end of the construction.
+The native numbers are the highest within each phase. Each phase is compared on its own, because C# gives the
+256 bytes of an acquired patch back when the plan is ready. A line that takes more than C# is repaired by
+keeping less, never by counting less than the reader takes.
+
+| Thing | C# plan | C# construction | Native plan | Native construction |
+|---|---:|---:|---:|---:|
+| Acquired patch | 256 | 0 | 0 | 0 |
+| Touched patch | 2,944 | 920 | 1,640 | 688 |
+| Selected cell | 0 | 716 | 0 | 304 |
+| Selected cell, posed | 0 | 716 | 0 | 512 |
+| Legacy chart of a cell | 0 | 1,664 | 0 | 1,368 |
+| Face with at most two corners of its own | 0 | 448 | 0 | 206 |
+| The same face, posed | 0 | 448 | 0 | 358 |
+| Raised face, for each of the two heights | 0 | 416 | 0 | 328 |
+| Association of a bound with a cell | 32 | 72 | 16 | 56 |
+| Footprint | 128 | 1,152 | 56 | 216 |
+| Cell of a footprint | 0 | 468 | 0 | 128 |
+| Opening | 128 | 192 | 0 | 24 |
+| Opened cell with two triangles | 0 | 984 | 0 | 720 |
+| Portal | 128 | 320 | 0 | 112 |
+| Interval of a portal | 0 | 232 | 0 | 168 |
+| Band | 128 | 192 | 80 | 160 |
+| Segment of a band | 0 | 648 | 0 | 640 |
+| Prism | 128 | 192 | 24 | 160 |
+| Ring of three corners | 0 | 371 | 0 | 206 |
+| Further corner of a ring | 0 | 97 | 0 | 34 |
+| Any other record | 128 | 192 | 0 | 8 |
+
+A coefficient beyond 64 bits takes its own bytes on both sides. A read known to be empty, a surface, a storey
+and an observer take nothing here. Once for a scene the native plan takes up to 1,256 bytes, which the lines of
+the first touched patch and the 1,024 fixed bytes of the C# plan cover. The compiler takes 70,148 bytes while it
+compiles one patch, and C# takes 98,304 while it prepares one polygon. `worlddata.MapRoofs` compares the
+native numbers with `membership_byte_sizes.hpp`.
+
+Only the first demand for a patch reserves its mask, and the mask is released when the product of the
+patch is ready. Only selected patches get a compiled product. An opening uses the remaining bound associations.
+Measurement and lookup storage is admitted before allocation and can refuse before the header
 is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
 before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
-the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
-allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
-coverage reports a dedicated unavailable stage.
+the completed geometry counts. A checked prism ring takes no memory beside its corners. Portals that name the
+same anchored band share its prepared segments. Complete-policy prism coverage reports a dedicated unavailable
+stage.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
 and the results. Sorted room and group references let the buffer visit only the links reachable from a
 resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
 Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
-The two explicit modes select the same visible or concealed channels independently of membership.
+The two explicit modes select the same visible or concealed channels independently of membership. A query
+without memory answers capacity exceeded and says that memory is missing.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
 same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
@@ -4408,8 +4458,14 @@ uses the storage accounting of each runtime and compares the refusal kind.
 `roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
 an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
 check the last refused byte and the first accepted byte. The native test also tries the managed limit.
-`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
-the first query and scratch reuse across a change of membership.
+`room-byte-growth.tsv` records the header and both minima of scenes in which one thing stands at two counts.
+`MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
+native minimum grows by exactly the lines of its things. The rooms row includes 256 prisms.
+Room membership allows 256 prisms per window under `MaxMembershipRooms`. Additional record-anchor patch
+reads use the scope's `MaxRecordReads`, which defaults to 64. The composed effective-window policy allows
+1,536 carried topology records under `MaxWindowRecords`. Both fixed limits are absent from the scope digest.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, that a growing
+scene takes no more memory than it counts, plus the first query and scratch reuse across a change of membership.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

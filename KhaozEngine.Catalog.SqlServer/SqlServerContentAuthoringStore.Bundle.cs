@@ -244,15 +244,8 @@ public sealed partial class SqlServerContentAuthoringStore
                     }
                 }
 
-                string epoch;
-                await using (SqlCommand command = Command(
-                    scope, "SELECT store_epoch FROM dbo.catalog_metadata WHERE metadata_key = 1;"))
-                {
-                    object? raw = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
-                    epoch = RequireMetadataScalar<string>(raw);
-                }
-
-                return ContentBundleTextCompatibility.Export(epoch, versionNumber, types, rows, families, rules, text);
+                return ContentBundleTextCompatibility.Export(
+                    text.StoreEpoch, versionNumber, types, rows, families, rules, text);
             },
             cancellationToken);
 

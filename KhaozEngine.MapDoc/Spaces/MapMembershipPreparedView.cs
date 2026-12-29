@@ -27,7 +27,7 @@ internal sealed class MapMembershipPreparedView
     internal long InventoryBytes => checked(256L + Geometry.InventoryBytes + (ArenaOwner?.InventoryBytes ?? 0) +
         Footprints.Sum(f => 8L + f.InventoryBytes) + Portals.Sum(p => 8L + p.InventoryBytes) +
         192L * Spaces.Count + Ancestors.Values.Sum(a => 96L + 8L * a.Length) + 128L * Pieces.Length);
-    internal MapMembershipPreparedView(MapScopedSurfaces view, MapMembershipDemandPlan? plan)
+    internal MapMembershipPreparedView(MapScopedSurfaces view, MapMembershipDemandPlan? plan, long? prismVertices = null)
     {
         using var building = MapMembershipArenaBuilder.Begin();
         ArenaOwner = building.Owns ? building.Arena : null;
@@ -37,7 +37,7 @@ internal sealed class MapMembershipPreparedView
         Spaces = records.OfType<MapSpaceDoc>().ToDictionary(s => s.Id, StringComparer.Ordinal);
         Owners = Spaces.ToDictionary(p => p.Key, p => MapSpaceGeometry.Owner(view, p.Value), StringComparer.Ordinal);
         Ancestors = Spaces.ToDictionary(p => p.Key, p => MapSpaceGeometry.Ancestors(view, p.Value).ToArray(), StringComparer.Ordinal);
-        PrismVertices = Prisms.Sum(MapPrismGeometry.Cost);
+        PrismVertices = prismVertices ?? Prisms.Sum(MapPrismGeometry.Cost);
         var roots = records.OfType<MapSpaceFootprint>().ToArray();
         if (roots.Any(f => Spaces.TryGetValue(f.Space.Id, out var s) && s.Kind == MapSpaceKind.Room))
             RoomFailure = "room occupancy requires its prism, not a second lattice domain";

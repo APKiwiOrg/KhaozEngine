@@ -10,6 +10,7 @@ worlddata.MapResourcePose
 worlddata.MapPosedSurface
 worlddata.MapSpaces
 worlddata.MapSpaceGrowth
+worlddata.MapRoomDoors
 worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlants

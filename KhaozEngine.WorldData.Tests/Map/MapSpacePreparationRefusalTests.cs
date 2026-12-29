@@ -63,7 +63,20 @@ public sealed class MapSpacePreparationRefusalTests
             {
                 var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new MapSceneLimits()));
                 nativeStatus = status = result.Status.ToString();
-                if (fault is "ceiling-other-surface" or "ceiling-other-empty")
+                if (fault == "pair-capacity")
+                {
+                    Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+                    var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
+                    var centre = fixture.Centres[0];
+                    float x = centre.X.ToSingle(), z = centre.Z.ToSingle();
+                    var frame = view.Scope.Frame;
+                    buffer.Evaluate(new(frame, new(x - frame.X * WorldFrame.Grid, 1.5f, z - frame.Z * WorldFrame.Grid)), MapRoofMode.Auto);
+                    Assert.Equal(MapMembershipStatus.CapacityExceeded, buffer.Status);
+                    var finding = Assert.IsType<MapDocumentFinding>(buffer.Finding);
+                    Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+                    refusal = FormattableString.Invariant($"observed|{buffer.Status}|{finding.Budget}|{finding.ActualCount}|{finding.Limit}");
+                }
+                else if (fault is "ceiling-other-surface" or "ceiling-other-empty")
                 {
                     var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
                     refusal = ObserveCentre(1);

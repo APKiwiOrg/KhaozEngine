@@ -208,7 +208,12 @@ public sealed partial class SqlServerContentAuthoringStore
             BindInt(command, "@type", (int)target.Type.Value);
             BindInt(command, "@id", target.DefinitionId);
             BindText(command, "@key", target.Key.ToString());
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (scope.WriteBatch is { } batch)
+        {
+            await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
 
         int survivors = await ReadIntAsync(
@@ -222,7 +227,7 @@ public sealed partial class SqlServerContentAuthoringStore
         if (survivors == 0)
         {
             await using SqlCommand draft = Command(scope, "DELETE FROM dbo.catalog_draft;");
-            await draft.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, draft, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -235,6 +240,6 @@ public sealed partial class SqlServerContentAuthoringStore
             """);
         BindInt(rebase, "@version", plan.VersionNumber);
         BindTime(rebase, "@at", at);
-        await rebase.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, rebase, cancellationToken).ConfigureAwait(false);
     }
 }

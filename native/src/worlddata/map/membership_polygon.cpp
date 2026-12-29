@@ -12,7 +12,7 @@ bool membership_owns_edge(exact_xz from, exact_xz to) noexcept {
 
 exact_status membership_polygon::prepare(const fp::FpScope& scope, membership_polygon_kind kind,
                                          std::span<const exact_xz> vertices, std::span<membership_polygon_edge> edges,
-                                         std::span<std::byte> coefficients, membership_polygon& out) noexcept {
+                                         membership_polygon& out) noexcept {
     if (vertices.size() < 3 || (kind == membership_polygon_kind::cell && vertices.size() != 4))
         return exact_status::invalid_denominator;
     if (edges.size() < vertices.size())
@@ -21,14 +21,6 @@ exact_status membership_polygon::prepare(const fp::FpScope& scope, membership_po
     for (std::size_t i = 0; i < vertices.size(); ++i) {
         const auto point = vertices[i], next = vertices[(i + 1) % vertices.size()];
         auto& edge = edges[i];
-        auto status = exact_affine::edge(point, next, {}, edge.equation);
-        if (status == exact_status::capacity && coefficients.size() >= exact_affine::storage_bytes) {
-            status = exact_affine::edge(point, next, coefficients.first(exact_affine::storage_bytes), edge.equation);
-            coefficients = coefficients.subspan(exact_affine::storage_bytes);
-        }
-        if (status != exact_status::ok)
-            return status;
-
         edge.owns = membership_owns_edge(point, next);
         const auto previous = vertices[i == 0 ? vertices.size() - 1 : i - 1];
         edge.turn = static_cast<std::int8_t>(exact_affine::orientation(scope, previous, point, next).sign);
@@ -52,8 +44,9 @@ bool membership_polygon::contains(const fp::FpScope& scope, exact_xz point) cons
 
 bool membership_polygon::contains_cell(const fp::FpScope& scope, exact_xz point) const noexcept {
     int direction = 0;
-    for (std::size_t i = 0; i < edges_.size(); ++i) {
-        const auto side = edges_[i].equation.side(scope, point);
+    for (std::size_t i = 0; i < vertices_.size(); ++i) {
+        const auto side =
+            exact_affine::orientation(scope, vertices_[i], vertices_[(i + 1) % vertices_.size()], point).sign;
         if (side == 0) {
             if (i == 1 || i == 2)
                 return false;
@@ -79,12 +72,16 @@ bool membership_polygon::contains_ring(const fp::FpScope& scope, exact_xz point)
                 return previous || edge.owns;
             return edge.owns;
         }
-        const auto side = edge.equation.side(scope, point);
-        if (side == 0 && point != b && between(point.x, a.x, b.x) && between(point.z, a.z, b.z))
+        const bool rises = a.z <= point.z && b.z > point.z, falls = a.z > point.z && b.z <= point.z;
+        const bool beside = between(point.x, a.x, b.x) && between(point.z, a.z, b.z);
+        if (!rises && !falls && !beside)
+            continue;
+        const auto side = exact_affine::orientation(scope, a, b, point).sign;
+        if (side == 0 && point != b && beside)
             return edge.owns;
-        if (a.z <= point.z && b.z > point.z && side > 0)
+        if (rises && side > 0)
             ++winding;
-        else if (a.z > point.z && b.z <= point.z && side < 0)
+        else if (falls && side < 0)
             --winding;
     }
     return winding != 0;

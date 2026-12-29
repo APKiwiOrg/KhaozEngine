@@ -31,6 +31,8 @@ class exact_affine {
     double value_double(const fp::FpScope& scope, exact_xz point) const noexcept;
     wide_integer coefficient(std::size_t index) const noexcept;
     int direction() const noexcept;
+    /// The bytes of the coefficients beyond 64 bits.
+    [[nodiscard]] std::size_t stored_bytes() const noexcept { return storage_.size(); }
 
   private:
     struct coefficient_token {

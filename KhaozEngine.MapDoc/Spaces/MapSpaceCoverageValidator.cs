@@ -43,14 +43,24 @@ public static class MapSpaceCoverageValidator
         var findings = new List<(string Id, int Cell, string Text)>();
         var typed = new Dictionary<(string Id, int Cell, string Text), MapDocumentFinding>();
         var patches = new MapSpaceGeometry.Patches(view);
+        var boundarySources = new MapBoundarySources(view);
         foreach (MapSpaceDiagnostic diagnostic in MapTopologyReferenceValidator.ValidateDiagnostics(view.Surfaces, patches))
             if (diagnostic.Finding is { } finding) AddFinding(diagnostic.SortOwnerId, -1, finding);
             else Add(diagnostic.SortOwnerId, -1, diagnostic.Message);
+        foreach (var record in records) boundarySources.Plan(record);
+        foreach (MapSurfacePatch patch in patches) boundarySources.PlanCornerOwners(patch);
         foreach (MapSurfacePatch patch in patches)
-            foreach (MapDocumentFinding finding in MapSeamValidator.ValidateCornerDependencyFindings(patch, view))
+        {
+            foreach (MapDocumentFinding finding in MapSeamValidator.ValidateCornerDependencyFindings(patch, view, boundarySources))
                 AddFinding(patch.Key.ToString(), -1, finding);
+            boundarySources.FinishCornerOwners(patch);
+        }
         foreach (MapSurfaceSeam seam in records.OfType<MapSurfaceSeam>())
-            foreach (MapDocumentFinding finding in MapSeamValidator.ValidateFindings(seam, view)) AddFinding(seam.Id, -1, finding);
+        {
+            foreach (MapDocumentFinding finding in MapSeamValidator.ValidateFindings(seam, view, boundarySources))
+                AddFinding(seam.Id, -1, finding);
+            boundarySources.Finish(seam);
+        }
         MapSpaceFootprint[] footprints = records.OfType<MapSpaceFootprint>().ToArray();
         MapFootprintPreparation prepared = MapCommonRefinement.PrepareFootprints(view, footprints, limits, work);
         var columns = new List<MapSpaceColumn>();
@@ -139,7 +149,7 @@ public static class MapSpaceCoverageValidator
                 }
             }
         }
-        MapSpaceBoundaryCoverage.Validate(view, records, columns, Add, RecordFinding);
+        MapSpaceBoundaryCoverage.Validate(view, records, columns, Add, RecordFinding, boundarySources);
         MapSpaceOverlapValidator.Validate(view, columns, Add, RecordFinding);
         var prismDiagnostics = new List<MapSpaceDiagnostic>();
         MapPrismCoverage.Validate(view, limits, null, prismDiagnostics);

@@ -32,6 +32,10 @@ class membership_observer_input {
     [[nodiscard]] int direction(const membership_part& part, bool upper) const noexcept;
     [[nodiscard]] bool ancestor(std::size_t ancestor, std::size_t child) const noexcept;
     [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+    [[nodiscard]] bool cut_lineage_valid(std::size_t space) const noexcept { return spaces_[space].parent_valid; }
+    [[nodiscard]] auto cut_spaces() const noexcept { return spaces_.spaces(); }
+    [[nodiscard]] std::size_t cut_parent(std::size_t space) const noexcept { return parent(space); }
+    [[nodiscard]] std::size_t cut_owner(std::size_t space) const noexcept { return owner(space); }
     // The preflight refused every parent cycle and broken link.
     static void require_lineage(std::size_t) noexcept {}
     [[nodiscard]] std::size_t parent(std::size_t space) const noexcept;
@@ -43,6 +47,7 @@ class membership_observer_input {
 
   private:
     [[nodiscard]] exact_status height(const membership_bound_plan& bound, std::optional<exact_value>& result) const;
+    [[nodiscard]] std::optional<space_legacy_tag> legacy_tag(const membership_bound_plan& bound) const noexcept;
 
     const fp::FpScope& fp_;
     const membership_observer& observer_;

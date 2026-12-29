@@ -268,6 +268,8 @@ public static class MapWaterContainment
         out bool complete)
     {
         complete = true;
+        using var overlap = new MapWaterFootprintOverlap(domain);
+        var rectanglePairs = prepared?.Pairs ?? new MapWaterWorkBudget();
         foreach (string space in covered)
         {
             bool spaceComplete;
@@ -290,8 +292,7 @@ public static class MapWaterContainment
                 var cells = new MapWaterDomainDoc(rect.Frame,
                     new[] { new MapWaterRect(rect.CellMinX, rect.CellMinZ, rect.CellMaxX, rect.CellMaxZ) }, Array.Empty<MapWaterRing>());
                 MapWaterDomain footprint = MapWaterDomain.Compile(cells);
-                if (prepared is not null ? MapWaterDomain.OverlapsPositively(domain, footprint, prepared.Pairs)
-                    : MapWaterDomain.OverlapsPositively(domain, footprint)) return true;
+                if (overlap.Meets(footprint, rectanglePairs)) return true;
             }
         }
         return false;

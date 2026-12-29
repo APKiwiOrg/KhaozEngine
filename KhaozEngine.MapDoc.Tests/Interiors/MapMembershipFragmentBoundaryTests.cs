@@ -17,10 +17,11 @@ public sealed class MapMembershipFragmentBoundaryTests
         Check(true); Check(false);
         void Check(bool accepted)
         {
-            // A square minus its left half leaves one four-vertex polygon. The next envelope is
-            // 128 + 128 + 256 * 4 * (4 + 4). Old storage is 128 initially, then 128 + 128 + 256 * 4.
-            const long envelope = 8448, retained = 1280;
-            long threshold = envelope + (replacing ? retained : 128);
+            // Both cuts leave a four-vertex polygon. Its bounds and list row stay live while the next cut runs.
+            const long rows = 128 + 384, clip = 4 * (384 + 256 * (4 + 4)), retained = rows + 256 * 4;
+            long oldBytes = replacing ? retained : rows;
+            long threshold = oldBytes + rows + clip;
+            var work = new MapPrismFragmentWork();
             var admission = new MapSceneAdmission(new(MaxPreparedBytes: 1000000));
             using var prior = admission.Workspace(); prior.Reserve(100);
             using var receipt = prior.Transfer(100);
@@ -30,23 +31,22 @@ public sealed class MapMembershipFragmentBoundaryTests
             int entered = 0;
             using (var fragments = new MapPrismUncoveredFragments(Square))
             {
-                if (replacing) fragments.Subtract(Half);
-                long oldBytes = replacing ? retained : 128;
+                if (replacing) fragments.Subtract(Half, MapWaterPolygons.Bounds.Of(Half), work);
                 Assert.Equal(32768 + oldBytes, admission.WorkspaceBytes);
                 admission.AllocationAdmitted = increment =>
                 {
-                    if (increment != envelope) return;
+                    if (increment != clip) return;
                     entered++;
-                    Assert.Equal(32768 + oldBytes + envelope, admission.WorkspaceBytes);
+                    Assert.Equal(32768 + threshold, admission.WorkspaceBytes);
                 };
-                var error = Record.Exception(() => fragments.Subtract(Half));
+                var cut = replacing ? Lower : Half;
+                var error = Record.Exception(() => fragments.Subtract(cut, MapWaterPolygons.Bounds.Of(cut), work));
                 if (accepted)
                 {
                     Assert.Null(error);
                     Assert.Equal(1, entered);
                     Assert.Equal(32768 + retained, admission.WorkspaceBytes);
-                    Assert.Single(fragments.Polygons);
-                    Assert.Equal(4, fragments.Polygons[0].Count);
+                    Assert.Equal(4, Assert.Single(fragments.Polygons).Count);
                     Assert.Equal(32868 + threshold, interval.Counts.Root.AdmittedPeakBytes);
                 }
                 else
@@ -66,4 +66,5 @@ public sealed class MapMembershipFragmentBoundaryTests
     static MapWideXz P(int x, int z) => MapWideXz.From(new(new(x, 2), new(z, 2)));
     static MapWideXz[] Square => [P(0, 0), P(2, 0), P(2, 2), P(0, 2)];
     static MapWideXz[] Half => [P(0, 0), P(1, 0), P(1, 2), P(0, 2)];
+    static MapWideXz[] Lower => [P(0, 0), P(2, 0), P(2, 1), P(0, 1)];
 }

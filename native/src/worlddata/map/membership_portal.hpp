@@ -12,16 +12,21 @@
 
 namespace khaoz::worlddata::map {
 
-struct membership_portal_segment {
+struct membership_portal_line {
     exact_xz start;
     exact_xz end;
-    exact_affine line;
+    exact_affine equation;
     std::vector<std::byte> coefficients;
-    membership_prepared_triangles height;
-    std::array<std::size_t, 8> cells{};
-    std::size_t cell_count = 0;
 
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
+};
+
+struct membership_portal_segment {
+    membership_portal_line line;
+    membership_triangle height;
+    std::vector<std::byte> coefficients;
+    std::array<std::size_t, 8> cells{};
+    std::size_t cell_count = 0;
 };
 
 using membership_band_segments = std::vector<membership_portal_segment>;
@@ -31,7 +36,7 @@ using membership_portal_bands =
 struct membership_prepared_portal {
     const topology_record* record;
     bool ignored;
-    std::vector<membership_portal_segment> interval;
+    std::vector<membership_portal_line> interval;
     std::span<const membership_portal_segment> bottom;
     std::span<const membership_portal_segment> top;
     std::shared_ptr<const membership_band_segments> lower_band;

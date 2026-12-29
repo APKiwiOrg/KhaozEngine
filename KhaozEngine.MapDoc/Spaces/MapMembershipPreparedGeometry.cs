@@ -190,6 +190,7 @@ internal sealed class MapMembershipPreparedGeometry
                 MapExactPoint Transform(MapExactPoint p) => MapEffectiveGeometry.Point(view, opening.Patch.SurfaceId, p);
                 return new MapBoundFace(key, new(Transform(t.A), Transform(t.B), Transform(t.C)));
             }).GroupBy(f => f.Key.Primitive).ToDictionary(g => g.Key, g => g.OrderBy(f => f.Key).ToArray());
+            MapMembershipBuild.Inventory(checked(96L + 64L * faces.Count));
             var sets = new Dictionary<int, int>();
             foreach (var entry in faces)
             {

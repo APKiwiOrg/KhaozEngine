@@ -69,6 +69,8 @@ struct roof_observation {
     std::optional<std::string_view> space;
     space_read_witness witness;
     std::span<const roof_intent_row> rows;
+    std::optional<membership_count_refusal> work_refusal = {};
+    bool out_of_memory = false;
 };
 
 /// Shared immutable geometry and links. The captured acquisition and authored ids outlive the buffer.
@@ -76,6 +78,7 @@ class roof_evaluation_buffer {
   public:
     [[nodiscard]] static roof_prepare_result prepare(const roof_scene& scene, bool require_complete_policy = false);
 
+    /// A question without memory answers capacity_exceeded and says so.
     [[nodiscard]] roof_observation evaluate(membership_frame_point point, roof_mode mode,
                                             roof_evaluation_scratch& scratch) const;
 

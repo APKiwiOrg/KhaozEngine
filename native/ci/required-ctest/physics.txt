@@ -1,10 +1,12 @@
 physics.World
 physics.ScratchAdmission
 physics.DenseStaticQueryDoesNotAllocate
+physics.MeshSeamsDoNotAllocatePerTriangle
 physics.AllocationFailure.allocate
 physics.AllocationFailure.reallocate
 physics.AllocationFailure.aligned
 physics.Shapes
+physics.MeshAudit
 physics.ShapeStorage
 physics.Dynamics
 physics.Checkpoint

@@ -23,6 +23,11 @@ struct plant_door_bounds {
         return min_x <= x && x <= max_x && min_z <= z && z <= max_z;
     }
 
+    [[nodiscard]] plant_door_bounds intersected(plant_door_bounds other) const noexcept {
+        return {std::max(min_x, other.min_x), std::max(min_z, other.min_z), std::min(max_x, other.max_x),
+                std::min(max_z, other.max_z)};
+    }
+
     [[nodiscard]] plant_door_bounds united(plant_door_bounds other) const noexcept {
         return {std::min(min_x, other.min_x), std::min(min_z, other.min_z), std::max(max_x, other.max_x),
                 std::max(max_z, other.max_z)};
@@ -36,8 +41,11 @@ class plant_door_index {
         if (count > nodes_.max_size() / 2)
             throw std::length_error("door index");
         nodes_.reserve(count * 2);
-        for (std::size_t i = 0; i < count; ++i)
-            nodes_.push_back({bounds_at(i), i, leaf});
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto box = bounds_at(i);
+            common_ = i == 0 ? box : common_.intersected(box);
+            nodes_.push_back({box, i, leaf});
+        }
         if (count != 0)
             root_ = split(0, count);
     }
@@ -47,9 +55,13 @@ class plant_door_index {
         hits.clear();
         if (count_ == 0 || !nodes_[root_].box.contains(x, z))
             return std::span<const std::size_t>{};
+        if (count_ >= min_dense_hits && common_.contains(x, z))
+            return std::nullopt;
+        const auto dense_at = std::max(min_dense_hits, count_ / 4);
         try {
-            hits.reserve(count_);
-            gather(root_, {x, z}, hits);
+            hits.reserve(std::min(count_, dense_at));
+            if (!gather(root_, {x, z}, hits, dense_at))
+                return std::nullopt;
             std::ranges::sort(hits);
             return std::span<const std::size_t>{hits};
         } catch (const std::bad_alloc&) {
@@ -60,6 +72,7 @@ class plant_door_index {
     }
 
   private:
+    static constexpr std::size_t min_dense_hits = 16;
     static constexpr auto leaf = std::numeric_limits<std::size_t>::max();
 
     struct node {
@@ -70,6 +83,7 @@ class plant_door_index {
     static_assert(sizeof(node) <= 48);
 
     std::vector<node> nodes_;
+    plant_door_bounds common_{};
     std::size_t count_;
     std::size_t root_ = 0;
 
@@ -94,16 +108,16 @@ class plant_door_index {
         return nodes_.size() - 1;
     }
 
-    void gather(std::size_t index, float_xz point, std::vector<std::size_t>& hits) const {
+    [[nodiscard]] bool gather(std::size_t index, float_xz point, std::vector<std::size_t>& hits,
+                              std::size_t dense_at) const {
         const auto& row = nodes_[index];
         if (!row.box.contains(point.x, point.z))
-            return;
+            return true;
         if (row.right == leaf) {
             hits.push_back(row.left);
-            return;
+            return hits.size() < dense_at;
         }
-        gather(row.left, point, hits);
-        gather(row.right, point, hits);
+        return gather(row.left, point, hits, dense_at) && gather(row.right, point, hits, dense_at);
     }
 };
 

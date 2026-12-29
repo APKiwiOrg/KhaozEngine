@@ -108,6 +108,39 @@ bool used_proof(const map::plant_cell_metrics& metrics) {
 
 TEST_SUITE("map_plant_allocations") {
 
+    TEST_CASE("a failed door lookup allocation falls back to exact clearance") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules = {{"door", "house", {}, map::foliage::clearance_kind::door, {-1, -1, 1, 1}}};
+        auto blocker = fixture.view.blockers.front();
+        constexpr float x = 4.25F, z = 4.25F;
+        blocker.owner.pose.x = x;
+        blocker.owner.pose.z = z;
+        fixture.view.layer = &layer;
+        fixture.view.blockers = {&blocker, 1};
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto exact = map::plant_clearance::prepare(scope, ground, {.cache_answers = false});
+        const auto indexed = map::plant_clearance::prepare(scope, ground);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(exact));
+        REQUIRE(std::holds_alternative<map::plant_clearance>(indexed));
+        map::plant_worker exact_worker;
+        map::plant_worker indexed_worker;
+        const auto point = ground.sample(scope, x, z, exact_worker);
+        const auto expected = std::get<map::plant_clearance>(exact).evaluate(scope, point, x, z, exact_worker);
+        REQUIRE(expected.reason == map::plant_reason::door);
+
+        counted::fail_allocation_after(0);
+        const auto actual = std::get<map::plant_clearance>(indexed).evaluate(scope, point, x, z, indexed_worker);
+        const bool interrupted = !counted::allocation_failure_pending();
+        counted::cancel_allocation_failure();
+        REQUIRE(interrupted);
+        CHECK(same_point(actual, expected));
+    }
+
     TEST_CASE("initial allocation failure during edge fade leaves the cardinal answer retryable") {
         namespace allocation = khaoz::test;
         const khaoz::fp::FpScope scope;
@@ -340,33 +373,40 @@ TEST_SUITE("map_plant_allocations") {
             }
             auto chunk = fixture.view;
             chunk.layer = &layer;
+            map::plant_cell_metrics metrics;
             const auto uncached = [&](const map::plant_chunk_view& of) {
-                return map::plant_instances(scope, of, {}, {.cache_cells = false});
+                metrics = {};
+                return map::plant_instances(scope, of, {}, {.cache_cells = false, .cell_metrics = &metrics});
             };
             const auto whole = uncached(chunk);
             REQUIRE(whole.status == map::plant_status::complete);
             REQUIRE(whole.models.size() == 2);
             REQUIRE(whole.instances.size() > 2);
             const auto read = [&](const map::plant_batch& batch) { return check_batch(batch, whole); };
-            sweep_allocations([&] { return &chunk; }, uncached, read);
-
-            map::plant_cell_metrics metrics;
+            sweep_allocations([&] { return &chunk; }, uncached, read,
+                              [&] { return metrics.uncached_clearance_queries != 0; });
             const auto cached = [&](const map::plant_chunk_view& of) {
                 metrics = {};
                 return map::plant_instances(scope, of, {}, {.cell_metrics = &metrics});
             };
             const auto baseline = cached(chunk);
             REQUIRE(used_proof(metrics));
+            REQUIRE(metrics.uncached_clearance_queries == 0);
             CHECK_FALSE(read(baseline).out_of_memory);
-            std::size_t fallbacks = 0;
+            std::size_t fallbacks = 0, clearance_fallbacks = 0;
             sweep_allocations([&] { return &chunk; }, cached, read,
                               [&] {
+                                  if (metrics.uncached_clearance_queries != 0) {
+                                      ++clearance_fallbacks;
+                                      return true;
+                                  }
                                   if (metrics.questions == 0 || used_proof(metrics))
                                       return false;
                                   ++fallbacks;
                                   return true;
                               });
             CHECK(fallbacks >= 2);
+            CHECK(clearance_fallbacks != 0);
         }
     }
 

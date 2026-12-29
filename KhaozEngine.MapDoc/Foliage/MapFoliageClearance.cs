@@ -187,10 +187,12 @@ public sealed class MapPreparedFoliageClearance
             if (reason != MapFoliageReason.Accepted) return Reject(reason);
             var nearby = _index.Doors(worldX, worldZ, out long inspected);
             if (MapFoliageEvaluationWork.Current is { } observed) observed.DoorCandidates += inspected;
+            var candidateBounds = new Bounds(worldX, worldZ, worldX, worldZ);
             foreach (int index in nearby)
             {
                 Entry entry = _entries[index];
-                if (entry.Kind == MapFoliageClearanceKind.Door && Applies(entry, point, worldX, worldZ) &&
+                if (entry.Kind == MapFoliageClearanceKind.Door && entry.Bounds.Meets(candidateBounds) &&
+                    Applies(entry, point, worldX, worldZ) &&
                     Vector2.Distance(new(worldX, worldZ), entry.Centre) < entry.DoorRadius)
                     return Reject(MapFoliageReason.Door);
             }

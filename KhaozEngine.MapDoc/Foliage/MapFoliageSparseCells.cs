@@ -10,8 +10,9 @@ namespace KhaozEngine.MapDoc.Foliage;
 internal sealed class MapFoliageSparseCells(MapScopedSurfaces view)
 {
     internal List<(MapPatchKey Key, List<(long X, long Z)> Cells)> Find(string surface, long x0, long z0, long x1, long z1,
-        Func<MapPatchKey, MapSurfacePatch?> patchFor)
+        Func<MapPatchKey, MapSurfacePatch?> patchFor, out long steps)
     {
+        steps = 0;
         var first = MapPatchKey.ForCell(surface, x0, z0);
         var last = MapPatchKey.ForCell(surface, x1 - 1, z1 - 1);
         var result = new List<(MapPatchKey, List<(long, long)>)>();
@@ -28,7 +29,8 @@ internal sealed class MapFoliageSparseCells(MapScopedSurfaces view)
             if (left >= right || top >= bottom) continue;
 
             _ = patch.IsPresent(left, top);
-            var cells = Present(patch, slotX, slotZ, left, right, top, bottom);
+            steps++;
+            var cells = Present(patch, slotX, slotZ, left, right, top, bottom, ref steps);
             if (cells.Count != 0) result.Add((key, cells));
         }
         return result;
@@ -76,7 +78,7 @@ internal sealed class MapFoliageSparseCells(MapScopedSurfaces view)
 
     static int Local(long world, long slot, int min, int count) => (int)Int128.Clamp((Int128)world - slot - min, 0, count);
 
-    static List<(long, long)> Present(MapSurfacePatch patch, long slotX, long slotZ, int left, int right, int top, int bottom)
+    static List<(long, long)> Present(MapSurfacePatch patch, long slotX, long slotZ, int left, int right, int top, int bottom, ref long steps)
     {
         var result = new List<(long, long)>();
         for (int row = top; row < bottom; row++)
@@ -85,6 +87,7 @@ internal sealed class MapFoliageSparseCells(MapScopedSurfaces view)
             for (int start = rowStart + left; start < stop;)
             {
                 int offset = start % 64, width = Math.Min(64 - offset, stop - start);
+                steps++;
                 ulong bits = (patch.Presence[start / 64] >> offset) & (ulong.MaxValue >> (64 - width));
                 while (bits != 0)
                 {

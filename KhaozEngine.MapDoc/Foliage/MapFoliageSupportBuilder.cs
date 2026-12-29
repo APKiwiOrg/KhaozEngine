@@ -25,7 +25,7 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
     readonly Dictionary<MapPatchKey, (MapCompiledPatch Patch, MapSlotCellMask Mask)> _logical = new();
     long _contextFaces;
     MapFoliageSparseCells? _sparseCells;
-    internal long CellsVisitedForTests { get; private set; }
+    internal long DiscoveryStepsForTests { get; private set; }
 
     // Preparation runs no support query, so SurfaceQueries stays zero.
     internal MapFoliageWork Work() => new(0, 0, 1, checked(_faces + _contextFaces), 0, 0, 0, 0);
@@ -185,11 +185,14 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
             throw new MapFoliageRefusal(MapFoliageStatus.CapacityExceeded, Work(), "support cells");
         var lattice = new MapFoliageLattice(view, surface, layer.Policy.NormalBoundaryHeight);
         var observed = MapFoliageEvaluationWork.Current;
-        IEnumerable<(MapPatchKey Key, List<(long X, long Z)> Cells)> byPatch = observed is { EveryCellForTests: true }
-            ? ScanCells(surface.Id, x0, z0, x1, z1).OrderBy(p => p.Key).Select(p => (p.Key, p.Value))
-            : (_sparseCells ??= new(view)).Find(surface.Id, x0, z0, x1, z1, Patch);
-        if (observed is { EveryCellForTests: false })
-            CellsVisitedForTests += byPatch.Sum(part => (long)part.Cells.Count);
+        IEnumerable<(MapPatchKey Key, List<(long X, long Z)> Cells)> byPatch;
+        if (observed is { EveryCellForTests: true })
+            byPatch = ScanCells(surface.Id, x0, z0, x1, z1).OrderBy(p => p.Key).Select(p => (p.Key, p.Value));
+        else
+        {
+            byPatch = (_sparseCells ??= new(view)).Find(surface.Id, x0, z0, x1, z1, Patch, out long steps);
+            if (observed is not null) DiscoveryStepsForTests += steps;
+        }
         foreach (var (key, cells) in byPatch)
         {
             MapSurfacePatch patch = Patch(key)!;
@@ -244,7 +247,7 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         for (long z = z0; z < z1; z++)
             for (long x = x0; x < x1; x++)
             {
-                CellsVisitedForTests++;
+                DiscoveryStepsForTests++;
                 MapPatchKey key = MapPatchKey.ForCell(surface, x, z);
                 if (Patch(key) is not { } patch) continue;
                 int lx = (int)(x - key.SlotX * MapPatchKey.SlotCells) - patch.CellMinX, lz = (int)(z - key.SlotZ * MapPatchKey.SlotCells) - patch.CellMinZ;

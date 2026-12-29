@@ -4001,7 +4001,7 @@ Capacity refusals are retryable. Equal sort keys keep their input order by row p
 proof and clearance storage can fall back to exact selection on allocation failure.
 Doors use a spatial index of the sample point. A rule door can use its distance bound, clipped to
 the original proxy. A targeted door retains the original proxy because selecting its target can
-refuse outside the radius. Both kinds keep their original visit order. The index holds at most
+refuse outside the radius. Dense hits use the same ordered door list as the exact path. The index holds at most
 two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
 Support grids enumerate acquired patches and the set presence bits inside the grid window.
 The area limit still applies to the full window. Failed acquired patches are checked in patch

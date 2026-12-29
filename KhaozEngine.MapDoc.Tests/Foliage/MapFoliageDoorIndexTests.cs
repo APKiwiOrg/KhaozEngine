@@ -56,6 +56,10 @@ public sealed class MapFoliageDoorIndexTests
         var refused = Clearance(fixture, support, [target, rule]).Evaluate(point, X, Z);
         Assert.Equal((MapFoliageStatus.Unavailable, MapFoliageReason.Refused), (refused.Status, refused.Reason));
         Assert.Equal(MapFoliageReason.Door, Clearance(fixture, support, [rule, target]).Evaluate(point, X, Z).Reason);
+
+        var wideRule = Door(point.SupportOwnerId!, X, Z, footprint: new(-128, -128, 128, 128));
+        var narrowerFirst = Clearance(fixture, support, [wideRule, target]).Evaluate(point, X, Z);
+        Assert.Equal((MapFoliageStatus.Unavailable, MapFoliageReason.Refused), (narrowerFirst.Status, narrowerFirst.Reason));
     }
 
     static MapPreparedFoliageClearance.Entry Door(string owner, float x, float z, MapSupportBinding? target = null,

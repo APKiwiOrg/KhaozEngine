@@ -67,12 +67,12 @@ class plant_grid_discovery {
             const auto stop = row_start + right;
             for (auto start = row_start + left; start < stop;) {
                 const auto offset = start % 64, width = std::min(64 - offset, stop - start);
+                if (chunk.grid_discovery_steps != nullptr)
+                    ++*chunk.grid_discovery_steps;
                 auto bits = (data.presence[static_cast<std::size_t>(start / 64)] >> static_cast<unsigned>(offset)) &
                             (std::numeric_limits<std::uint64_t>::max() >> static_cast<unsigned>(64 - width));
                 while (bits != 0) {
                     const auto col = start - row_start + std::countr_zero(bits);
-                    if (chunk.grid_cells_visited != nullptr)
-                        ++*chunk.grid_cells_visited;
                     out.push_back({key.slot_x, key.slot_z, x + col, z + row, &patch});
                     bits &= bits - 1;
                 }

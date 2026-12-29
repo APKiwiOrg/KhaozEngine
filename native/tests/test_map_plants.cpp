@@ -794,11 +794,11 @@ TEST_SUITE("map_plants") {
         }
     }
 
-    TEST_CASE("sparse floor discovery visits only present cells in the window") {
+    TEST_CASE("sparse floor discovery reads the presence words in the window") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("two-floors");
         std::size_t visited = 0;
-        fixture.view.grid_cells_visited = &visited;
+        fixture.view.grid_discovery_steps = &visited;
         const auto evaluate = [&](bool sparse) {
             visited = 0;
             const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
@@ -815,9 +815,9 @@ TEST_SUITE("map_plants") {
             return answers.digest();
         };
         const auto exact = evaluate(false);
-        CHECK(visited > 2);
+        CHECK(visited == 128);
         CHECK(evaluate(true) == exact);
-        CHECK(visited == 2);
+        CHECK(visited == 16);
     }
 
     TEST_CASE("a sparse floor over the area limit refuses before discovery") {
@@ -828,7 +828,7 @@ TEST_SUITE("map_plants") {
         fixture.view.layer = &layer;
         fixture.view.limits.faces = 1;
         std::size_t visited = 0;
-        fixture.view.grid_cells_visited = &visited;
+        fixture.view.grid_discovery_steps = &visited;
         for (const bool sparse : {false, true}) {
             const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
             REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
@@ -837,22 +837,71 @@ TEST_SUITE("map_plants") {
         }
     }
 
-    TEST_CASE("sparse discovery retains an explicit failed patch in the window") {
+    TEST_CASE("sparse discovery retains an explicit failed patch before floor compilation") {
         const khaoz::fp::FpScope scope;
-        map_plant_tests::reviewed_case fixture("two-floors");
-        auto layer = *fixture.view.layer;
-        layer.cell_size = 2.0F;
-        fixture.view.layer = &layer;
-        const auto reads = fixture.effective.reads;
-        const std::array<map::space_patch_read, 3> captured{
-            reads.front(), map::space_patch_read{{"floor", 1, 0}, map::surface_patch_status::missing, nullptr, {}},
-            reads.back()};
-        fixture.effective.reads = captured;
-        for (const bool sparse : {false, true}) {
-            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
-            REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
-            CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::unavailable);
+        for (const bool over_faces : {false, true}) {
+            map_plant_tests::reviewed_case fixture(over_faces ? "floor-face-limit" : "plain");
+            auto layer = *fixture.view.layer;
+            layer.cell_size = 2.0F;
+            fixture.view.layer = &layer;
+            fixture.effective.scope.minimum = {-64, -64};
+            fixture.effective.scope.maximum = {192, 192};
+            fixture.view.limits.faces = 2048;
+            const auto reads = fixture.effective.reads;
+            const std::array<map::space_patch_read, 2> captured{
+                reads.front(), map::space_patch_read{{"floor", 1, 0}, map::surface_patch_status::missing, nullptr, {}}};
+            for (const bool sparse : {false, true}) {
+                CAPTURE(over_faces);
+                CAPTURE(sparse);
+                fixture.effective.reads = reads;
+                const auto control = map::plant_ground::prepare(scope, fixture.view, sparse);
+                if (over_faces) {
+                    REQUIRE(std::holds_alternative<map::plant_failure>(control));
+                    CHECK(std::get<map::plant_failure>(control).status == map::plant_status::capacity_exceeded);
+                } else {
+                    REQUIRE(std::holds_alternative<map::plant_ground>(control));
+                }
+                fixture.effective.reads = captured;
+                const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+                REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+                CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::unavailable);
+            }
         }
+    }
+
+    TEST_CASE("rule masks without targets share their centre answer within a cell") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        constexpr std::size_t masks = 64, candidates = 8;
+        std::array<map::plant_blocker, masks> blockers;
+        blockers.fill(fixture.view.blockers.front());
+        fixture.view.blockers = blockers;
+        fixture.view.blocker_candidates = static_cast<std::int64_t>(masks);
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto sample = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(sample.reason == map::plant_reason::accepted);
+
+        const auto evaluate = [&](bool share, std::size_t expected) {
+            std::atomic_size_t visited{0};
+            const auto prepared_masks =
+                map::plant_clearance::prepare(scope, ground, {.cache_answers = share, .mask_candidates = &visited});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_masks));
+            const auto& clearance = std::get<map::plant_clearance>(prepared_masks);
+            map_ground_tests::words answers;
+            for (std::size_t i = 0; i < candidates; ++i) {
+                const auto answer =
+                    clearance.evaluate(scope, sample, 4.25F + static_cast<float>(i) / 32, 4.25F, worker);
+                REQUIRE(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(visited.load() == expected);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, masks * candidates);
+        CHECK(evaluate(true, masks) == exact);
     }
 
     TEST_CASE("unrelated material and paint rows leave bounded search work") {

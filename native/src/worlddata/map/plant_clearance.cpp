@@ -323,8 +323,7 @@ void plant_clearance::cell_answer::publish(std::optional<std::string_view> space
 }
 
 void plant_clearance::prepare_cell_answers() {
-    if (!options_.cache_answers ||
-        std::ranges::none_of(entries_, [](const entry& row) { return row.target != nullptr; }))
+    if (!options_.cache_answers || entries_.empty())
         return;
 
     std::size_t bytes = 0;
@@ -428,6 +427,8 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
         *accepted_ordinal = ordinal;
     auto reason = plant_reason::accepted;
     for (const auto& of : entries_) {
+        if (options_.mask_candidates != nullptr)
+            options_.mask_candidates->fetch_add(1, std::memory_order_relaxed);
         if (!in_bounds(centre_x, centre_z, of.min_x, of.min_z, of.max_x, of.max_z))
             continue;
         const auto applied = applies(scope, of, point, ordinal, centre_x, centre_z);
@@ -594,6 +595,8 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
         return result;
     };
     std::optional<std::int32_t> ordinal;
+    if (worker.cell_metrics != nullptr && options_.cache_answers && !entries_.empty() && !own_answers_)
+        ++worker.cell_metrics->uncached_clearance_queries;
     const auto reason = own_tile_reason(scope, point, x, z, ordinal);
     if (const auto* status = std::get_if<plant_status>(&reason))
         return plant_refused(*status);

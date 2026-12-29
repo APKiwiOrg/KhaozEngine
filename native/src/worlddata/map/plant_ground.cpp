@@ -101,8 +101,8 @@ struct plant_ground::builder {
                 const auto max_z = std::min<std::int64_t>(rect.min_z + rect.depth, range.max_z - z);
                 for (auto row = min_z; row < max_z; ++row)
                     for (auto col = min_x; col < max_x; ++col) {
-                        if (chunk.grid_cells_visited != nullptr)
-                            ++*chunk.grid_cells_visited;
+                        if (chunk.grid_discovery_steps != nullptr)
+                            ++*chunk.grid_discovery_steps;
                         if (present(data, col - rect.min_x, row - rect.min_z))
                             out.push_back({slot_x, slot_z, x + col, z + row, found.payload});
                     }

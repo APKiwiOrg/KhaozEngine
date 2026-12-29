@@ -18,6 +18,7 @@ struct plant_clearance_options {
     bool cache_answers = true;
     std::atomic_size_t* target_questions = nullptr;
     std::atomic_size_t* door_candidates = nullptr;
+    std::atomic_size_t* mask_candidates = nullptr;
 };
 
 /// MapPreparedFoliageClearance: the blockers, doors, roofs and masks of one chunk, and the fade at the edge. It borrows

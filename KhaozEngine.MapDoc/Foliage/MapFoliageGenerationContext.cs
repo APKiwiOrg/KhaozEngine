@@ -320,6 +320,28 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             }
         }
 
+        internal List<int>? DoorHits(Bounds point, int[] ranks, int denseAt, out long candidates)
+        {
+            candidates = 0;
+            var hits = new List<int>();
+            double size = Cell;
+            foreach (var level in _levels)
+            {
+                var (x, z, _, _) = Range(point, size);
+                size *= Branch;
+                if (!level.TryGetValue((x, z), out var bucket)) continue;
+                foreach (int i in bucket)
+                {
+                    if (ranks[i] < 0) continue;
+                    candidates++;
+                    if (!_bounds[i].Meets(point)) continue;
+                    hits.Add(i);
+                    if (hits.Count >= denseAt) return null;
+                }
+            }
+            return hits;
+        }
+
         // Bucket counts and walks stay exact at saturated bucket indices.
         static double Cells(long x0, long z0, long x1, long z1) => ((double)x1 - x0 + 1) * ((double)z1 - z0 + 1);
 

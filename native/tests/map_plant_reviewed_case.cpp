@@ -44,7 +44,7 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     if (scene == "patch-fault-after-budget" && id == "z-floor")
         cells[0].flags = 8;
     std::span<const map::edge_subdivision> edges;
-    if (scene == "paint-over-face-limit" && id == "paint") {
+    if ((scene == "paint-over-face-limit" && id == "paint") || (scene == "floor-face-limit" && id == "floor")) {
         auto* split = storage->allocate<map::edge_subdivision>(count * 4);
         std::size_t used = 0;
         for (int z = 0; z < across; ++z)

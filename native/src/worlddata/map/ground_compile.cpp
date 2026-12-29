@@ -218,7 +218,7 @@ class emitter {
     emitter(const fp::FpScope& scope, const validated_ground& ground, submission_anchor anchor, const arrays& out,
             std::pmr::memory_resource& memory)
         : scope_(scope), ground_(ground), builder_(scope, ground, anchor), out_(out), slots_(ground.patch().rectangle),
-          index_(slots_.size(), unused, &memory), boundary_(max_parent_children, &memory) {}
+          index_(slots_.size(), unused, &memory) {}
 
     std::optional<refusal> cell(const cell_at& at, edge_segments segments) noexcept;
 
@@ -256,7 +256,7 @@ class emitter {
     arrays out_;
     patch_point_slots slots_;
     std::pmr::vector<std::uint32_t> index_;
-    std::pmr::vector<boundary_point> boundary_;
+    std::array<boundary_point, max_parent_children> boundary_;
     std::array<std::optional<ground_vertex>, 4> corners_{};
     boundary_point centre_{};
     std::uint32_t face_count_ = 0;

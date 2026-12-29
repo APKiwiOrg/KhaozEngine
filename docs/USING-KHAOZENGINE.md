@@ -13793,6 +13793,9 @@ use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on 
 patch, including patches reached by reference. Records carried only by the hand-placed source do
 not count toward this ceiling.
 
+Water containment shares one piece index across the footprint rectangles of each body. Index-node
+visits and overlap checks use the existing water pair allowance.
+
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
 cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.
 A placement cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.

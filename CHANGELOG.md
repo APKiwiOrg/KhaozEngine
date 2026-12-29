@@ -135,6 +135,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Terrain uses finer feather outline cells when they fit the preparation allowance.
   More than 2,097,152 sample and edge checks in one terrain preparation report
   `MaxTerrainFeatherEdgeChecks`.
+- Water containment indexes body pieces once for its footprint rectangles. Index traversal shares
+  the existing water pair allowance.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
   bounds and coverage validation reuse boundary source checks and chain resolutions.

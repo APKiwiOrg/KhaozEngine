@@ -100,6 +100,9 @@ The source contract below also lists helper expressions whose runtime limit name
 measuring distances. The candidate count is the size of its index cell or the full outline when
 no cell index is available. The counter spans all parts in the terrain preparation.
 
+Water footprint containment charges a visit before each indexed piece-bounds node. The remaining
+candidate sweep and exact intersections use the same cumulative `MaxPairChecks` allowance.
+
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
 count during the cut. This is cumulative across a strict room coverage pass.

@@ -62,8 +62,8 @@ internal static class ImageDecodeProcess
                 Assert.Equal(images, ImageDecodeAdmission.PixelDecodeEntries);
                 break;
             case "texture-override":
-                Assert.Equal(GltfDecodeStatus.Unsupported, Assert.Throws<GltfDecodeRefusal>(() =>
-                    GltfDecodeAdmission.Measure(NativeRenderAssetFixtures.Glb(args[1]), new(new()))).Status);
+                var fallback = GltfLoader.LoadPartsWithMaterialsStrict(NativeRenderAssetFixtures.Glb(args[1]), args[1], new(new()));
+                Assert.Equal(new byte[] { 220, 20, 20, 255 }, fallback[0].Maps.Albedo!.Value.Rgba);
                 break;
             case "composed-count": VerifyMapCounts(args[1]); break;
             case "absent-map":

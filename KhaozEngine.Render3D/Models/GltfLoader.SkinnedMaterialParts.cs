@@ -23,7 +23,7 @@ public static partial class GltfLoader
     internal static SkinnedGltfMesh[] LoadSkinnedPartGeometry(ReadOnlyMemory<byte> glb, string identity)
     {
         using var document = NativeGltfDocument.OpenBytes(glb, identity);
-        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_PARTS);
+        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_PARTS, releaseDocument: true);
         var parts = new SkinnedGltfMesh[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++) parts[i] = geometry.Skinned(i);
         return parts;
@@ -32,7 +32,7 @@ public static partial class GltfLoader
     internal static ReadOnlyMemory<uint>[] LoadSkinnedPartIndices(ReadOnlyMemory<byte> glb, string identity)
     {
         using var document = NativeGltfDocument.OpenBytes(glb, identity);
-        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_PART_INDICES);
+        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_PART_INDICES, releaseDocument: true);
         var indices = new ReadOnlyMemory<uint>[geometry.Parts.Length];
         for (int i = 0; i < indices.Length; i++) indices[i] = geometry.Indices(i);
         return indices;
@@ -41,13 +41,14 @@ public static partial class GltfLoader
     internal static Skeleton LoadAttachmentSkeleton(ReadOnlyMemory<byte> glb, string identity)
     {
         using var document = NativeGltfDocument.OpenBytes(glb, identity);
-        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKELETON).Skeleton;
+        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKELETON, releaseDocument: true).Skeleton;
     }
 
     static GltfSkinnedMeshPart[] SkinnedMaterialParts(NativeGltfDocument document)
     {
         var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_PARTS);
         var surfaces = document.ReadSurfaces();
+        surfaces.AdmitMaps(geometry.Parts);
         var parts = new GltfSkinnedMeshPart[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++)
             parts[i] = new(geometry.Skinned(i), surfaces.Maps(geometry.Parts[i].material));

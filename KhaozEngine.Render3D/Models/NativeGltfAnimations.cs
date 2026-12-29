@@ -26,6 +26,7 @@ internal static unsafe class NativeGltfAnimations
                 vectors = (khaoz_gltf_vec3*)vectors.Data, quaternions = (khaoz_gltf_vec4*)quaternions.Data,
             });
 
+        document.Dispose();
         var result = new AnimationClip[clips.Length];
         for (int i = 0; i < clips.Length; i++)
         {

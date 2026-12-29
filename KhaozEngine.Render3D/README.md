@@ -1939,15 +1939,17 @@ golden bake requires the managed renderer.
 - Path and byte loads report malformed glTF as `GltfImportDataException` with
   `GltfImportRefusal.MalformedModel`, raw `Identity` and the reader diagnostic as `InnerException`.
   Validation and reader limits use `GltfImportStateException`. Limit refusals carry `Found` and `Bound`.
-  A missing model or external file raises `FileNotFoundException` or `DirectoryNotFoundException`.
+  Path loads preserve `FileNotFoundException`, `DirectoryNotFoundException`, `IOException` and
+  `UnauthorizedAccessException` from opening the model or an external file.
   For every path overload, null raises `ArgumentNullException` and empty or whitespace raises
   `ArgumentException`, with parameter name `path`. Byte overloads require a nonblank identity, and
   strict metadata admission can refuse earlier with `GltfDecodeRefusal`.
   External resources use bounded reads of regular files. Their image identity is the normalized
   absolute request path, including when the request goes through a symbolic link.
   The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
-  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
-  renders without it.
+  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map. Each load
+  preflights up to 1 GiB of distinct encoded image ranges and 1 GiB of decoded RGBA8. A range shared by
+  multiple image rows counts once. Exceeding either limit raises `GltfImportRefusal.LimitExceeded`.
 
   Loading a model requires the native library with the `render` domain. The library ships for
   `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. An unavailable or incompatible library
@@ -2946,9 +2948,10 @@ The strict loader checks the metadata allowance, snapshots the input and measure
 After reserving the measured native and managed peak, it opens the native model once, builds
 geometry and decodes maps from the snapshot.
 
-Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
-from the same snapshot. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
-`MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
+Admission evaluates each referenced byte range once and records the demand for each selected image
+index. Optional texture sources are considered in DDS, WebP, KTX2 order. A PNG or JPEG in the selected
+extension takes precedence. Otherwise the core source is used when it contains an image. Strict
+admission refuses required extensions and selected images outside PNG and JPEG.
 An unavailable model reader or native image codec returns `GltfDecodeStatus.BackendUnavailable`.
 `GltfDecodeRefusal.BackendFailure` carries the reason, runtime identifier, expected ABI and actual ABI.
 The loader never switches to the managed codec after a backend refusal.

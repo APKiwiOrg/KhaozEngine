@@ -9,14 +9,14 @@ public static partial class GltfLoader
     public static SkinnedGltfMesh LoadSkinned(string path)
     {
         using var document = NativeGltfDocument.OpenPath(path);
-        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_FLAT).Skinned(0);
+        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_FLAT, releaseDocument: true).Skinned(0);
     }
 
     /// <summary>Load flattened skinned geometry from a binary glTF with embedded resources.</summary>
     public static SkinnedGltfMesh LoadSkinned(ReadOnlyMemory<byte> glb, string identity)
     {
         using var document = NativeGltfDocument.OpenBytes(glb, identity);
-        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_FLAT).Skinned(0);
+        return new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_FLAT, releaseDocument: true).Skinned(0);
     }
 
     /// <summary>Load flattened skinned geometry and maps from the first textured material.</summary>
@@ -37,6 +37,7 @@ public static partial class GltfLoader
     {
         var mesh = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_FLAT).Skinned(0);
         var surfaces = document.ReadSurfaces();
+        surfaces.AdmitMaps(surfaces.SingleMaterial);
         return (mesh, surfaces.Maps(surfaces.SingleMaterial));
     }
 }

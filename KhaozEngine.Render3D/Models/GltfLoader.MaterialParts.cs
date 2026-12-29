@@ -28,7 +28,7 @@ public static partial class GltfLoader
     internal static IReadOnlyList<GltfMeshPart> LoadMaterialPartGeometry(string path)
     {
         using var document = NativeGltfDocument.OpenPath(path);
-        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS);
+        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS, releaseDocument: true);
         var parts = new GltfMeshPart[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++) parts[i] = new(geometry.Rigid(i), default);
         return parts;
@@ -45,6 +45,7 @@ public static partial class GltfLoader
     {
         var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS);
         var surfaces = document.ReadSurfaces();
+        surfaces.AdmitMaps(geometry.Parts);
         var parts = new GltfMeshPart[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++)
             parts[i] = new(geometry.Rigid(i), surfaces.Maps(geometry.Parts[i].material));

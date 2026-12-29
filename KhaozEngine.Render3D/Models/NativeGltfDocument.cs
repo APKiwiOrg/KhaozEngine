@@ -205,6 +205,8 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
         };
     }
 
+    internal string Identity => identity;
+
     internal string ExternalPath(uint file) => paths[file];
 
     internal static string DecodeText(byte[] text, khaoz_gltf_range range) =>

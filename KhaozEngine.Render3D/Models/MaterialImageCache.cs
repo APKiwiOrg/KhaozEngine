@@ -88,6 +88,11 @@ namespace KhaozEngine.Render3D
             return created;
         }
 
+        internal MaterialImageSource? FindLive(string identity)
+        {
+            lock (_gate) return TryLive(identity, out var source) ? source : null;
+        }
+
         bool TryLive(string identity, out MaterialImageSource? source)
         {
             source = null;

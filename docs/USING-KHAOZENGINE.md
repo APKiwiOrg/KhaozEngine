@@ -12824,9 +12824,9 @@ Other model refusals use `GltfImportStateException` and `GltfImportRefusal` for 
 no usable skin, too many skin joints or an influence outside the skin joint count. Each carries raw `Identity`,
 and joint refusals also carry the counts or the vertex's `BoneIndices`, `VertexIndex` and `PartIndex`.
 Consumers that used SharpGLTF types through Render3D must add their own `SharpGLTF.Core` package reference.
-Path loads report malformed models through the same engine exceptions as byte loads. A missing model or external file
-raises `FileNotFoundException` or `DirectoryNotFoundException`. Null raises `ArgumentNullException` and empty or
-whitespace raises `ArgumentException`, both with parameter name `path`.
+Path loads report malformed models through the same engine exceptions as byte loads. Model and external file opens
+preserve `FileNotFoundException`, `DirectoryNotFoundException`, `IOException` and `UnauthorizedAccessException`.
+Null raises `ArgumentNullException` and empty or whitespace raises `ArgumentException`, both with parameter name `path`.
 The reader refuses nonfinite accessor values and results of geometry or transform arithmetic that are nonfinite.
 Malformed models carry `GltfImportRefusal.MalformedModel`, the raw `Identity` and a reader diagnostic as
 `InnerException`. Reader limits use `GltfImportRefusal.LimitExceeded` with `Found` and `Bound`.

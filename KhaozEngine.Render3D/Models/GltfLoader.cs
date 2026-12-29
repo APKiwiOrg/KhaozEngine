@@ -24,14 +24,14 @@ namespace KhaozEngine.Render3D
         public static GltfMesh Load(string path)
         {
             using var document = NativeGltfDocument.OpenPath(path);
-            return new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE).Rigid(0);
+            return new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE, releaseDocument: true).Rigid(0);
         }
 
         /// <summary>Load a welded group per mesh node in logical order, then unplaced meshes at identity.</summary>
         public static IReadOnlyList<GltfMesh> LoadGroups(string path)
         {
             using var document = NativeGltfDocument.OpenPath(path);
-            var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_GROUPS);
+            var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_GROUPS, releaseDocument: true);
             var groups = new GltfMesh[geometry.Parts.Length];
             for (int i = 0; i < groups.Length; i++) groups[i] = geometry.Rigid(i);
             return groups;
@@ -47,6 +47,7 @@ namespace KhaozEngine.Render3D
             fixed (khaoz_gltf_named_node* row = rows)
             fixed (byte* bytes = text)
                 document.Read(new() { capacity = counts, named_nodes = row, text_bytes = bytes });
+            document.Dispose();
             var nodes = new GltfNamedNode[rows.Length];
             for (int i = 0; i < nodes.Length; i++)
             {
@@ -66,6 +67,7 @@ namespace KhaozEngine.Render3D
             using var document = NativeGltfDocument.OpenPath(path, entryId);
             var mesh = new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE).Rigid(0);
             var surfaces = document.ReadSurfaces();
+            surfaces.AdmitMaps(surfaces.SingleMaterial);
             return (mesh, surfaces.Maps(surfaces.SingleMaterial));
         }
 
@@ -86,7 +88,7 @@ namespace KhaozEngine.Render3D
         }
 
         static GltfMesh FlattenedAlbedo(NativeGltfDocument document) =>
-            new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE, document.ReadSurfaces().FlattenedColors()).Rigid(0);
+            new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE, document.ReadSurfaces().FlattenedColors(), releaseDocument: true).Rigid(0);
 
         /// <summary>Average the RGB of albedo texels with at least half alpha, or of all texels if none qualify.</summary>
         public static Vector3 AverageAlbedo(DecodedImage image)

@@ -16325,7 +16325,8 @@ Messages are developer prose, so callers branch on `Reason`.
 | Save, save-copy, publication, editor-state or history changes, and writes to the editor's collision map refuse with `StepRunning` inside a command. | Make those calls after the step. |
 | Undo or redo can report `EditConflict` over a value changed directly. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
 | A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
-| Undo preserves paint beside a stroke, restores following upper floors and restores foliage layers in place. | Use the existing undo and redo calls. |
+| Undo preserves paint beside a stroke and restores following upper floors. Foliage value edits replay at the layer's current position, while order edits check the recorded relative order. | Use the existing undo and redo calls. |
+| Deleting or replacing a region in a recorded edit requires its original content. | Load an unloaded original region before the edit. |
 | History redo replays a snapshot's recorded edits, including effects outside its declared rect, with the original object ids. A merged game command reruns its snapshots. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
 | Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
 | The earlier game command's `TryMerge` can absorb a later apply. `TryMerge` must leave the world untouched. | Keep world writes in `Apply` and `Revert`. Revert the absorbed engine commands before the original ones, in reverse apply order. |

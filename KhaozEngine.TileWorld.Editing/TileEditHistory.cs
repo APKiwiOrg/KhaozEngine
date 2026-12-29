@@ -77,7 +77,7 @@ public sealed class TileEditHistory
             var frame = new TileEditFrame();
             TileEditRecord record = TileEditRecord.Capture(doc, command, frame);
             TileDirtyRect[] named = command.DirtyRects.ToArray();
-            TileChangedArea[] changed = [.. record.Areas];
+            TileChangedArea[] changed = [.. record.Areas(doc)];
             long catalogWrites = TileCatalogWrites.Count;
             follower?.Prepare(named, changed);
 
@@ -189,7 +189,7 @@ public sealed class TileEditHistory
             TileDirtyRect[] named = HasGamePart(record)
                 ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
                 : entry.Areas;
-            follower?.Prepare(named, [.. record.Areas, .. (undo ? [] : entry.Record.Areas)]);
+            follower?.Prepare(named, [.. record.Areas(doc), .. (undo ? [] : entry.Record.Areas(doc))]);
             if (!undo) entry = entry with { Record = record, Areas = named };
             to.EnsureCapacity(checked(to.Count + 1));
 

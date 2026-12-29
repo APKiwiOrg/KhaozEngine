@@ -14,6 +14,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Resolve the conflict and retry, or call `History.Clear()` and continue with the current world.
 - **Breaking.** Undo and redo of heights report `RegionNotLoaded` when a recorded region is unloaded. Load
   the named region and retry.
+- **Breaking.** A recorded edit that replaces an unloaded region reports `RegionNotLoaded`. Load the
+  original region before replacing it.
 - **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
   `ObjectId` after the execution. Redo keeps the id of the step it restores.
 - **Breaking.** History redo replays a snapshot's world changes and skips its action. A merged game command
@@ -28,8 +30,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   engine-only composite or place the objects through the document inside one snapshot.
 - Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
   the command. A listener that throws leaves the committed edit in place.
-- Undo preserves neighbouring paint, restores a following upper floor after it was fixed, and restores a
-  foliage layer at its previous position. A snapshot also undoes its writes beyond the declared rect.
+- Undo preserves neighbouring paint and restores a following upper floor after it was fixed. A foliage
+  value edit replays at the layer's current position, and an order edit checks the recorded relative
+  order. A snapshot also undoes its writes beyond the declared rect.
 
 - **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
   Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.

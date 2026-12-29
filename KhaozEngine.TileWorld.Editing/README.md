@@ -87,7 +87,8 @@ also end the gesture. Standalone history works without an editor or collision ma
 attempts keep both stacks.
 
 `TileEditingDocument` derives collision and renderer work from the rects the command reports and the
-recorded areas it changed. `PendingRebuilds` is a read-only view. Consume it and call
+recorded areas it changed. Replaying ground heights also rebuilds upper floors that now follow the
+ground there. `PendingRebuilds` is a read-only view. Consume it and call
 `AcknowledgeRebuilds()` outside a command. The collision map keeps the plane count it had at construction.
 Create a fresh editing document after changing the world to a different plane count.
 
@@ -127,7 +128,11 @@ corners written by that apply. Undo can return an upper floor to following the g
 Every fresh execution of `PlaceObjectCommand` takes a new id. `ObjectId` reports the last id it gave.
 An object restored by an undo or redo may have a new instance. Look it up again by id.
 `DeleteRegionCommand` requires a loaded region and restores the deleted region's instance on undo.
-Its delete removes the region from the authored world rather than unloading its file.
+Its delete removes the region from the authored world rather than unloading its file. A recorded
+edit that replaces an unloaded region also requires loading the original before the edit.
+
+Replaying a foliage value edit keeps the layer at its current list position. Replay of an order edit
+checks that the relative order of the affected layers still matches the recorded state.
 
 A composite of engine commands records one change for the entire group, including nested engine groups.
 Undo and redo act on the group. A child of an engine group has no individual apply to revert. A composite

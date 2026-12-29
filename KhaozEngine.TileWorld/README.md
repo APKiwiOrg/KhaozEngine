@@ -283,9 +283,11 @@ Read queries inside a step see the edits made so far. After a failed step the ne
 and the object id allocator keeps advancing. Save and publication entry points refuse an active step with
 `StepRunning`. Call them after the command completes.
 
-Editing undo and redo compare values as the region file writes them. For rows with identical sort keys,
-the relative order of the rows is part of the recorded change. Replay checks incoming ids and names
-against loaded regions and regions the editor saw before they were unloaded. It can restore duplicates
+Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
+UTF-16 surrogate. Replay restores the original authored text. A value edit leaves an intervening
+reorder of rows with the same writer key in place. If a step changed the relative order of those
+rows, replay checks and restores the group together. Replay checks incoming ids and names against
+loaded regions and regions the editor saw before they were unloaded. It can restore duplicates
 already present in loaded files up to the count those files supplied.
 
 The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.

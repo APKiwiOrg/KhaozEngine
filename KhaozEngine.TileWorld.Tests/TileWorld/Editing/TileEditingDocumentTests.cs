@@ -347,6 +347,22 @@ public class TileEditingDocumentTests
     }
 
     [Fact]
+    [Trait("Issue", "2300")]
+    public void Ground_undo_rebuilds_a_floor_that_now_follows_it()
+    {
+        var doc = TileWorldTestData.FlatWorld(2);
+        doc.SetCornerHeightCm(8, 8, 1, 600);
+        var editor = new TileEditingDocument(doc, TileWorldCatalogs.Greybox());
+        editor.Execute(new SetCornerHeightsCommand(new(8, 8, 1, 1), 0, [20]));
+        editor.AcknowledgeRebuilds();
+        doc.GetRegion(default)!.Plane(1).Heights = null;
+
+        Assert.True(editor.Undo());
+
+        Assert.Contains(editor.PendingRebuilds, area => area.Plane == 1 && area.Rect.Contains(8, 8));
+    }
+
+    [Fact]
     public void Events_carry_the_command_and_fire_once_collision_is_up_to_date()
     {
         TileEditingDocument ed = Editing(out _);

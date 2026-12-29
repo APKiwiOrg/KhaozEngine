@@ -15,7 +15,7 @@ ROOT = SCRIPTS.parent
 sys.path[:0] = [str(SCRIPTS), str(ROOT / "native/scripts")]
 from packed_gpu_gate_host import workflow
 from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, STOCK_METAL, WSI, required_rows
-from packed_gpu_gate_workflows import EXECUTE, Dispatch, Unreadable
+from packed_gpu_gate_workflows import EXECUTE, Dispatch, Document, Unreadable
 
 WORKFLOWS = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")}
 # The dispatch inputs documented for a Gate 3 set.
@@ -275,6 +275,17 @@ jobs:
     def names(self, entry):
         dispatch = Dispatch({"entry.yml": entry, "called.yml": self.CALLED}, self.root, {})
         return [job.name for job in dispatch.jobs("entry.yml", {})]
+
+    def test_reader_resolves_only_known_unique_block_anchors(self):
+        steps = [{"run": "echo test"}]
+        self.assertEqual(
+            {"first": {"steps": steps}, "second": {"steps": steps}},
+            Document("fixture.yml", "first:\n  steps: &shared\n    - run: echo test\nsecond:\n  steps: *shared\n").read())
+        for text in ("first: *missing\n", "first: &shared\n  - one\nsecond: &shared\n  - two\n",
+                     "first: &shared\n  key: value\nsecond:\n  <<: *shared\n",
+                     "first: &shared\n  key: value\nsecond: {<<: *shared}\n"):
+            with self.subTest(text=text), self.assertRaises(Unreadable):
+                Document("fixture.yml", text).read()
 
     def test_a_construct_the_reader_does_not_know_is_refused_by_name(self):
         writer = 'echo MODE=slow >> "$GITHUB_ENV"'

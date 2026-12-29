@@ -7692,6 +7692,18 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
+The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
+identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
+installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
+to compile every object and populate the cache. The build runs with direct mode off and checks the
+compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
+header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
+The compiler audits remove only the configured ccache launcher.
+
+The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+A build without an object cache reports zero. Unavailable statistics prevent qualification.
+
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`
 beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so

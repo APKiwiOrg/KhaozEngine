@@ -6,7 +6,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from compile_commands import read_compile_commands, windows_tokens
+from compile_commands import read_compile_commands, unlaunch_compile_commands, windows_tokens
 
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
@@ -63,7 +63,7 @@ def sub_build_command(build, sub_build):
     return command
 
 
-def shipping_compile_commands(build, *, sub_builds=()):
+def shipping_compile_commands(build, *, sub_builds=(), launcher=None):
     nested = {}
     for sub_build in sub_builds:
         command = sub_build_command(build, sub_build)
@@ -73,10 +73,10 @@ def shipping_compile_commands(build, *, sub_builds=()):
         if len(commands) != len(inputs) or inputs != retained:
             raise ValueError(f"The {sub_build.target} archive must compile exactly {sub_build.sources}")
         nested[command] = commands
-    return target_compile_commands(build, "khaoz_native", nested=nested)
+    return target_compile_commands(build, "khaoz_native", nested=nested, launcher=launcher)
 
 
-def target_compile_commands(build, target, *, nested=None):
+def target_compile_commands(build, target, *, nested=None, launcher=None):
     def tool(name, *args):
         return ninja_tool(build, name, *args)
 
@@ -88,7 +88,8 @@ def target_compile_commands(build, target, *, nested=None):
     compile_by_command = {entry["command"]: entry["output"] for entry in
                           read_compile_commands(tool("compdb", *compile_rules))}
     link_commands = {entry["command"] for entry in read_compile_commands(tool("compdb", *link_rules))}
-    expanded = {entry["output"]: entry for entry in read_compile_commands(tool("compdb", "-x", *compile_rules))}
+    raw = read_compile_commands(tool("compdb", "-x", *compile_rules))
+    expanded = {entry["output"]: entry for entry in unlaunch_compile_commands(build, raw, launcher=launcher)}
     build_rules = (build / "build.ninja").read_text(encoding="utf-8")
     hooks = re.findall(r"^\s+(?:PRE_LINK|POST_BUILD) = (.+)$", build_rules, re.M)
     if set(hooks) - {":", "cd ."}:

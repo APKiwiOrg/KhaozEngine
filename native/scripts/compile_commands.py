@@ -1,6 +1,7 @@
 """Read CMake compilation databases and tokenize compiler invocations."""
 
 import json
+import os
 import re
 import shlex
 from pathlib import Path, PureWindowsPath
@@ -72,3 +73,34 @@ def compiler_options(entry, rid):
                 raise ValueError(f"{source}: unexpected option terminator for MSVC")
         options = options[:separator]
     return options
+
+
+def unlaunch_compile_commands(build, entries, *, launcher=None, configured_ccache=False):
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    settings = re.findall(r"^CMAKE_(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER(_LAUNCHER)?:\w+=(.+)$", cache, re.M)
+    compilers = {os.path.normcase(os.path.normpath(value)) for suffix, value in settings if not suffix}
+    configured = {value for suffix, value in settings if suffix}
+    allowed = {str(launcher)} if launcher else set()
+    if configured_ccache:
+        allowed = {value for value in configured if Path(value).name == "ccache"}
+    if configured - allowed:
+        raise ValueError("Native compiler launcher does not match the allowed ccache")
+    normalized = []
+    for entry in entries:
+        arguments = compile_arguments(entry, windows=os.name == "nt")
+        if os.path.normcase(os.path.normpath(arguments[0])) in compilers:
+            normalized.append(entry)
+        elif (arguments[0] in configured and len(arguments) > 1
+              and os.path.normcase(os.path.normpath(arguments[1])) in compilers):
+            normalized.append({**{key: value for key, value in entry.items() if key != "command"},
+                               "arguments": arguments[1:]})
+        else:
+            raise ValueError(f"{entry['file']}: unexpected compiler or launcher {arguments[0]}")
+    return normalized
+
+
+def read_audit_database(path):
+    entries = read_compile_commands(path.read_bytes())
+    if path.name == "compile_commands.json" and (path.parent / "CMakeCache.txt").is_file():
+        return unlaunch_compile_commands(path.parent, entries, configured_ccache=True)
+    return entries

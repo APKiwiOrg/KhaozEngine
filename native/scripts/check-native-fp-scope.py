@@ -2,13 +2,13 @@
 """Audit effective FP environment access in native compile commands and sources."""
 
 import argparse
-import json
 import re
 from bisect import bisect_right
 from collections import defaultdict, deque
 from pathlib import Path
 
-from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
+from compile_commands import (compile_arguments, compile_source, compile_target, is_msvc_driver,
+                              read_audit_database)
 from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
                                   SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
 from native_separate_tests import SEPARATE_TESTS
@@ -287,7 +287,10 @@ def main():
     parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
                         help="domain whose tests another job builds")
     args = parser.parse_args()
-    entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))
+    try:
+        entries = read_audit_database(args.compile_commands)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        parser.exit(1, f"{args.compile_commands}: {error}\n")
     areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
     seen = set()
     problems = []

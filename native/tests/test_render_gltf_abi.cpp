@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -98,6 +99,8 @@ TEST_SUITE("RenderGltfAbi") {
         CHECK(khaoz_gltf_release(released, &model.refusal) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_STALE_TOKEN);
         CHECK(model.build(KHAOZ_GLTF_NAMED_NODES, counts) == KHAOZ_OK);
+        CHECK(khaoz_gltf_load(model.token, nullptr, 0, &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_ALREADY_LOADED);
     }
 
     TEST_CASE("DescriptorsAndArrayRangesAreCheckedBeforeTheFileIsRead") {
@@ -120,32 +123,45 @@ TEST_SUITE("RenderGltfAbi") {
         CHECK(refusal.reason == KHAOZ_GLTF_REASON_DESCRIPTOR_VERSION);
     }
 
-    TEST_CASE("RequestsExposeTheNormalizedPathAndTheStatedUriBeforeLoad") {
-        const auto file = model_file(with(rich_json(), "a/../b%20c.png", "../a/../b%20c.png"), rich_binary());
+    TEST_CASE("RequestsKeepTheFirstReferenceInBufferThenImageOrder") {
+        const auto file = model_file(R"({"asset":{"version":"2.0"},
+"images":[{"uri":"z.png"},{"uri":"../b%20c.png"},{"uri":"a.png"}],
+"buffers":[{"byteLength":4,"uri":"z.bin"},{"byteLength":4,"uri":"../a/../b%20c.png"}]})");
+        const std::array<uint8_t, 12> png{0x89, 0x50, 0x4E, 0x47};
+        const khaoz_gltf_file external{png.data(), png.size()};
+        std::array files{external, external, external, external};
         document model;
         REQUIRE(model.open(file, uint32_t{KHAOZ_GLTF_OPEN_FILES} | KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL) == KHAOZ_OK);
         khaoz_gltf_request_counts counts{};
-        khaoz_gltf_request row{};
-        row.index = KHAOZ_GLTF_NONE;
-        CHECK(khaoz_gltf_requests(model.token, &row, 1, nullptr, 0, &counts, &model.refusal) ==
+        std::array<khaoz_gltf_request, 4> rows{};
+        rows.front().index = KHAOZ_GLTF_NONE;
+        CHECK(khaoz_gltf_requests(model.token, rows.data(), rows.size(), nullptr, 0, &counts, &model.refusal) ==
               KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-        CHECK(row.index == KHAOZ_GLTF_NONE);
-        REQUIRE(counts.requests == 1);
+        CHECK(rows.front().index == KHAOZ_GLTF_NONE);
+        REQUIRE(counts.requests == rows.size());
         std::vector<uint8_t> text(counts.text_bytes);
-        REQUIRE(khaoz_gltf_requests(model.token, &row, 1, text.data(), counts.text_bytes, &counts, &model.refusal) ==
-                KHAOZ_OK);
-        CHECK(text_at(text.data(), row.path) == "../b c.png");
-        CHECK(text_at(text.data(), row.uri) == "../a/../b%20c.png");
-        CHECK(row.levels_up == 1);
-        CHECK(row.table == KHAOZ_GLTF_TABLE_IMAGES);
-        CHECK(row.index == 1);
-        const khaoz_gltf_file absent{nullptr, 1};
-        CHECK(khaoz_gltf_load(model.token, &absent, 1, &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        REQUIRE(khaoz_gltf_requests(model.token, rows.data(), rows.size(), text.data(), counts.text_bytes, &counts,
+                                    &model.refusal) == KHAOZ_OK);
+        const std::array<std::string_view, 4> paths{"z.bin", "../b c.png", "z.png", "a.png"};
+        const std::array<std::string_view, 4> uris{"z.bin", "../a/../b%20c.png", "z.png", "a.png"};
+        const std::array<uint32_t, 4> tables{KHAOZ_GLTF_TABLE_BUFFERS, KHAOZ_GLTF_TABLE_BUFFERS,
+                                             KHAOZ_GLTF_TABLE_IMAGES, KHAOZ_GLTF_TABLE_IMAGES};
+        const std::array<uint32_t, 4> indices{0, 1, 0, 2};
+        const std::array<uint32_t, 4> levels{0, 1, 0, 0};
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            CAPTURE(i);
+            CHECK(text_at(text.data(), rows[i].path) == paths[i]);
+            CHECK(text_at(text.data(), rows[i].uri) == uris[i]);
+            CHECK(rows[i].table == tables[i]);
+            CHECK(rows[i].index == indices[i]);
+            CHECK(rows[i].levels_up == levels[i]);
+        }
+        files.front() = {nullptr, 1};
+        CHECK(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_ARGUMENT);
-        REQUIRE(khaoz_gltf_load(model.token, nullptr, 0, &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        const std::array<uint8_t, 12> png{0x89, 0x50, 0x4E, 0x47};
-        const khaoz_gltf_file external{png.data(), png.size()};
-        REQUIRE(khaoz_gltf_load(model.token, &external, 1, &model.refusal) == KHAOZ_OK);
+        CHECK(khaoz_gltf_load(model.token, nullptr, 0, &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        files.front() = external;
+        REQUIRE(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_OK);
     }
 
     TEST_CASE("ARefusedLoadKeepsTheRequestsAndCanBeRetried") {
@@ -258,12 +274,23 @@ TEST_SUITE("RenderGltfAbi") {
     }
 
     TEST_CASE("ReadPreflightsEveryBufferBeforeCopyingAnyPartOfTheBuild") {
-        const auto file = corner_budget_model(3);
+        std::vector<std::byte> binary;
+        append<float>(binary, {0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0});
+        append<uint16_t>(binary, {0, 1, 2, 1, 3, 2});
+        const auto file = model_file(R"({"asset":{"version":"2.0"},
+"buffers":[{"byteLength":60}],"bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":12}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"},
+{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},
+{"bufferView":1,"byteOffset":6,"componentType":5123,"count":3,"type":"SCALAR"}],
+"materials":[{},{}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0},
+{"attributes":{"POSITION":0},"indices":2,"material":1}]}]})",
+                                     binary);
         document model;
         REQUIRE(model.open(file) == KHAOZ_OK);
         khaoz_gltf_counts counts{};
-        REQUIRE(model.build(uint32_t{KHAOZ_GLTF_SCENE} | KHAOZ_GLTF_RIGID_PARTS, counts) == KHAOZ_OK);
-        REQUIRE(counts.parts == 2);
+        constexpr uint32_t kinds = uint32_t{KHAOZ_GLTF_SCENE} | KHAOZ_GLTF_RIGID_PARTS | KHAOZ_GLTF_COVERAGE;
+        REQUIRE(model.build(kinds, counts) == KHAOZ_OK);
+        REQUIRE(counts.parts == 3);
         std::vector<khaoz_gltf_vertex> vertices(counts.vertices);
         std::vector<uint32_t> indices(counts.indices, KHAOZ_GLTF_NONE);
         std::vector<khaoz_gltf_part> parts(counts.parts);
@@ -274,6 +301,11 @@ TEST_SUITE("RenderGltfAbi") {
         buffers.vertices = vertices.data();
         buffers.indices = indices.data();
         buffers.parts = parts.data();
+        const auto coverage = bind_output(buffers.coverage, counts.coverage);
+        const auto uses = bind_output(buffers.coverage_uses, counts.coverage_uses);
+        const auto corners = bind_output(buffers.rigid_corner_indices, counts.rigid_corner_indices);
+        const auto occurrences = bind_output(buffers.coverage_occurrences, counts.coverage_occurrences);
+        const auto materials = bind_output(buffers.coverage_materials, counts.coverage_materials);
         --buffers.capacity.parts;
         CHECK(khaoz_gltf_read(model.token, &buffers, &model.refusal) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         CHECK(indices.front() == KHAOZ_GLTF_NONE);
@@ -288,7 +320,36 @@ TEST_SUITE("RenderGltfAbi") {
         CHECK(parts[1].kind == KHAOZ_GLTF_RIGID_PARTS);
         CHECK(parts[1].vertices.first == parts[0].vertices.count);
         CHECK(parts[1].indices.first == parts[0].indices.count);
-        CHECK(indices == std::vector<uint32_t>{0, 1, 2, 0, 1, 2});
+        CHECK(indices == std::vector<uint32_t>{0, 1, 2, 1, 3, 2, 0, 1, 2, 0, 1, 2});
+        REQUIRE(coverage.size() == 1);
+        const auto& source = coverage.front();
+        CHECK(source.kind == KHAOZ_GLTF_RIGID_PARTS);
+        REQUIRE(source.uses.count == 2);
+        REQUIRE(source.uses.first <= uses.size());
+        REQUIRE(source.uses.count <= uses.size() - source.uses.first);
+        REQUIRE(source.rigid_corner_indices.first <= corners.size());
+        REQUIRE(source.rigid_corner_indices.count <= corners.size() - source.rigid_corner_indices.first);
+        const auto source_uses = std::span{uses}.subspan(source.uses.first, source.uses.count);
+        const auto source_corners =
+            std::span{corners}.subspan(source.rigid_corner_indices.first, source.rigid_corner_indices.count);
+        const std::array<std::array<uint32_t, 3>, 2> expected_corners{{{0, 1, 2}, {1, 3, 2}}};
+        std::size_t corner = 0;
+        for (std::size_t i = 0; i < source_uses.size(); ++i) {
+            CAPTURE(i);
+            const auto& use = source_uses[i];
+            REQUIRE(use.part == i);
+            const auto& part = parts[1 + use.part];
+            CHECK(part.kind == source.kind);
+            CHECK(part.material == i);
+            CHECK(use.first_element == 0);
+            CHECK(use.first_triangle == 0);
+            CHECK(use.triangle_count == 1);
+            REQUIRE(use.element_count == part.indices.count);
+            REQUIRE(corner + use.element_count <= source_corners.size());
+            CHECK(std::ranges::equal(source_corners.subspan(corner, use.element_count), expected_corners[i]));
+            corner += use.element_count;
+        }
+        CHECK(corner == source_corners.size());
     }
 
     TEST_CASE("ARigAndClipShareOneReadWithoutChangingTheirLocalRanges") {

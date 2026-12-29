@@ -87,7 +87,10 @@ double edge_distance(const fp::FpScope& scope, paint::arithmetic& math, const wi
     const auto a = wide_xz::from(edge.a), b = wide_xz::from(edge.b);
     const auto dx = math.subtract(b.x, a.x).to_double(scope), dz = math.subtract(b.z, a.z).to_double(scope);
     const auto x = math.subtract(point.x, a.x).to_double(scope), z = math.subtract(point.z, a.z).to_double(scope);
-    const auto t = std::clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0.0, 1.0);
+    const auto ratio = (x * dx + z * dz) / (dx * dx + dz * dz);
+    if (std::isnan(ratio))
+        return ratio;
+    const auto t = std::clamp(ratio, 0.0, 1.0);
     const auto rx = x - t * dx, rz = z - t * dz;
     return std::sqrt(rx * rx + rz * rz);
 }
@@ -96,8 +99,11 @@ float blend(const fp::FpScope& scope, const wide_xz& point, std::span<const terr
             const terrain_feather_index* index, std::pmr::memory_resource& memory) {
     double from_edge = std::numeric_limits<double>::infinity();
     const auto probe = [&](const terrain_outline_edge& edge) {
+        if (std::isnan(from_edge))
+            return;
         paint::arithmetic math(memory);
-        from_edge = std::min(from_edge, edge_distance(scope, math, point, edge));
+        const auto distance = edge_distance(scope, math, point, edge);
+        from_edge = std::isnan(distance) ? distance : std::min(from_edge, distance);
     };
     const auto candidates = index == nullptr ? std::nullopt : index->candidates(scope, point);
     if (candidates)
@@ -106,6 +112,8 @@ float blend(const fp::FpScope& scope, const wide_xz& point, std::span<const terr
     else
         for (const auto& edge : edges)
             probe(edge);
+    if (std::isnan(from_edge))
+        return static_cast<float>(from_edge);
     const auto weight = std::clamp(from_edge / feather_width, 0.0, 1.0);
     return static_cast<float>(weight * weight * (3 - 2 * weight));
 }

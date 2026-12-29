@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -137,4 +138,24 @@ TEST_CASE("terrain mesh rows match managed bits, winding and first capacity refu
         compare(columns<10>(line, '\t'));
     }
     CHECK(count == 42);
+}
+
+TEST_CASE("terrain mesh preserves a NaN feather distance" * doctest::test_suite("map_terrain_mesh")) {
+    const mesh_case fixture(0, 1);
+    const auto input = fixture.input();
+    const std::span inputs(&input, 1);
+    auto& memory = *std::pmr::get_default_resource();
+    terrain_outlines outlines{std::pmr::vector<terrain_outline>(&memory),
+                              std::pmr::vector<terrain_outline_binding>(&memory)};
+    auto& edges = outlines.edges.emplace_back();
+    const exact_xz start{number(0), number(0)}, end{number(0), number(1)};
+    edges.push_back({start, end});
+    edges.push_back({start, start});
+    edges.push_back({end, start});
+    outlines.bindings.push_back({terrain_feather_key(input.partition), 0});
+    const khaoz::fp::FpScope scope;
+    const auto count = count_terrain_triangles(scope, inputs);
+    const auto mesh = build_terrain_mesh(scope, inputs, input.face->anchor, outlines, {}, count, memory);
+    REQUIRE_FALSE(mesh.vertices.empty());
+    CHECK(std::ranges::all_of(mesh.vertices, [](const auto& vertex) { return std::isnan(vertex.blend); }));
 }

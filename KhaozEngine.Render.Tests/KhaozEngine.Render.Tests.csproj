@@ -210,6 +210,7 @@
     <None Include="../native/tests/fixtures/map/terrain-canonical.tsv" Link="Fixtures/map/terrain-canonical.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/terrain-outlines.tsv" Link="Fixtures/map/terrain-outlines.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/terrain-mesh-rows.tsv" Link="Fixtures/map/terrain-mesh-rows.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/terrain-window.tsv" Link="Fixtures/map/terrain-window.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs" Link="MapDoc/MapScenesPart.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs" Link="MapDoc/MapScenesWindow.cs" />

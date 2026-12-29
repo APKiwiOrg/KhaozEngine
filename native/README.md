@@ -5965,6 +5965,25 @@ The mesh trace compares 24 shape and coordinate arrangements and 18 first
 admission refusals. It includes hard coverage, walls, zero material, collapsed
 binary32 positions, reversed winding and feathered polygons.
 
+### Terrain window product
+
+The first pass publishes the acquired canonical faces and ordered render
+coverage for material admission by the adapter. The second pass reads that
+same view and emits one part per owner, optional patch and anchor. Each part
+names its vertex and triangle ranges and absolute bounds. The indices within
+a part are local to its vertex range.
+
+The content stamp covers the ordered vertices, indices, material IDs and face
+keys. The dependency stamp uses the acquired patch or wall record and the
+coverage and feather outline used by the part. Unrelated window changes can
+leave both stamps equal. Resource identities and palette capacity are checked
+by the adapter before refinement.
+
+The managed window trace compares six scenarios across whole and tiled
+reads, including a whole-face override priority tie, a neighbour change,
+overlapping windows and an early palette refusal. The native allocation
+sweep checks both passes.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic

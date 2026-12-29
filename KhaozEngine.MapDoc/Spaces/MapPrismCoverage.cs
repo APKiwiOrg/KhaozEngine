@@ -29,7 +29,7 @@ public static class MapPrismCoverage
     }
 
     internal static IReadOnlyList<string> Validate(MapScopedSurfaces view, MapRefinementLimits limits,
-        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null)
+        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null, bool throwOnFragmentBudget = false)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(limits);
@@ -78,6 +78,7 @@ public static class MapPrismCoverage
             var partition = MapOccupiedPartitions.BuildWide(view, min, max, limits, carve: false);
             if (partition.Status != MapRefinementStatus.Complete) throw MapOccupiedPartitions.Refusal(partition.Status, partition.Detail, partition.Finding!);
             MapPrismValidationWorkspace.ReleasePartitionIndexes();
+            var fragmentWork = new MapPrismFragmentWork();
             var raw = partition.Pieces;
             var work = new MapWaterWorkBudget(limits.MaxPairChecks, compile: false, source: limits);
             MapPrismValidationWorkspace.Reserve(checked(512L + 256L * raw.Count));
@@ -108,9 +109,10 @@ public static class MapPrismCoverage
                         var polygon = convex;
                         var extent = MapWaterPolygons.Bounds.Of(polygon);
                         using var fragments = new MapPrismUncoveredFragments(polygon);
-                        foreach (var parent in parentIndexes.Candidates(owners[prism.Id], extent).Select(p => raw[p]))
+                        foreach (int index in parentIndexes.Candidates(owners[prism.Id], extent))
                         {
                             work.Charge(1);
+                            var parent = raw[index];
                             var clip = MapOccupiedPartitions.Intersect(polygon, parent.Polygon);
                             if (!MapOccupiedPartitions.Positive(clip)) continue;
                             if (clip.Any(p => MapWideRational.Min(parent.Top(p) ?? hi, hi).CompareTo(MapWideRational.Max(parent.Bottom(p), lo)) <= 0))
@@ -119,9 +121,9 @@ public static class MapPrismCoverage
                                 Add(new(MapDocumentRefusal.SpacePrismParentSeparationInvalid, $"prism '{prism.Id}': effective separation over parent refinement")
                                 { RecordId = prism.Id, SpaceId = prism.Space.Id, RelatedRecordId = prism.Parent.Id });
                             }
-                            fragments.Subtract(parent.Polygon);
+                            fragments.Subtract(parent.Polygon, bounds[index], fragmentWork);
                         }
-                        if (fragments.Polygons.Any(MapOccupiedPartitions.Positive))
+                        if (fragments.HasUncovered)
                         {
                             MapPrismValidationWorkspace.Reserve(checked(128L + 2L * (prism.Id.Length + 48)));
                             Add(new(MapDocumentRefusal.SpacePrismOutsideParent, $"prism '{prism.Id}': outside parent footprint")
@@ -132,6 +134,10 @@ public static class MapPrismCoverage
             }
             parentIndexes.Dispose();
             MapPrismCoveragePeers.Validate(view, raw, bounds, work, Add);
+        }
+        catch (MapDocumentException error) when (throwOnFragmentBudget && error.Budget == MapPrismFragmentWork.Budget)
+        {
+            throw;
         }
         catch (Exception error) when (error is MapDocumentException or MapExactOverflowException or OverflowException)
         { AddError(error, "prism coverage: " + Detail(error), null); }

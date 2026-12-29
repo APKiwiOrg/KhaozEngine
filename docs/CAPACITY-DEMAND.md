@@ -96,6 +96,10 @@ The same scalar can bound several different sets. These are separate sizing obse
 Derived and context sites report original profile allowances and consumed baselines.
 The source contract below also lists helper expressions whose runtime limit names come from callers.
 
+`MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
+overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
+count during the cut. This is cumulative across a strict room coverage pass.
+
 | Limit | Evaluated sites |
 | --- | --- |
 | `Array.MaxLength` | `MapRenderExtentValidator` |
@@ -159,6 +163,7 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxPreparedBytes` | `GltfDecodeAdmission (decode origin)`, `GltfDecodeBudget (decode origin)`, `ImageRgba (decode origin)`, `MapBoundFaceContext (native chunk origin)`, `MapFoliageColumnBudget (native chunk origin)`, `MapFoliageGenerationAdmission (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapPreparationLedger.Demand`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedFaces` | `MapBoundFaceContext (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedSides` | `MapFoliageDependents` |
+| `MaxPrismFragmentWork` | `MapPrismFragmentWork` |
 | `MaxProofBytes` | `MapRenderExtentValidator` |
 | `MaxQueryChunks` | `MapFoliageDistribution` |
 | `MaxQueryRetainedBytes` | `MapFoliageColumnBudget`, `MapFoliageGenerationAdmission`, `MapFoliageRenderCache`, `MapFoliageRetentionBudget` |
@@ -353,6 +358,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementFaces.1"` | `"MaxRefinementFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.PrismVertices.1"` | `"MaxRefinementVertices"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismFragmentWork.cs | `"MapPrismFragmentWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapPrismGeometry.cs | `"MapPrismGeometry.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |

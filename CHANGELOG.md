@@ -129,6 +129,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   each query, and column carving bounds its temporary index across nested aliases.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
+- Strict room coverage skips clipping against floor pieces with disjoint fragment bounds. Windows
+  above the fixed `MaxPrismFragmentWork` limit report a typed capacity refusal.
   Prepare smaller windows.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support

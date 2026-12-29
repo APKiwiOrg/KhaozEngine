@@ -13784,6 +13784,7 @@ Window acquisition and room queries use the following inclusive work budgets.
 | `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+| `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
 
 A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
 the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must

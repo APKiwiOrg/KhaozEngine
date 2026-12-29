@@ -9,7 +9,7 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
 {
     readonly TileEditingDocument _editing;
     readonly List<TileDirtyRect> _pending;
-    readonly List<TileDirtyRect> _areas = [];
+    readonly TileRebuildAreas _areas = new();
     TileCollisionDraft? _draft;
     int _regionMargin;
 
@@ -22,22 +22,22 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
 
     public void Prepare(IReadOnlyList<TileDirtyRect> named, TileEditRecord record, TileEditRecord? previous = null)
     {
-        if (_areas.Count == 0)
+        if (_areas.Ordered.Count == 0)
             foreach (TileDirtyRect area in named)
             {
                 RequirePlane(area.Plane);
-                if (!area.Rect.IsEmpty) _areas.Add(area);
+                if (!area.Rect.IsEmpty) _areas.AddNamed(area);
             }
 
         _regionMargin = 0;
         AddRecord(record);
         if (previous is not null && !ReferenceEquals(record, previous)) AddRecord(previous);
 
-        if (_areas.Count == 0) return;
-        _draft = new(_editing.Collision, [.. _areas.Select(area => (area.Rect, area.Plane))]);
+        if (_areas.Ordered.Count == 0) return;
+        _draft = new(_editing.Collision, [.. _areas.Ordered.Select(area => (area.Rect, area.Plane))]);
         _draft.Rebake(_editing.Document, _editing.Catalogs);
         _draft.Reserve();
-        _pending.EnsureCapacity(checked(_pending.Count + _areas.Count));
+        _pending.EnsureCapacity(checked(_pending.Count + _areas.Ordered.Count));
     }
 
     void AddRecord(TileEditRecord record)
@@ -74,9 +74,7 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
     {
         RequirePlane(plane);
         if (rect.IsEmpty) return;
-        foreach (TileDirtyRect existing in _areas)
-            if (existing.Plane == plane && Covers(existing.Rect, rect)) return;
-        _areas.Add(new(rect, plane));
+        _areas.AddDerived(new(rect, plane));
     }
 
     int RegionMargin()
@@ -91,7 +89,7 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
     public void Accept()
     {
         _draft?.Install();
-        _pending.AddRange(_areas);
+        _pending.AddRange(_areas.Ordered);
     }
 
     public void Dispose() => TileCollisionMapHold.Hold(_editing.Collision, false);
@@ -101,7 +99,4 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
         if ((uint)plane >= (uint)_editing.Collision.PlaneCount)
             throw new ArgumentOutOfRangeException(nameof(plane), plane, "The collision map does not have this plane.");
     }
-
-    static bool Covers(TileRect outer, TileRect inner) =>
-        outer.X <= inner.X && outer.Z <= inner.Z && outer.X1 >= inner.X1 && outer.Z1 >= inner.Z1;
 }

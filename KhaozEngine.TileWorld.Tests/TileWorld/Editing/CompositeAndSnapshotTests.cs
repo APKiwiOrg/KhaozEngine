@@ -532,4 +532,26 @@ public class CompositeAndSnapshotTests
             Assert.DoesNotContain(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(64, 13));
         }
     }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Snapshot_rebuilds_keep_order_and_skip_footprints_already_covered()
+    {
+        var doc = TileWorldTestData.FlatWorld(2);
+        var editor = new TileEditingDocument(doc, Cat);
+        var named = new TileRect(4, 4, 1, 1);
+        var hall = new TileRect(12, 12, 3, 2);
+        var stamp = new SnapshotRectCommand("Place objects", named, [0], d =>
+        {
+            d.AddObject("tree", named.X, named.Z, 0, 0);
+            d.AddObject("hall", hall.X, hall.Z, 0, 1);
+            d.AddObject("tree", 13, 12, 0, 0);
+            d.AddObject("tree", 13, 12, 1, 0);
+        });
+
+        editor.Execute(stamp);
+
+        TileDirtyRect[] expected = [new(named, 0), new(hall, 0), new(new(13, 12, 1, 1), 1)];
+        Assert.Equal(expected, editor.PendingRebuilds);
+    }
 }

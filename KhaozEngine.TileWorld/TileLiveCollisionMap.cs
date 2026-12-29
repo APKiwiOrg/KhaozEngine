@@ -10,6 +10,8 @@ internal sealed unsafe class TileLiveCollisionMap
     readonly TileNativeShare _share;
     readonly void* _view;
 
+    internal ulong Token => _share.Token;
+
     internal TileLiveCollisionMap(int planeCount)
     {
         _share = new(this, ReleaseToken);

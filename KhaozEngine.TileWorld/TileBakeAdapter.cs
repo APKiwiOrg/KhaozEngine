@@ -194,7 +194,7 @@ internal static unsafe class TileBakeAdapter
         khaoz_tiles_refusal refusal;
         int status;
         fixed (khaoz_tiles_map_rebake_area* source = rows)
-            status = khaoz_tiles_map_rebake(lease, &context, unchecked((ulong)live.DangerousGetHandle()), source,
+            status = khaoz_tiles_map_rebake(lease, &context, live.Token, source,
                 (uint)written, &reply, &outcome, &refusal);
         GC.KeepAlive(live);
         ThrowIfFailed(status, outcome, refusal);

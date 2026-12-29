@@ -17,6 +17,8 @@ struct scene_box {
     double max_z;
 };
 
+[[nodiscard]] scene_box scene_union(scene_box left, scene_box right) noexcept;
+
 using scene_box_result = lattice_result<scene_box>;
 using scene_child_box = lattice_result<std::optional<scene_box>>;
 

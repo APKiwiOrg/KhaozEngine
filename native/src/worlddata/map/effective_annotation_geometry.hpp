@@ -1,8 +1,12 @@
 #pragma once
 
+#include "lattice_answer.hpp"
 #include "refusal_error.hpp"
 #include "resource_pose.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <span>
 
@@ -34,6 +38,12 @@ inline void require_annotation_exact(exact_status status) {
         reject(refusal(refusal_reason::geometry_not_representable));
 }
 
+inline std::int16_t annotation_frame_index(exact_value value) noexcept {
+    const auto index = std::nearbyint(value.to_single() / 128.F);
+    return static_cast<std::int16_t>(std::clamp(index, static_cast<float>(std::numeric_limits<std::int16_t>::min()),
+                                                static_cast<float>(std::numeric_limits<std::int16_t>::max())));
+}
+
 inline exact_value exact_annotation_value(float local) {
     exact_value value;
     require_annotation_exact(exact_value::from_single(local, value));
@@ -41,11 +51,8 @@ inline exact_value exact_annotation_value(float local) {
 }
 
 template <typename T> T annotation_geometry(lattice_result<T> result) {
-    if (const auto* error = std::get_if<refusal>(&result))
-        reject(*error);
-    if (const auto* value = std::get_if<T>(&result))
-        return *value;
-    reject(refusal(refusal_reason::geometry_not_representable));
+    return lattice_value(std::move(result),
+                         [](exact_status) { reject(refusal(refusal_reason::geometry_not_representable)); });
 }
 
 } // namespace khaoz::worlddata::map

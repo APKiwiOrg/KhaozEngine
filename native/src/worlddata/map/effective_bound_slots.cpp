@@ -1,4 +1,5 @@
 #include "effective_bound_slots.hpp"
+#include "lattice_answer.hpp"
 
 #include "answer_errors.hpp"
 #include "bound_slot_inventory.hpp"
@@ -13,14 +14,6 @@
 
 namespace khaoz::worlddata::map {
 namespace {
-
-template <typename T> T exact_of(lattice_result<T> value) {
-    if (const auto* error = std::get_if<refusal>(&value))
-        reject(*error);
-    if (const auto* status = std::get_if<exact_status>(&value))
-        require(*status);
-    return std::move(*std::get_if<T>(&value));
-}
 
 membership_rect box_of(const cell_polygon& points) noexcept {
     membership_rect bounds{points.front(), points.front()};
@@ -50,8 +43,8 @@ class effective_slots {
             if (near && !footprint_range_contains(*near, cell))
                 continue;
             require(metadata_.before_metadata());
-            const auto polygon =
-                exact_of(surface_cell_polygon(fp_, surface.ground.frame, pose ? &*pose : nullptr, row.lattice, cell));
+            const auto polygon = lattice_value(
+                surface_cell_polygon(fp_, surface.ground.frame, pose ? &*pose : nullptr, row.lattice, cell));
             const auto rectangle = box_of(polygon);
             if (!window_.touches(rectangle))
                 continue;
@@ -79,8 +72,8 @@ class effective_slots {
   private:
     void collect(const effective_surface& surface, const membership_rect& rectangle, bool known_coverage) {
         const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
-        const auto cells = exact_of(surface_cell_range(fp_, surface.ground.frame, pose ? &*pose : nullptr,
-                                                       rectangle.minimum, rectangle.maximum));
+        const auto cells = lattice_value(surface_cell_range(fp_, surface.ground.frame, pose ? &*pose : nullptr,
+                                                            rectangle.minimum, rectangle.maximum));
         constexpr auto low = std::numeric_limits<std::int64_t>::min();
         if (cells.max_x == low || cells.max_z == low)
             require(exact_status::overflow);

@@ -127,8 +127,7 @@ resolve_product(const scene_generation& source, const scene_effective_input& inp
     if (workspace)
         workspace->reserve(scene_product_workspace(context->source()));
     const auto ceiling = static_cast<std::uint64_t>(limits.demand.prepared_bytes);
-    paint_face_work faces{static_cast<std::uint64_t>(limits.prepared_faces), 0, admission.shared(),
-                          admission.counts_work()};
+    paint_face_work faces{static_cast<std::uint64_t>(limits.prepared_faces), 0, admission.shared()};
     const effective_product_request request{.native = compose ? source.lease_owner() : nullptr,
                                             .limits = query,
                                             .authored_water_present = has_water,
@@ -362,7 +361,7 @@ class acquisition {
             published = std::shared_ptr<const scoped_scene>(std::move(retained), published.get());
             result_.work.retained_bytes = modeled + payload_bytes + (fresh ? product_inventory : 0);
         } else {
-            result_.work.retained_bytes = published->retained_bytes();
+            result_.work.retained_bytes = scene_publication_inventory(*published, value);
         }
         result_.scene = std::move(published);
         result_.status = whole ? status::whole_world_complete : status::complete_for_scope;

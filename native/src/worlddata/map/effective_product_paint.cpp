@@ -22,12 +22,6 @@ namespace {
 constexpr std::array paint_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 constexpr std::int64_t grid = 128;
 
-std::int16_t frame_index(exact_value value) noexcept {
-    const auto index = std::nearbyint(value.to_single() / static_cast<float>(grid));
-    return static_cast<std::int16_t>(std::clamp(index, static_cast<float>(std::numeric_limits<std::int16_t>::min()),
-                                                static_cast<float>(std::numeric_limits<std::int16_t>::max())));
-}
-
 exact_value anchor_of(std::int16_t frame) {
     exact_value anchor;
     require_annotation_exact(exact_value::make(frame * grid, 1, anchor));
@@ -71,7 +65,7 @@ space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& v
             if (first) {
                 first = false;
                 bounds = {point, point};
-                result.frame = {frame_index(point.x), frame_index(point.z)};
+                result.frame = {annotation_frame_index(point.x), annotation_frame_index(point.z)};
             }
             bounds.minimum.x = std::min(bounds.minimum.x, point.x);
             bounds.minimum.z = std::min(bounds.minimum.z, point.z);

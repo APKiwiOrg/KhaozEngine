@@ -1,4 +1,5 @@
 #include "native_bound_slots.hpp"
+#include "lattice_answer.hpp"
 
 #include "answer_errors.hpp"
 #include "bound_slot_inventory.hpp"
@@ -14,14 +15,6 @@ namespace {
 
 using reason = refusal_reason;
 
-template <typename T> T value_of(lattice_result<T> result) {
-    if (const auto* error = std::get_if<refusal>(&result))
-        reject(*error);
-    if (const auto* exact = std::get_if<exact_status>(&result))
-        require(*exact);
-    return std::get<T>(std::move(result));
-}
-
 void collect_bound(const bound_ref& bound, std::string_view path, std::string_view id,
                    const std::array<exact_xz, 2>& corners, const bound_surface_lookup& surface,
                    bound_slot_inventory& inventory) {
@@ -36,7 +29,7 @@ void collect_bound(const bound_ref& bound, std::string_view path, std::string_vi
         reject(detail);
     }
     const auto& target = surface(*bound.surface_id).ground;
-    const auto cells = value_of(cell_range(target.frame, corners.front(), corners.back()));
+    const auto cells = lattice_value(cell_range(target.frame, corners.front(), corners.back()));
     inventory.add({target.id, slots_of({cells.min_x, cells.min_z, cells.max_x, cells.max_z})});
 }
 
@@ -126,7 +119,7 @@ std::vector<patch_key_view> collect_native_bound_slots(const space_scope& scope,
         for (const auto cell : footprint->slot_cells) {
             if (near && !footprint_range_contains(*near, cell))
                 continue;
-            const auto corners = value_of(cell_rect(lattice.frame, footprint->lattice, cell));
+            const auto corners = lattice_value(cell_rect(lattice.frame, footprint->lattice, cell));
             if (!overlaps(window, corners))
                 continue;
             collect_bound(footprint->lower, "Lower.SurfaceId", id, corners, surface, inventory);

@@ -196,6 +196,7 @@ struct effective_enumeration_storage {
 
     std::shared_ptr<effective_geometry_payloads> geometry;
     prefab_remap_storage construction;
+    std::set<const prefab_child_product*> retained_supports;
     std::vector<std::unique_ptr<definition_layout>> layouts;
     std::vector<std::shared_ptr<const definition_layout>> shared_layouts;
     std::vector<prefab_child> standalone;
@@ -682,7 +683,7 @@ class enumeration {
             construction.reserve(layout.children.size() - count);
             geometry.reserve(count);
             for (const auto& support : layout.split)
-                if (std::ranges::find(storage_.geometry->supports, support) == storage_.geometry->supports.end())
+                if (storage_.retained_supports.insert(support.get()).second)
                     storage_.geometry->supports.push_back(support);
         }
         for (const auto& row : layout.children)

@@ -53,7 +53,6 @@ struct scene_owner {
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };
 
-[[nodiscard]] scene_box scene_union(scene_box left, scene_box right) noexcept;
 [[nodiscard]] effective_authored_rows empty_scene_input() noexcept;
 
 class scene_owners {

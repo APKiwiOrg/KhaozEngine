@@ -1,17 +1,10 @@
 #include "scene_witness.hpp"
 
 #include "map_text.hpp"
+#include "scene_generation.hpp"
 
 namespace khaoz::worlddata::map {
 namespace {
-
-std::string patch_id(patch_key_view key) {
-    return std::string(key.surface_id)
-        .append("/")
-        .append(std::to_string(key.slot_x))
-        .append("/")
-        .append(std::to_string(key.slot_z));
-}
 
 std::string range_id(const space_empty_range& range) {
     const auto& slots = range.slots;
@@ -48,12 +41,12 @@ void scene_witness_inventory::observe(const map_effective_view& view) {
     for (const auto& row : view.reads) {
         if (row.status != surface_patch_status::present)
             continue;
-        scene_resource_identity key{"Patch", patch_id(row.key)};
+        scene_resource_identity key{"Patch", scene_patch_id(row.key)};
         required_.insert(key);
         present_.insert(std::move(key));
     }
     for (const auto& row : view.unavailable) {
-        scene_resource_identity key{"Patch", patch_id(row.key)};
+        scene_resource_identity key{"Patch", scene_patch_id(row.key)};
         required_.insert(key);
         unavailable_.insert(std::move(key));
     }

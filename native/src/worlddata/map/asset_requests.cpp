@@ -20,22 +20,19 @@ using reason = refusal_reason;
 
 void charge(std::uint64_t& used, std::uint64_t more, std::optional<std::uint64_t> limit, std::string_view budget,
             const asset_reference& resource) {
-    const bool overflow = more > std::numeric_limits<std::uint64_t>::max() - used;
-    const auto total = overflow ? std::numeric_limits<std::uint64_t>::max() : used + more;
-    if (overflow || (limit && total > *limit)) {
-        constexpr auto largest = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-        auto error = refusal(reason::work_capacity_exceeded)
+    asset_entry_budget meter{used, limit};
+    if (const auto meter_error = meter.add(more)) {
+        auto error = refusal(meter_error->reason)
                          .budget(budget)
-                         .limit(static_cast<std::int64_t>(std::min(limit.value_or(largest), largest)))
+                         .limit(meter_error->limit())
                          .resource_id(std::string_view(resource.id));
-        const auto actual = static_cast<std::int64_t>(std::min(total, largest));
         if (budget == "AssetBytes")
-            error.actual_byte_count(actual);
+            error.actual_byte_count(meter_error->actual_count());
         else
-            error.actual_count(actual);
+            error.actual_count(meter_error->actual_count());
         reject(error);
     }
-    used = total;
+    used = meter.used;
 }
 
 } // namespace

@@ -125,3 +125,34 @@ TEST_CASE("a resolution key retains the declared surface after the window is rel
     const std::array<std::string_view, 1> declared{"floor"};
     CHECK(dependencies.same_resolution({}, declared, query));
 }
+
+TEST_CASE("resolution reuse requires the same owners surfaces limits and run" *
+          doctest::test_suite("map_effective_product")) {
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/cave/whole.json"));
+    const auto verified = verify_assets(source(*map->lease().picture().root, "cave"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto capture = scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(verified));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+    const auto generation = std::get<std::shared_ptr<const scene_generation>>(capture);
+    scene_acquisition_admission admission({});
+    scene_dependency_store dependencies(*generation, admission);
+    const auto& owners = generation->contents().owners;
+    const auto& surfaces = generation->lease().picture().surfaces;
+    REQUIRE_FALSE(owners.empty());
+    REQUIRE(surfaces.size() >= 2);
+    const std::array<std::string_view, 1> selected{owners.begin()->first};
+    const std::array first{surfaces[0].ground.id};
+    const std::array other{surfaces[1].ground.id};
+    const auto profile = scene_query_key({});
+    space_query_limits limits{};
+    limits.candidate_patches = 2;
+    const auto changed = scene_query_key(limits);
+    CHECK_FALSE(dependencies.same_resolution(selected, first, profile));
+    CHECK(dependencies.same_resolution(selected, first, profile));
+    CHECK_FALSE(dependencies.same_resolution({}, first, profile));
+    CHECK_FALSE(dependencies.same_resolution({}, other, profile));
+    CHECK_FALSE(dependencies.same_resolution({}, other, changed));
+    CHECK(dependencies.same_resolution({}, other, changed));
+    dependencies.break_resolution_run();
+    CHECK_FALSE(dependencies.same_resolution({}, other, changed));
+}

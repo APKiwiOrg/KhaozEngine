@@ -50,12 +50,6 @@ constexpr std::int64_t world_frame_grid = 128;
 constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 constexpr std::int32_t effective_policy = 2;
 
-std::int16_t nearest_frame(exact_value value) noexcept {
-    const auto index = std::nearbyint(value.to_single() / static_cast<float>(world_frame_grid));
-    return static_cast<std::int16_t>(std::clamp(index, static_cast<float>(std::numeric_limits<std::int16_t>::min()),
-                                                static_cast<float>(std::numeric_limits<std::int16_t>::max())));
-}
-
 float local(exact_value value, std::int16_t frame) {
     exact_value anchor;
     exact_value offset;
@@ -102,7 +96,7 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
                                            const prefab_placement_binding& binding,
                                            const effective_support_query& input) {
     point.y = exact_annotation_value(binding.reference_y.value_or(0));
-    const membership_frame frame{nearest_frame(point.x), nearest_frame(point.z)};
+    const membership_frame frame{annotation_frame_index(point.x), annotation_frame_index(point.z)};
     const auto x = local(point.x, frame.x);
     const auto z = local(point.z, frame.z);
     std::optional<scene_acquisition_admission::workspace> workspace;

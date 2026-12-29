@@ -4,6 +4,7 @@
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/surface_page_lookup.hpp"
 
 #include <algorithm>
 #include <array>
@@ -353,4 +354,34 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
                                 local->max_y ? float_bits(*local->max_y) : "-"};
         CHECK(join_rows(values, ',', [](const auto& text) { return text; }) == fields[2]);
     }
+}
+
+TEST_CASE("incident records charge the shared metadata before returning a view" *
+          doctest::test_suite("map_effective")) {
+    for (const auto& line : lines_of("fixtures/map/effective-contexts.tsv")) {
+        const auto row = split(line, '\t');
+        if (row.front() != "incidence")
+            continue;
+        const auto context = std::make_shared<context_rows>(row);
+        const auto source = effective_source::build(context->input(), context);
+        REQUIRE(std::holds_alternative<effective_source>(source));
+        REQUIRE_FALSE(context->patches.empty());
+        const auto key = context->patches.front().patch->data().key;
+        space_scope scope{};
+        scope.minimum = {-1, -1};
+        scope.maximum = {1, 1};
+        scope.roles = roles;
+        const auto budget = std::make_shared<surface_page_budget>(0);
+        REQUIRE_FALSE(budget->before_metadata(static_cast<std::size_t>(surface_page_budget::ceiling(0))));
+        auto session = std::get<effective_source>(source).open(scope, {.shared_budget = budget});
+        REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(session));
+        const auto incidents = std::get<std::unique_ptr<acquisition_source>>(session)->incidents(key);
+        REQUIRE(std::holds_alternative<refusal>(incidents));
+        const auto& refused = std::get<refusal>(incidents);
+        CHECK(refused.reason == refusal_reason::work_capacity_exceeded);
+        CHECK(refused.budget().view() == "MaxPageMetadataChecks");
+        CHECK(refused.actual_count() > refused.limit());
+        return;
+    }
+    FAIL("The managed incidence fixture is required");
 }

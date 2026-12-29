@@ -1,5 +1,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
+#include "worlddata/map/filled.hpp"
+#include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 
@@ -10,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -489,4 +492,108 @@ TEST_CASE("native scene windows fit their managed preparation peaks" *
     SUBCASE("rooms") { check_public_byte_ceilings("rooms"); }
     SUBCASE("shore") { check_public_byte_ceilings("shore"); }
     SUBCASE("stacked") { check_public_byte_ceilings("stacked"); }
+}
+
+TEST_CASE("whole-world coverage needs both the draw and physical rectangles" *
+          doctest::test_suite("map_scene_acquisition")) {
+    using namespace map_prefab_inventory_trace;
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/river/whole.json"));
+    const auto verified = verify_assets(source(*map->lease().picture().root, "river"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto capture = scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(verified));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+    const auto generation = std::get<std::shared_ptr<const scene_generation>>(capture);
+    constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+    const scene_scope full{{{}, {-32129, -32129}, {32129, 32129}, {}, {}, roles, {}, {}},
+                           {-32129, -128, -32129, 32129, 128, 32129},
+                           scene_channels::all};
+    REQUIRE(acquire_scene(*map, generation, full).status == scoped_scene_status::whole_world_complete);
+    auto cropped = full;
+    cropped.draw.max_x = 32127;
+    CHECK(acquire_scene(*map, generation, cropped).status == scoped_scene_status::complete_for_scope);
+    cropped = full;
+    cropped.surfaces.maximum.x = 32127;
+    CHECK(acquire_scene(*map, generation, cropped).status == scoped_scene_status::complete_for_scope);
+}
+
+TEST_CASE("a world stays partial when its authored patches or owners are outside the requested bounds" *
+          doctest::test_suite("map_scene_acquisition")) {
+    using namespace map_prefab_inventory_trace;
+    for (const auto label : {"native-surfaces-8", "markers-8"}) {
+        CAPTURE(label);
+        const auto folder = std::filesystem::path("fixtures/map/scene-growth") / label;
+        auto text = file(folder / "whole.json");
+        for (const auto key : {std::string_view("bounds"), std::string_view("playableBounds")}) {
+            auto field = std::string(1, '"');
+            field.append(key).push_back('"');
+            const auto member = text.find(field);
+            REQUIRE(member != std::string::npos);
+            const auto begin = text.find('{', member);
+            const auto end = text.find('}', begin);
+            REQUIRE(begin != std::string::npos);
+            REQUIRE(end != std::string::npos);
+            text.replace(begin, end - begin + 1, R"({"minX":96,"minZ":-2,"maxX":104,"maxZ":2})");
+        }
+        const auto map = map_trace::opened(open_map::from_memory(text));
+        const auto graph = document_graph(*map->lease().picture().root,
+                                          [&](const asset_reference& row) { return file(folder / row.path); });
+        const auto verified = verify_assets(graph);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+        const auto capture =
+            scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(verified));
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+        const auto generation = std::get<std::shared_ptr<const scene_generation>>(capture);
+        constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+        const scene_scope full{
+            {{}, {96, -2}, {104, 2}, {}, {}, roles, {}, {}}, {96, -128, -2, 104, 128, 2}, scene_channels::all};
+        const auto result = acquire_scene(*map, generation, full);
+        CHECK(result.status == scoped_scene_status::complete_for_scope);
+        REQUIRE(result.scene);
+        CHECK(result.scene->patches().empty());
+    }
+}
+
+TEST_CASE("a selected placement carries the anchor of an attached record outside its physical window" *
+          doctest::test_suite("map_scene_acquisition")) {
+    using namespace map_prefab_inventory_trace;
+    for (const auto& line : map_session::lines_of("fixtures/map/effective-children.tsv")) {
+        if (!line.starts_with("reuse-captured-record\t"))
+            continue;
+        const auto row = columns<6>(line, '\t');
+        auto document = std::string(row[3]);
+        constexpr std::string_view empty_transfers = R"("transfers":[])";
+        const auto transfers = document.find(empty_transfers);
+        REQUIRE(transfers != std::string::npos);
+        document.replace(
+            transfers, empty_transfers.size(),
+            R"("transfers":[{"instanceId":"unpacked","binding":{"child":{"kind":"Record","key":"back-wall"},"worldId":"back-wall","numericId":null,"removed":false}}])");
+        const auto map = map_trace::opened(open_map::from_memory(document));
+        const auto& root = map->lease().picture().root;
+        const auto* set = root->prefabs();
+        REQUIRE(set);
+        REQUIRE_FALSE(set->data().attachments.empty());
+        const auto& attachment = set->data().attachments.front();
+        REQUIRE_FALSE(attachment.children.empty());
+        const auto anchor = attachment.children.front().anchor;
+        REQUIRE(anchor);
+        const auto verified = verify_assets(source(*root, row[1]));
+        REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+        const auto capture =
+            scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(verified));
+        const auto* failure = std::get_if<scene_capture_failure>(&capture);
+        CAPTURE(failure ? static_cast<unsigned>(failure->status) : 0U);
+        CAPTURE(failure && failure->detail ? static_cast<unsigned>(filled(failure->detail).reason) : 0U);
+        CAPTURE(failure && failure->detail ? filled(failure->detail).field_path().view() : std::string_view{});
+        CAPTURE(failure && failure->detail ? filled(failure->detail).entity_id().view() : std::string_view{});
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+        const auto generation = std::get<std::shared_ptr<const scene_generation>>(capture);
+        const scene_scope scope{{{}, {100, 100}, {101, 101}, {}, {}, scene_roles, {}, {}},
+                                {-16, -128, -16, 16, 128, 16},
+                                scene_channels::placements};
+        const auto result = discover_scene(*map, generation, scope);
+        REQUIRE(result.status == scene_status::ready);
+        CHECK(std::ranges::find(result.native_patches, filled(anchor)) != result.native_patches.end());
+        return;
+    }
+    FAIL("The managed captured-record fixture is required");
 }

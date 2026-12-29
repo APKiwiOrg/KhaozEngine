@@ -129,8 +129,6 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 if (shared)
                     shared->before_scope();
                 ++work.patch_scopes;
-                if (dependencies)
-                    dependencies->admit(key, profile);
                 ++work.queries_opened;
                 if (dependencies) {
                     dependencies->forget_cached_resolution();

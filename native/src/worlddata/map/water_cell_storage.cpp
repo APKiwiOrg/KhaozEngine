@@ -130,18 +130,18 @@ void water_cell_storage::seal(std::span<water_resource_cell> cells, scene_acquis
 }
 
 std::uint64_t water_cell_storage::inventory() const noexcept {
-    auto bytes = boundary_row * boundaries_.size() + fragment_row * fragments_.size() + text_pool_.capacity() +
-                 packed_boundary_bytes * retained_boundaries_.capacity() +
-                 packed_fragment_bytes * retained_fragments_.capacity();
+    auto bytes = boundary_row * boundaries_.size() + fragment_row * fragments_.size() + text_pool_.size() +
+                 packed_boundary_bytes * retained_boundaries_.size() +
+                 packed_fragment_bytes * retained_fragments_.size();
     for (const auto& row : texts_)
         bytes += text_row + row.size();
     return bytes;
 }
 
 std::uint64_t water_cell_inventory(const water_resource_cell& cell) noexcept {
-    auto bytes = water_cell_storage::cell_bytes + water_cell_storage::region_bytes * cell.regions.capacity();
+    auto bytes = water_cell_storage::cell_bytes + water_cell_storage::region_bytes * cell.regions.size();
     for (const auto& region : cell.regions)
-        bytes += water_cell_storage::triangle_bytes * region.triangles.capacity();
+        bytes += water_cell_storage::triangle_bytes * region.triangles.size();
     return bytes;
 }
 

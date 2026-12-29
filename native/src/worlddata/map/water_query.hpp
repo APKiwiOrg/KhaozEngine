@@ -48,7 +48,8 @@ struct water_sample {
 
 class water_query_candidates {
   public:
-    void add(std::size_t rank, const membership_rect* extent, scene_acquisition_admission::workspace& work);
+    void reserve_candidates(std::size_t count, scene_acquisition_admission::workspace& work);
+    void add(std::size_t rank, const membership_rect* extent);
     void seal(scene_acquisition_admission::workspace& work);
     [[nodiscard]] std::uint64_t inventory() const noexcept;
     [[nodiscard]] std::vector<std::size_t> containing(exact_xz point) const;
@@ -75,28 +76,13 @@ class water_query_candidates {
     std::vector<node> tree_;
 };
 
-class water_query_limbs final : public std::pmr::memory_resource {
-  public:
-    explicit water_query_limbs(scene_acquisition_admission::workspace& work) noexcept : work_(&work) {}
-    [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
-    void detach() noexcept { work_ = nullptr; }
-
-  private:
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override;
-    void do_deallocate(void* address, std::size_t bytes, std::size_t alignment) override;
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
-
-    scene_acquisition_admission::workspace* work_;
-    std::uint64_t bytes_ = 0;
-};
-
 struct water_query_entry {
     const water_body* authored;
     exact_value level;
     float nominal;
     std::optional<water_domain_shape> domain;
-    std::unique_ptr<water_query_limbs> limbs;
-    std::unique_ptr<water_exact_storage> exact;
+    std::unique_ptr<std::uint64_t[]> limbs;
+    std::size_t limb_count = 0;
 
     struct compiled {
         water_body_status status;

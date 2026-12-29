@@ -14,6 +14,8 @@ namespace {
 constexpr std::uint64_t identity_row_bytes = 64;
 constexpr std::uint64_t view_row_bytes = 32;
 constexpr std::uint64_t parent_owner_bytes = 16;
+constexpr std::uint64_t rank_bytes = 4;
+static_assert(sizeof(std::uint32_t) == rank_bytes);
 static_assert(sizeof(scene_resource_identity) <= identity_row_bytes);
 static_assert(sizeof(water_witness_key) <= view_row_bytes);
 static_assert(sizeof(std::shared_ptr<const scene_witness>) <= parent_owner_bytes);
@@ -91,11 +93,15 @@ std::vector<std::uint32_t> appended(std::span<const scene_resource_identity> par
                                     std::span<const water_witness_key> acquired,
                                     scene_acquisition_admission::workspace* work) {
     std::vector<std::uint32_t> rows;
-    reserve(work, sizeof(std::uint32_t) * acquired.size());
-    rows.reserve(acquired.size());
+    const auto new_to_parent = [&](const water_witness_key& key) {
+        return !std::binary_search(parent.begin(), parent.end(), key,
+                                   [](const auto& a, const auto& b) { return less(a, b); });
+    };
+    const auto count = static_cast<std::size_t>(std::ranges::count_if(acquired, new_to_parent));
+    reserve(work, rank_bytes * count);
+    rows.reserve(count);
     for (std::size_t rank = 0; rank < acquired.size(); ++rank)
-        if (!std::binary_search(parent.begin(), parent.end(), acquired[rank],
-                                [](const auto& a, const auto& b) { return less(a, b); }))
+        if (new_to_parent(acquired[rank]))
             rows.push_back(static_cast<std::uint32_t>(rank));
     return rows;
 }
@@ -135,9 +141,9 @@ water_scope_witness water_scope_witnesses::acquired() const noexcept {
 std::uint64_t water_scope_witnesses::inventory() const noexcept {
     auto bytes = parent_owner_bytes + digest_.size() + text_bytes_;
     for (const auto& group : rows_)
-        bytes += view_row_bytes * group.capacity();
+        bytes += view_row_bytes * group.size();
     for (const auto& group : appended_)
-        bytes += sizeof(std::uint32_t) * group.capacity();
+        bytes += rank_bytes * group.size();
     return bytes;
 }
 
@@ -236,7 +242,13 @@ water_scope_witnesses water_scope_witness_inventory::finish(const fp::FpScope& f
             std::ranges::sort(output, [](const auto& a, const auto& b) { return less(a, b); });
             const auto duplicate = std::ranges::unique(
                 output, [](const auto& a, const auto& b) { return a.kind == b.kind && a.id == b.id; });
-            output.erase(duplicate.begin(), duplicate.end());
+            if (!duplicate.empty()) {
+                const auto unique = static_cast<std::size_t>(duplicate.begin() - output.begin());
+                reserve(work, view_row_bytes * unique);
+                std::vector<water_witness_key>(output.begin(), duplicate.begin()).swap(output);
+                if (work)
+                    work->release(view_row_bytes * count);
+            }
         }
     };
     project(result.rows_[0], required_, true);

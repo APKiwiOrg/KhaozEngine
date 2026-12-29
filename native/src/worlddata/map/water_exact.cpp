@@ -8,18 +8,50 @@
 
 namespace khaoz::worlddata::map {
 
-wide_rational water_exact_storage::keep(const wide_rational& value) {
+std::size_t water_exact_storage::limb_count(const wide_rational& value) noexcept {
     const auto parts = value.parts();
-    const auto numerator = parts.numerator.size();
-    const auto denominator = parts.denominator.size();
-    if (numerator <= 1 && denominator <= 1)
+    return (parts.numerator.size() > 1 ? parts.numerator.size() : 0) +
+           (parts.denominator.size() > 1 ? parts.denominator.size() : 0);
+}
+
+water_exact_storage::~water_exact_storage() {
+    while (block_) {
+        auto previous = std::move(block_->previous);
+        block_ = std::move(previous);
+    }
+    if (work_)
+        work_->release(charged_);
+}
+
+std::span<std::uint64_t> water_exact_storage::allocate(std::size_t count) {
+    if (!work_)
+        return {std::pmr::polymorphic_allocator<std::uint64_t>(&retained_).allocate(count), count};
+    if (available_.size() < count) {
+        constexpr std::size_t block_limbs = 512;
+        constexpr std::uint64_t limb_bytes = 8;
+        constexpr std::uint64_t block_header_bytes = 16;
+        static_assert(sizeof(block) <= block_header_bytes);
+        const auto words = std::max(block_limbs, count);
+        const auto bytes = block_header_bytes + limb_bytes * words;
+        work_->reserve(bytes);
+        charged_ += bytes;
+        auto next = std::make_unique<block>();
+        next->limbs = std::make_unique_for_overwrite<std::uint64_t[]>(words);
+        available_ = {next->limbs.get(), words};
+        next->previous = std::move(block_);
+        block_ = std::move(next);
+    }
+    const auto result = available_.first(count);
+    available_ = available_.subspan(count);
+    return result;
+}
+
+wide_rational water_exact_storage::keep(const wide_rational& value) {
+    const auto count = limb_count(value);
+    if (count == 0)
         return value;
-    scratch_.resize(wide_rational_storage::scratch_limbs(std::max(numerator, denominator)));
-    const auto retained = (numerator > 1 ? numerator : 0) + (denominator > 1 ? denominator : 0);
-    auto* limbs = std::pmr::polymorphic_allocator<std::uint64_t>(&retained_).allocate(retained);
     wide_rational result;
-    const auto status = wide_rational::make(parts, {{limbs, retained}, scratch_}, result);
-    if (status != exact_status::ok)
+    if (value.copy_to(allocate(count), result) != exact_status::ok)
         throw paint::precision_error{};
     return result;
 }

@@ -1,5 +1,7 @@
 #include "water_domain.hpp"
 
+#include "water_query_bytes.hpp"
+
 #include "exact_affine.hpp"
 #include "ground_lattice.hpp"
 #include "membership_ring.hpp"
@@ -230,9 +232,11 @@ bool water_domain_piece::contains(exact_xz point) const {
 }
 
 std::uint64_t water_domain_piece::inventory() const noexcept {
-    return sizeof(exact_xz) * ring_.size() + sizeof(wide_xz) * widened_.size() +
-           sizeof(std::array<wide_xz, 3>) * triangulated_.size() +
-           (convex_ ? sizeof(water_convex_part) * convex_->size() : 0U);
+    namespace charge = water_query_bytes;
+    static_assert(sizeof(exact_xz) <= charge::narrow_point);
+    static_assert(sizeof(water_convex_part) <= charge::convex_part);
+    return charge::narrow_point * ring_.size() + charge::wide_point * widened_.size() +
+           3U * charge::wide_point * triangulated_.size() + (convex_ ? charge::convex_part * convex_->size() : 0U);
 }
 
 std::span<const water_convex_part> water_domain_piece::convex_parts(const fp::FpScope& scope,
@@ -276,7 +280,9 @@ bool water_domain_shape::contains(exact_xz point) const {
 }
 
 std::uint64_t water_domain_shape::inventory() const noexcept {
-    auto bytes = sizeof(water_domain_piece) * pieces.size();
+    static_assert(!water_query_bytes::release_container_layout ||
+                  sizeof(water_domain_piece) <= water_query_bytes::domain_piece);
+    auto bytes = water_query_bytes::domain_piece * pieces.size();
     for (const auto& piece : pieces)
         bytes += piece.inventory();
     return bytes;

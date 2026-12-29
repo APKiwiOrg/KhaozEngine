@@ -366,7 +366,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
     std::map<std::string_view, std::vector<water_occupied_outline>, ordinal_less> outlines;
     const auto exact_storage = [&]() -> water_exact_storage& {
         if (!result_.limb_storage)
-            result_.limb_storage = std::make_unique<water_exact_storage>(*input_.limbs);
+            result_.limb_storage = std::make_unique<water_exact_storage>(*input_.limbs, input_.limb_work);
         return *result_.limb_storage;
     };
     const auto fetch_occupied = [&] {

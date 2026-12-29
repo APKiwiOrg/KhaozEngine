@@ -9,6 +9,51 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <fstream>
+#include <ostream>
+#include <string>
+
+namespace {
+
+void check_turned_cave_inventory() {
+    using namespace map_prefab_inventory_trace;
+    static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+    std::ifstream fixtures("fixtures/map/water-scoped-generated.tsv");
+    std::string row;
+    while (std::getline(fixtures, row) && !row.starts_with("scope\tpacked-turned-cave\t")) {
+    }
+    REQUIRE(fixtures);
+    const auto metadata = columns<21>(row, '\t');
+    const auto map = map_trace::opened(open_map::from_memory(metadata[20]));
+    const auto& root = *map->lease().picture().root;
+    const auto assets = verify_assets(source(root, "packed-turned-cave", "fixtures/map/water-scoped-files.json"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
+    const auto generation = scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(assets));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(generation));
+    const scene_scope scope{{{}, {-2.F, -18.F}, {18.F, 2.F}, {}, {}, roles, {}, {}},
+                            {-2., -100., -18., 18., 100., 2.},
+                            scene_channels::water};
+    const auto captured = acquire_scene(*map, std::get<std::shared_ptr<const scene_generation>>(generation), scope);
+    REQUIRE(captured.scene);
+    const auto& product = captured.scene->product();
+    const auto& water = product.annotations().water;
+    if (!water) {
+        FAIL("the turned-cave fixture has no water");
+        return;
+    }
+    const auto surface = captured.scene->surface_view();
+    const membership_cold_view view(surface);
+    const khaoz::fp::FpScope fp;
+    const water_query_input input{water->bodies, water->media, product.context().water_sources(), product.transforms()};
+    const auto before = khaoz::test::live_bytes();
+    const auto result = prepare_water_query(fp, view, input);
+    const auto live = khaoz::test::live_bytes() - before;
+    REQUIRE(std::holds_alternative<water_query>(result));
+    const auto& query = std::get<water_query>(result);
+    CHECK(live <= static_cast<std::ptrdiff_t>(query.retained_bytes() + query.excluded_inventory()));
+}
+
+} // namespace
 
 TEST_CASE("water cell allocations refuse without publishing a partial result" *
           doctest::test_suite("map_water_scoped_allocations")) {
@@ -31,10 +76,14 @@ TEST_CASE("water cell allocations refuse without publishing a partial result" *
     water_scoped_request reference_request{scope};
     reference_request.admission = &reference;
     const auto count_before = counted::scalar_allocations();
+    const auto bytes_before = counted::live_bytes();
     const auto complete = compile_water_scoped(*map, *captured.scene, witness, reference_request);
     const auto attempts = counted::scalar_allocations() - count_before;
+    const auto live = counted::live_bytes() - bytes_before;
     REQUIRE(complete.status == scoped_scene_status::complete_for_scope);
     REQUIRE_FALSE(complete.acquired.empty());
+    CHECK(live <=
+          static_cast<std::ptrdiff_t>(reference.counts().retained_bytes + complete.witness.excluded_inventory()));
     REQUIRE(attempts > 0);
     std::size_t refusals = 0;
     for (std::size_t at = 0; at < attempts; ++at) {
@@ -137,4 +186,5 @@ TEST_CASE("water query allocation interruptions leave no debit or partial query"
     const auto retry = prepare_water_query(fp, view, input);
     REQUIRE(std::holds_alternative<water_query>(retry));
     CHECK(std::get<water_query>(retry).digest() == expected.digest());
+    check_turned_cave_inventory();
 }

@@ -49,6 +49,7 @@ struct water_body_input {
     std::optional<std::span<const space_footprint* const>> declared = std::nullopt;
     scene_acquisition_admission::workspace* scene = nullptr;
     std::pmr::memory_resource* limbs = std::pmr::new_delete_resource();
+    scene_acquisition_admission::workspace* limb_work = nullptr;
 };
 
 using water_body_result = std::variant<water_body_geometry, refusal>;

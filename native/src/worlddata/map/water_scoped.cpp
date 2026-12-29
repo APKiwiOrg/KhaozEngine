@@ -1,5 +1,7 @@
 #include "water_scoped.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "paint_clip.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <utility>
 
@@ -19,7 +22,11 @@ namespace {
 using reason = refusal_reason;
 using status = scoped_scene_status;
 constexpr std::uint64_t result_overhead = 384;
-static_assert(sizeof(water_cell_storage) <= result_overhead);
+constexpr std::uint64_t cell_row_bytes = water_cell_storage::cell_bytes;
+constexpr std::uint64_t address_row_bytes = 24;
+constexpr std::uint64_t rank_bytes = membership_byte_sizes::rank;
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(water_cell_storage) <= result_overhead);
+static_assert(sizeof(water_cell_address) <= address_row_bytes);
 
 status body_status(water_body_status state) noexcept {
     switch (state) {
@@ -138,7 +145,7 @@ class scoped_compiler {
         auto work = preparation_.subscope();
         water_cell_schedule schedule(fp_, input, pairs_, request_.limits, &work);
         select_water_cell_schedule(schedule, request_.scope, grid_, pairs_, result_.candidates, &work);
-        work.reserve(sizeof(water_cell_address) * schedule.cells.size());
+        work.reserve(address_row_bytes * schedule.cells.size());
         const std::vector addresses(schedule.cells.begin(), schedule.cells.end());
         const auto dispatch = [&](water_cell_address address, water_cell_leaf leaf) {
             return observe(schedule, address, std::move(leaf));
@@ -194,10 +201,10 @@ class scoped_compiler {
             witnesses_.cell(std::move(id), witness_work_);
             cell.digest = water_resource_digest(fp_, cell);
             if (drawn && water_cell_draws(cell, draw, pairs_, cell_work)) {
-                reserve_row(result_.visible);
+                reserve_row(result_.visible, visible_slots_, rank_bytes);
                 result_.visible.push_back(result_.acquired.size());
             }
-            reserve_row(result_.acquired);
+            reserve_row(result_.acquired, cell_slots_, cell_row_bytes);
             cell_work.transfer_to(preparation_, water_cell_inventory(cell) - water_cell_storage::cell_bytes);
             result_.acquired.push_back(std::move(cell));
         };
@@ -210,14 +217,25 @@ class scoped_compiler {
         return true;
     }
 
-    template <typename Row> void reserve_row(std::vector<Row>& rows) {
-        const auto old = rows.capacity();
-        if (rows.size() < old)
+    template <typename Row> void reserve_row(std::vector<Row>& rows, std::size_t& slots, std::uint64_t width) {
+        if (rows.size() < slots)
             return;
-        const auto next = old + std::max<std::size_t>(1, old / 2);
-        preparation_.reserve(sizeof(Row) * next);
+        const auto next = slots + std::max<std::size_t>(1, slots / 2);
+        preparation_.reserve(width * next);
         rows.reserve(next);
-        preparation_.release(sizeof(Row) * old);
+        preparation_.release(width * slots);
+        slots = next;
+    }
+
+    template <typename Row> void compact_rows(std::vector<Row>& rows, std::size_t slots, std::uint64_t width) {
+        if (rows.size() == slots)
+            return;
+        preparation_.reserve(width * rows.size());
+        std::vector<Row> compact;
+        compact.reserve(rows.size());
+        std::ranges::move(rows, std::back_inserter(compact));
+        rows = std::move(compact);
+        preparation_.release(width * slots);
     }
 
     water_scoped_result finish() {
@@ -226,6 +244,8 @@ class scoped_compiler {
         auto finish_work = admission_.begin();
         result_.witness = witnesses_.finish(fp_, parent_witness_, policy_, complete, complete ? &finish_work : nullptr);
         if (complete) {
+            compact_rows(result_.acquired, cell_slots_, cell_row_bytes);
+            compact_rows(result_.visible, visible_slots_, rank_bytes);
             if (result_.storage)
                 result_.storage->seal(result_.acquired, preparation_);
             finish_work.transfer_to(preparation_, result_.witness.inventory());
@@ -252,6 +272,8 @@ class scoped_compiler {
     std::string policy_;
     water_scope_witness_inventory witnesses_;
     std::uint32_t vertices_ = 0;
+    std::size_t visible_slots_ = 0;
+    std::size_t cell_slots_ = 0;
     water_scoped_result result_;
 };
 
@@ -259,8 +281,7 @@ class scoped_compiler {
 
 std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept {
     auto bytes = result_overhead + result.witness.inventory() + result.witness.excluded_inventory() +
-                 sizeof(std::size_t) * result.visible.capacity() +
-                 sizeof(water_resource_cell) * result.acquired.capacity();
+                 rank_bytes * result.visible.size() + cell_row_bytes * result.acquired.size();
     if (result.storage)
         bytes += result.storage->inventory();
     for (const auto& cell : result.acquired)

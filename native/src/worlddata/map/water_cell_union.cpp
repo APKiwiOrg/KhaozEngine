@@ -304,7 +304,7 @@ std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles inp
         }
     }
     if (workspace)
-        workspace->transfer_to(*scene, 144U * result.capacity());
+        workspace->transfer_to(*scene, 144U * result.size());
     return result;
 }
 

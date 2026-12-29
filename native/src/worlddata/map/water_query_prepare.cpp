@@ -1,5 +1,7 @@
 #include "water_query_prepare.hpp"
 
+#include "water_query_bytes.hpp"
+
 #include "paint_clip.hpp"
 #include "refusal_error.hpp"
 #include "water_hash.hpp"
@@ -75,9 +77,9 @@ void keep_query_geometry(water_query_entry& result, water_body_geometry&& body,
     if (body.domain)
         result.domain.reset();
     result.keep_fragments(body, work);
-    work.reserve(sizeof(water_query_entry::compiled));
+    work.reserve(water_query_bytes::compiled + water_query_bytes::digest_text);
     result.effective =
-        std::make_unique<water_query_entry::compiled>(body.status, std::move(body.digest), std::move(body.domain));
+        std::make_unique<water_query_entry::compiled>(body.status, std::string(body.digest), std::move(body.domain));
 }
 
 water_query_entry prepare_body(const fp::FpScope& fp, const map_effective_view& view, const water_body& published,
@@ -110,11 +112,8 @@ water_query_entry prepare_body(const fp::FpScope& fp, const map_effective_view& 
         }
         result.domain.emplace(std::get<water_domain_shape>(std::move(shape)));
         if (auto& domain = result.domain; domain && water_uses_occupied(fp, view, source, *domain)) {
-            work.reserve(sizeof(water_query_limbs));
-            result.limbs = std::make_unique<water_query_limbs>(work);
-            water_query_limbs transient_limbs(work);
-            source.limbs = &transient_limbs;
             source.scene = &work;
+            source.limb_work = &work;
             auto compiled = compile_water_body(fp, view, source, {}, std::nullopt, &published);
             if (const auto* error = std::get_if<refusal>(&compiled))
                 reject(*error);
@@ -135,8 +134,6 @@ water_query_entry prepare_body(const fp::FpScope& fp, const map_effective_view& 
         remember_failure(result, refusal(reason::geometry_not_representable).field_path("Domain"),
                          "domain not representable");
     }
-    if (!result.effective)
-        result.limbs.reset();
     return result;
 }
 
@@ -198,8 +195,6 @@ water_query make_query(const fp::FpScope& fp, const membership_cold_view& view, 
             const auto retained = entry.compiled_inventory();
             body_work.keep(retained);
             body_work.transfer_to(preparation, retained);
-            if (entry.limbs)
-                entry.limbs->detach();
             entries.push_back(std::move(entry));
         } catch (const refusal_error& error) {
             reject(at_body(error.detail, published));

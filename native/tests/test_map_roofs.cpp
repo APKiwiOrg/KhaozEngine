@@ -7,6 +7,7 @@
 #include "worlddata/map/membership_byte_sizes.hpp"
 #include "worlddata/map/prism_coverage.hpp"
 #include "worlddata/map/prism_coverage_domain.hpp"
+#include "worlddata/map/prism_coverage_fragments.hpp"
 #include "worlddata/map/prism_coverage_refinement.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
@@ -26,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <sstream>
@@ -214,6 +216,43 @@ std::vector<std::string> read_rows(const char* file) {
     return rows;
 }
 
+void check_fragment_work(std::string_view row) {
+    std::array<std::string, 7> columns;
+    std::istringstream input{std::string(row)};
+    for (auto& column : columns)
+        REQUIRE(static_cast<bool>(std::getline(input, column, '\t')));
+    namespace coverage = map::prism_coverage;
+    const auto point = [](std::int64_t x, std::int64_t z) {
+        return map::wide_xz{map::wide_rational::from(x), map::wide_rational::from(z)};
+    };
+    const std::array source{point(0, 0), point(2, 0), point(2, 2), point(0, 2)};
+    const std::array outside{point(4, 4), point(5, 4), point(5, 5)};
+    const std::array cutter{point(0, 0), point(1, 0), point(1, 1)};
+    map::membership_byte_refusal bytes;
+    coverage::workspace admission(number<std::size_t>(columns[6]), bytes);
+    auto steps = number<std::size_t>(columns[0]);
+    std::size_t peak = 0;
+    coverage::uncovered fragments(source, {source.front(), source[2]}, admission, {steps, peak});
+    std::optional<map::refusal> refused;
+    try {
+        fragments.subtract(outside, {outside.front(), outside.back()});
+        fragments.subtract(cutter, {cutter.front(), cutter.back()});
+    } catch (const map::refusal_error& failure) {
+        refused = failure.detail;
+    }
+
+    CHECK(steps == number<std::size_t>(columns[1]));
+    REQUIRE(refused.has_value() == (columns[2] == "WorkCapacityExceeded"));
+    if (refused) {
+        CHECK(refused->reason == map::refusal_reason::work_capacity_exceeded);
+        CHECK(refused->budget().view() == columns[3]);
+        CHECK(refused->actual_count() == number<std::int64_t>(columns[4]));
+        CHECK(refused->limit() == number<std::int64_t>(columns[5]));
+    }
+    CHECK(fragments.any());
+    CHECK_FALSE(static_cast<bool>(bytes));
+}
+
 struct transformed_budget {
     std::uint64_t used;
     std::uint64_t requested;
@@ -263,6 +302,12 @@ TEST_CASE("measure uncovered prism fragments" * doctest::test_suite("map_prism_c
 }
 
 TEST_SUITE("map_roofs") {
+    TEST_CASE("strict uncovered fragments follow the C# work receipt") {
+        for (const auto& row : read_rows("fixtures/map/prism-fragment-work.tsv")) {
+            CAPTURE(row);
+            check_fragment_work(row);
+        }
+    }
 
     TEST_CASE("scene roofs compare managed admission and all four channels" * doctest::test_suite("map_roof_seeds")) {
         constexpr int seeds = 24;

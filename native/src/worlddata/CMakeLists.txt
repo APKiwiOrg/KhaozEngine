@@ -154,6 +154,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/prism_coverage_bound.cpp
     map/prism_coverage_domain.cpp
     map/prism_coverage_geometry.cpp
+    map/prism_coverage_fragments.cpp
     map/prism_coverage_partition.cpp
     map/prism_coverage_refinement.cpp
     map/paint_regions.cpp
@@ -726,7 +727,9 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapRoomDoors 4 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 12 --test-suite=map_roofs)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/prism-fragment-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/prism-fragment-work.tsv" COPYONLY)
+    khaoz_add_doctest(worlddata.MapRoofs 13 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)

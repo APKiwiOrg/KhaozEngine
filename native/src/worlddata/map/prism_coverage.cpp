@@ -3,7 +3,9 @@
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_bound_context.hpp"
+#include "prism_coverage_fragments.hpp"
 #include "prism_coverage_partition.hpp"
+#include "prism_coverage_work.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -156,65 +158,6 @@ void room_finding(findings& errors, const room_domain& room, refusal_reason reas
     errors.add(std::move(key), std::move(detail));
 }
 
-struct fragment_buffer {
-    std::pmr::monotonic_buffer_resource memory;
-    std::pmr::vector<polygon> pieces{&memory};
-};
-
-class uncovered {
-  public:
-    uncovered(polygon_view source, workspace& bytes, roof_preparation_counts& counts)
-        : charged_(bytes), counts_(counts), initial_(source) {
-        observed();
-    }
-
-    void subtract(polygon_view parent) {
-        std::size_t reserve = 128;
-        for_each(
-            [&](polygon_view remaining) { reserve += 128 + 256 * parent.size() * (remaining.size() + parent.size()); });
-        charged_.reserve(reserve);
-        auto next = std::make_unique<fragment_buffer>();
-        for_each([&](polygon_view remaining) {
-            std::pmr::monotonic_buffer_resource scratch;
-            arithmetic math(scratch);
-            std::pmr::vector<polygon> outputs(&scratch);
-            prism_coverage::subtract(math, {remaining, parent}, outputs, scratch);
-            ++counts_.validation_fragment_steps;
-            for (const auto& output : outputs)
-                next->pieces.push_back(copy_polygon(output, next->memory));
-        });
-        std::size_t retained = 128;
-        for (const auto& piece : next->pieces)
-            retained += 128 + 256 * piece.size();
-        if (retained > reserve)
-            throw paint::precision_error{};
-        buffer_ = std::move(next);
-        charged_.keep(retained);
-        observed();
-    }
-
-    [[nodiscard]] bool any() const noexcept { return buffer_ ? !buffer_->pieces.empty() : !initial_.empty(); }
-
-  private:
-    template <typename Visit> void for_each(Visit visit) const {
-        if (buffer_) {
-            for (const auto& piece : buffer_->pieces)
-                visit(piece);
-        } else
-            visit(initial_);
-    }
-
-    void observed() const noexcept {
-        const auto size = buffer_ ? buffer_->pieces.size() : std::size_t{1};
-        counts_.peak_validation_uncovered = std::max(counts_.peak_validation_uncovered, size);
-    }
-
-    workspace::charge charged_;
-    roof_preparation_counts& counts_;
-    polygon_view initial_;
-    std::unique_ptr<fragment_buffer> buffer_;
-};
-
 std::vector<std::uint32_t> query(const bounds_index& index, const bounds& extent, arithmetic& math,
                                  workspace::charge& charge, roof_preparation_counts& counts) {
     auto rows =
@@ -271,7 +214,8 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     arithmetic math(memory);
     workspace::charge kernel(bytes_);
     kernel.kernel(part.points().size());
-    uncovered fragments(part.points(), bytes_, counts_);
+    uncovered fragments(part.points(), part.extent, bytes_,
+                        {counts_.validation_fragment_steps, counts_.peak_validation_uncovered});
     auto& parents = geometry_.owner(room.parent);
     prepare_index(math, parents, bytes_);
     workspace::charge candidates(bytes_);
@@ -297,7 +241,7 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
             room_finding(errors_, room, refusal_reason::space_prism_parent_separation_invalid,
                          "effective separation over parent refinement");
         }
-        fragments.subtract(parent.points);
+        fragments.subtract(parent.points, parent.extent);
     }
     if (fragments.any()) {
         retained_.reserve(128 + 2 * (utf16_length(room.record->id) + 48));
@@ -428,6 +372,8 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
             }
             checks.peers(preparation.spaces());
         } catch (const refusal_error& error) {
+            if (is_strict_work_limit(error.detail))
+                return refusal_of(error.detail);
             checked.add("prism coverage", refusal_of(error.detail));
         } catch (const paint::precision_error&) {
             checked.add("prism coverage", space_refusal{refusal_reason::geometry_not_representable});

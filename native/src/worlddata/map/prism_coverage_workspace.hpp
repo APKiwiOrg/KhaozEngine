@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <utility>
 
 namespace khaoz::worlddata::map::prism_coverage {
 
@@ -21,6 +22,7 @@ class workspace {
       public:
         explicit charge(workspace& owner) noexcept : owner_(owner) {}
         charge(const charge&) = delete;
+        charge(charge&& other) noexcept : owner_(other.owner_), bytes_(std::exchange(other.bytes_, 0)) {}
         charge& operator=(const charge&) = delete;
         ~charge() { release(bytes_); }
 

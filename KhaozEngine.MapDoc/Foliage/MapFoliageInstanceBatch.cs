@@ -5,7 +5,7 @@ using KhaozEngine.Terrain;
 namespace KhaozEngine.MapDoc.Foliage;
 
 /// <summary>Compact original instances and projected identities. No captured geometry or diagnostic samples are retained.</summary>
-internal sealed class MapFoliageInstanceBatch
+internal class MapFoliageInstanceBatch
 {
     readonly GroundCoverInstanceColumns? _columns;
     readonly int[]? _x, _z, _supportIndices;
@@ -18,7 +18,7 @@ internal sealed class MapFoliageInstanceBatch
     internal string DependencyDigest { get; }
     internal int DistributionVersion { get; }
     internal MapFoliageWork Work { get; }
-    internal Scene.MapSceneCapacity? Capacity { get; init; }
+    internal Scene.MapSceneCapacity? Capacity => (this as RefusedBatch)?.Detail;
     internal int Count => _columns?.Count ?? 0;
     internal GroundCoverInstanceColumns Columns => _columns ?? throw new InvalidOperationException("No complete compact product.");
     internal MapFoliagePolicy Policy => _policy ?? throw new InvalidOperationException("No complete compact product.");
@@ -51,5 +51,14 @@ internal sealed class MapFoliageInstanceBatch
         LayerId = layerId; Chunk = chunk; Status = MapFoliageStatus.Complete; DependencyDigest = digest;
         _policy = policy; _columns = columns; _x = x; _z = z; _supportIndices = supportIndices; _supports = supports;
         Work = work; DistributionVersion = distributionVersion; _fullKeys = fullKeys;
+    }
+
+    internal static MapFoliageInstanceBatch CapacityRefused(string layerId, MapFoliageChunkKey chunk,
+        MapFoliageWork work, Scene.MapSceneCapacity capacity) => new RefusedBatch(layerId, chunk, work, capacity);
+
+    sealed class RefusedBatch(string layerId, MapFoliageChunkKey chunk, MapFoliageWork work, Scene.MapSceneCapacity capacity)
+        : MapFoliageInstanceBatch(layerId, chunk, MapFoliageStatus.CapacityExceeded, work)
+    {
+        internal Scene.MapSceneCapacity Detail { get; } = capacity;
     }
 }

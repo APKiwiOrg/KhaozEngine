@@ -18,6 +18,7 @@ public sealed partial class TileWorldView
     {
         RequireOutsidePublication();
         using var call = EnterExplicitCall();
+        using var releases = _release.Enter();
         Flush(int.MaxValue);
         PrimeProfileGround(focus, regions: null);
         _propClusters.PrimeForCapture(focus);

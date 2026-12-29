@@ -19,13 +19,15 @@ internal sealed record TileWaterRefusal(TileWaterPreparation Preparation, TileWa
 internal sealed class TileWaterPublication
 {
     readonly ITileWorldWaterTriangleOpticsScene? _scene;
+    readonly TileSceneRelease _release;
     readonly Dictionary<(RegionCoord Region, int Plane), TileWaterOpticsFailure> _failures = new();
     readonly List<(RegionCoord Region, int Plane)> _dependents = new();
     IReadOnlyList<TileWaterOpticsFailure> _failureSnapshot = Array.Empty<TileWaterOpticsFailure>();
 
-    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene)
+    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene, TileSceneRelease release)
     {
         _scene = scene;
+        _release = release;
         Validation = new TileWaterPublicationValidation(Registry);
     }
 
@@ -87,7 +89,7 @@ internal sealed class TileWaterPublication
             if (member.Outcome.Failure is not null) continue;
             try
             {
-                member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene) { Age = change.Age };
+                member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene, _release) { Age = change.Age };
                 member.Staged.SetLook(look);
             }
             catch (TileWaterFieldRefusedException refused)
@@ -104,21 +106,18 @@ internal sealed class TileWaterPublication
     {
         foreach (TileWaterChange.Member member in change.Members)
         {
-            member.Staged?.Dispose();
+            member.Staged?.Retire(_release);
             member.Staged = null;
         }
     }
 
-    /// <summary>Swaps every member at once and hands over the retired generations. A refusal of water alone counts only
-    /// for the wave width that is still asked for, any other leaves the present field in place.</summary>
-    internal void Commit(TileWaterChange change, float askedPadding, List<TileWaterGeneration> retired)
+    /// <summary>Puts every member on the screen, or its refusal in the place of what was there.</summary>
+    internal void Commit(TileWaterChange change)
     {
         foreach (TileWaterChange.Member member in change.Members)
         {
             (RegionCoord Region, int Plane) key = member.Key;
-            if (change.Ground is null && member.Outcome.Failure is not null && change.Padding != askedPadding &&
-                Resident.ContainsKey(key)) continue;
-            Remove(key, retired);
+            Withdraw(key);
             Registry.Register(key, member.Outcome.SourceKeys);
             if (member.Staged is { } staged)
             {
@@ -135,7 +134,7 @@ internal sealed class TileWaterPublication
     /// <summary>Withdraws water that needs no proof to be refused, and names the reason.</summary>
     internal void Refuse((RegionCoord Region, int Plane) key, TileWaterPreparation water)
     {
-        Remove(key, null);
+        Withdraw(key);
         Refuse(key, water, water.Refusal!.Value, null, age: 0);
     }
 
@@ -146,24 +145,18 @@ internal sealed class TileWaterPublication
         RecordFailure(key, failure);
     }
 
-    void Remove((RegionCoord Region, int Plane) key, List<TileWaterGeneration>? retired)
+    /// <summary>Withdraw resident or refused water. The diagnostic remains until the rebuild decides.</summary>
+    internal void Withdraw((RegionCoord Region, int Plane) key)
     {
-        if (Resident.Remove(key, out TileWaterGeneration? old))
-        {
-            if (retired is null) old.Dispose();
-            else retired.Add(old);
-        }
+        if (Resident.Remove(key, out TileWaterGeneration? old)) old.Retire(_release);
         Refused.Remove(key);
         Registry.Unregister(key);
         SweepDue = true;
     }
 
-    /// <summary>Withdraw resident or refused water. The diagnostic remains until the rebuild decides.</summary>
-    internal void Withdraw((RegionCoord Region, int Plane) key) => Remove(key, null);
-
     internal void Release((RegionCoord Region, int Plane) key)
     {
-        Remove(key, null);
+        Withdraw(key);
         ForgetFailure(key);
     }
 
@@ -176,7 +169,7 @@ internal sealed class TileWaterPublication
         foreach ((RegionCoord Region, int Plane) dependent in _dependents)
         {
             if (!Resident.Remove(dependent, out TileWaterGeneration? generation)) continue;
-            generation.Dispose();
+            generation.Retire(_release);
             TileWaterPreparation preparation = generation.Preparation;
             var failure = new TileWaterOpticsFailure(dependent.Region, dependent.Plane,
                 preparation.Planes.Length > 0 ? preparation.Planes[0].SurfaceY : 0f,
@@ -188,7 +181,7 @@ internal sealed class TileWaterPublication
 
     internal void ReleaseAll()
     {
-        foreach (TileWaterGeneration generation in Resident.Values) generation.Dispose();
+        foreach (TileWaterGeneration generation in Resident.Values) generation.Retire(_release);
         Resident.Clear();
         Refused.Clear();
         Registry.Clear();

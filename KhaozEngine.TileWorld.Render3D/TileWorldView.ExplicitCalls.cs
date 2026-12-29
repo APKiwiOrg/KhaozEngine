@@ -150,7 +150,7 @@ public sealed partial class TileWorldView
         finally
         {
             foreach (TileWaterChange change in changes)
-                if (!waited || _published.Contains(change)) Forget(change);
+                if (!waited) Forget(change);
                 else if (change.Job == 0) change.Captured = false;
         }
     }
@@ -247,6 +247,7 @@ public sealed partial class TileWorldView
         {
             foreach (var mark in selected)
             {
+                using var releases = _release.Enter();
                 RequireSettling(mark);
                 _dirty.Remove(mark);
                 _dirtyOrder.Remove(mark);

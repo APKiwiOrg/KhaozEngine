@@ -27,8 +27,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
     `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
     views with and without an authored bed. With an authored bed they do so during the whole `Draw`.
-  - When the scene throws while it releases a replaced handle, the new ground and water stay, the other replaced handles
-    are released too and the exception goes on.
+  - When the scene throws while it releases a handle, the call of the view finishes its work first, releases every other
+    handle once and then throws the first failure. That holds for loads, unloads, flushes, `Draw` and `Dispose`, in views
+    with and without an authored bed.
   - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
     every field covers it, where water used to disappear until then. A calmer swell applies at once and proves nothing,
     where every field used to be proven again. The wider fields and their memory stay until their ground changes.

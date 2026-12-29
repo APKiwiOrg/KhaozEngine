@@ -401,13 +401,9 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     public void UploadFailureRollsBackWholePublicationGroup()
     {
         // East is the source of a dependent field on each side: Origin's water at its west border, Far's at its east.
-        var far = new RegionCoord(2, 0);
-        TileWorldDocument doc = Doc(Origin, East, far);
-        Fill(doc, TileRenderTestData.Grass, 48, 4, 144, 24);
-        Fill(doc, TileRenderTestData.Water, 62, 12, 64, 15);
-        Fill(doc, TileRenderTestData.Water, 128, 12, 130, 15);
+        RegionCoord far = FarEast;
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
-        using var view = View(scene, doc);
+        using var view = View(scene, BetweenTwoPonds());
         view.LoadRegion(East);
         view.LoadRegion(Origin);
         view.LoadRegion(far);

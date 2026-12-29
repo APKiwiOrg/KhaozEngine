@@ -433,6 +433,31 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     /// plane, which is the only way to reach the half-uploaded paths a real device reaches at 3am.</summary>
     public int ThrowOnMeshLoad { get; set; }
 
+    bool _releasesThrow;
+
+    /// <summary>What releases threw inside <see cref="ReleasesThrow"/>, in their order.</summary>
+    public List<Exception> ReleaseFailures { get; } = new();
+
+    /// <summary>Until it is disposed, every release frees its handle and throws after it.</summary>
+    public IDisposable ReleasesThrow() => new ThrowingReleases(this);
+
+    sealed class ThrowingReleases : IDisposable
+    {
+        readonly RecordingTileWorldScene _scene;
+        public ThrowingReleases(RecordingTileWorldScene scene) => (_scene = scene)._releasesThrow = true;
+        public void Dispose() => _scene._releasesThrow = false;
+    }
+
+    /// <summary>Releases of a handle that was not alive any more.</summary>
+    public int StaleReleases { get; private set; }
+
+    void Released()
+    {
+        if (!_releasesThrow) return;
+        ReleaseFailures.Add(new InvalidOperationException("Refused release."));
+        throw ReleaseFailures[^1];
+    }
+
     /// <summary>Runs before every ground-mesh upload, as a scene that calls back into the view.</summary>
     public Action? BeforeMeshLoad { get; set; }
 
@@ -498,8 +523,12 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     {
         if (handle.Generation == 0) return;
         if (!_alive.Remove(handle.Index))
+        {
+            StaleReleases++;
             throw new InvalidOperationException($"mesh {handle.Index} was already unloaded.");
+        }
         MeshUnloads.Add(handle);
+        Released();
     }
 
     /// <summary>Records one mesh draw at its world transform.</summary>

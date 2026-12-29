@@ -76,7 +76,7 @@ public sealed partial class TileWorldPropClusters
         if (!_outlineHlodCached || _outlineHlodKey != key
             || _outlineHlodGeneration != state.MergedSourceGeneration || _outlineHlodObject != objectId)
         {
-            ClearOutlineHlodMesh();
+            ClearOutlineSelection();
             GltfMesh mesh = PropHlod.BuildPlacementMesh(accepted.Placements, placementIndex,
                 accepted.Layer.HlodSourceMeshes, accepted.Layer.HlodWeldCell);
             _outlineHlodMesh = mesh.TriangleCount > 0 ? _scene.LoadMesh(mesh) : null;
@@ -140,11 +140,15 @@ public sealed partial class TileWorldPropClusters
         _presentationSnapshots.Clear();
     }
 
-    internal void ClearOutlineSelection() => ClearOutlineHlodMesh();
+    internal void ClearOutlineSelection()
+    {
+        using var releases = _release.Enter();
+        ClearOutlineHlodMesh();
+    }
 
     void ClearOutlineHlodMesh()
     {
-        if (_outlineHlodMesh is { } handle) _scene.UnloadMesh(handle);
+        if (_outlineHlodMesh is { } handle) _release.Add(_scene.UnloadMesh, handle);
         _outlineHlodMesh = null;
         _outlineHlodCached = false;
         _outlineHlodGeneration = -1;

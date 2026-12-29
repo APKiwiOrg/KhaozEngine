@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld.Render3D;
 
@@ -56,7 +55,7 @@ internal sealed class TileWaterSourceStamp
 }
 
 // Owns each unique reference-level field once, regardless of the number of row-run submissions.
-internal sealed class TileWaterGeneration : IDisposable
+internal sealed class TileWaterGeneration
 {
     readonly ITileWorldWaterTriangleOpticsScene? _scene;
     readonly List<WaterOpticsHandle> _handles;
@@ -73,10 +72,9 @@ internal sealed class TileWaterGeneration : IDisposable
 
     /// <summary>The age of the change that put it on the screen.</summary>
     internal long Age { get; init; }
-    bool _disposed;
 
     internal TileWaterGeneration(TileWaterPreparation preparation, TileWaterTriangleOutcome outcome,
-        ITileWorldWaterTriangleOpticsScene? scene)
+        ITileWorldWaterTriangleOpticsScene? scene, TileSceneRelease release)
     {
         Preparation = preparation;
         Fields = outcome.Fields;
@@ -104,7 +102,7 @@ internal sealed class TileWaterGeneration : IDisposable
         }
         catch
         {
-            Dispose();
+            Retire(release);
             throw;
         }
     }
@@ -121,27 +119,10 @@ internal sealed class TileWaterGeneration : IDisposable
         Look = look;
     }
 
-    public void Dispose()
+    internal void Retire(TileSceneRelease release)
     {
-        if (_disposed) return;
-        _disposed = true;
-        TileSceneRelease.Each(_handles, _scene!.UnloadWaterOpticsField);
+        foreach (WaterOpticsHandle handle in _handles) release.Add(_scene!.UnloadWaterOpticsField, handle);
         _handles.Clear();
-    }
-}
-
-internal static class TileSceneRelease
-{
-    /// <summary>Releases every item even when one release throws, then lets the first exception go on.</summary>
-    internal static void Each<T>(List<T> items, Action<T> release)
-    {
-        ExceptionDispatchInfo? first = null;
-        foreach (T item in items)
-        {
-            try { release(item); }
-            catch (Exception failure) { first ??= ExceptionDispatchInfo.Capture(failure); }
-        }
-        first?.Throw();
     }
 }
 

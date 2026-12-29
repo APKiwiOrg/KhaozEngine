@@ -215,6 +215,7 @@ public sealed partial class TileWorldView
     void ReviewWater()
     {
         if (!GroundSurfaceRequested) return;
+        using var releases = _release.Enter();
         if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight) RescaleWater();
         QueueStaleWater();
         _look.Update(_options.WaterLook, NarrowestProof(), retarget: _proof is not null);

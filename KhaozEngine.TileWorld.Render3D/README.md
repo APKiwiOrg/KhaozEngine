@@ -397,8 +397,7 @@ false. **One look for the whole view** below says what a view does with the answ
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back
-  after the swap. When the scene throws while it releases a replaced handle, the other replaced handles are released
-  too and the exception goes on.
+  after the swap, also not when the scene throws while it releases what was replaced.
 - **`Draw` never proves a bed.** Whatever it finds changed goes to the build worker, for a region of a residency
   profile and for one loaded through `LoadRegion` alike: the ground, its own water and every field that reads it.
   The old ground and its water stay on the screen until the proven ones replace both, so an edit shows some frames
@@ -862,6 +861,10 @@ catalog archetype up front, so a region load is placements alone.
 - `Dispose` cancels and drains the background queues, releases region ground, cover and cluster state, frees the
   optional LOD uploads and every archetype mesh set, and disposes the shared cluster owner. The scene is not owned.
   With `Scene3DTileWorldScene`, it is safe to dispose the view after the scene, including after a snapshot capture.
+- A scene that throws while it releases a handle stops nothing halfway. The call finishes its work first, releases
+  every other handle once and then throws the first failure. So the region is gone when `UnloadRegion` throws one, the
+  new region is on the screen when `LoadRegion` does, and `Draw` has submitted the whole frame. A failed upload that
+  makes the view give handles back comes out itself, never a release that fails after it.
 
 ## Animated authored foliage
 

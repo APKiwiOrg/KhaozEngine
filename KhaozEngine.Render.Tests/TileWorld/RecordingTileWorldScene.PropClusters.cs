@@ -78,10 +78,10 @@ public sealed partial class RecordingTileWorldScene
 
         public void UnloadMesh(MeshHandle handle)
         {
-            _scene.UnloadMesh(handle);
             if (!_scene._liveClusterMeshes.Remove(handle.Index))
                 throw new InvalidOperationException($"cluster mesh {handle.Index} was not live.");
             _scene.ClusterMeshUnloads.Add(handle);
+            _scene.UnloadMesh(handle);
         }
 
         public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,

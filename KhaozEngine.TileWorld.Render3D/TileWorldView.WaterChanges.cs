@@ -128,38 +128,50 @@ public sealed partial class TileWorldView
             _profileBuilds.Ready(new TileWorldBuildResult<TileProfileBuildOutput>(ProofKey(change.Key), change.Job, input.Build(null)));
     }
 
-    // Uploads the proven changes, compares their live sources once and swaps them as one. False when a source is not
-    // the drawn one any more. A newer document never turns a change away, it asks for the next one.
+    // Puts the proven changes on the screen as one. False when one of them has to be captured again.
     bool Publish(ReadOnlySpan<TileWaterChange> changes)
     {
         using var publication = EnterPublication();
-        foreach (TileWaterChange change in changes)
-            if (!IsCurrent(change, reads: null)) return false;
-        bool swapped = false;
+        using var releases = _release.Enter();
         try
         {
-            using (new TileWaterPhaseMeasurement(WaterPhaseMeasured, TileWaterPublicationPhase.Upload))
-                foreach (TileWaterChange change in changes) Upload(change);
-            var reads = new TileGroundReadValidation();
-            using (new TileWaterPhaseMeasurement(WaterPhaseMeasured, TileWaterPublicationPhase.Comparison, reads))
-                foreach (TileWaterChange change in changes)
-                {
-                    if (!IsCurrent(change, reads)) return false;
-                    if (change.Ground is not null && !(change.Water.Stamp.ScaleIsCurrent(_doc) &&
-                        change.Ground.Surface?.SourceWitness.IsCurrent(_doc, _catalogs, _mesher, reads) != false)) Queue(change.Region, change.Plane);
-                }
-            swapped = true;
+            if (!Stage(changes)) return false;
+            Swap(changes);
+            return true;
+        }
+        catch (Exception failure)
+        {
+            _release.Fail(failure);
+            throw;
         }
         finally
         {
-            if (!swapped)
-                foreach (TileWaterChange change in changes) Discard(change);
+            foreach (TileWaterChange change in changes) Discard(change);
         }
-        Swap(changes);
+    }
+
+    // Uploads the changes and compares their live sources once. A newer document never turns a change away, it asks for
+    // the next one.
+    bool Stage(ReadOnlySpan<TileWaterChange> changes)
+    {
+        foreach (TileWaterChange change in changes)
+            if (!IsCurrent(change, reads: null)) return false;
+        using (new TileWaterPhaseMeasurement(WaterPhaseMeasured, TileWaterPublicationPhase.Upload))
+            foreach (TileWaterChange change in changes)
+                if (!Upload(change)) return false;
+        var reads = new TileGroundReadValidation();
+        using var measure = new TileWaterPhaseMeasurement(WaterPhaseMeasured, TileWaterPublicationPhase.Comparison, reads);
+        foreach (TileWaterChange change in changes)
+        {
+            if (!IsCurrent(change, reads)) return false;
+            if (change.Ground is not null && !(change.Water.Stamp.ScaleIsCurrent(_doc) &&
+                change.Ground.Surface?.SourceWitness.IsCurrent(_doc, _catalogs, _mesher, reads) != false)) Queue(change.Region, change.Plane);
+        }
         return true;
     }
 
-    void Upload(TileWaterChange change)
+    // False when its refusal says nothing about the waves that are asked for now.
+    bool Upload(TileWaterChange change)
     {
         // The look can have lost its envelope since the capture. The ground is as good as before.
         if (!_look.Certified)
@@ -169,37 +181,41 @@ public sealed partial class TileWorldView
                 if (member.Preparation.Refusal is { } refusal) member.Outcome = TileWaterTriangleOutcome.Empty.Refused(refusal);
             }
         _publication.Upload(change, _look.Drawn);
+        if (!Decides(change)) return false;
         if (change.Ground?.Mesh is { } mesh) change.Mesh = _scene.LoadMesh(mesh, _material);
+        return true;
+    }
+
+    // Water that is on the screen covers narrower waves by itself.
+    bool Decides(TileWaterChange change)
+    {
+        if (!_look.Certified || change.Ground is not null || change.Padding == _look.ProofPadding ||
+            !change.Members.Exists(static member => member.Outcome.Failure is not null)) return true;
+        return !_publication.Resident.ContainsKey(change.Key);
     }
 
     void Discard(TileWaterChange change)
     {
-        if (change.Mesh is { } mesh) _scene.UnloadMesh(mesh);
+        if (change.Mesh is { } mesh) _release.Add(_scene.UnloadMesh, mesh);
         change.Mesh = null;
         _publication.Discard(change);
     }
 
-    // Every plane is in place, and noted as published, before the first old handle is released. A release that throws
-    // undoes nothing and costs none of the others.
     void Swap(ReadOnlySpan<TileWaterChange> changes)
     {
-        var meshes = new List<MeshHandle>();
-        var fields = new List<TileWaterGeneration>();
         foreach (TileWaterChange change in changes)
         {
             if (change.Ground is not null)
             {
                 RegionHandles handles = _loaded[change.Region];
-                if (handles.Meshes[change.Plane] is { } mesh) meshes.Add(mesh);
+                if (handles.Meshes[change.Plane] is { } mesh) _release.Add(_scene.UnloadMesh, mesh);
                 handles.Meshes[change.Plane] = change.Mesh;
                 handles.Surfaces[change.Plane] = change.Ground.Surface;
                 change.Mesh = null;
             }
-            _publication.Commit(change, _look.ProofPadding, fields);
+            _publication.Commit(change);
         }
         if (_proof is not null) _published.AddRange(changes);
-        try { TileSceneRelease.Each(fields, static field => field.Dispose()); }
-        finally { TileSceneRelease.Each(meshes, _scene.UnloadMesh); }
     }
 
     // A change turned away goes back to its capture and keeps its age. One that throws is dropped.

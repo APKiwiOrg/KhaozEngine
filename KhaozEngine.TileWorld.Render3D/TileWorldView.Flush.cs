@@ -32,6 +32,7 @@ public sealed partial class TileWorldView
         RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var call = EnterExplicitCall();
+        using var releases = _release.Enter();
         RecallDirectRebuilds(Math.Max(1, maxRebuilds));
         DrainDirty(maxRebuilds);
         FinishOverlapping();
@@ -64,6 +65,7 @@ public sealed partial class TileWorldView
         {
             while (next < _dirtyOrder.Count && next < end && taken < budget)
             {
+                using var releases = _release.Enter();
                 RequireSettling(_dirtyOrder[next]);
                 (RegionCoord region, int plane) = _dirtyOrder[next++];
                 _loaded.TryGetValue(region, out RegionHandles? handles);
@@ -96,9 +98,9 @@ public sealed partial class TileWorldView
                 PublishGround(region, plane, rebuilt, water);
                 handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
                 _propClusters.Request(handles.Props[plane]);
-                ReleaseAnimatedFoliage(handles, plane);
                 CancelCover(region);
-                RebuildCover(region, handles);
+                ReplaceCover(handles, BuildCover(region));
+                ReleaseAnimatedFoliage(handles, plane);
                 // Only a mesh that was actually built counts. The budget exists to bound uploads and handle
                 // churn, and an empty region-plane produces neither.
                 if (rebuilt.Mesh is not null) taken++;
@@ -135,8 +137,8 @@ public sealed partial class TileWorldView
         RequestGroundPlane(region, handles, plane, TileGroundLod.Full, snapshot, _flushMaterials, marked: true);
         handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
         _propClusters.Request(handles.Props[plane]);
-        ReleaseAnimatedFoliage(handles, plane);
         if (_flushCover.Add(region)) RequestCover(region, handles, snapshot, _flushMaterials);
+        ReleaseAnimatedFoliage(handles, plane);
     }
 
     /// <summary>Finishes a profile prime once every source load is complete. Every dirty mark is submitted
@@ -156,6 +158,7 @@ public sealed partial class TileWorldView
         ArgumentNullException.ThrowIfNull(arrivals);
         ArgumentNullException.ThrowIfNull(promotions);
         using var call = EnterExplicitCall();
+        using var releases = _release.Enter();
         _primeSettle.Clear();
         foreach (RegionCoord arrival in arrivals)
         {

@@ -17,7 +17,7 @@ public sealed partial class TileWorldView
             ? handles.Surfaces[plane] : null;
 
     // Every plane becomes a change of its own and all of them publish as one, so nothing that follows can leave the
-    // region half loaded. A throw before the swap leaves nothing loaded, and nothing is unwound after it.
+    // region half loaded. A throw leaves nothing loaded.
     void LoadGameplayRegion(RegionCoord region)
     {
         WaterAvailabilityChanged(region);
@@ -41,17 +41,14 @@ public sealed partial class TileWorldView
             GeneratedCoverCount += handles.Cover.Count;
             if (_planes > 0) Finish(changes);
         }
-        catch when (!_published.Exists(change => Array.IndexOf(changes, change) >= 0))
+        catch
         {
             if (_loaded.Remove(region)) GeneratedCoverCount -= handles.Cover.Count;
             for (int plane = 0; plane < _planes; plane++) ReleaseWater(region, plane);
             throw;
         }
-        finally
-        {
-            // A scene callback can have unloaded it during the upload.
-            if (_loaded.ContainsKey(region)) RequestPropClusters(props);
-        }
+        // A scene callback can have unloaded it during the upload.
+        if (_loaded.ContainsKey(region)) RequestPropClusters(props);
     }
 
     // Publishes ground that was built on this thread. In a frame only ground that needs no proof comes here.

@@ -13,6 +13,7 @@ khaoz_assets_material_create
 khaoz_assets_mesh_attach_water_domain
 khaoz_assets_mesh_create
 khaoz_assets_mesh_unpublish
+khaoz_assets_outline_normals
 khaoz_assets_release
 khaoz_assets_set_anisotropy
 khaoz_assets_skinned_mesh_create

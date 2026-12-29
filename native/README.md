@@ -6329,6 +6329,14 @@ and their widened sum against the span size before dividing by two for code unit
 World data owns shared geometry, collision-facing bounds and source residency. The
 renderer owns mesh packing, LOD, water optics, render residency and job scheduling.
 
+## Mesh outline normals
+
+`khaoz_assets_outline_normals` builds the rigid outline stream with no renderer or GPU. Pass all the
+material parts of a prop together to share angle-weighted geometric normals across exact positions.
+The grouping equates both signs of zero and all NaN payloads in a position component. The corner
+angle uses the same portable arccosine as `PortableMath.Acos`. The call validates the sizes and
+strides of every part before building and writes the normal streams only on success.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it

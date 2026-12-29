@@ -6,6 +6,7 @@ render.Cpu.SkinMotion
 render.Cpu.GroundDecals
 render.Cpu.Highlights
 render.Cpu.OutlinePoses
+render.Cpu.MeshOutlineNormals
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades
 render.Cpu.PointLights

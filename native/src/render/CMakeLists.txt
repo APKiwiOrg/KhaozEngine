@@ -212,6 +212,14 @@ set_source_files_properties(gltf/accessor_scans.cpp gltf/accessor_values.cpp glt
     gltf/primitive_checks.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp
     point_shadow_signatures.cpp
     PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+
+target_sources(khaoz_render_objects PRIVATE mesh_outline_normals.cpp)
+set_source_files_properties(mesh_outline_normals.cpp PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_mesh_outline_normals.cpp")
+    khaoz_add_doctest(render.Cpu.MeshOutlineNormals 2 --test-suite=RenderMeshOutlineNormals)
+endif()
+
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)

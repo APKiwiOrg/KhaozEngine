@@ -1840,10 +1840,11 @@ golden bake requires the managed renderer.
   `InteriorCutBinding` shares the texture/sampler set per renderer and rebuilds it only on texture identity changes.
 - `Scene3D.DrawMeshSilhouette(MeshHandle mesh, Matrix4x4 world, Color color, float widthMetres)` - the
   per-entity highlight rim (the RuneLite look): re-draws the mesh as an inverted hull, vertices pushed along
-  angle-weighted geometric normals shared by exact-coincident positions. Hard shading, UV seams, and material
-  parts therefore stay closed while the ordinary model keeps its authored normals and flat lighting. Each rigid
-  mesh owns a compact 12-byte-per-vertex outline-normal stream. `LoadProp` and `LoadPropMeshes` compute that stream
-  across the complete part list before uploading its material parts. Front faces are culled, the flat
+  angle-weighted geometric normals built by the native assets library and shared by exact-coincident positions.
+  Hard shading, UV seams, and material parts therefore stay closed while the ordinary model keeps its authored
+  normals and flat lighting. Each rigid mesh owns a compact 12-byte-per-vertex outline-normal stream.
+  `LoadProp` and `LoadPropMeshes` compute that stream across the complete part list before uploading its material
+  parts. Front faces are culled, the flat
   alpha-blending color is depth tested without writing, and nearer scene geometry still occludes the rim. Draw
   the model as usual and queue its silhouette the same frame. The normal push assumes a UNIFORM world scale
   (bake a nonuniform scale into the mesh). The

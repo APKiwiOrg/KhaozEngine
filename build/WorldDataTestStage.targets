@@ -6,55 +6,61 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <_WorldDataStagePython Condition="'$(OS)' == 'Windows_NT'">python</_WorldDataStagePython>
-    <_WorldDataStagePython Condition="'$(_WorldDataStagePython)' == ''">python3</_WorldDataStagePython>
-    <_WorldDataStageRoot>$(MSBuildThisFileDirectory)..</_WorldDataStageRoot>
-    <_WorldDataStageHelp>Run scripts/build-release-tests.sh to resolve a host stage or set KhaozNativeLibPath to a verified host library directory with the worlddata domain.</_WorldDataStageHelp>
-    <_WorldDataStageCheck>$(_WorldDataStagePython) -B &quot;$(_WorldDataStageRoot)/native/scripts/check-native-abi.py&quot; --require-domains --domains=worlddata</_WorldDataStageCheck>
+    <_TestStagePython Condition="'$(OS)' == 'Windows_NT'">python</_TestStagePython>
+    <_TestStagePython Condition="'$(_TestStagePython)' == ''">python3</_TestStagePython>
+    <_TestStageRoot>$(MSBuildThisFileDirectory)..</_TestStageRoot>
+    <_TestStageCheck>$(_TestStagePython) -B &quot;$(_TestStageRoot)/native/scripts/check-native-abi.py&quot; --require-domains</_TestStageCheck>
   </PropertyGroup>
 
-  <Target Name="ResolveWorldDataTestStageRequirement">
-    <Exec Command="$(_WorldDataStagePython) -B &quot;$(_WorldDataStageRoot)/scripts/world_data_projects.py&quot; --restored-assets &quot;$(ProjectAssetsFile)&quot;"
+  <Target Name="ResolveNativeTestStageRequirements">
+    <Exec Command="$(_TestStagePython) -B &quot;$(_TestStageRoot)/scripts/world_data_projects.py&quot; --restored-assets &quot;$(ProjectAssetsFile)&quot;"
           ConsoleToMSBuild="true" StandardOutputImportance="Low">
-      <Output TaskParameter="ConsoleOutput" PropertyName="_KhaozWorldDataTest" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="_KhaozRequiredTestDomains" />
     </Exec>
+    <PropertyGroup>
+      <_TestStageHelp>Run scripts/build-release-tests.sh to resolve a host stage or set KhaozNativeLibPath to a verified host library directory with the required domains ($(_KhaozRequiredTestDomains)).</_TestStageHelp>
+    </PropertyGroup>
   </Target>
 
-  <Target Name="ValidateWorldDataTestStageSource"
-          DependsOnTargets="ResolveWorldDataTestStageRequirement;ResolveKhaozNativeAsset"
+  <Target Name="ValidateNativeTestStageSource"
+          DependsOnTargets="ResolveNativeTestStageRequirements;ResolveKhaozNativeAsset"
           Condition="'$(KhaozNativeLibPath)' != ''">
-    <Error Condition="'$(_KhaozWorldDataTest)' == 'true' and !Exists('$(_KhaozNativeSource)')"
-           Text="Missing khaoz_native stage for world-data test project $(MSBuildProjectName). $(_WorldDataStageHelp)" />
-    <Exec Condition="'$(_KhaozWorldDataTest)' == 'true'"
-          Command="$(_WorldDataStageCheck) --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_KhaozNativeSource)&quot;"
-          StandardOutputImportance="Low" />
+    <Error Condition="'$(_KhaozRequiredTestDomains)' != '' and !Exists('$(_KhaozNativeSource)')"
+           Text="Missing khaoz_native stage for test project $(MSBuildProjectName). $(_TestStageHelp)" />
+    <Exec Condition="'$(_KhaozRequiredTestDomains)' != ''"
+          Command="$(_TestStageCheck) --domains=&quot;$(_KhaozRequiredTestDomains)&quot; --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_KhaozNativeSource)&quot;"
+          IgnoreExitCode="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_TestStageCheckExitCode" />
+    </Exec>
+    <Error Condition="'$(_TestStageCheckExitCode)' != '' and '$(_TestStageCheckExitCode)' != '0'"
+           Text="Invalid khaoz_native stage for test project $(MSBuildProjectName). $(_TestStageHelp)" />
   </Target>
 
-  <Target Name="RequireWorldDataTestStage" BeforeTargets="PrepareForBuild"
-          DependsOnTargets="ResolveWorldDataTestStageRequirement;ValidateWorldDataTestStageSource"
+  <Target Name="RequireNativeTestStage" BeforeTargets="PrepareForBuild"
+          DependsOnTargets="ResolveNativeTestStageRequirements;ValidateNativeTestStageSource"
           Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="'$(_KhaozWorldDataTest)' == 'true' and '$(KhaozNativeLibPath)' == ''"
-           Text="Missing khaoz_native stage for world-data test project $(MSBuildProjectName). $(_WorldDataStageHelp)" />
+    <Error Condition="'$(_KhaozRequiredTestDomains)' != '' and '$(KhaozNativeLibPath)' == ''"
+           Text="Missing khaoz_native stage for test project $(MSBuildProjectName). $(_TestStageHelp)" />
   </Target>
 
-  <Target Name="StageWorldDataTestAssetsWithoutBuild"
+  <Target Name="StageNativeTestAssetsWithoutBuild"
           DependsOnTargets="StageNativeAssets;_CleanRecordFileWrites"
-          Condition="'$(_KhaozWorldDataTest)' == 'true' and '$(KhaozNativeLibPath)' != ''" />
+          Condition="'$(_KhaozRequiredTestDomains)' != '' and '$(KhaozNativeLibPath)' != ''" />
 
-  <Target Name="RequireBuiltWorldDataTestStage" BeforeTargets="VSTest"
-          DependsOnTargets="ResolveWorldDataTestStageRequirement;ResolveKhaozNativeAsset;ValidateWorldDataTestStageSource;StageWorldDataTestAssetsWithoutBuild"
+  <Target Name="RequireBuiltNativeTestStage" BeforeTargets="VSTest"
+          DependsOnTargets="ResolveNativeTestStageRequirements;ResolveKhaozNativeAsset;ValidateNativeTestStageSource;StageNativeTestAssetsWithoutBuild"
           Condition="'$(VSTestNoBuild)' == 'true'">
     <PropertyGroup>
-      <_WorldDataFlatLibrary>$(TargetDir)$(_KhaozNativeFileName)</_WorldDataFlatLibrary>
-      <_WorldDataRidLibrary>$(TargetDir)runtimes/$(_KhaozNativeRid)/native/$(_KhaozNativeFileName)</_WorldDataRidLibrary>
+      <_TestStageFlatLibrary>$(TargetDir)$(_KhaozNativeFileName)</_TestStageFlatLibrary>
+      <_TestStageRidLibrary>$(TargetDir)runtimes/$(_KhaozNativeRid)/native/$(_KhaozNativeFileName)</_TestStageRidLibrary>
     </PropertyGroup>
-    <Error Condition="'$(_KhaozWorldDataTest)' == 'true' and !Exists('$(_WorldDataFlatLibrary)')"
-           Text="Missing khaoz_native in the output of world-data test project $(MSBuildProjectName). $(_WorldDataStageHelp)" />
-    <Exec Condition="'$(_KhaozWorldDataTest)' == 'true'"
-          Command="$(_WorldDataStageCheck) --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_WorldDataFlatLibrary)&quot;"
+    <Error Condition="'$(_KhaozRequiredTestDomains)' != '' and !Exists('$(_TestStageFlatLibrary)')"
+           Text="Missing khaoz_native in the output of test project $(MSBuildProjectName). $(_TestStageHelp)" />
+    <Exec Condition="'$(_KhaozRequiredTestDomains)' != ''"
+          Command="$(_TestStageCheck) --domains=&quot;$(_KhaozRequiredTestDomains)&quot; --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_TestStageFlatLibrary)&quot;"
           StandardOutputImportance="Low" />
-    <Exec Condition="'$(_KhaozWorldDataTest)' == 'true' and Exists('$(_WorldDataRidLibrary)')"
-          Command="$(_WorldDataStageCheck) --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_WorldDataRidLibrary)&quot;"
+    <Exec Condition="'$(_KhaozRequiredTestDomains)' != '' and Exists('$(_TestStageRidLibrary)')"
+          Command="$(_TestStageCheck) --domains=&quot;$(_KhaozRequiredTestDomains)&quot; --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_TestStageRidLibrary)&quot;"
           StandardOutputImportance="Low" />
   </Target>
 </Project>

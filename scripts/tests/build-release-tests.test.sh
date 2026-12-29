@@ -238,7 +238,8 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-assert sys.argv[1:] in (['--host', '--world-data', '--allow-ci-build'], ['--host']), sys.argv
+expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --world-data --allow-ci-build')
+assert sys.argv[1:] == expected.split(), sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
 else:
@@ -255,7 +256,9 @@ grep -qF "$project" "$task_tmp/output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
 physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 status=0
+export FIXTURE_STAGE_FLAGS=--host
 run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
+unset FIXTURE_STAGE_FLAGS
 [ "$status" -eq 22 ]
 grep -qF "$physics" "$task_tmp/physics-output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
@@ -285,7 +288,14 @@ directory=${project%/*}
 run_build "$directory"
 grep -qxF "dotnet build $directory -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'transitive world-data builds, including project directories, require the stage and preserve explicit properties\n'
+render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
+python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
+export FIXTURE_STAGE_FLAGS='--host --render --allow-ci-build'
+run_build "$render"
+grep -qxF "dotnet build $render -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
+printf 'a transitive Render3D build requests the render stage\n'
 
+export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
 : > .testhealth-baseline
 : > "$PREREQUISITE_COMMANDS"
 export PREREQUISITE_FIRST_COMMAND=91

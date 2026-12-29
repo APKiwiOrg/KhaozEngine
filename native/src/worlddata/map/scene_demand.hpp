@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scene_acquisition_admission.hpp"
 #include "scene_merge.hpp"
 #include "space_effective_view.hpp"
 
@@ -87,6 +88,8 @@ struct scene_demand_result {
 [[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                                  const scene_scope& scope, scene_demand_limits limits = {},
                                                  std::optional<scene_foliage_demand> foliage = {},
-                                                 scene_merge_mode mode = scene_merge_mode::merge_owners) noexcept;
+                                                 scene_merge_mode mode = scene_merge_mode::merge_owners,
+                                                 scene_acquisition_admission* shared = nullptr,
+                                                 scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -3,6 +3,7 @@
 #include "answer_errors.hpp"
 #include "effective_record_index.hpp"
 #include "refusal_error.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "surface_scope.hpp"
 
 #include "common/fp_scope.hpp"
@@ -75,7 +76,8 @@ class effective_session final : public acquisition_source {
         : data_(std::move(data)), roles_(scope.roles.begin(), scope.roles.end()), limits_(scope.limits),
           scope_digest_(std::move(digest)), scope_(scope),
           budget_(options.shared_budget ? options.shared_budget
-                                        : std::make_shared<surface_page_budget>(limits_.page_reads)) {
+                                        : std::make_shared<surface_page_budget>(limits_.page_reads)),
+          scene_admission_(options.scene_admission) {
         scope_.roles = roles_;
         scope_.space_ids.reset();
         if (options.discovery_surfaces)
@@ -155,6 +157,8 @@ class effective_session final : public acquisition_source {
             return;
         if (reserved_.size() >= static_cast<std::size_t>(limits_.candidate_patches))
             generated_limit();
+        if (scene_admission_)
+            scene_admission_->before_patch(key);
         reserved_.insert({std::string(key.surface_id), key.slot_x, key.slot_z});
     }
 
@@ -182,6 +186,7 @@ class effective_session final : public acquisition_source {
     std::string scope_digest_;
     space_scope scope_;
     std::shared_ptr<surface_page_budget> budget_;
+    scene_acquisition_admission* scene_admission_;
     std::optional<std::set<std::string, ordinal_less>> discovery_;
     acquisition_reservations reserved_;
     acquisition_reservations served_;

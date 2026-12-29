@@ -32,9 +32,12 @@ struct paint_region_set {
     std::size_t peak_bytes = 0;
 };
 
+class scene_acquisition_admission;
+
 struct paint_face_work {
     std::uint64_t limit;
     std::uint64_t admitted = 0;
+    scene_acquisition_admission* shared = nullptr;
 };
 
 struct paint_allowance {

@@ -115,7 +115,7 @@ class composed_session final : public acquisition_source {
                 if (!options.discovery_surfaces || selected.contains(data_->lease.picture().surfaces[rank].ground.id))
                     rows.push_back(rank);
             const surface_session_options session_options{budget_, std::span<const std::size_t>(rows),
-                                                          !data_->restricted};
+                                                          !data_->restricted, options.scene_admission};
             auto held = std::shared_ptr<const map_lease>(data_, &data_->lease);
             auto result = surface_session::open(map_lease::of(std::move(held)), local, session_options);
             if (const auto* error = std::get_if<refusal>(&result))
@@ -138,7 +138,7 @@ class composed_session final : public acquisition_source {
             native_.push_back(std::move(part));
         }
         if (data_->generated.has_surfaces())
-            generated_ = unwrap(data_->generated.open(scope, {options.discovery_surfaces, budget_}));
+            generated_ = unwrap(data_->generated.open(scope, {options.discovery_surfaces, budget_, options.scene_admission}));
     }
 
     std::string_view snapshot_id() const noexcept override { return data_->snapshot; }

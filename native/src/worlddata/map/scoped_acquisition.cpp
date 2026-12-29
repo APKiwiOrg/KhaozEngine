@@ -1,5 +1,7 @@
 #include "scoped_acquisition.hpp"
 
+#include "scene_preparation_inventory.hpp"
+
 #include "acquisition_facts.hpp"
 #include "acquisition_window.hpp"
 #include "answer_errors.hpp"
@@ -266,9 +268,10 @@ scoped_acquisition::~scoped_acquisition() = default;
 
 class acquisition_run {
   public:
-    acquisition_run(scoped_acquisition& result, acquisition_source& source)
+    acquisition_run(scoped_acquisition& result, acquisition_source& source,
+                    scene_acquisition_admission::workspace* workspace)
         : result_(result), source_(source), facts_(std::make_unique<acquisition_facts>()), root_(source.root_sha256()),
-          limits_(result.view_.scope.limits) {
+          limits_(result.view_.scope.limits), workspace_(workspace) {
         result_.data_->snapshot = source_.snapshot_id();
     }
 
@@ -281,6 +284,11 @@ class acquisition_run {
     void admit(record_ref reference, std::int64_t depth);
     void read(patch_key_view key, bool record_anchor);
     void reconcile(std::optional<patch_key_view> added = {});
+    void reserve(std::uint64_t bytes) {
+        if (workspace_)
+            workspace_->reserve(bytes);
+    }
+    void capture_read(patch_answer row, bool vouches);
     const effective_surface& surface(std::string_view id);
     void geometry(const record_payload& payload);
     void references(const record_payload& payload, std::int64_t depth);
@@ -290,6 +298,7 @@ class acquisition_run {
     std::unique_ptr<acquisition_facts> facts_;
     std::string root_;
     const space_query_limits& limits_;
+    scene_acquisition_admission::workspace* workspace_;
     acquisition_keys reserved_;
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;
@@ -346,6 +355,12 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
                     view.status == space_acquire_status::complete};
 }
 
+void acquisition_run::capture_read(patch_answer row, bool vouches) {
+    if (workspace_)
+        reserve(64U + (row.patch ? scene_patch_inventory(row.patch->data()) : 0U));
+    facts_->read(std::move(row), vouches);
+}
+
 void acquisition_run::discover() {
     const auto before = source_.pages_read();
     auto observation = source_.find();
@@ -377,10 +392,12 @@ void acquisition_run::discover() {
                    .actual_count(static_cast<std::int64_t>(source_.reserved().size())));
     if (found.status == find_status::capacity_exceeded)
         stop_at_capacity(found.capacity ? std::move(*found.capacity) : refusal(reason::work_capacity_exceeded));
+    reserve(64U * source_.reserved().size());
     for (const auto& key : source_.reserved())
         reserved_.insert(facts_->key(key.view()));
     for (const auto& range : found.known_empty) {
         surface(range.surface_id);
+        reserve(64);
         facts_->empty(range.surface_id, range.slots);
     }
     for (auto& row : found.patches) {
@@ -390,7 +407,7 @@ void acquisition_run::discover() {
                        .patch_status(static_cast<std::uint8_t>(row.status))
                        .field_path(row.status != surface_patch_status::present ? "Patches.Status" : "Patches.Key"));
         surface(row.key.surface_id);
-        facts_->read(std::move(row), source_.vouches_for_patch_digests());
+        capture_read(std::move(row), source_.vouches_for_patch_digests());
     }
     for (auto& row : found.unavailable) {
         const auto key = row.key.view();
@@ -410,7 +427,7 @@ void acquisition_run::discover() {
                        .field_path("Unavailable.Patch"));
         surface(row.key.surface_id);
         if (reserved_.contains(key))
-            facts_->read(std::move(row), false);
+            capture_read(std::move(row), false);
         else
             facts_->unavailable("patch", key, status);
     }
@@ -420,7 +437,7 @@ void acquisition_run::discover() {
             continue;
         if (!covered.contains(key))
             reject(refusal(reason::acquisition_contract_mismatch).patch(key).field_path("ReservedPatchKeys"));
-        facts_->read(
+        capture_read(
             {{std::string(key.surface_id), key.slot_x, key.slot_z}, surface_patch_status::known_empty, {}, {}, {}},
             false);
     }
@@ -482,6 +499,7 @@ void acquisition_run::admit(record_ref reference, std::int64_t depth) {
         reject(refusal(reason::schema_value_required).record_id(reference.id).patch(reference.anchor).field_path("Id"));
     validate_key(reference.anchor);
     if (!scheduled_.contains(reference)) {
+        reserve(96);
         const auto owned = facts_->reference(reference);
         scheduled_.insert(owned);
         pending_.insert({depth, owned});
@@ -495,8 +513,10 @@ void acquisition_run::read(patch_key_view key, bool record_anchor) {
     if (record_anchor)
         check_count(static_cast<std::int64_t>(result_.record_reads_) + 1, limits_.record_reads, "MaxRecordReads");
     surface(key.surface_id);
-    if (fresh)
+    if (fresh) {
+        reserve(64);
         reserved_.insert(facts_->key(key));
+    }
     const auto before = source_.pages_read();
     if (record_anchor)
         ++result_.record_reads_;
@@ -509,7 +529,7 @@ void acquisition_run::read(patch_key_view key, bool record_anchor) {
                    .patch(row.key.view())
                    .expected_patch(key)
                    .field_path("ReadPatch.Key"));
-    facts_->read(std::move(row), source_.vouches_for_patch_digests());
+    capture_read(std::move(row), source_.vouches_for_patch_digests());
 }
 
 void acquisition_run::reconcile(std::optional<patch_key_view> added) {
@@ -552,6 +572,7 @@ const effective_surface& acquisition_run::surface(std::string_view id) {
         }
         if (auto error = check_frame(ground.frame))
             reject(*error);
+        reserve(192U + (captured->indoor ? 16U * captured->indoor->domain_tags.size() : 0U));
         facts_->add_surface(*captured);
         const auto* owned = facts_->surface(next);
         reconcile();
@@ -653,10 +674,14 @@ scoped_acquisition_result scoped_acquisition::acquire_window(acquisition_source&
         auto digest = scope_digest(request.scope);
         if (auto* error = std::get_if<refusal>(&digest))
             return std::move(*error);
+        if (request.scene_workspace)
+            request.scene_workspace->reserve(384U + 8U * request.asset_sha256.size() +
+                4U * request.scope.roles.size() + 8U * request.scope.space_ids.value_or(
+                    std::span<const std::string_view>{}).size());
         auto result = std::shared_ptr<scoped_acquisition>(new scoped_acquisition(request));
         result->data_->scope_digest = std::get<std::string>(std::move(digest));
         result->view_.scope_digest = result->data_->scope_digest;
-        acquisition_run(*result, source).run(request, window);
+        acquisition_run(*result, source, request.scene_workspace).run(request, window);
         return result;
     } catch (refusal_error& error) {
         return std::move(error.detail);

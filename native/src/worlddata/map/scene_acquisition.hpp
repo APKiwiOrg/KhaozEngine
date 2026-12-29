@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scene_acquisition_admission.hpp"
 #include "scene_foliage_acquire.hpp"
 #include "scene_witness.hpp"
 #include "scoped_scene.hpp"
@@ -48,10 +49,12 @@ struct scene_acquisition_result {
                                                      std::shared_ptr<const scene_generation> source,
                                                      const scene_scope& scope,
                                                      const scene_acquisition_limits& limits = {},
-                                                     std::optional<scene_acquisition_foliage> foliage = {}) noexcept;
+                                                     std::optional<scene_acquisition_foliage> foliage = {},
+                                                     scene_acquisition_admission* shared = nullptr) noexcept;
 
 /// Acquires another view from a captured scene under its surface and refinement allowances.
 [[nodiscard]] scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
-                                                                  const scene_scope& scope) noexcept;
+                                                                  const scene_scope& scope,
+                                                                  scene_acquisition_admission* shared = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -3,6 +3,7 @@
 #include "ground_shape.hpp"
 #include "membership_byte_request.hpp"
 #include "paint_regions.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "refusal_error.hpp"
 #include "space_effective_view.hpp"
 
@@ -30,10 +31,25 @@ class preparation_bytes {
 
     explicit preparation_bytes(const paint_allowance& allowance)
         : limit_(allowance.prepared_bytes), remaining_(limit_), scene_faces_(allowance.scene_faces) {
+        if (scene_faces_ && scene_faces_->shared)
+            scene_workspace_.emplace(scene_faces_->shared->begin());
         reserve(allowance.previously_retained);
     }
 
     void reserve(std::size_t count, std::size_t stride = 1) {
+        const auto bytes = reserve_local(count, stride);
+        if (scene_workspace_)
+            scene_workspace_->reserve(bytes);
+    }
+
+    void release(std::size_t bytes) noexcept {
+        if (scene_workspace_)
+            scene_workspace_->release(bytes);
+        remaining_ += bytes;
+    }
+
+  private:
+    std::size_t reserve_local(std::size_t count, std::size_t stride) {
         membership_byte_refusal capacity;
         if (!reserve_membership_bytes(count, stride, remaining_, &capacity)) {
             const auto maximum = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
@@ -47,9 +63,10 @@ class preparation_bytes {
                        .limit(static_cast<std::int64_t>(std::min<std::uint64_t>(limit_, maximum))));
         }
         peak_ = std::max(peak_, current());
+        return count * stride;
     }
 
-    void release(std::size_t bytes) noexcept { remaining_ += bytes; }
+  public:
 
     void complete(checkpoint start, std::size_t retained) {
         const auto workspace = current() - start.bytes;
@@ -70,7 +87,9 @@ class preparation_bytes {
 
     void before_compile(const validated_ground& patch, const cell_mask& cells, std::size_t subdivision_bytes) {
         const auto faces = static_cast<std::size_t>(count_faces(patch, cells));
-        reserve(faces, 1280);
+        const auto bytes = reserve_local(faces, 1280);
+        if (scene_workspace_)
+            scene_workspace_->reserve_compilation(faces, bytes);
         if (scene_faces_) {
             const auto total = scene_faces_->admitted + faces;
             if (total > scene_faces_->limit)
@@ -108,6 +127,7 @@ class preparation_bytes {
     std::size_t remaining_;
     std::size_t peak_{};
     paint_face_work* scene_faces_;
+    std::optional<scene_acquisition_admission::workspace> scene_workspace_;
 };
 
 } // namespace khaoz::worlddata::map::paint

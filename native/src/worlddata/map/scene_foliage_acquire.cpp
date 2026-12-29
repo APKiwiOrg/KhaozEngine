@@ -32,6 +32,7 @@ std::string chunk_id(std::string_view layer, foliage::coord key) {
 struct scene_foliage_work {
     scene_demand_limits limits;
     std::uint64_t chunks = 0;
+    scene_acquisition_admission::workspace* workspace{};
 
     struct consumption {
         std::uint64_t used;
@@ -60,6 +61,8 @@ struct scene_foliage_work {
         if (limits.foliage)
             require("MaxSourceUtf8Bytes", {result.source_bytes, bytes, limits.foliage->source_bytes});
         require("MaxPreparedBytes", {result.prepared_bytes, bytes, limits.prepared_bytes});
+        if (workspace)
+            workspace->reserve(bytes);
         result.source_bytes += bytes;
         result.prepared_bytes += bytes;
     }
@@ -68,8 +71,9 @@ struct scene_foliage_work {
 class scene_foliage_acquisition {
   public:
     scene_foliage_acquisition(const scene_demand_result& demand, scene_foliage_result& result,
-                              scene_demand_limits limits)
-        : demand_(demand), result_(result), work_{limits}, required_(demand.required.begin(), demand.required.end()) {
+                              scene_demand_limits limits, scene_acquisition_admission* shared,
+                              scene_acquisition_admission::workspace* workspace)
+        : demand_(demand), result_(result), work_{limits, 0, workspace}, shared_(shared), required_(demand.required.begin(), demand.required.end()) {
         result_.prepared_bytes = demand.discovery_bytes;
         result_.source_bytes = demand.source_bytes;
         for (const auto key : demand.required)
@@ -130,6 +134,8 @@ class scene_foliage_acquisition {
         const auto previous = required_.find({"Foliage", id});
         if (previous != required_.end())
             return *previous;
+        if (shared_)
+            shared_->before_resource("Foliage", id);
         work_.before_chunk(required_.size());
         if (!names_)
             names_ = std::make_shared<std::set<std::string, ordinal_less>>();
@@ -174,12 +180,16 @@ class scene_foliage_acquisition {
             throw scene_refused{scene_status::out_of_memory, std::move(read.detail)};
         if (read.status != foliage::density_read_status::found) {
             result_.prepared_bytes = initial;
+            if (work_.workspace)
+                work_.workspace->release(bytes);
             if (result_.unavailable.empty())
                 result_.detail = std::move(read.detail);
             result_.unavailable.push_back(required);
             return;
         }
         result_.prepared_bytes = initial + foliage::density_bytes;
+        if (work_.workspace)
+            work_.workspace->release(bytes - foliage::density_bytes);
         layer.advertised.push_back(named->declared);
         layer.densities.push_back(std::move(read));
         result_.present.push_back(required);
@@ -188,6 +198,7 @@ class scene_foliage_acquisition {
     const scene_demand_result& demand_;
     scene_foliage_result& result_;
     scene_foliage_work work_;
+    scene_acquisition_admission* shared_;
     std::set<scene_dependency_key, scene_key_less> required_;
     std::shared_ptr<std::set<std::string, ordinal_less>> names_;
     std::map<std::string_view, std::size_t, ordinal_less> by_layer_;
@@ -198,12 +209,13 @@ class scene_foliage_acquisition {
 
 scene_foliage_result
 acquire_scene_foliage(const scene_demand_result& demand, scene_demand_limits limits,
-                      std::optional<std::span<const scene_foliage_chunk_request>> requests) noexcept {
+                      std::optional<std::span<const scene_foliage_chunk_request>> requests,
+                      scene_acquisition_admission* shared, scene_acquisition_admission::workspace* workspace) noexcept {
     scene_foliage_result result{};
     result.generation = demand.backing;
     result.discovery_names = demand.retained_names;
     try {
-        scene_foliage_acquisition acquisition(demand, result, limits);
+        scene_foliage_acquisition acquisition(demand, result, limits, shared, workspace);
         try {
             acquisition.run(requests);
         } catch (scene_refused& failed) {

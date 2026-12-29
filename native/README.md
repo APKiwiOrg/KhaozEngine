@@ -3899,6 +3899,12 @@ the JSON array of those entry strings. Float fields are eight lowercase hex digi
 or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
 ordinal order. Work columns retain their numeric values, and finding text is excluded.
 
+`scene-shared-admission.tsv` also traces replacement across three acquisitions. One admission holds
+patch scope, prepared face and selected resource counts across calls. Preparation reserves native
+inventory and workspace until the returned scene or the temporary scope is released. A replacement
+prepares with the previous scene still charged. The trace compares the logical counts and refusal
+fields, and checks native preparation against the managed byte allowance.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys

@@ -40,6 +40,9 @@ class scene_witness_inventory {
     void observe(const map_effective_view& view);
     void finish(std::string_view scope_digest);
     [[nodiscard]] std::size_t required_count() const noexcept { return required_.size(); }
+    [[nodiscard]] std::uint64_t publication_inventory() const noexcept {
+        return 64U * (required_.size() + present_.size() + empty_.size() + unavailable_.size());
+    }
     void publish(scene_witness& result, bool complete, bool whole);
 
   private:

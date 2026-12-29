@@ -100,10 +100,14 @@ jobs:
           path: ${{ runner.temp }}/native-objects
           key: ${{ env.KEY }}${{ github.run_id }}
       # The repository has 10 GB for every cache, and a job that started earlier may still read the last entry.
-      - name: Delete all but the two newest entries
+      # When a build from nothing fails, no saved object counts as confirmed any more.
+      - name: Delete all but the two newest entries, or all after a failed daily run
+        if: ${{ !cancelled() && (success() || github.event_name == 'schedule') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ job.status == 'success' && 2 || 0 }}
         run: |
+          set -o pipefail
           gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$KEY" --sort created_at --order desc \
-            --limit 100 --json id --jq '.[2:][].id' |
+            --limit 100 --json id --jq ".[$KEEP:][].id" |
             while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done

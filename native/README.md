@@ -6406,13 +6406,16 @@ The isolated configure fixture checks that ordinary pkg-config queries work befo
 #### Sanitizer cache
 
 [`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
-compiler, options and preprocessed source, and never stores a failed compile. It does not use ccache's direct mode,
-which checks the headers of the last compile and so misses a new header that now comes first. Tests always run.
+compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
+direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds the text before macro expansion to what ccache
+compares, since the expanded text can stay the same while a column moves. Tests always run.
 Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
 
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
 the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
-tests, so a wrongly reused object shows within a day.
+tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
+compiles from nothing until a run on `main` saves new ones.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

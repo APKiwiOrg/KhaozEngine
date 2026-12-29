@@ -59,7 +59,7 @@ public sealed partial class TileWorldView
         }
     }
 
-    // A field that was proven for calmer waves stays resident and hidden until its wider proof lands.
+    // Only a scene that cannot state its look ever leaves a field behind the drawn one.
     bool IsDrawn(TileWaterGeneration generation) => generation.Preparation.Padding >= _look.Padding;
 
     IReadOnlyList<WaterPlane> PreparedWaterOf(RegionCoord region, int plane)

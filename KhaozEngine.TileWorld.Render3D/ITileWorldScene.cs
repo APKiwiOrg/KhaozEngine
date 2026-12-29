@@ -496,6 +496,13 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
     public bool TryGetWaterOpticsPadding(WaterLook? look, out float padding, out WaterOpticsSurfaceFailure reason) =>
         _scene.TryGetWaterOpticsPadding(look, out padding, out reason);
 
+    /// <inheritdoc />
+    public bool TryResolveWaterLook(WaterLook? look, WaterLook into)
+    {
+        _scene.ResolveWaterLook(look, into);
+        return true;
+    }
+
     sealed class ScenePropClusterOwner : ITileWorldPropClusterOwner
     {
         readonly PropClusterRenderer _renderer;

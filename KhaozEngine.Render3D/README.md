@@ -1570,7 +1570,10 @@ golden bake requires the managed renderer.
     `Scene3D.TryGetWaterOpticsPadding(look, out padding, out reason)` is the non-throwing form. It returns false
     with zero padding and `UncertifiedDisplacement` for FFT water and for a swell whose inputs or reach are not
     finite, where `GetWaterOpticsPadding` throws `ArgumentException`, and `reason` is meaningful only when it
-    returns false. Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
+    returns false. `Scene3D.ResolveWaterLook(look, into)` states every field of `into` as the scene draws `look` now,
+    so a producer can keep drawing a look that its fields cover while the live one changes, and
+    `WaterLook.CopyFrom(settings)` does the same from a `WaterSettings`.
+    Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
     handle throws. No bound fragment falls back to scene depth, zero or deep water. With an active render origin the
     scene subtracts the frame origin from the binding origin as it does from the plane centre, so texture mapping
     never carries large absolute world coordinates and rebasing changes the mapping, not the samples.

@@ -108,7 +108,7 @@ public sealed partial class TileWorldView
         var reads = new TileGroundReadValidation();
         using var measure = new TileWaterPhaseMeasurement(WaterPhaseMeasured, TileWaterPublicationPhase.Capture, reads);
         if (GroundSurfaceRequested) change.Water = AtPresentLook(change.Key, change.Water);
-        change.Padding = _look.Padding;
+        change.Padding = _look.ProofPadding;
         _publication.Capture(change, SourcesOf(change), WaterSources with { Reads = reads }, PrepareDependent);
         return true;
     }
@@ -239,7 +239,7 @@ public sealed partial class TileWorldView
                 if (change.Job == 0 && (next is null || change.Age < next.Age) && !(change.Captured && HasOlderOverlap(change)))
                     next = change;
             if (next is null) return;
-            bool ready = next.Captured && next.Padding == _look.Padding && IsCurrent(next, reads: null);
+            bool ready = next.Captured && next.Padding == _look.ProofPadding && IsCurrent(next, reads: null);
             if (!ready && !Capture(next))
             {
                 Forget(next);

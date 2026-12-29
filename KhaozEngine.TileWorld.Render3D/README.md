@@ -322,7 +322,9 @@ region-plane without a mesh is never scanned. `AuthoredBed` requires a scene imp
 
 A test or recording scene that implements the interface must return well-formed handles that its
 `UnloadWaterOpticsField` accepts exactly once, and a certified padding from `TryGetWaterOpticsPadding`. A false
-return withdraws the water, as an FFT look does.
+return withdraws the water, as an FFT look does. `TryResolveWaterLook(look, into)` is optional. It states every
+field of `into` as the scene draws `look` at that moment, scene settings included, and its default body returns
+false. **One look for the whole view** below says what a view does with the answer.
 
 - **Actual rendered triangles.** Each region-plane and water level binds one immutable `WaterOpticsTriangleField`,
   shared by that level's planes over its domain and built from the accepted or same-transaction candidate ground
@@ -385,6 +387,15 @@ return withdraws the water, as an FFT look does.
   neighbour source is read while the look is uncertified. Terrain keeps building and publishing, and nothing
   throws. When the look becomes certifiable again the
   water is prepared and republished. A colour-only look change reuses the uploaded optical bytes.
+- **One look for the whole view.** A field is proven for the swell displacement of the look it is drawn in, and
+  every authored plane of a view is drawn in the same look. A look that the drawn fields cover, such as another
+  colour or a calmer swell, applies at once. For wider waves the view keeps drawing the last look while the worker
+  proves the fields for the new one, and changes to it in one frame when every drawn field covers it. A look that
+  changes again meanwhile waits for its turn, so water follows a look that widens in every frame some frames late.
+  A field whose wider proof is refused is withdrawn and reported, and no longer holds the others back. The view
+  keeps the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene
+  settings that change too. The view of a scene that cannot state its look hides water whose waves outgrow its
+  proof until the wider proof lands.
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
@@ -393,8 +404,7 @@ return withdraws the water, as an FFT look does.
   The old ground and its water stay on the screen until the proven ones replace both, so an edit shows some frames
   later, and a stroke that marks its region in every frame shows in steps. A first arrival has no earlier picture
   and shows nothing until it lands. A frame does at most one capture or one swap, and changes that read ground from
-  one another take turns by age. Water whose waves outgrow its proof is hidden until the wider proof lands. A
-  `SceneDepth` view, and a change of a directly loaded region that no authored
+  one another take turns by age. A `SceneDepth` view, and a change of a directly loaded region that no authored
   water reads, still rebuild inside `Draw`.
 - **Calls that prove in place.** `LoadRegion(region)`, `Flush`, `TileRegionResidency.PrimeAround` and
   `SettleForCapture` prove on the calling thread and also finish every waiting change that overlaps with what they

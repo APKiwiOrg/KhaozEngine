@@ -39,7 +39,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     [InlineData("registered")]
     [InlineData("new reach")]
     [InlineData("dirty neighbour")]
-    public void WiderWavesDuringAPromotionAreProvenByTheWorker(string path)
+    public void WiderWavesDuringAPromotionKeepTheDrawnFieldUntilTheirProof(string path)
     {
         var scene = new RecordingTileWorldScene { OpticalPadding = .25f };
         var dispatcher = new ManualTileBuildDispatcher();
@@ -69,7 +69,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
 
         scene.OpticalPadding = 2f;
         if (path == "dirty neighbour") Edit(view, doc, 62, 65, 30);
-        frames.Draw();
+        Assert.NotEmpty(frames.Draw());
         Assert.Equal(drawn, Assert.Single(scene.TriangleFields).Key);
         // Ground that no drawn field reads needs no proof, so only its first reader waits for one.
         if (path != "new reach") Assert.Same(coarse, view.AcceptedGroundSurface(promoted, 0));

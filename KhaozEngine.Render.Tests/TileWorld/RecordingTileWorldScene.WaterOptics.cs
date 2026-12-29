@@ -52,8 +52,8 @@ public sealed partial class RecordingTileWorldScene
     /// <see cref="WaterOpticsSurfaceFailure.UncertifiedDisplacement"/>.</summary>
     public WaterOpticsSurfaceFailure PaddingRefusal { get; set; } = WaterOpticsSurfaceFailure.UncertifiedDisplacement;
 
-    /// <summary>The scene's own water settings. Once set, the padding and the refusal of a plane whose field is
-    /// too narrow come from them and the plane's look, as in the shipped scene.</summary>
+    /// <summary>The scene's own water settings. Once set, the padding, the resolved look and the refusal of a plane
+    /// whose field is too narrow come from them and the plane's look, as in the shipped scene.</summary>
     public WaterSettings? Water { get; set; }
 
     WaterSettings Effective(WaterLook? look) => look?.ResolveInto(new WaterSettings(), Water ?? new WaterSettings()) ?? Water ?? new WaterSettings();
@@ -70,6 +70,12 @@ public sealed partial class RecordingTileWorldScene
         else certified = WaterOpticsCoverage.TryPadding(Effective(look), out padding);
         reason = certified ? default : PaddingRefusal;
         return certified;
+    }
+
+    public bool TryResolveWaterLook(WaterLook? look, WaterLook into)
+    {
+        into.CopyFrom(Effective(look));
+        return true;
     }
 
     void RequireCoverage(in WaterPlane plane)

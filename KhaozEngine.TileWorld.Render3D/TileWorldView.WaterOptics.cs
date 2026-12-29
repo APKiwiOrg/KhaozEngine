@@ -60,7 +60,7 @@ public sealed partial class TileWorldView
         new(_publication.Registry.Revision, _doc.TileSize, _doc.PlaneHeight, padding);
 
     TileWaterOpticsFailure? LatchedRefusal((RegionCoord Region, int Plane) key) =>
-        _waterAttempts.TryGetValue(key, out WaterAttempt attempt) && attempt == AttemptAt(_look.Padding)
+        _waterAttempts.TryGetValue(key, out WaterAttempt attempt) && attempt == AttemptAt(_look.ProofPadding)
             ? _publication.FailureOf(key) : null;
 
     // The scene's padding refusal, mapped to its TileWorld kind. A reason without one reports
@@ -81,7 +81,7 @@ public sealed partial class TileWorldView
     void EnsureWaterSources(RegionCoord region)
     {
         if (!GroundSurfaceRequested || !_look.Certified || _doc.Source is not { } source) return;
-        double margin = Math.Ceiling((double)_look.Padding / _doc.TileSize) + 1;
+        double margin = Math.Ceiling((double)_look.ProofPadding / _doc.TileSize) + 1;
         if (!double.IsFinite(margin) || margin < 1 ||
             TileRegion.Size + 1 + 2 * margin > WaterOpticsTriangleField.MaxDimension)
             return;
@@ -131,7 +131,7 @@ public sealed partial class TileWorldView
         var planes = new WaterPlane[collected.Count];
         for (int i = 0; i < planes.Length; i++) planes[i] = collected[i];
         return AtPresentLook((region, plane), new TileWaterPreparation(planes, new TileWaterSourceStamp(_doc,
-            WaterDependencies(region, plane, planes), _publication.Registry), _look.Padding, _look.Drawn));
+            WaterDependencies(region, plane, planes), _publication.Registry), _look.ProofPadding, _look.Drawn));
     }
 
     // A kept refusal suppresses only the field. The ground it belongs to still publishes.
@@ -145,8 +145,8 @@ public sealed partial class TileWorldView
                 Uncertified = true,
                 Refusal = new TileWaterOpticsFailure(key.Region, key.Plane, water.Planes[0].SurfaceY, UncertifiedKind(_look.Refusal)),
             };
-        if (water.Uncertified || water.Padding != _look.Padding) EnsureWaterSources(key.Region);
-        return water with { Padding = _look.Padding, Uncertified = false, Refusal = LatchedRefusal(key) };
+        if (water.Uncertified || water.Padding != _look.ProofPadding) EnsureWaterSources(key.Region);
+        return water with { Padding = _look.ProofPadding, Uncertified = false, Refusal = LatchedRefusal(key) };
     }
 
     TileWaterPreparation PrepareDependent((RegionCoord Region, int Plane) key)
@@ -227,7 +227,7 @@ public sealed partial class TileWorldView
         if (!GroundSurfaceRequested) return;
         if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight) RescaleWater();
         QueueStaleWater();
-        _look.Update(_options.WaterLook);
+        _look.Update(_options.WaterLook, NarrowestProof(), retarget: _proof is not null);
         if (_look.Certified) AskForProofs();
         else RefuseAllWater();
         foreach (TileWaterGeneration generation in _publication.Resident.Values) generation.SetLook(_look.Drawn);
@@ -246,6 +246,17 @@ public sealed partial class TileWorldView
                 _publication.Withdraw((region, plane));
                 Queue(region, plane);
             }
+    }
+
+    // A proof that already runs for new ground will be drawn too, so the look waits for it.
+    float NarrowestProof()
+    {
+        float narrowest = float.PositiveInfinity;
+        foreach (TileWaterGeneration generation in _publication.Resident.Values)
+            if (generation.Planes.Length > 0) narrowest = MathF.Min(narrowest, generation.Preparation.Padding);
+        foreach (TileWaterChange change in _changes.Values)
+            if (change.Job != 0 && change.Ground is not null && change.NeedsProof) narrowest = MathF.Min(narrowest, change.Padding);
+        return narrowest;
     }
 
     void RefuseAllWater()
@@ -269,7 +280,7 @@ public sealed partial class TileWorldView
             if (AsksForProof(key)) _waterReview.Add(key);
         if (_proof is not null)
         {
-            FinishReview();
+            FinishLook();
             return;
         }
         foreach (var key in _waterReview)
@@ -280,9 +291,11 @@ public sealed partial class TileWorldView
     {
         if (!_look.Certified) return false;
         if (_publication.Resident.TryGetValue(key, out TileWaterGeneration? generation))
-            return generation.Planes.Length > 0 && generation.Preparation.Padding != _look.Padding && LatchedRefusal(key) is null;
+            return generation.Planes.Length > 0 && (_look.Target is { } target
+                ? generation.Preparation.Padding < target
+                : generation.Preparation.Padding != _look.Padding && LatchedRefusal(key) is null);
         return _publication.Refused.TryGetValue(key, out TileWaterRefusal? refusal) &&
-            (refusal.Preparation.Uncertified || refusal.Preparation.Padding != _look.Padding ||
+            (refusal.Preparation.Uncertified || refusal.Preparation.Padding != _look.ProofPadding ||
                 (refusal.Preparation.Refusal is not null && LatchedRefusal(key) is null));
     }
 

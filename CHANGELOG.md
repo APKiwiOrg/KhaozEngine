@@ -23,6 +23,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
     overlaps with theirs and may take long. From a scene callback during a publication they throw
     `InvalidOperationException`.
+  - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
+    every field covers it, where water used to disappear until then.
+  - `ITileWorldWaterTriangleOpticsScene.TryResolveWaterLook` lets a scene state the look it draws. Its default body
+    returns false, and such a view hides the water until the wider proof lands. `Scene3D.ResolveWaterLook` and
+    `WaterLook.CopyFrom` do it for the shipped scene.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that

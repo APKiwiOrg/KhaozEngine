@@ -19,4 +19,9 @@ public interface ITileWorldWaterTriangleOpticsScene
     /// <paramref name="reason"/> mapped to its <see cref="TileWorld.Render3D.TileWaterOpticsFailureKind"/>.
     /// <paramref name="reason"/> is meaningful only when the method returns false.</summary>
     bool TryGetWaterOpticsPadding(WaterLook? look, out float padding, out WaterOpticsSurfaceFailure reason);
+
+    /// <summary>States every field of <paramref name="into"/> as this scene draws <paramref name="look"/> right now,
+    /// so a later change of the look or of the scene's own settings does not reach it. False, the default, means the
+    /// scene cannot say, and a view then hides water whose waves outgrow its proof until the wider proof lands.</summary>
+    bool TryResolveWaterLook(WaterLook? look, WaterLook into) => false;
 }

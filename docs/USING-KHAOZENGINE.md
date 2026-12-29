@@ -6533,7 +6533,8 @@ the native renderer, which allocates while it records. GPU allocation failures a
     returns that displacement for preflight. It throws `NotSupportedException` for FFT and `ArgumentException` for a
     swell whose inputs or reach are not finite. The non-throwing `scene.TryGetWaterOpticsPadding(look, out float
     padding, out WaterOpticsSurfaceFailure reason)` returns false with zero padding and `UncertifiedDisplacement` in
-    both cases, and `reason` is meaningful only on false.
+    both cases, and `reason` is meaningful only on false. `scene.ResolveWaterLook(look, into)` states every field of
+    `into` as the scene draws `look` now, for a producer that keeps a covered look while the live one changes.
     Bound FFT water throws `NotSupportedException` at
     `DrawWater` because FFT has no certified displacement envelope. A stale, foreign or released handle throws. No
     opted-in pixel falls back to scene depth, zero or deep water. With an active render origin the scene subtracts
@@ -6555,8 +6556,9 @@ the native renderer, which allocates while it records. GPU allocation failures a
     TileWorld opts in per view with `TileWorldViewOptions.WaterDepthMode = TileWaterDepthMode.AuthoredBed` and
     builds triangle fields from its actual ground meshes. Its scene must implement
     `ITileWorldWaterTriangleOpticsScene`, whose `LoadWaterOpticsTriangles`, `UnloadWaterOpticsField` and
-    `TryGetWaterOpticsPadding` have no default bodies. `TileWorldView.Draw` never proves a bed. An edit, a load or a wider swell goes to the
-    build worker, and the old ground and water stay on the screen until the proven ones replace them, so an
+    `TryGetWaterOpticsPadding` have no default bodies. `TryResolveWaterLook` states a look as the scene draws it and
+    returns false by default. `TileWorldView.Draw` never proves a bed. An edit, a load or a wider swell goes to the
+    build worker, and the old ground, water and look stay on the screen until the proven ones replace them, so an
     edit shows some frames later. Call `Flush` to have it at once. `LoadRegion`, `Flush`, `PrimeAround` and
     `SettleForCapture` prove in place and may take long. An uncertified look such as FFT does not throw there. It
     withdraws the opted-in water, records one diagnostic per region-plane with water, of the kind mapped from the

@@ -198,11 +198,15 @@ public sealed partial class TileWorldView
         }
     }
 
-    void FinishReview()
+    // A running proof for new ground at a narrower width would hold the look back, so it is finished as well.
+    void FinishLook()
     {
         foreach (var key in _waterReview)
             if (_changes.TryGetValue(key, out TileWaterChange? waiting)) Finish([waiting]);
             else if (_publication.PreparationOf(key) is { } water) Finish([NewChange(key, null, water)]);
+        if (_look.Target is null) return;
+        FinishWaiting(change => change.Job != 0 && change.Ground is not null && change.Padding < _look.ProofPadding);
+        _look.Update(_options.WaterLook, NarrowestProof(), retarget: true);
     }
 
     void PrimeProfileGround(RegionCoord focus, IReadOnlySet<RegionCoord>? regions)

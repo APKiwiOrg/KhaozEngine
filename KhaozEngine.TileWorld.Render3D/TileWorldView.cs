@@ -203,7 +203,7 @@ public sealed partial class TileWorldView : IDisposable
             throw new NotSupportedException("Authored bed water requires triangle optical field preparation.");
         _publication = new TileWaterPublication(_opticsScene);
         _look = new TileWaterDrawnLook(_opticsScene);
-        _look.Update(_options.WaterLook);
+        _look.Update(_options.WaterLook, covered: float.PositiveInfinity, retarget: false);
         _waterTileSize = doc.TileSize;
         _waterPlaneHeight = doc.PlaneHeight;
         _interiorMeshes = _options.InteriorMeshes;

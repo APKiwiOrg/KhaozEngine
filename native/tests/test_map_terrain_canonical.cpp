@@ -3,7 +3,9 @@
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/effective_context.hpp"
+#include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/scene_demand.hpp"
+#include "worlddata/map/terrain_boundary.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 
 #include <doctest/doctest.h>
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <sstream>
@@ -20,6 +23,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -181,4 +185,125 @@ TEST_CASE("acquired terrain faces preserve their exact geometry, order and first
         }
     }
     CHECK(count == 60);
+}
+
+TEST_CASE("sparse and disabled terrain and competing limits match managed capture" *
+          doctest::test_suite("map_terrain_canonical_seeds")) {
+    std::ifstream fixture("fixtures/map/terrain-canonical-directed.tsv");
+    REQUIRE(fixture.good());
+    std::size_t count = 0;
+    for (std::string line; std::getline(fixture, line); ++count) {
+        if (line.ends_with('\r'))
+            line.pop_back();
+        const auto row = columns<11>(line, '\t');
+        CAPTURE(line);
+        const auto kind = row[0];
+        const int width = kind == "sparse" || kind == "shallow" ? 64 : 1;
+        const int depth = kind == "sparse" ? 64 : 1;
+        const auto cells_count = static_cast<std::size_t>(width) * static_cast<std::size_t>(depth);
+        const patch_key_view key{"ground", 0, 0};
+        const auto at = [](int x, std::optional<std::int32_t> height) -> chain_vertex {
+            return {{"ground", {x, 0, 1}}, height};
+        };
+        const std::array low{at(0, {}), at(kind == "bad" ? 2 : width, {})};
+        const std::array upper{at(0, 100), at(width, 100)};
+        const boundary_chain authored{chain_kind::authored, {}, upper};
+        std::vector<std::string> names;
+        names.reserve(256);
+        std::vector<topology_record> records;
+        if (kind == "unused" || kind == "one-strip")
+            for (int i = 0; i < 256; ++i) {
+                names.push_back("unused-" + std::to_string(i));
+                records.push_back({names.back(), authored});
+            }
+        if (kind == "sparse" || kind == "shallow" || kind == "one-strip" || kind == "missing" || kind == "bad") {
+            if (kind != "missing")
+                records.push_back({"low", boundary_chain{chain_kind::surface_edge, key, low}});
+            records.push_back({"upper", authored});
+            records.push_back({"wall", wall_strip{{"low", key}, {"upper", key}, strip_facing::front, 1}});
+        }
+        const std::vector<std::int32_t> heights(static_cast<std::size_t>(width + 1) *
+                                                static_cast<std::size_t>(depth + 1));
+        const std::vector<surface_cell> cells(cells_count, {1, 0, 0, 0, 0, 1});
+        std::vector<std::uint64_t> presence((cells_count + 63) / 64);
+        presence.front() = 1;
+        const auto patch =
+            patch_storage::retain_view({key, {0, 0, width, depth}, heights, cells, presence, {}, {}, records});
+        const effective_surface surface{{"ground", imported_metre_centimetre}, {}, {}};
+        const space_patch_read read{key, surface_patch_status::present, &patch, {}};
+        map_effective_view view{};
+        view.surfaces = {&surface, 1};
+        view.reads = {&read, 1};
+        view.witness.complete = true;
+        const auto bytes = integer<std::uint64_t>(row[row[5] == "OK" ? 9 : 3]);
+        auto admission = map_terrain_trace::admission({.bytes = bytes, .faces = integer<std::uint64_t>(row[4])});
+        auto caller = admission.begin();
+        caller.reserve(512);
+        const auto result = capture_terrain(view, admission, kind != "disabled");
+        if (row[5] == "OK") {
+            if (const auto* failure = std::get_if<refusal>(&result))
+                FAIL(failure->budget().view() << ' ' << failure->actual_count() << ' ' << failure->limit());
+            const auto& captured = std::get<terrain_canonical>(result);
+            CHECK(captured.rows.size() == integer<std::size_t>(row[6]));
+            CHECK(captured.prepared_faces == integer<std::uint64_t>(row[7]));
+            CHECK(captured.peak_bytes <= bytes);
+            CHECK(digest(captured.rows) == row[10]);
+            if (kind == "disabled") {
+                CHECK_FALSE(captured.ownership);
+                CHECK(captured.retained_bytes == 0);
+            }
+        } else {
+            REQUIRE(std::holds_alternative<refusal>(result));
+            const auto& failure = std::get<refusal>(result);
+            CHECK(admission.counts().transient_bytes == 512);
+            CHECK(admission.counts().retained_bytes == 0);
+            if (row[5] == "Limit") {
+                CHECK(failure.reason == refusal_reason::work_capacity_exceeded);
+                CHECK(failure.budget().view() == row[6]);
+                CHECK(failure.actual_count() == 2560 + static_cast<std::int64_t>(admission.counts().peak_bytes));
+                CHECK(failure.actual_count() <= integer<std::int64_t>(row[7]));
+                CHECK(failure.limit() == integer<std::int64_t>(row[8]));
+                CHECK(admission.counts().prepared_faces == integer<std::uint64_t>(row[9]));
+            } else if (row[5] == "Missing") {
+                CHECK(failure.reason == refusal_reason::reference_missing);
+                CHECK(failure.record_id().view() == "wall");
+                CHECK_FALSE(failure.has(refusal_field::patch));
+            } else {
+                REQUIRE(row[5] == "Invalid");
+                CHECK(static_cast<unsigned>(failure.reason) == integer<unsigned>(row[6]));
+                CHECK(failure.record_id().view() == row[7]);
+                CHECK(failure.patch().surface_id.view() == "ground");
+                CHECK(failure.patch().slot_x == 0);
+                CHECK(failure.patch().slot_z == 0);
+                CHECK_FALSE(failure.has(refusal_field::surface_id));
+                CHECK_FALSE(failure.has(refusal_field::related_record_id));
+                CHECK_FALSE(failure.has(refusal_field::space_id));
+                CHECK_FALSE(failure.has(refusal_field::resolution_status));
+                CHECK_FALSE(failure.has(refusal_field::index));
+                CHECK_FALSE(failure.has(refusal_field::field_path));
+            }
+        }
+    }
+    CHECK(count == 8);
+}
+
+TEST_CASE("the advancing wall boundary compares shared heights beside holes" *
+          doctest::test_suite("map_terrain_canonical_seeds")) {
+    const auto scene = map_terrain_trace::admission();
+    auto scratch = scene.begin();
+    terrain_boundary_frontier frontier(scratch, *std::pmr::get_default_resource());
+    const patch_key_view key{"ground", 0, 0};
+    ground_vertex shared{{1, 2, 2}, {}, {}};
+    frontier.advance(0);
+    frontier.observe(shared, key);
+    frontier.advance(1);
+    REQUIRE(exact_value::make(1, 1, shared.exact.y) == exact_status::ok);
+    try {
+        frontier.observe(shared, key);
+        FAIL("the repeated corner disagreed with the stored height");
+    } catch (const refusal_error& failure) {
+        CHECK(failure.detail.reason == refusal_reason::geometry_vertex_height_mismatch);
+        CHECK(failure.detail.patch().surface_id.view() == key.surface_id);
+        CHECK(failure.detail.address() == shared.address);
+    }
 }

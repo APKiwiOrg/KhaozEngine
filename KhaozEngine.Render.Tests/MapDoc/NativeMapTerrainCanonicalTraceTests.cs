@@ -10,6 +10,8 @@ using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
+using KhaozEngine.Tests.MapDoc.Scene;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
@@ -48,6 +50,61 @@ public sealed class NativeMapTerrainCanonicalTraceTests
             Assert.Equal(File.ReadLines(Path.Combine(root, Fixture)), lines);
     }
 
+    [Fact]
+    public void SparseWallsAndCompetingBudgets()
+    {
+        const string fixtureName = "terrain-canonical-directed.tsv";
+        var lines = new List<string>();
+        foreach (string kind in new[] { "sparse", "shallow", "unused", "one-strip", "competing", "disabled", "missing", "bad" })
+        {
+            using var fixture = NativeSceneFixtures.Create("terrain-zero");
+            var surfaces = fixture.Document.Surfaces;
+            var patch = surfaces.Patches[new("ground", 0, 0)];
+            int width = kind is "sparse" or "shallow" ? 64 : 1;
+            int depth = kind == "sparse" ? 64 : 1;
+            patch.Width = width;
+            patch.Depth = depth;
+            patch.Heights = new int[(width + 1) * (depth + 1)];
+            patch.Cells = Enumerable.Repeat(patch.Cells[0] with { Underlay = 1 }, width * depth).ToArray();
+            patch.Presence = new ulong[(width * depth + 63) / 64];
+            patch.Presence[0] = 1;
+            MapChainVertex At(int x, int? height) => new(new("ground", MapLatticeAddress.Corner(x, 0)), height);
+            var low = new MapBoundaryChain("low", MapChainKind.SurfaceEdge, patch.Key, [At(0, null), At(width, null)]);
+            var upper = new MapBoundaryChain("upper", MapChainKind.Authored, null, [At(0, 100), At(width, 100)]);
+            var strip = new MapWallStrip("wall", new("low", patch.Key), new("upper", patch.Key), MapStripFacing.Front, 1);
+            if (kind is "unused" or "one-strip")
+                for (int i = 0; i < 256; i++) patch.Records.Add(upper with { Id = "unused-" + i });
+            if (kind is "sparse" or "shallow" or "one-strip" or "missing" or "bad")
+                patch.Records.AddRange([low, upper, strip]);
+            var surface = surfaces.Refs[0];
+            surfaces.Refs[0] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
+                new[] { KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch)) }) };
+            var scope = new MapSceneScope(
+                new(WorldFrame.Origin, new(-1, -65), new(65, 1), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()),
+                new(-1, -2, -65, 65, 5, 1), kind == "disabled" ? 0 : MapSceneChannels.Terrain);
+            var scene = Assert.IsType<MapScopedScene>(NativeSceneFixtures.Open(fixture, false).Acquire(scope).Scene);
+            if (kind is "missing" or "bad")
+            {
+                var records = scene.SurfacesForTests.Patches[patch.Key].Records;
+                records.RemoveAll(record => record.Id == "low");
+                if (kind == "bad") records.Add(low with { Vertices = [At(0, null), At(2, null)] });
+            }
+
+            long bytes = kind == "competing" ? 2000 : kind == "disabled" ? 512 : 64 * 1024 * 1024;
+            int faces = kind == "competing" ? 0 : 262144;
+            try { Measure(lines, kind, "-", "-", scene, bytes, faces); }
+            catch (MapRenderAssetRefusal failure)
+            {
+                lines.Add(FormattableString.Invariant($"{kind}\t-\t-\t{bytes}\t{faces}\t{failure.Status}\t-\t-\t-\t-\t-"));
+            }
+        }
+        string? renew = Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE");
+        if (renew is not null)
+            File.WriteAllText(Path.Combine(renew, fixtureName), string.Join('\n', lines) + "\n");
+        else
+            Assert.Equal(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", fixtureName)), lines);
+    }
+
     static long Measure(List<string> lines, string map, string form, string window, MapScopedScene scene, long bytes, int faces)
     {
         var admission = new MapSceneAdmission(new(MaxPreparedBytes: bytes, MaxPreparedFaces: faces));
@@ -69,7 +126,7 @@ public sealed class NativeMapTerrainCanonicalTraceTests
         }
         catch (MapDocumentException failure)
         {
-            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.RecordId}\t{failure.SurfaceId}\t{failure.Index}\t{failure.FieldPath}"));
+            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.RecordId ?? "-"}\t{failure.SurfaceId ?? "-"}\t{failure.Index?.ToString(CultureInfo.InvariantCulture) ?? "-"}\t{failure.FieldPath ?? "-"}"));
         }
         return admission.PeakBytes;
     }

@@ -37,4 +37,13 @@ T terrain_value(std::variant<T, refusal, Extra...> result, const refusal& geomet
     reject(geometry);
 }
 
+template <typename T, typename... Extra, typename Diagnostic>
+T terrain_value_or(std::variant<T, refusal, Extra...> result, Diagnostic&& diagnostic) {
+    if (auto* value = std::get_if<T>(&result))
+        return std::move(*value);
+    if (const auto* failure = std::get_if<refusal>(&result))
+        reject(*failure);
+    reject(diagnostic());
+}
+
 } // namespace khaoz::worlddata::map

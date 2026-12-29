@@ -39,8 +39,8 @@ using terrain_partition_result = std::variant<terrain_partitions, refusal>;
 
 /// Builds the partition rows within the window's existing workspace.
 [[nodiscard]] std::pmr::vector<terrain_partition>
-partition_terrain_rows(const terrain_partition_input& input, scene_acquisition_admission::workspace& admission,
-                       std::pmr::memory_resource& memory);
+partition_terrain_rows(const fp::FpScope& scope, const terrain_partition_input& input,
+                       scene_acquisition_admission::workspace& admission, std::pmr::memory_resource& memory);
 
 /// Builds the ordered paint partitions of one canonical face and borrows IDs from its published regions.
 [[nodiscard]] terrain_partition_result

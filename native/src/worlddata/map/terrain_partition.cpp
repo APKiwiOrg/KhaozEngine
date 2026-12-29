@@ -1,14 +1,21 @@
 #include "terrain_partition.hpp"
 
+#include "exact_affine.hpp"
 #include "int128.hpp"
+#include "space_geometry.hpp"
+
+#include "common/fp_scope.hpp"
 #include "paint_clip.hpp"
 #include "terrain_byte_sizes.hpp"
 #include "terrain_preparation.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -22,8 +29,6 @@ static_assert(!membership_byte_sizes::release_container_layout || sizeof(paint::
 static_assert(sizeof(exact_point) <= membership_byte_sizes::exact_point);
 
 std::uint64_t clip_workspace(const terrain_partition_input& input) {
-    if (input.regions.empty())
-        return 2U * (3U * charge::wide_xz + charge::polygon);
     std::uint64_t edges = 3;
     for (const auto* region : input.regions)
         edges += region->polygon.size();
@@ -40,6 +45,20 @@ std::uint64_t clip_workspace(const terrain_partition_input& input) {
     return 4U * (piece_rows * charge::polygon + vertex_rows * charge::wide_xz);
 }
 
+surface_triangle bare_triangle(const fp::FpScope& scope, surface_triangle triangle) {
+    const auto sign =
+        exact_affine::orientation(scope, horizontal(triangle[0]), horizontal(triangle[1]), horizontal(triangle[2]))
+            .sign;
+    if (sign == 0)
+        throw paint::precision_error{};
+    if (sign < 0)
+        std::ranges::reverse(triangle);
+    const auto first = std::ranges::min_element(
+        triangle, [](const auto& a, const auto& b) { return std::tie(a.z, a.x) < std::tie(b.z, b.x); });
+    std::rotate(triangle.begin(), first, triangle.end());
+    return triangle;
+}
+
 paint::polygon project(paint::arithmetic& math, std::span<const exact_point> source,
                        std::pmr::memory_resource& memory) {
     paint::polygon polygon(&memory);
@@ -50,45 +69,58 @@ paint::polygon project(paint::arithmetic& math, std::span<const exact_point> sou
     return polygon;
 }
 
-void subtract(paint::arithmetic& math, std::pmr::vector<paint::polygon>& next, paint::polygon inside,
+void subtract(paint::arithmetic& destination, std::pmr::vector<paint::polygon>& next, std::span<const wide_xz> inside,
               std::span<const wide_xz> clip, std::pmr::memory_resource& memory) {
+    std::array<std::optional<paint::arithmetic>, 2> stages;
+    paint::polygon clipped(&memory);
     for (std::size_t edge = 0; edge < clip.size() && inside.size() >= 3; ++edge) {
         const auto first = clip[edge];
         const auto last = clip[(edge + 1) % clip.size()];
-        auto outside = paint::half_plane(math, inside, first, last, -1, memory);
-        if (paint::area_sign(math, outside) != 0) {
-            paint::normalize(math, outside);
+        paint::arithmetic::limb_scope candidate(destination);
+        auto outside = paint::half_plane(destination, inside, first, last, -1, memory, true);
+        if (paint::area_sign(destination, outside) != 0) {
+            paint::normalize(destination, outside);
             next.push_back(std::move(outside));
+            candidate.keep_all();
         }
-        inside = paint::half_plane(math, inside, first, last, 1, memory);
+        auto& stage = stages[edge % 2].emplace(memory, destination.workspace());
+        clipped = paint::half_plane(stage, inside, first, last, 1, memory, true);
+        inside = clipped;
+        stages[(edge + 1) % 2].reset();
     }
 }
 
 } // namespace
 
-std::pmr::vector<terrain_partition> partition_terrain_rows(const terrain_partition_input& input,
+std::pmr::vector<terrain_partition> partition_terrain_rows(const fp::FpScope& scope,
+                                                           const terrain_partition_input& input,
                                                            scene_acquisition_admission::workspace& admission,
                                                            std::pmr::memory_resource& memory) {
     std::pmr::vector<terrain_partition> rows(&memory);
-    if (input.wall) {
-        admission.reserve(charge::partition + membership_byte_sizes::exact_point * input.triangle.size());
+    if (input.wall || input.regions.empty()) {
+        const auto triangle = input.wall ? input.triangle : bare_triangle(scope, input.triangle);
+        admission.reserve(charge::partition + membership_byte_sizes::exact_point * triangle.size());
         rows.reserve(1);
-        rows.push_back({std::nullopt, input.base_paint, {input.triangle.begin(), input.triangle.end(), &memory}});
+        rows.push_back({std::nullopt, input.base_paint, {triangle.begin(), triangle.end(), &memory}});
         return rows;
     }
 
     auto scratch = admission.subscope();
     scratch.reserve(clip_workspace(input));
-    paint::arithmetic math(memory, &scratch);
+    std::array<std::optional<paint::arithmetic>, 2> stages;
+    paint::arithmetic projection(memory, &scratch);
     std::pmr::vector<paint::polygon> remaining(&memory);
     remaining.reserve(1);
-    remaining.push_back(project(math, input.triangle, memory));
+    remaining.push_back(project(projection, input.triangle, memory));
+    std::size_t stage = 0;
     for (const auto* source : input.regions) {
-        const auto clip = project(math, source->polygon, memory);
+        const auto clip = project(projection, source->polygon, memory);
+        auto& destination = stages[stage % 2].emplace(memory, &scratch);
         std::pmr::vector<paint::polygon> next(&memory);
-        for (auto& piece : remaining)
-            subtract(math, next, std::move(piece), clip, memory);
+        for (const auto& piece : remaining)
+            subtract(destination, next, piece, clip, memory);
         remaining = std::move(next);
+        stages[(++stage) % 2].reset();
     }
     const auto count = input.regions.size() + remaining.size();
     admission.reserve(charge::partition * count);
@@ -106,7 +138,7 @@ std::pmr::vector<terrain_partition> partition_terrain_rows(const terrain_partiti
         std::pmr::vector<exact_point> polygon(&memory);
         polygon.reserve(piece.size());
         for (const auto& point : piece)
-            polygon.push_back(paint::lift(math, input.triangle, point));
+            polygon.push_back(paint::lift(projection, input.triangle, point));
         rows.push_back({std::nullopt, input.base_paint, std::move(polygon)});
     }
     return rows;
@@ -117,7 +149,8 @@ terrain_partition_result partition_terrain(const terrain_partition_input& input,
                                            std::pmr::memory_resource& memory) noexcept {
     try {
         auto admission = scene.begin();
-        auto rows = partition_terrain_rows(input, admission, memory);
+        const fp::FpScope scope;
+        auto rows = partition_terrain_rows(scope, input, admission, memory);
         const auto retained = terrain_published_bytes(admission);
         auto ownership = publish_terrain(admission);
         return terrain_partitions{std::move(ownership), std::move(rows), retained, scene.counts().peak_bytes};

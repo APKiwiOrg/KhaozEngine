@@ -167,8 +167,14 @@ void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::ui
     if (requested > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         exhausted("MaxPreparedBytes", requested, byte_limit);
     const auto face_demand = uint128::from(ledger.faces) + uint128::from(faces);
-    if (face_demand > uint128::from(static_cast<std::uint64_t>(ledger.limits.prepared_faces)))
+    if (face_demand > uint128::from(static_cast<std::uint64_t>(ledger.limits.prepared_faces))) {
+        constexpr std::uint64_t reference_bytes_per_face = 1280;
+        const auto reference_demand =
+            uint128::from(ledger.retained + ledger.transient) + product(faces, reference_bytes_per_face);
+        if (reference_demand > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+            exhausted("MaxPreparedBytes", reference_demand, byte_limit);
         exhausted("MaxPreparedFaces", face_demand, ledger.limits.prepared_faces);
+    }
     ledger.transient += bytes;
     ledger.faces += faces;
     held_ += bytes;

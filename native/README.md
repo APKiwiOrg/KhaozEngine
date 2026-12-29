@@ -6059,7 +6059,10 @@ The reader takes a complete acquired surface view and returns ordered canonical
 faces with exact triangles, anchors, original vertex indices and paint coverage.
 It applies whole-face overrides by ascending priority and descending source ID,
 then transforms the physical patch. Wall strips resolve both acquired chains
-and preserve their front and back face keys. Published partial paint regions
+and preserve their front and back face keys. A source-edge chain stores only its
+requested addresses and the current fractional boundary rows needed to check shared
+heights. Corners are checked against the stored height table. The wall pass skips the chain index when there are no strips. A disabled capture
+returns empty geometry without taking an allowance. Published partial paint regions
 remain separate from physical faces.
 
 The managed trace compares five public scenes over two windows and both whole
@@ -6078,11 +6081,12 @@ material lookup and mesh subdivision belong to later stages.
 
 The input keeps the region IDs alive. The output owns its polygons. Native
 storage is charged to the scene before allocation, including the clipping
-workspace. A refusal drops the entire draft and preserves the first native
-prepared-byte demand. The managed oracle
-covers four material and shape arrangements across four sizes, four capacity
-refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
-painted face and checks that preparation can be retried.
+workspace. Bare nondegenerate faces reuse their exact vertices in normalized
+order. Painted faces release temporary rational limbs as clipping advances. A
+refusal drops the entire draft. The managed oracle covers the regular material
+and shape arrangements, a wide turned face and painted complement, a degenerate
+face and intermediate byte refusals. The native allocation test interrupts each
+allocation of the wide painted face and retries on the same ledger.
 
 ### Terrain sheets and feather outlines
 

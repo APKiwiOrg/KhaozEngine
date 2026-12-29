@@ -286,6 +286,7 @@ terrain_window_input_result prepare_terrain_window(const map_effective_view& vie
             matching.reserve(maximum);
             std::pmr::vector<std::pmr::vector<terrain_partition>> groups(&memory);
             groups.reserve(canonical.rows.size());
+            const fp::FpScope scope;
             std::size_t count = 0;
             for (const auto* face : canonical.rows) {
                 const auto range = std::ranges::equal_range(regions, face->key, {}, &region_row::face);
@@ -293,7 +294,8 @@ terrain_window_input_result prepare_terrain_window(const map_effective_view& vie
                 for (const auto& row : range)
                     matching.push_back(row.region);
                 const auto wall = face->role == terrain_face_role::wall;
-                auto rows = partition_terrain_rows({face->triangle, face->paint, matching, wall}, scratch, memory);
+                auto rows =
+                    partition_terrain_rows(scope, {face->triangle, face->paint, matching, wall}, scratch, memory);
                 count += rows.size();
                 groups.push_back(std::move(rows));
             }

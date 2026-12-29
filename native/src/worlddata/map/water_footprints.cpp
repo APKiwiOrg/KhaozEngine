@@ -86,6 +86,8 @@ water_footprints::water_footprints(map_effective_view view) : view_(view) {
                 rows_.push_back(
                     {read.record->id, footprint, view_.surface(footprint->lattice.surface_id), rows_.size()});
     }
+    for (const auto& row : rows_)
+        ids_.try_emplace(row.footprint, row.id);
     std::ranges::sort(rows_, [](const row& a, const row& b) {
         const auto by_id = ordinal_compare(a.id, b.id);
         return by_id == 0 ? a.rank < b.rank : by_id < 0;
@@ -146,7 +148,10 @@ lattice_result<water_footprint_result> water_footprints::of(std::string_view spa
         if (const auto* failure = std::get_if<exact_status>(&merged))
             return *failure;
         auto& rectangles = std::get<std::vector<water_footprint_rect>>(merged);
-        result.rectangles.insert(result.rectangles.end(), rectangles.begin(), rectangles.end());
+        for (auto& rectangle : rectangles) {
+            rectangle.footprint_id = ids_.at(rectangle.first);
+            result.rectangles.push_back(std::move(rectangle));
+        }
     }
     return result;
 }

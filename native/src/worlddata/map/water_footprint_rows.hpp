@@ -4,6 +4,7 @@
 #include "membership_coordinates.hpp"
 
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -13,6 +14,7 @@ struct water_footprint_rect {
     ground_frame frame;
     lattice_rect cells;
     membership_rect world;
+    std::string_view footprint_id{};
 };
 
 [[nodiscard]] lattice_result<std::vector<water_footprint_rect>>

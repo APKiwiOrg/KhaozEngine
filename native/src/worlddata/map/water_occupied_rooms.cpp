@@ -310,6 +310,24 @@ membership_boundary_identity water_occupied_boundary(water_occupied_storage& sto
     return {owner, role, saved->second};
 }
 
+bool water_space_ancestor(const map_effective_view& view, std::string_view owner, std::string_view child) {
+    for (const auto& entry : view.records) {
+        if (entry.reference.id != child)
+            continue;
+        const auto found = view.record(entry.reference);
+        if (found.record != nullptr && std::holds_alternative<space_record>(found.record->value))
+            return ancestor(view, *found.record, owner);
+    }
+    reject(refusal(reason::reference_missing).space_id(child));
+}
+
+water_domain_shape prepare_water_prism_domain(const fp::FpScope& scope, const map_effective_view& view,
+                                              const topology_record& record) {
+    const auto* witnessed = view.record_witness(record.id);
+    const auto pose = witnessed != nullptr ? pose_for(witnessed->pose) : std::nullopt;
+    return room_domain(scope, view, record, std::get<prism_domain>(record.value), pose_ptr(pose));
+}
+
 void prepare_water_rooms(const fp::FpScope& scope, const map_effective_view& view, water_occupied_storage& storage,
                          water_occupied_collector& raw, std::span<const topology_record* const> prisms,
                          water_pair_budget& pairs) {

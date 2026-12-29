@@ -4,6 +4,7 @@
 #include "water_footprint_rows.hpp"
 #include "water_work.hpp"
 
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -32,6 +33,7 @@ class water_footprints {
 
     map_effective_view view_;
     std::vector<row> rows_;
+    std::map<const space_footprint*, std::string_view> ids_;
 };
 
 } // namespace khaoz::worlddata::map

@@ -1,0 +1,148 @@
+#include "worlddata/map/patch_storage.hpp"
+#include "worlddata/map/water_body.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <ostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+
+struct body_case {
+    std::string_view name;
+    std::string_view medium = "water";
+    bool empty = false;
+    water_work_limits limits{};
+    bool occupied = false;
+};
+
+static constexpr std::array<body_case, 8> cases{{
+    {"flat-open"},
+    {"empty-domain", "water", true},
+    {"unknown-medium", "lost"},
+    {"pieces-before-medium", "lost", false, {.pieces = 0}},
+    {"footprint-before-bounds", "water", false, {.footprint_cells = 0}},
+    {"faces-before-emission", "water", false, {.bound_faces = 1}},
+    {"triangle-cap", "water", false, {.triangles = 1}},
+    {"prism-volume", "water", false, {}, true},
+}};
+
+std::string point(exact_point value) {
+    return water_rational_text(value.x) + "," + water_rational_text(value.y) + "," + water_rational_text(value.z);
+}
+
+std::string answer(const body_case& row, std::string_view patch_digest) {
+    static constexpr patch_key_view floor{"floor", 0, 0};
+    static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
+    static constexpr std::array<std::int32_t, 4> heights{-200, -200, -200, -200};
+    static constexpr std::array<surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+    static constexpr std::array<std::uint64_t, 1> presence{1};
+    static constexpr std::array<std::int32_t, 1> footprint_slots{0};
+    static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+    static constexpr std::array rects{water_rect{0, 0, 1, 1}};
+    static constexpr std::array covers{record_ref{"pond", floor}};
+    static constexpr std::array media{water_medium{"water", 0.75F}};
+    std::vector rows{
+        topology_record{"footprint", space_footprint{covers.front(),
+                                                     floor,
+                                                     footprint_slots,
+                                                     {bound_kind::support_floor, "floor", {}},
+                                                     {bound_kind::open_top, {}, {}}}},
+        topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
+    };
+    if (row.occupied) {
+        constexpr record_ref room{"room", floor};
+        rows.push_back({"room", space_record{space_kind::room, covers.front(), {}, {}, {}, {}, {}}});
+        rows.push_back(
+            {"volume", prism_domain{room, covers.front(), "", "storey", {frame.lattice, rects, {}}, -0.5F, 0.5F}});
+    }
+    const auto patch = patch_storage::retain_view({floor, {0, 0, 1, 1}, heights, cells, presence, {}, {}, rows});
+    const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, patch_digest}};
+    std::vector<space_record_read> witness;
+    for (const auto& record : rows)
+        witness.push_back({{record.id, floor}, {}});
+    const std::string semantic(64, 'a');
+    const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, semantic}};
+    static constexpr std::array storeys{space_storey{"storey", std::nullopt, 1}};
+    map_effective_view view{};
+    view.scope.roles = roles;
+    view.scope.maximum = {1.F, 1.F};
+    view.lists_every_surface = true;
+    view.surfaces = surfaces;
+    view.reads = reads;
+    view.records = witness;
+    view.has_effective_context = row.occupied;
+    if (row.occupied)
+        view.building.storeys = storeys;
+    view.witness.complete = true;
+
+    const auto extent = row.empty ? std::span<const water_rect>{} : std::span<const water_rect>(rects);
+    const water_body body{"pool", 0.F, row.medium, "water-mat", {frame.lattice, extent, {}}, covers, {}};
+    const khaoz::fp::FpScope scope;
+    const auto result = compile_water_body(scope, view, {body, media}, row.limits);
+    const auto& compiled = std::get<water_body_geometry>(result);
+    std::ostringstream out;
+    out << row.name << '\t' << patch_digest << '\t' << water_body_status_name(compiled.status) << '\t'
+        << (compiled.detail.empty() ? "-" : compiled.detail) << '\t' << compiled.digest << '\t';
+    if (const auto& bed = compiled.deepest; bed)
+        out << std::hex << std::setw(8) << std::setfill('0') << std::bit_cast<std::uint32_t>(*bed) << std::dec;
+    else
+        out << '-';
+    out << '\t';
+    if (const auto& failure = compiled.finding; failure) {
+        const auto& finding = failure->detail;
+        out << static_cast<unsigned>(finding.reason) << ','
+            << (finding.has(refusal_field::owner_id) ? finding.owner_id().view() : "-") << ','
+            << (finding.has(refusal_field::budget) ? finding.budget().view() : "-") << ','
+            << (finding.has(refusal_field::actual_count) ? std::to_string(finding.actual_count()) : "-") << ','
+            << (finding.has(refusal_field::limit) ? std::to_string(finding.limit()) : "-");
+    } else {
+        out << "-,-,-,-,-";
+    }
+    const auto& work = compiled.work;
+    out << '\t' << work.pieces << ',' << work.piece_vertices << ',' << work.footprint_rects << ','
+        << work.footprint_cells << ',' << work.bound_reads << ',' << work.upper_faces << ',' << work.lower_faces << ','
+        << work.pair_checks << ',' << work.triangles << ',' << work.bound_slots << ',' << work.bound_cells;
+    for (const auto& region : compiled.regions.regions) {
+        out << '|' << region.space << ',' << water_region_kind_name(region.kind);
+        for (const auto& triangle : region.triangles)
+            out << ':' << point(triangle[0]) << ';' << point(triangle[1]) << ';' << point(triangle[2]);
+    }
+    return out.str();
+}
+
+} // namespace
+
+TEST_SUITE("map_water_body") {
+    TEST_CASE("water body region geometry and digest match the managed preparation") {
+        std::ifstream fixture("fixtures/map/water-body-compile.tsv");
+        REQUIRE(fixture.is_open());
+        for (const auto& row : cases) {
+            std::string expected;
+            REQUIRE(static_cast<bool>(std::getline(fixture, expected)));
+            if (expected.ends_with('\r'))
+                expected.pop_back();
+            CAPTURE(row.name);
+            const auto first = expected.find('\t');
+            const auto second = expected.find('\t', first + 1);
+            REQUIRE(first != std::string::npos);
+            REQUIRE(second != std::string::npos);
+            const auto patch = std::string_view(expected).substr(first + 1, second - first - 1);
+            CHECK(answer(row, patch) == expected);
+        }
+        CHECK(fixture.peek() == std::char_traits<char>::eof());
+    }
+}

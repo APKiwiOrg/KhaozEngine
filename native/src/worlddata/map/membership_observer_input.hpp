@@ -48,6 +48,7 @@ class membership_observer_input {
 
   private:
     [[nodiscard]] exact_status height(const membership_bound_plan& bound, std::optional<exact_value>& result) const;
+    [[nodiscard]] std::optional<space_legacy_tag> legacy_tag(const membership_bound_plan& bound) const noexcept;
 
     const fp::FpScope& fp_;
     const membership_observer& observer_;

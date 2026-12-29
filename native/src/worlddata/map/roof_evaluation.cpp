@@ -16,8 +16,6 @@
 
 namespace khaoz::worlddata::map {
 
-static_assert(sizeof(std::optional<validated_ground>) <= membership_byte_sizes::patch_descriptor);
-
 struct roof_evaluation_state {
     membership_prepared_view geometry;
     roof_intent intent;
@@ -83,9 +81,8 @@ std::optional<roof_scene_header> scene_header(const roof_scene& scene, const mem
     if (!charge_intent(charge, scene.intent, ids))
         return std::nullopt;
     intent_bytes = static_cast<std::size_t>(charge.bytes - geometry_bytes);
-    const bool cells = std::ranges::any_of(inventory.patches, [](const auto& patch) { return patch.has_value(); });
     return roof_scene_header{
-        charge.bytes,   0, static_cast<std::size_t>(cells), count, inventory.footprints, inventory.prisms,
+        charge.bytes,   0, inventory.checked_patches != 0 ? 1U : 0U, count, inventory.footprints, inventory.prisms,
         inventory.parts};
 }
 
@@ -159,33 +156,20 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (!scene.complete_for_scope || !scene.view.witness.complete ||
         scene.view.status != space_acquire_status::complete)
         return refuse(invalid);
-    namespace charge = membership_byte_sizes;
     membership_byte_refusal bytes;
     const auto byte_limit = scene.limits.prepared_bytes;
-    const auto index = membership_record_index::measure(scene.view, static_cast<std::size_t>(byte_limit), &bytes);
-    if (!index)
-        return byte_refusal({}, filled(bytes), byte_limit);
-    auto measurement_bytes = static_cast<std::size_t>(byte_limit) - index->bytes;
-    if (!reserve_membership_bytes(scene.view.reads.size(), charge::patch_descriptor, measurement_bytes, &bytes) ||
-        !reserve_membership_bytes(scene.view.records.size(), charge::space, measurement_bytes, &bytes))
-        return byte_refusal({}, filled(bytes), byte_limit);
-    const auto measured_storage = static_cast<std::size_t>(byte_limit) - measurement_bytes;
-    auto measurement_workspace = measurement_bytes;
-    constexpr auto walk = charge::rank + 1;
-    constexpr auto prism_owners = 2 * charge::rank;
-    static_assert(sizeof(membership_space) <= charge::space);
-    if (!reserve_membership_bytes(scene.view.records.size(), std::max(walk, prism_owners), measurement_workspace,
-                                  &bytes))
-        return byte_refusal({}, filled(bytes), byte_limit);
-    const membership_prepare_limits measure_limits{0, measured_storage};
+    const membership_prepare_limits measure_limits{0, static_cast<std::size_t>(byte_limit), &bytes};
     auto measured = membership_preparation::measure(scene.view, measure_limits, scene.complete_for_scope,
                                                     membership_preparation::measurement::scene_header);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
-        return refuse(project(failure->status()), {}, failure->reason());
+        return bytes ? byte_refusal({}, filled(bytes), byte_limit)
+                     : refuse(project(failure->status()), {}, failure->reason());
     auto& preparation = std::get<membership_preparation>(measured);
+    auto measurement_bytes = static_cast<std::size_t>(byte_limit) - preparation.storage_bytes();
     if (!roof_intent_index::reserve_bytes(scene.intent, measurement_bytes, bytes))
         return byte_refusal({}, filled(bytes), byte_limit);
-    const auto intent_index_bytes = static_cast<std::size_t>(byte_limit) - measurement_bytes - measured_storage;
+    const auto intent_index_bytes =
+        static_cast<std::size_t>(byte_limit) - measurement_bytes - preparation.storage_bytes();
     const roof_intent_index ids(scene.intent);
     std::size_t intent_bytes = 0;
     const auto header = scene_header(scene, preparation, ids, intent_bytes);
@@ -205,8 +189,11 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
         return refuse(project(failure->status()), {}, failure->reason());
     }
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
+    // The released header pays for the indexes and for the state that keeps them.
     const auto covered = static_cast<std::size_t>(header->bytes) - intent_bytes;
-    if (measured_storage > covered && !reserve_membership_bytes(measured_storage - covered, 1, remaining, &bytes))
+    const auto storage =
+        preparation.storage_bytes() + membership_byte_sizes::roof_state + membership_byte_sizes::shared_control;
+    if (storage > covered && !reserve_membership_bytes(storage - covered, 1, remaining, &bytes))
         return byte_refusal(counts, filled(bytes), byte_limit);
     preparation.admit_scene_bytes(remaining, bytes);
     if (require_complete_policy && header->prisms != 0) {
@@ -217,17 +204,13 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     membership_face_allowance face_allowance(scene.limits.prepared_faces);
-    if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
-        return refuse_compilation(counts, *failure, bytes, byte_limit);
-    auto built = std::move(preparation).finish(fp, &face_allowance, &counts, &remaining);
+    auto built = std::move(preparation).finish(fp, &face_allowance, &counts);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     roof_intent intent;
     // The released header already admits the intent rows and their ID index.
     intent_bytes -= intent_index_bytes;
-    if (!intent.build(scene.intent, ids, intent_bytes, bytes) ||
-        !reserve_membership_bytes(1, membership_byte_sizes::roof_state + membership_byte_sizes::shared_control,
-                                  remaining, &bytes))
+    if (!intent.build(scene.intent, ids, intent_bytes, bytes))
         return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
     auto state = std::make_shared<const roof_evaluation_state>(
         roof_evaluation_state{std::get<membership_prepared_view>(std::move(built)), std::move(intent)});

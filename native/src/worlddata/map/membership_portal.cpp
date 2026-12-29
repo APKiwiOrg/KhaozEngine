@@ -132,20 +132,21 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     if (!reserve_membership_bytes(length, membership_byte_sizes::band_segment, bytes, byte_refusal))
         return capacity;
     segments.resize(length);
+    std::optional<validated_ground> ground;
     std::optional<membership_patch_geometry> source;
     if (chain->source_patch) {
         const auto* patch = view.read(*chain->source_patch);
         if (patch == nullptr)
             return bad;
         const auto owner = static_cast<std::size_t>(patch - view.reads.data());
-        if (!inventory.patches[owner])
+        ground = inventory.ground(view, owner);
+        if (!ground)
             return bad;
-        const auto& ground = *inventory.patches[owner];
-        const auto selected = submission_anchor_of(ground);
+        const auto selected = submission_anchor_of(*ground);
         const auto* anchor = prepared_geometry_value(selected);
         if (anchor == nullptr)
             return precision;
-        source.emplace(scope, ground, *anchor);
+        source.emplace(scope, *ground, *anchor);
     }
     const auto point = [&](std::size_t vertex) -> portal_point {
         const auto& row = chain->vertices[vertex];
@@ -159,8 +160,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         return placed == nullptr ? portal_point{precision} : portal_point{*placed};
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
-    if (byte_refusal != nullptr &&
-        !reserve_membership_bytes(chain->vertices.size(), membership_byte_sizes::exact_point, bytes, byte_refusal))
+    if (!reserve_membership_bytes(chain->vertices.size(), membership_byte_sizes::exact_point, bytes, byte_refusal))
         return capacity;
     std::vector<exact_point> points;
     points.reserve(chain->vertices.size());
@@ -212,8 +212,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
             ++counts->triangles;
         }
     }
-    if (byte_refusal != nullptr)
-        bytes += points.size() * membership_byte_sizes::exact_point;
+    bytes += points.size() * membership_byte_sizes::exact_point;
     return std::nullopt;
 }
 

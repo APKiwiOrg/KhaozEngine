@@ -129,7 +129,8 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         if (faces != nullptr)
             if (const auto failure = faces->reserve(4 * static_cast<std::uint64_t>(last - first)))
                 return *failure;
-        const auto& validated = filled(inventory.patches[plane.read]);
+        const auto checked = inventory.ground(view, plane.read);
+        const auto& validated = filled(checked);
         const auto pose = pose_for(view.surface(validated.surface().id)->pose);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = prepared_geometry_value(anchored);

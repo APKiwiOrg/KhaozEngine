@@ -38,6 +38,11 @@ class validated_ground {
     /// Checks cells in order until a refusal or the patch face limit, returning the physical count reached.
     [[nodiscard]] static std::variant<validated_ground, refusal>
     for_membership(const ground_surface& surface, const surface_patch& patch, std::int64_t& faces) noexcept;
+    /// The same value again, for a caller whose earlier check of this patch passed.
+    [[nodiscard]] static validated_ground checked_before(const ground_surface& surface,
+                                                         const surface_patch& patch) noexcept {
+        return {surface, patch.data()};
+    }
 
   private:
     static std::optional<refusal> check_surface(const ground_surface& surface, patch_key_view key) noexcept;

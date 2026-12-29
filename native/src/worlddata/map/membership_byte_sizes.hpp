@@ -6,9 +6,10 @@ namespace khaoz::worlddata::map::membership_byte_sizes {
 
 inline constexpr std::size_t rank = 8;
 inline constexpr std::size_t id = 16;
+inline constexpr std::size_t tree_head = 48;
 inline constexpr std::size_t tree_links = 32;
 inline constexpr std::size_t shared_control = 32;
-inline constexpr std::size_t roof_state = 520;
+inline constexpr std::size_t roof_state = 512;
 
 inline constexpr std::size_t indexed_record = 40;
 inline constexpr std::size_t record_reference = 48;
@@ -20,13 +21,13 @@ inline constexpr std::size_t membership_flag = 1;
 inline constexpr std::size_t point_cut_space = 144;
 
 inline constexpr std::size_t cell_mask = 512;
-inline constexpr std::size_t patch_descriptor = 64;
 inline constexpr std::size_t patch_demand = 528;
+inline constexpr std::size_t selected_patch = 520;
 inline constexpr std::size_t bound_demand = 56;
 inline constexpr std::size_t cell_demand = 16;
 
-inline constexpr std::size_t patch_product = 656;
-inline constexpr std::size_t cell_product = 288;
+inline constexpr std::size_t patch_product = 640;
+inline constexpr std::size_t cell_product = 304;
 inline constexpr std::size_t legacy_chart = 56;
 inline constexpr std::size_t cell_index_root = 24;
 inline constexpr std::size_t cell_index_node = 88;
@@ -34,8 +35,8 @@ inline constexpr std::size_t triangle = 328;
 inline constexpr std::size_t opening = 64;
 inline constexpr std::size_t opening_plane = 16;
 inline constexpr std::size_t opening_cell = 16;
-inline constexpr std::size_t footprint = 296;
-inline constexpr std::size_t bound = 96;
+inline constexpr std::size_t footprint = 152;
+inline constexpr std::size_t bound = 24;
 inline constexpr std::size_t cell_polygon = 128;
 inline constexpr std::size_t portal = 104;
 inline constexpr std::size_t portal_line = 168;

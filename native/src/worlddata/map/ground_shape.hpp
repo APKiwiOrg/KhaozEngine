@@ -81,7 +81,8 @@ struct ground_shape_view {
     std::span<const ground_face> faces;
     std::span<const paint_coverage> paint;
     std::span<const fallback_cell> fallback;
-    /// For each cell of the rectangle, row by row, its first face. One more entry holds the number of faces.
+    /// For each cell of the rectangle, row by row, its first face. One more entry holds the number of faces. Empty in a
+    /// shape without a table.
     std::span<const std::uint32_t> first_face;
 };
 
@@ -116,6 +117,8 @@ struct ground_compile {
     std::uint32_t max_faces = max_faces_per_patch;
     /// Also gives faces to the cells that physical ground leaves to the old tile recipe.
     bool logical = false;
+    /// Without it the shape has no table of its cells and borrows the key of the patch, for a caller that keeps both.
+    bool table = true;
     ground_compile_storage* storage = nullptr;
 };
 

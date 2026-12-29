@@ -166,8 +166,7 @@ membership_status membership_observer::plan(const fp::FpScope& fp, exact_xz poin
 }
 
 bool membership_observer::validate_patch(std::size_t cell) noexcept {
-    const auto& geometry = scene_.cells();
-    const auto rank = geometry.patch(geometry.rows()[cell].demand.read).rank;
+    const auto rank = scene_.cells().rows()[cell].patch;
     if (patch_stamps_[rank] == generation_)
         return true;
     if (above(validated_ + 1, indexed_.scope.limits.candidate_patches))
@@ -205,16 +204,16 @@ bool membership_observer::charge_faces() noexcept {
         if (!validate_patch(entry.cell))
             return false;
         const auto& cell = cells.rows()[entry.cell];
-        const auto patch = cells.patch(cell.demand.read).rank;
+        const auto patch = cell.patch;
         auto& physical_stamp = cell_stamps_[entry.cell];
         if (physical_stamp != generation_) {
             physical_stamp = generation_;
-            faces += cell.physical_faces;
-            patch_faces_[patch] += cell.physical_faces;
+            faces += cell.physical.count;
+            patch_faces_[patch] += cell.physical.count;
         }
         if (entry.counts_again && recount_stamps_[entry.cell] != generation_) {
             recount_stamps_[entry.cell] = generation_;
-            faces += cell.physical_faces;
+            faces += cell.physical.count;
         }
         if (entry.opening != no_membership_cell) {
             auto& opening_stamp = opening_stamps_[entry.opening];

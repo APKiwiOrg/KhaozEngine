@@ -80,6 +80,8 @@ class membership_preparation {
                         measurement = measurement::membership) = delete;
 
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
+    /// The bytes of the indexes and of the walks that built them.
+    [[nodiscard]] std::size_t storage_bytes() const noexcept { return storage_; }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
     [[nodiscard]] std::optional<membership_prepare_failure>
@@ -88,12 +90,12 @@ class membership_preparation {
     [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
     [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
     finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr,
-           membership_geometry_counts* counts = nullptr, std::size_t* remaining_bytes = nullptr) &&;
+           membership_geometry_counts* counts = nullptr) &&;
 
   private:
     membership_preparation(const map_effective_view& view, membership_record_index records,
                            membership_space_index spaces, membership_inventory inventory,
-                           membership_prepare_limits limits);
+                           membership_prepare_limits limits, std::size_t storage);
 
     const map_effective_view* source_;
     membership_record_index records_;
@@ -101,6 +103,7 @@ class membership_preparation {
     membership_inventory inventory_;
     membership_demands demands_;
     membership_prepare_limits limits_;
+    std::size_t storage_;
 };
 
 } // namespace khaoz::worlddata::map

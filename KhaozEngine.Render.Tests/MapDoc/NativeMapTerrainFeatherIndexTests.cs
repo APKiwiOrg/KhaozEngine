@@ -74,6 +74,36 @@ public sealed class NativeMapTerrainFeatherIndexTests
     }
 
     [Fact]
+    public void LongDiagonalOutlineLeavesRoomForTheNextCrowdedIndex()
+    {
+        var longEdges = new MapTerrainFeatherIndex.Outline();
+        var crowded = new MapTerrainFeatherIndex.Outline();
+        for (int i = 0; i < 128; i++)
+        {
+            var a = SmallPoint(i % 8, i / 8);
+            var b = SmallPoint(i % 8 + 384, i / 8 + 384);
+            longEdges.Add(new(a, b));
+        }
+        for (int i = 0; i < 512; i++)
+            crowded.Add(new(SmallPoint(i % 16, i / 16), SmallPoint(i % 16 + 1, i / 16)));
+
+        var boundaries = new Dictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>>
+        {
+            [new(new("floor", null), 11)] = longEdges,
+            [new(new("other", null), 11)] = crowded,
+        };
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 900_000));
+        using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries);
+        var diagonals = Assert.IsType<MapTerrainFeatherIndex>(outlines.For(longEdges));
+        var shortEdges = Assert.IsType<MapTerrainFeatherIndex>(outlines.For(crowded));
+        Assert.InRange(diagonals.EntryCount, longEdges.Count, 32 * longEdges.Count);
+        Assert.InRange(shortEdges.EntryCount, crowded.Count, 32 * crowded.Count);
+    }
+
+    static MapWideXz SmallPoint(long x, long z) =>
+        new(MapWideRational.From(new MapExactValue(x, 256)), MapWideRational.From(new MapExactValue(z, 256)));
+
+    [Fact]
     public void EdgeWorkRefusesBeforeTheFirstSampleThatDoesNotFit()
     {
         var outline = Path(0, 8);

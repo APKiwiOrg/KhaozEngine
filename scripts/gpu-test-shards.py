@@ -149,15 +149,16 @@ HEADLESS_WINDOWS = "vulkan-headless-windows"
 # The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
 # ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
 NATIVE_RENDERER_PARTS = [
-    ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests")),
-    ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned")),
-    ("vulkan-3", gpu("NativeRendererWater", "NativeWaterVolumeImageTests")),
-    ("vulkan-4", gpu("NativeRendererOcean", "NativeRendererGround")),
+    ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests", "NativeRendererDissolve", "NativeRendererWave5")),
+    ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned", "NativeRendererSettings", "NativeRendererCombinedScene",
+                     "NativeRendererDecal")),
+    ("vulkan-3", gpu("NativeRendererWater", "NativeWaterVolumeImageTests", "NativeRendererBoundedWater",
+                     "NativeRendererTemporalFinish")),
+    ("vulkan-4", gpu("NativeRendererOcean", "NativeRendererGround", "NativeRendererParticle")),
     ("vulkan-5", gpu("NativeRendererResolve", "NativeRendererAtmosphere", "NativeRendererAmbientOcclusion",
-                     "NativeRendererMotion")),
-    ("vulkan-6", gpu("NativeRendererInterior", "NativeRendererHighlight", "NativeRendererCharacter",
-                     "NativeRendererProp", "NativeRendererDrawCount")),
-    ("vulkan-8", gpu("NativeRendererFoliage", "Foliage")),
+                     "NativeRendererMotion", "NativeRendererVertexEffects", "NativeRendererWave6")),
+    ("vulkan-6", gpu("NativeRendererInterior", "NativeRendererHighlight", "NativeRendererProp", "NativeRendererDrawCount")),
+    ("vulkan-8", gpu("NativeRendererFoliage", "Foliage", "NativeRendererMapUpload", "NativeRendererUpload")),
     ("vulkan-7", []),
 ]
 

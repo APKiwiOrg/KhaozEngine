@@ -2479,24 +2479,31 @@ zero, the shader returns before sampling it.
 `src/render/gltf/` reads a glTF or GLB model into checked tables. The [glTF ABI](include/khaoz/khaoz_gltf.h) owns
 a token per document. `GltfLoader` in `KhaozEngine.Render3D` reads models through this ABI.
 
-A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
-`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
-path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
-that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
-all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
-carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
-that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
-loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
-index against the vertices once more, so an index that changed after the load is refused.
+Call `khaoz_gltf_open` with the model bytes to check the container and JSON and collect its external requests. With
+`KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL` it also loads a model that has no requests. With external files enabled, the reader
+asks for each path once. A request carries the decoded, normalized path relative to the model's folder, the number
+of levels it climbs above the folder, and the stated URI, table and index of its first reference. Before opening
+anything the caller checks the path against its permitted root. The caller reads regular files into bounded buffers
+using `KHAOZ_GLTF_MAX_FILE_BYTES` and `KHAOZ_GLTF_MAX_EXTERNAL_BYTES`, and supplies them to `khaoz_gltf_load` in
+request order. The reader performs no file I/O. A refused load keeps its requests and accepts a retry.
+
+The caller owns the model and external bytes. They stay in memory, valid and unchanged from open or successful load
+until release. Never use a mapped file or return the storage to a pool during that interval. The token owns decoded
+data URIs, the image URI strings and the last successful build. Only one call may use a token at a time. A competing
+call returns `KHAOZ_GLTF_REASON_BUSY`. Calls on different tokens can overlap.
+
+`khaoz_gltf_surfaces` returns encoded image locations, material rows and the single material selection.
+`khaoz_gltf_build` takes a kind mask for geometry, coverage, rigs, skeletons, animation clips and named nodes. Each
+load has one work counter. Each build starts a fresh counter and shares its corner, vertex and key budgets across
+the whole mask. `khaoz_gltf_read` copies the result into caller arrays after validating every output capacity.
+A short array returns `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` before any array is written.
 
 A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
 Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
 alike.
 
-A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
-refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
-`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
-the part that ran out.
+A refused file returns `KHAOZ_ERROR_INVALID_ARGUMENT` with a reason, table, index and applicable diagnostic values.
+A failed allocation returns `KHAOZ_ERROR_OUT_OF_MEMORY`. Refusal details carry no file name or path.
 
 The limits are constants in `limits.hpp`, with no option. Each has its own reason.
 
@@ -2514,10 +2521,9 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Elements of one accessor, with or without a view | 16,777,216 |
 | Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
 | Elements all checks visit, counted for each use | 268,435,456 |
-| Potential triangle corners of one geometry call | 8,388,608 |
-| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
-| Vertices copied by one skinned geometry call | 4,194,304 |
-| Keys read by one animation call | 8,388,608 |
+| Potential triangle corners across a build | 8,388,608 |
+| Welded and skinned vertices together across a build | 4,194,304 |
+| Animation keys across a build | 8,388,608 |
 | Entries of a sparse part | the accessor's count |
 | Each label, listed extension name or external URI | 4,096 bytes |
 
@@ -2617,8 +2623,10 @@ requested. Rebuilding and validating coverage topology belongs to the managed ca
 
 `material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
 metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
-`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
-image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`.
+When that extension is optional and its bytes are neither PNG nor JPEG, a usable core `source` takes its place.
+The material row and its textured flag describe the same texture selection. A material has the selected image only
+if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
 SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
 leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
 cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
@@ -2641,8 +2649,8 @@ with a refusal after 256 probes for a single lookup or insertion.
 
 `render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
 that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
-undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
-clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+undefined behaviour sanitizers. `render.Cpu.GltfAbi` exercises the token, external requests, image selection, buffer
+checks and build budgets. `render.Cpu.GltfMemory` fails every C++ allocation in turn in the reader and at the ABI. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
 written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
 repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
 no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,

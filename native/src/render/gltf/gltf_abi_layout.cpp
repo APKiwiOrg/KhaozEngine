@@ -1,3 +1,5 @@
+#include "animations.hpp"
+#include "coverage_source.hpp"
 #include "geometry_vertex.hpp"
 #include "khaoz/khaoz_gltf.h"
 #include "limits.hpp"
@@ -244,6 +246,49 @@ static_assert(alignof(khaoz_gltf_vec3) == alignof(::khaoz::render::frame_vec3));
 
 static_assert(sizeof(khaoz_gltf_vec4) == sizeof(::khaoz::render::frame_vec4));
 static_assert(alignof(khaoz_gltf_vec4) == alignof(::khaoz::render::frame_vec4));
+
+static_assert(sizeof(khaoz_animation_pose) == sizeof(joint_pose));
+static_assert(alignof(khaoz_animation_pose) == alignof(joint_pose));
+static_assert(offsetof(khaoz_animation_pose, translation) == offsetof(joint_pose, translation));
+static_assert(offsetof(khaoz_animation_pose, rotation) == offsetof(joint_pose, rotation));
+static_assert(offsetof(khaoz_animation_pose, scale) == offsetof(joint_pose, scale));
+
+static_assert(sizeof(khaoz_animation_track) == sizeof(clip_track));
+static_assert(alignof(khaoz_animation_track) == alignof(clip_track));
+static_assert(offsetof(khaoz_animation_track, node) == offsetof(clip_track, node));
+static_assert(offsetof(khaoz_animation_track, channels) == offsetof(clip_track, channels));
+static_assert(offsetof(khaoz_animation_track, translation) == offsetof(clip_track, translation));
+static_assert(offsetof(khaoz_animation_track, rotation) == offsetof(clip_track, rotation));
+static_assert(offsetof(khaoz_animation_track, scale) == offsetof(clip_track, scale));
+
+static_assert(sizeof(khaoz_animation_channel) == sizeof(clip_channel));
+static_assert(alignof(khaoz_animation_channel) == alignof(clip_channel));
+static_assert(offsetof(khaoz_animation_channel, first_time) == offsetof(clip_channel, first_time));
+static_assert(offsetof(khaoz_animation_channel, first_value) == offsetof(clip_channel, first_value));
+static_assert(offsetof(khaoz_animation_channel, count) == offsetof(clip_channel, count));
+static_assert(offsetof(khaoz_animation_channel, step) == offsetof(clip_channel, step));
+
+static_assert(sizeof(khaoz_gltf_coverage_use) == sizeof(coverage_use));
+static_assert(alignof(khaoz_gltf_coverage_use) == alignof(coverage_use));
+static_assert(offsetof(khaoz_gltf_coverage_use, mesh) == offsetof(coverage_use, mesh));
+static_assert(offsetof(khaoz_gltf_coverage_use, primitive) == offsetof(coverage_use, primitive));
+static_assert(offsetof(khaoz_gltf_coverage_use, node) == offsetof(coverage_use, node));
+static_assert(offsetof(khaoz_gltf_coverage_use, part) == offsetof(coverage_use, part));
+static_assert(offsetof(khaoz_gltf_coverage_use, first_element) == offsetof(coverage_use, first_element));
+static_assert(offsetof(khaoz_gltf_coverage_use, element_count) == offsetof(coverage_use, element_count));
+static_assert(offsetof(khaoz_gltf_coverage_use, first_triangle) == offsetof(coverage_use, first_triangle));
+static_assert(offsetof(khaoz_gltf_coverage_use, triangle_count) == offsetof(coverage_use, triangle_count));
+
+static_assert(sizeof(khaoz_gltf_coverage_occurrence) == sizeof(coverage_occurrence));
+static_assert(alignof(khaoz_gltf_coverage_occurrence) == alignof(coverage_occurrence));
+static_assert(offsetof(khaoz_gltf_coverage_occurrence, mesh) == offsetof(coverage_occurrence, mesh));
+static_assert(offsetof(khaoz_gltf_coverage_occurrence, node) == offsetof(coverage_occurrence, node));
+static_assert(offsetof(khaoz_gltf_coverage_occurrence, world) == offsetof(coverage_occurrence, world));
+
+static_assert(sizeof(khaoz_gltf_coverage_influence) == sizeof(coverage_influence));
+static_assert(alignof(khaoz_gltf_coverage_influence) == alignof(coverage_influence));
+static_assert(offsetof(khaoz_gltf_coverage_influence, joints) == offsetof(coverage_influence, joints));
+static_assert(offsetof(khaoz_gltf_coverage_influence, weights) == offsetof(coverage_influence, weights));
 
 static_assert(sizeof(khaoz_gltf_file) == 16);
 static_assert(offsetof(khaoz_gltf_file, length) == 8);

@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "common/matrix_inverse.hpp"
 #include "document.hpp"
+#include "finite.hpp"
 #include "geometry_streams.hpp"
 #include "matrix_checks.hpp"
 #include "refusal.hpp"
@@ -48,7 +49,10 @@ skeleton build_skeleton(const loaded_document& document, std::span<const node_in
         slots[index] = static_cast<std::int32_t>(i);
         const auto ancestor = parent[index];
         result.parents.push_back(ancestor < 0 ? -1 : slots[static_cast<std::uint32_t>(ancestor)]);
-        result.rest_local.push_back(pose_from_matrix(local_matrix(node, math.fused_steps)));
+        const auto pose = pose_from_matrix(local_matrix(node, math.fused_steps));
+        if (!finite(pose.translation) || !finite(pose.rotation) || !finite(pose.scale))
+            refuse(refusal_reason::invalid_world_transform, {gltf_table::nodes, index});
+        result.rest_local.push_back(pose);
         result.names.push_back(node.name);
     }
     result.joint_to_node.reserve(joints.size());

@@ -1,6 +1,8 @@
 #include "gltf_abi.hpp"
 
 #include "document.hpp"
+#include "gltf_result.hpp"
+#include "gltf_surfaces.hpp"
 
 #include <atomic>
 #include <cstring>
@@ -16,6 +18,8 @@ struct document_state {
     work_count work;
     opened_document opened;
     std::optional<loaded_document> loaded;
+    std::optional<build_result> result;
+    uint64_t binary_offset = 0;
     std::atomic_flag active;
 };
 
@@ -120,6 +124,8 @@ khaoz_status KHAOZ_CALL khaoz_gltf_open(const khaoz_gltf_open_desc* desc, khaoz_
         auto state = std::make_unique<document_state>();
         const auto access = (options.flags & KHAOZ_GLTF_OPEN_FILES) != 0 ? file_access::files : file_access::none;
         state->opened = open_document(file, access, state->work);
+        if (state->opened.binary)
+            state->binary_offset = static_cast<uint64_t>(state->opened.binary->bytes().data() - file.data());
         if ((options.flags & KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL) != 0 && state->opened.requests.empty())
             load(*state, {});
         token = documents::shared().insert(std::move(state));
@@ -170,18 +176,45 @@ khaoz_status KHAOZ_CALL khaoz_gltf_load(khaoz_gltf_token doc, const khaoz_gltf_f
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gltf_surfaces(khaoz_gltf_token, khaoz_gltf_image*, uint32_t, khaoz_gltf_material*,
-                                            uint32_t, khaoz_gltf_surface_counts*, khaoz_gltf_refusal*) {
-    return KHAOZ_ERROR_UNSUPPORTED;
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
+khaoz_status KHAOZ_CALL khaoz_gltf_surfaces(khaoz_gltf_token doc, khaoz_gltf_image* images, uint32_t image_capacity,
+                                            khaoz_gltf_material* materials, uint32_t material_capacity,
+                                            khaoz_gltf_surface_counts* counts, khaoz_gltf_refusal* refusal) {
+    return enter(refusal, [&] {
+        auto state = documents::shared().claim(doc);
+        auto& output = required(counts);
+        check_range(images, image_capacity);
+        check_range(materials, material_capacity);
+        if (!state->loaded)
+            fail(KHAOZ_GLTF_REASON_NOT_LOADED);
+        read_surfaces(*state->loaded, state->binary_offset, {images, image_capacity}, {materials, material_capacity},
+                      output);
+    });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gltf_build(khaoz_gltf_token, const khaoz_gltf_build_desc*, khaoz_gltf_counts*,
-                                         khaoz_gltf_refusal*) {
-    return KHAOZ_ERROR_UNSUPPORTED;
+khaoz_status KHAOZ_CALL khaoz_gltf_build(khaoz_gltf_token doc, const khaoz_gltf_build_desc* desc,
+                                         khaoz_gltf_counts* counts, khaoz_gltf_refusal* refusal) {
+    return enter(refusal, [&] {
+        auto state = documents::shared().claim(doc);
+        auto& output = required(counts);
+        const auto& options = descriptor(desc);
+        if (!state->loaded)
+            fail(KHAOZ_GLTF_REASON_NOT_LOADED);
+        auto candidate = build(*state->loaded, options);
+        output = candidate.counts;
+        state->result.emplace(std::move(candidate));
+    });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gltf_read(khaoz_gltf_token, const khaoz_gltf_buffers*, khaoz_gltf_refusal*) {
-    return KHAOZ_ERROR_UNSUPPORTED;
+khaoz_status KHAOZ_CALL khaoz_gltf_read(khaoz_gltf_token doc, const khaoz_gltf_buffers* buffers,
+                                        khaoz_gltf_refusal* refusal) {
+    return enter(refusal, [&] {
+        auto state = documents::shared().claim(doc);
+        const auto& output = descriptor(buffers);
+        if (!state->result)
+            fail(KHAOZ_GLTF_REASON_NOT_BUILT);
+        state->result->read(output);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gltf_release(khaoz_gltf_token doc, khaoz_gltf_refusal* refusal) {

@@ -135,8 +135,7 @@ patch_key_view scene_dependency_store::pinned(patch_key_view key) const noexcept
 }
 
 void scene_dependency_store::discard() noexcept {
-    for (auto& [key, query] : native_)
-        query = {};
+    native_.clear();
     product_.reset();
     file_source_.reset();
     if (active_capture_)
@@ -152,25 +151,16 @@ void scene_dependency_store::forget_cached_resolution() noexcept {
 
 void scene_dependency_store::begin_native_pass() { queries_.clear(); }
 
-bool scene_dependency_store::admitted(patch_key_view key, const scene_query_profile& limits) const {
-    return native_.contains({key, limits});
-}
-
-void scene_dependency_store::admit(patch_key_view key, const scene_query_profile& limits) {
-    native_.try_emplace({pinned(key), limits});
-    ++work_.admitted_queries;
-}
-
 std::shared_ptr<const scoped_acquisition>
 scene_dependency_store::borrow_query(patch_key_view key, const scene_query_profile& limits,
                                      scene_acquisition_admission::workspace& workspace) {
     const auto found = native_.find({key, limits});
-    if (found == native_.end() || !found->second.view)
+    if (found == native_.end())
         return {};
     auto& held = found->second;
     if (!matches(held.files)) {
         cache_.release(query_cache_row_bytes + held.bytes + stamp_row_bytes * held.files.size());
-        held = {};
+        native_.erase(found);
         return {};
     }
     if (!admission_.can_reserve(held.bytes))
@@ -188,11 +178,22 @@ void scene_dependency_store::remember_query(
     if (!patches)
         return;
     bytes += 16 * patches->size();
-    if (auto found = native_.find({key, limits});
-        found != native_.end() && capture.valid_ && cache_.try_reserve(query_cache_row_bytes + bytes)) {
-        if (found->second.view)
-            cache_.release(query_cache_row_bytes + found->second.bytes + stamp_row_bytes * found->second.files.size());
-        found->second = {std::move(*patches), std::move(view), bytes, std::exchange(capture.files_, {})};
+    const auto reservation = query_cache_row_bytes + bytes;
+    if (!capture.valid_ || !cache_.try_reserve(reservation))
+        return;
+    try {
+        const auto [at, inserted] = native_.try_emplace(query_key{pinned(key), limits});
+        auto& held = at->second;
+        if (!inserted)
+            cache_.release(query_cache_row_bytes + held.bytes + stamp_row_bytes * held.files.size());
+        held.view = std::move(view);
+        held.patches = std::move(*patches);
+        held.bytes = bytes;
+        held.files.clear();
+        held.files.swap(capture.files_);
+    } catch (...) {
+        cache_.release(reservation);
+        throw;
     }
 }
 
@@ -205,8 +206,11 @@ bool scene_dependency_store::same_resolution(std::span<const std::string_view> o
         std::ranges::equal(previous_->declared, declared) && std::ranges::equal(previous_->queries, queries_))
         return true;
     forget_cached_resolution();
-    previous_.emplace(
-        resolution_key{{owners.begin(), owners.end()}, {declared.begin(), declared.end()}, queries_, limits});
+    resolution_key key{{owners.begin(), owners.end()}, {}, queries_, limits};
+    key.declared.reserve(declared.size());
+    for (const auto id : declared)
+        key.declared.push_back(pinned({id, 0, 0}).surface_id);
+    previous_.emplace(std::move(key));
     ++work_.resolutions;
     return false;
 }

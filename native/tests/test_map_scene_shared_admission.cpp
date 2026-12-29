@@ -2,10 +2,13 @@
 #include "map_session_folder.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_dependency_store.hpp"
+#include "worlddata/map/scene_native.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
+#include <filesystem>
 #include <optional>
 
 namespace {
@@ -148,4 +151,65 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
     CHECK(capacity.limit() == limits.demand.prepared_bytes);
     CHECK(capped.counts().retained_bytes == initial.work.retained_bytes);
     CHECK(capped.counts().transient_bytes == 0);
+}
+
+TEST_CASE("a revoked native query pays its patch scope again" * doctest::test_suite("map_scene_shared_admission")) {
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/cave/whole.json"));
+    const auto source = capture(*map);
+    const auto& entries = source->native().patches;
+    REQUIRE_FALSE(entries.empty());
+    const std::array keys{entries.begin()->second->key.view()};
+    scene_acquisition_limits ceilings;
+    ceilings.patch_scopes = 1;
+    scene_acquisition_admission admission(ceilings);
+    scene_dependency_store dependencies(*source, admission);
+    scene_native_limits limits;
+    limits.patch_scopes = 1;
+    const auto acquire = [&] {
+        scene_native_work work{.patch_scopes = admission.counts().patch_scopes};
+        auto scratch = admission.begin();
+        return acquire_scene_native(map->lease(), keys, limits, work, &admission, &scratch, &dependencies);
+    };
+    REQUIRE(std::holds_alternative<scene_native_input>(acquire()));
+    CHECK(admission.counts().patch_scopes == 1);
+    REQUIRE(std::holds_alternative<scene_native_input>(acquire()));
+    CHECK(admission.counts().patch_scopes == 1);
+    {
+        auto pressure = admission.begin();
+        pressure.reserve(static_cast<std::uint64_t>(ceilings.demand.prepared_bytes));
+    }
+    const auto result = acquire();
+    REQUIRE(std::holds_alternative<scene_native_failure>(result));
+    const auto& failed = std::get<scene_native_failure>(result);
+    CHECK(failed.status == scene_native_status::capacity_exceeded);
+    REQUIRE(failed.capacity);
+    const auto& capacity = filled(failed.capacity);
+    CHECK(capacity.budget().view() == "MaxPatchScopes");
+    CHECK(capacity.actual_count() == 2);
+    CHECK(capacity.limit() == 1);
+}
+
+TEST_CASE("discovery charges the resource before acquiring an owner" *
+          doctest::test_suite("map_scene_shared_admission")) {
+    const std::filesystem::path folder("fixtures/map/scene-growth/native-surfaces-8");
+    const auto map = map_trace::opened(open_map::from_file((folder / "whole.json").generic_string()));
+    const auto graph = document_graph(*map->lease().picture().root,
+                                      [&](const asset_reference& row) { return file(folder / row.path); });
+    const auto verified = verify_assets(graph);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto pinned = scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(verified));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(pinned));
+    const auto source = std::get<std::shared_ptr<const scene_generation>>(pinned);
+    scene_acquisition_limits limits;
+    limits.demand.prepared_bytes = 511;
+    scene_acquisition_admission admission(limits);
+    auto scratch = admission.begin();
+    const auto result = discover_scene(*map, source, admission_window(-1, 3), limits.demand, {},
+                                       scene_merge_mode::defer, &admission, &scratch);
+    CHECK(result.status == scene_status::capacity_exceeded);
+    REQUIRE(result.detail);
+    const auto& detail = filled(result.detail);
+    CHECK(detail.budget().view() == "MaxPreparedBytes");
+    CHECK(detail.actual_count() > detail.limit());
+    CHECK(detail.limit() == 511);
 }

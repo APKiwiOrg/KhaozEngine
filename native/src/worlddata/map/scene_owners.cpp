@@ -20,11 +20,6 @@ bool scene_key_less::operator()(scene_dependency_key left, scene_dependency_key 
     return kind == 0 ? ordinal_compare(left.id, right.id) < 0 : kind < 0;
 }
 
-scene_box scene_union(scene_box left, scene_box right) noexcept {
-    return {std::min(left.min_x, right.min_x), std::min(left.min_y, right.min_y), std::min(left.min_z, right.min_z),
-            std::max(left.max_x, right.max_x), std::max(left.max_y, right.max_y), std::max(left.max_z, right.max_z)};
-}
-
 effective_authored_rows empty_scene_input() noexcept {
     return {.placements = std::span<const prefab_placement>{},
             .instances = std::span<const prefab_instance>{},

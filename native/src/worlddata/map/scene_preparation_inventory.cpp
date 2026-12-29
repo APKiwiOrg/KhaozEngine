@@ -29,6 +29,8 @@ constexpr std::uint64_t supplemented_patch_row = 48;
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(effective_child) <= child_row);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(prefab_child) <= payload_row);
 static_assert(sizeof(effective_patch_input) <= 32);
+static_assert(sizeof(compact_roof_link) + sizeof(space_roof_link) <= 104);
+static_assert(sizeof(compact_roof_group) + sizeof(std::string_view) <= 40);
 static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(effective_patch_payload::supplemented_patch) <= supplemented_patch_row);
 
@@ -68,16 +70,11 @@ std::uint64_t product_rows(const effective_product& product) noexcept {
     const auto& markers = product.markers();
     auto bytes = 128U * seats.placements.size() + 256U * seats.supports.size() + 192U * seats.requests.size() +
                  192U * annotations.lights.size() + 160U * markers.intent.size() + 80U * markers.markers.size() +
-                 192U * markers.supports.size() + 16U * roof.roof_ids.size() + 160U * roof.links.size() +
-                 48U * roof.groups.size();
+                 192U * markers.supports.size() + roof.publication_bytes();
     for (const auto& row : seats.placements)
         bytes += 16U * row.tags.size();
     for (const auto& row : markers.intent)
         bytes += 16U * row.tags.size();
-    for (const auto& row : roof.links)
-        bytes += 48U * (row.rooms.size() + row.groups.size());
-    for (const auto& row : roof.groups)
-        bytes += 48U * row.rooms.size();
     if (annotations.water) {
         const auto& water = *annotations.water;
         bytes += 32U * water.media.size() + 128U * water.bodies.size() + 48U * water.corners.size();

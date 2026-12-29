@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
@@ -9,6 +10,30 @@ namespace KhaozEngine.Tests.MapDoc;
 
 public sealed class NativeDocumentTransactionTests
 {
+    [Fact]
+    [Trait("Issue", "2439")]
+    public void NativePublicationWalksEachSourceOnceInEachValidation()
+    {
+        var (set, coarse) = BoundaryFixtures.TwoSeamsOnSameSources();
+        for (int i = 0; i < set.Refs.Count; i++)
+        {
+            var surface = set.Refs[i];
+            var digests = set.Patches.Values.Where(p => p.Key.SurfaceId == surface.Id)
+                .Select(p => KeyValuePair.Create(p.Key, MapSurfaceSemantics.PatchDigest(p)));
+            set.Refs[i] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, digests) };
+        }
+        var doc = SurfaceStorageFixtures.ThreeSurfaces();
+        doc.Surfaces = set;
+        int height = coarse.Heights[0] + 1;
+        var command = new TestPatchHeightCommand(coarse.Key, 0, height);
+        long before = MapBoundaryPatchSource.ThreadSourceChecks;
+
+        var staged = NativeDocumentTransaction.Stage(doc, command, false, null, localOnly: true);
+
+        Assert.Equal(height, staged.Candidate.Surfaces.Patches[coarse.Key].Heights[0]);
+        Assert.Equal(4, MapBoundaryPatchSource.ThreadSourceChecks - before);
+    }
+
     [Fact]
     public void PlacementCommands_KeepReleasedBehaviourThroughTheGeneralSeam()
     {

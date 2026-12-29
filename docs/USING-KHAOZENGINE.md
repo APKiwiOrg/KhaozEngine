@@ -13773,15 +13773,23 @@ Bound geometry reads outside their prepared demand set throw `MapBoundContextExc
 Preparation keeps `MapDocumentException` and distinguishes missing references, unavailable patches,
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
-with `Budget` `MaxRecordReads`, `ActualCount` and inclusive `Limit`.
-Room queries use the following inclusive work budgets.
+with `Budget` `MaxMembershipRooms`, `ActualCount` and inclusive `Limit`.
+Window acquisition and room queries use the following inclusive work budgets.
 
 | Budget | Limit | Work counted |
 | --- | ---: | --- |
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
-| `MaxRecordReads` | 64 by default | Acquired prisms |
+| `MaxMembershipRooms` | 256 | Acquired prisms per window |
+| `MaxWindowRecords` | 1,536 | Topology records on served effective patches per window. Hand-placed-only windows contribute zero. |
+| `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+
+A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
+the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must
+use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on every served effective
+patch, including patches reached by reference. Records carried only by the hand-placed source do
+not count toward this ceiling.
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
 cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.

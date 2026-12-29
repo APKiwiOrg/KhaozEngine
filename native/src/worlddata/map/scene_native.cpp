@@ -113,27 +113,22 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
             const auto scope = key_scope(key, surface->ground.frame, limits.query);
             if (auto failure = check_scope(scope))
                 return std::move(*failure);
-            const auto first_scope = !dependencies || !dependencies->admitted(key, profile);
-            if (first_scope && work.patch_scopes >= limits.patch_scopes) {
-                return scene_native_failure{scene_native_status::capacity_exceeded,
-                                            refusal(reason::work_capacity_exceeded)
-                                                .budget("MaxPatchScopes")
-                                                .actual_count(static_cast<std::int64_t>(work.patch_scopes) + 1)
-                                                .limit(limits.patch_scopes)};
-            }
-            if (first_scope) {
-                if (shared)
-                    shared->before_scope();
-                ++work.patch_scopes;
-                if (dependencies)
-                    dependencies->admit(key, profile);
-            }
             std::optional<scene_acquisition_admission::workspace> query;
             if (shared)
                 query.emplace(shared->begin());
             auto kept = dependencies && query ? dependencies->borrow_query(key, profile, *query) : nullptr;
             std::optional<scene_dependency_store::payload_capture> payloads;
             if (!kept) {
+                if (work.patch_scopes >= limits.patch_scopes) {
+                    return scene_native_failure{scene_native_status::capacity_exceeded,
+                                                refusal(reason::work_capacity_exceeded)
+                                                    .budget("MaxPatchScopes")
+                                                    .actual_count(static_cast<std::int64_t>(work.patch_scopes) + 1)
+                                                    .limit(limits.patch_scopes)};
+                }
+                if (shared)
+                    shared->before_scope();
+                ++work.patch_scopes;
                 ++work.queries_opened;
                 if (dependencies) {
                     dependencies->forget_cached_resolution();

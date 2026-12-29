@@ -217,7 +217,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
             const auto pressured = observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr,
                                            cache_pressure::between_slices);
             CHECK(pressured.leaves == serial.leaves);
-            CHECK(pressured.scopes == serial.scopes);
+            CHECK(pressured.scopes > serial.scopes);
             CHECK(pressured.faces == serial.faces);
             CHECK(pressured.resources == serial.resources);
             CHECK(pressured.native_queries > serial.native_queries);
@@ -227,7 +227,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
             const auto changed =
                 observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr, cache_pressure::change_stamps);
             CHECK(changed.leaves == serial.leaves);
-            CHECK(changed.scopes == serial.scopes);
+            CHECK(changed.scopes > serial.scopes);
             CHECK(changed.faces == serial.faces);
             CHECK(changed.resources == serial.resources);
             CHECK(changed.native_queries > serial.native_queries);

@@ -37,7 +37,6 @@ class scoped_scene {
     [[nodiscard]] std::span<const effective_surface* const> surfaces() const noexcept { return surfaces_; }
     [[nodiscard]] std::span<const effective_patch_input> patches() const noexcept { return patches_; }
     [[nodiscard]] const scene_acquisition_limits& limits() const noexcept { return limits_; }
-    [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 
   private:
     std::shared_ptr<const scene_generation> generation_;

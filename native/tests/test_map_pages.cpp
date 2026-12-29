@@ -1,8 +1,11 @@
 #include "map_page_trace.hpp"
 #include "map_test_folder.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/surface_ranges.hpp"
 
 #include <doctest/doctest.h>
+
+#include <limits>
 
 #include <array>
 #include <filesystem>
@@ -369,3 +372,40 @@ TEST_SUITE("map_pages") {
 
 } // TEST_SUITE
 } // namespace
+
+TEST_CASE("outer patch slots accept representable cells and refuse overflowing edges" *
+          doctest::test_suite("map_pages")) {
+    using namespace khaoz::worlddata::map;
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    constexpr auto first = low / slot_cells_per_side;
+    constexpr auto last = high / slot_cells_per_side;
+    struct edge_case {
+        std::int64_t slot;
+        std::int32_t offset;
+        std::int32_t extent;
+        exact_status status;
+        std::int64_t start;
+        std::int64_t end;
+    };
+    constexpr edge_case cases[]{
+        {first, 0, 1, exact_status::ok, low, low + 1},   {first - 1, 63, 1, exact_status::overflow, 0, 0},
+        {last, 62, 1, exact_status::ok, high - 1, high}, {last, 63, 1, exact_status::overflow, 0, 0},
+        {last + 1, 0, 1, exact_status::overflow, 0, 0},
+    };
+    for (const auto& row : cases) {
+        CAPTURE(row.slot);
+        CAPTURE(row.offset);
+        surface_patch_view patch{};
+        patch.key = {"floor", row.slot, row.slot};
+        patch.rectangle = {row.offset, row.offset, row.extent, row.extent};
+        surface_slot_rect rectangle{};
+        CHECK(patch_cells(patch, rectangle) == row.status);
+        if (row.status == exact_status::ok) {
+            CHECK(rectangle.min_x == row.start);
+            CHECK(rectangle.min_z == row.start);
+            CHECK(rectangle.max_x == row.end);
+            CHECK(rectangle.max_z == row.end);
+        }
+    }
+}

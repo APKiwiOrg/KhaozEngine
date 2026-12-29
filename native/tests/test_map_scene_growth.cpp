@@ -95,5 +95,5 @@ TEST_CASE("native scene inventories grow within the managed row allowance" *
             ++pairs;
         }
     }
-    CHECK(pairs == 8);
+    CHECK(pairs == 13);
 }

@@ -12,6 +12,12 @@
 #include <limits>
 
 namespace khaoz::worlddata::map {
+
+scene_box scene_union(scene_box left, scene_box right) noexcept {
+    return {std::min(left.min_x, right.min_x), std::min(left.min_y, right.min_y), std::min(left.min_z, right.min_z),
+            std::max(left.max_x, right.max_x), std::max(left.max_y, right.max_y), std::max(left.max_z, right.max_z)};
+}
+
 namespace {
 
 constexpr double bounds_infinity = std::numeric_limits<double>::infinity();
@@ -27,11 +33,6 @@ template <typename T, typename Read> lattice_result<T> guard_bounds(Read read) n
     } catch (const std::bad_variant_access&) {
         return refusal(refusal_reason::schema_malformed).operation("SceneResource.Bounds");
     }
-}
-
-scene_box join(scene_box left, scene_box right) noexcept {
-    return {std::min(left.min_x, right.min_x), std::min(left.min_y, right.min_y), std::min(left.min_z, right.min_z),
-            std::max(left.max_x, right.max_x), std::max(left.max_y, right.max_y), std::max(left.max_z, right.max_z)};
 }
 
 struct horizontal_box {
@@ -79,9 +80,9 @@ class scene_projection {
         if (const auto error = check_frame(frame))
             reject(*error);
         auto bounds = corner(frame, {cells.min_x, cells.min_z, 1});
-        bounds = join(bounds, corner(frame, {cells.min_x, cells.max_z, 1}));
-        bounds = join(bounds, corner(frame, {cells.max_x, cells.min_z, 1}));
-        return join(bounds, corner(frame, {cells.max_x, cells.max_z, 1}));
+        bounds = scene_union(bounds, corner(frame, {cells.min_x, cells.max_z, 1}));
+        bounds = scene_union(bounds, corner(frame, {cells.max_x, cells.min_z, 1}));
+        return scene_union(bounds, corner(frame, {cells.max_x, cells.max_z, 1}));
     }
 
     scene_box domain(const water_domain& domain) const {
@@ -112,16 +113,17 @@ class scene_projection {
         const double units = asset.source_units_to_metres;
         auto bounds = asset_box(asset.render_bounds, units);
         if (asset.lod_bounds)
-            bounds = join(bounds, asset_box(*asset.lod_bounds, units));
+            bounds = scene_union(bounds, asset_box(*asset.lod_bounds, units));
         if (asset.light_bounds)
-            bounds = join(bounds, asset_box(*asset.light_bounds, units));
+            bounds = scene_union(bounds, asset_box(*asset.light_bounds, units));
         const auto shape_radius = shapes.radius(asset, scan);
         if (const auto* error = std::get_if<refusal>(&shape_radius))
             reject(*error);
         const auto radius = *std::get_if<double>(&shape_radius) * units * pose_.scale;
         if (radius > 0)
-            bounds = join(bounds, outward({pose_.x - radius, pose_.z - radius, pose_.x + radius, pose_.z + radius}));
-        return join(bounds, point(0, 0));
+            bounds =
+                scene_union(bounds, outward({pose_.x - radius, pose_.z - radius, pose_.x + radius, pose_.z + radius}));
+        return scene_union(bounds, point(0, 0));
     }
 
     std::optional<scene_box> surface(const prefab_surface_child& value) const {
@@ -150,7 +152,7 @@ class scene_projection {
 
   private:
     static void append(std::optional<scene_box>& bounds, scene_box box) noexcept {
-        bounds = bounds ? join(*bounds, box) : box;
+        bounds = bounds ? scene_union(*bounds, box) : box;
     }
 
     scene_box corner(const ground_frame& frame, lattice_address address) const {

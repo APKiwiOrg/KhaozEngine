@@ -52,7 +52,7 @@ std::uint64_t roof_intent_index::expanded_rooms(std::string_view id) const noexc
     return found == nullptr ? 0 : found->rooms;
 }
 
-bool roof_intent_index::references_exist(const prefab_roof_link& link) const noexcept {
+bool roof_intent_index::references_exist(const roof_link_view& link) const noexcept {
     return roof(link.roof.id) != missing &&
            std::ranges::all_of(link.groups, [this](const auto& reference) { return group(reference.id) != missing; });
 }

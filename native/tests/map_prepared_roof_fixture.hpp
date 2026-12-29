@@ -16,7 +16,9 @@ namespace map_space_tests {
 class prepared_roof_fixture {
   public:
     prepared_roof_fixture(int seed, std::string_view geometry = {}, std::string_view fault = {})
-        : spaces(seed, geometry, fault == "query-failure" ? query_failure_limits() : std::nullopt), fault_(fault) {
+        : spaces(seed, geometry, fault == "query-failure" ? query_failure_limits() : std::nullopt, false,
+                 fault == "query-failure"),
+          fault_(fault) {
         if (seed % 5 == 4)
             return;
         roofs_.assign({roof("a"), roof("b"), roof("c")});

@@ -64,13 +64,22 @@ exact_status slot_range(patch_key_view key, surface_slot_rect& slots) noexcept {
 }
 
 exact_status patch_cells(const surface_patch_view& patch, surface_slot_rect& cells) noexcept {
-    constexpr auto farthest = highest / slot_cells_per_side;
+    constexpr auto first_slot = lowest / slot_cells_per_side;
+    constexpr auto last_slot = highest / slot_cells_per_side;
     const auto& [surface, slot_x, slot_z] = patch.key;
-    if (slot_x < -farthest || slot_x >= farthest || slot_z < -farthest || slot_z >= farthest)
+    if (slot_x < first_slot || slot_x > last_slot || slot_z < first_slot || slot_z > last_slot)
         return exact_status::overflow;
-    const auto x = slot_x * slot_cells_per_side + patch.rectangle.min_x;
-    const auto z = slot_z * slot_cells_per_side + patch.rectangle.min_z;
-    cells = {x, z, x + patch.rectangle.width, z + patch.rectangle.depth};
+    const auto add = [](std::int64_t value, std::int32_t offset, std::int64_t& sum) {
+        if (offset < 0 ? value < lowest - offset : value > highest - offset)
+            return false;
+        sum = value + offset;
+        return true;
+    };
+    const auto& rectangle = patch.rectangle;
+    if (!add(slot_x * slot_cells_per_side, rectangle.min_x, cells.min_x) ||
+        !add(slot_z * slot_cells_per_side, rectangle.min_z, cells.min_z) ||
+        !add(cells.min_x, rectangle.width, cells.max_x) || !add(cells.min_z, rectangle.depth, cells.max_z))
+        return exact_status::overflow;
     return exact_status::ok;
 }
 

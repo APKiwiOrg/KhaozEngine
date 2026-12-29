@@ -111,11 +111,16 @@ internal static class MapMembershipPreflight
     static bool Opening(MapScopedSurfaces view, MapHorizontalOpening opening)
     {
         if (opening.SlotCells.Count is < 1 or > 4096 || !view.TryAcquiredPatch(opening.Patch, out var patch, out _) || patch is null) return false;
+        Span<ulong> seen = stackalloc ulong[4096 / 64];
+        seen.Clear();
         for (int i = 0; i < opening.SlotCells.Count; i++)
         {
             int slot = opening.SlotCells[i], x = slot % 64 - patch.CellMinX, z = slot / 64 - patch.CellMinZ;
             if (slot is < 0 or >= 4096 || x < 0 || z < 0 || x >= patch.Width || z >= patch.Depth || patch.IsPresent(x, z)) return false;
-            for (int j = 0; j < i; j++) if (opening.SlotCells[j] == slot) return false;
+            ref ulong word = ref seen[slot / 64];
+            ulong bit = 1UL << (slot % 64);
+            if ((word & bit) != 0) return false;
+            word |= bit;
         }
         return true;
     }

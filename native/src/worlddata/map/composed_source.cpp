@@ -1,4 +1,5 @@
 #include "composed_source.hpp"
+#include "lattice_answer.hpp"
 
 #include "answer_errors.hpp"
 #include "normal_form.hpp"
@@ -20,14 +21,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
-
-template <typename T> T unwrap(lattice_result<T> value) {
-    if (const auto* error = std::get_if<refusal>(&value))
-        reject(*error);
-    if (const auto* status = std::get_if<exact_status>(&value))
-        require(*status);
-    return std::move(*std::get_if<T>(&value));
-}
 
 template <typename T, typename Work> lattice_result<T> guarded_compose(Work work) noexcept {
     try {
@@ -109,7 +102,7 @@ class composed_session final : public acquisition_source {
                                        : std::set<std::string_view, ordinal_less>();
         native_.reserve(data_->groups.size());
         for (const auto& group : data_->groups) {
-            const auto local = group.pose ? unwrap(composed_local_scope(scope, *group.pose)) : scope;
+            const auto local = group.pose ? lattice_value(composed_local_scope(scope, *group.pose)) : scope;
             std::vector<std::size_t> rows;
             for (const auto rank : group.rows)
                 if (!options.discovery_surfaces || selected.contains(data_->lease.picture().surfaces[rank].ground.id))
@@ -139,8 +132,8 @@ class composed_session final : public acquisition_source {
             native_.push_back(std::move(part));
         }
         if (data_->generated.has_surfaces())
-            generated_ =
-                unwrap(data_->generated.open(scope, {options.discovery_surfaces, budget_, options.scene_admission}));
+            generated_ = lattice_value(
+                data_->generated.open(scope, {options.discovery_surfaces, budget_, options.scene_admission}));
     }
 
     std::string_view snapshot_id() const noexcept override { return data_->snapshot; }
@@ -215,11 +208,11 @@ acquisition_observation<acquisition_discovery> composed_session::find() noexcept
                 const auto prior = part.pages_read();
                 auto value = part.find();
                 pages_ += part.pages_read() - prior;
-                merge(found, unwrap(std::move(value)), part.reserved(), index);
+                merge(found, lattice_value(std::move(value)), part.reserved(), index);
             }
             if (generated_) {
                 auto value = generated_->find();
-                merge(found, unwrap(std::move(value.value)).found, generated_->reserved(), std::nullopt);
+                merge(found, lattice_value(std::move(value.value)).found, generated_->reserved(), std::nullopt);
             }
         } catch (limit_reached& error) {
             found = {};
@@ -240,10 +233,10 @@ acquisition_observation<patch_answer> composed_session::read(patch_key_view key)
             const auto prior = part.pages_read();
             auto value = part.read(key);
             pages_ += part.pages_read() - prior;
-            return unwrap(std::move(value));
+            return lattice_value(std::move(value));
         }
         if (generated_ && data_->generated.owns_surface(key.surface_id))
-            return unwrap(generated_->read(key).value);
+            return lattice_value(generated_->read(key).value);
         reject(refusal(reason::reference_missing).surface_id(key.surface_id).patch(key).field_path("SurfaceId"));
     });
     return {std::move(result), pages_ - before};
@@ -292,7 +285,7 @@ composed_source::build(map_lease lease, effective_source_input input, std::share
             }
         };
         each_rank([&](std::size_t rank) { ids.push_back(native[rank].ground.id); });
-        auto geometry = unwrap(effective_source::build(input, std::move(owner), ids));
+        auto geometry = lattice_value(effective_source::build(input, std::move(owner), ids));
         auto data = std::make_shared<composed_source_data>(std::move(lease), std::move(geometry));
         data->restricted = native_rows.has_value();
         std::map<std::string_view, std::optional<space_pose>, ordinal_less> poses;
@@ -306,7 +299,7 @@ composed_source::build(map_lease lease, effective_source_input input, std::share
             if (pose) {
                 const auto& p = *pose;
                 const fp::FpScope scope;
-                (void)unwrap(valid_pose(scope, {p.x, p.y, p.z, p.yaw_radians, p.scale}));
+                (void)lattice_value(valid_pose(scope, {p.x, p.y, p.z, p.yaw_radians, p.scale}));
             }
             const auto [at, fresh] = groups.try_emplace(key_of(pose), data->groups.size());
             if (fresh)

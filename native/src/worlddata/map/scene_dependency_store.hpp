@@ -24,7 +24,6 @@ using scene_query_profile = std::array<std::int32_t, 13>;
 [[nodiscard]] scene_query_profile scene_query_key(const space_query_limits& limits) noexcept;
 
 struct scene_dependency_work {
-    std::size_t admitted_queries = 0;
     std::size_t native_queries = 0;
     std::size_t resolutions = 0;
     std::size_t resolved_products = 0;
@@ -70,8 +69,6 @@ class scene_dependency_store {
     [[nodiscard]] std::uint64_t cached_preparation_bytes() const { return cache_.bytes(); }
     [[nodiscard]] std::uint64_t cached_inventory_bytes() const noexcept;
     void begin_native_pass();
-    [[nodiscard]] bool admitted(patch_key_view key, const scene_query_profile& limits) const;
-    void admit(patch_key_view key, const scene_query_profile& limits);
     [[nodiscard]] std::shared_ptr<const scoped_acquisition>
     borrow_query(patch_key_view key, const scene_query_profile& limits,
                  scene_acquisition_admission::workspace& workspace);

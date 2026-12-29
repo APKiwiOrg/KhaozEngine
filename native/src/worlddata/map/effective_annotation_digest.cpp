@@ -18,6 +18,18 @@ template <typename Rows> void rows(form_writer& output, const Rows& values) {
     });
 }
 
+void roof_group(form_writer& output, const roof_group_view& value) {
+    output.object({{"id", [&] { output.text(value.id); }}, {"rooms", [&] { rows(output, value.rooms); }}});
+}
+
+void roof_link(form_writer& output, const roof_link_view& value) {
+    output.object({{"id", [&] { output.text(value.id); }},
+                   {"roof", [&] { prefab_wire::write_dto(output, value.roof); }},
+                   {"rooms", [&] { rows(output, value.rooms); }},
+                   {"groups", [&] { rows(output, value.groups); }},
+                   {"aboveY", [&] { output.number(value.above_y); }}});
+}
+
 void exact(form_writer& output, exact_value value) {
     output.object({{"numerator", [&] { output.integer(value.numerator()); }},
                    {"denominator", [&] { output.integer(value.denominator()); }},
@@ -143,8 +155,18 @@ std::variant<std::string, refusal> effective_annotations_digest(roof_intent_view
         std::vector<form_writer::member> members;
         if (!roofs.roofs.empty())
             members.emplace_back("roofs", [&] { rows(output, roofs.roofs); });
-        members.emplace_back("links", [&] { rows(output, roofs.links); });
-        members.emplace_back("groups", [&] { rows(output, roofs.groups); });
+        members.emplace_back("links", [&] {
+            output.array([&] {
+                for (const auto& row : roofs.links)
+                    roof_link(output, row);
+            });
+        });
+        members.emplace_back("groups", [&] {
+            output.array([&] {
+                for (const auto& row : roofs.groups)
+                    roof_group(output, row);
+            });
+        });
         members.emplace_back("lights", [&] {
             output.array([&] {
                 for (const auto& row : lights)

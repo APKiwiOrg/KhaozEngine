@@ -14,10 +14,21 @@ struct effective_roof_intent {
     std::vector<prefab_roof_group> groups;
     std::vector<std::string_view> roof_ids;
 
+    std::vector<compact_roof_link> compact_links;
+    std::vector<compact_roof_group> compact_groups;
+    std::vector<std::string_view> reference_ids;
+
     [[nodiscard]] roof_intent_view view() const noexcept {
-        return {roofs.empty() ? roof_reference_view::resolved(roof_ids) : roof_reference_view(roofs), groups, links};
+        if (!links.empty() || !groups.empty())
+            return {roofs.empty() ? roof_reference_view::resolved(roof_ids) : roof_reference_view(roofs), groups,
+                    links};
+        return {roofs.empty() ? roof_reference_view::resolved(roof_ids) : roof_reference_view(roofs),
+                {compact_groups, reference_ids},
+                {compact_links, reference_ids}};
     }
 
+    [[nodiscard]] std::uint64_t reference_count() const noexcept;
+    [[nodiscard]] std::uint64_t publication_bytes() const noexcept;
     void seal_roofs(std::span<const std::string_view> live_placements);
 };
 
@@ -33,6 +44,8 @@ struct effective_roof_input {
 };
 
 using effective_roof_result = std::variant<effective_roof_intent, refusal>;
+
+[[nodiscard]] std::uint64_t roof_draft_bytes(const effective_roof_input& input) noexcept;
 
 /// Copies the selected roof intent in product order and raises thresholds through each current frame.
 [[nodiscard]] effective_roof_result build_effective_roof_intent(const effective_roof_input& input) noexcept;

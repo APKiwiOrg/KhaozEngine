@@ -1,7 +1,6 @@
 #pragma once
 
 #include "effective_children.hpp"
-#include "refusal_findings.hpp"
 
 namespace khaoz::worlddata::map {
 
@@ -18,11 +17,5 @@ using effective_marker_capture = std::variant<std::vector<effective_marker_candi
                                                                  std::span<const standalone_transform> poses,
                                                                  std::span<const prefab_binding_transfer> transfers,
                                                                  std::span<const effective_child> children) noexcept;
-
-using effective_marker_uniqueness = std::variant<std::monostate, refusal, findings_refusal>;
-
-/// Collects every duplicate ID and name in the managed encounter order.
-[[nodiscard]] effective_marker_uniqueness
-require_unique_effective_markers(std::span<const effective_marker_candidate> candidates) noexcept;
 
 } // namespace khaoz::worlddata::map

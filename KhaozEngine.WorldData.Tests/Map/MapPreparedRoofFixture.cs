@@ -35,7 +35,7 @@ internal sealed class MapPreparedRoofFixture
             "complete-policy-pairs-2" => new() { Refinement = new(MaxPairChecks: 2) },
             "complete-policy-parent-order" => new() { Refinement = new(MaxRefinementFaces: 3) },
             _ => null
-        });
+        }, overRoomLimit: fault == "query-failure");
         if (distant != 0)
             Geometry = Geometry with { View = SparseView(Geometry.View, geometry == "open-top", distant) };
         var view = Geometry.View;

@@ -133,11 +133,20 @@ TEST_CASE("only a window-owned patch uses a payload debit" * doctest::test_suite
         CHECK(charged == result.work.retained_bytes);
         if (tiled) {
             CHECK(charged == counted_rows + 4592);
+            auto second_patch = patch.lock();
+            REQUIRE(second_patch);
+            auto shared = admission.retain_patch(*captured.generation->lease().picture().root, *second_patch);
+            REQUIRE(shared.ownership);
+            CHECK(shared.charged_bytes == 0);
             captured.map.reset();
-            CHECK_FALSE(patch.expired());
-        } else
+            result.scene.reset();
+            CHECK(admission.counts().retained_bytes > 0);
+            shared.ownership.reset();
+            second_patch.reset();
+        } else {
             CHECK(charged == counted_rows);
-        result.scene.reset();
+            result.scene.reset();
+        }
         CHECK(patch.expired() == tiled);
         CHECK(admission.counts().retained_bytes == 0);
         CHECK(admission.counts().transient_bytes == 0);

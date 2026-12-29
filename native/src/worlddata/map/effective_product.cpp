@@ -85,14 +85,15 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto live = live_ids(seating);
         const auto instances = authored.instances.value_or(effective_authored_instances{});
         const auto transfers = selected(authored.transfers);
-        output.roof_ = require(build_effective_roof_intent({{},
-                                                            selected(authored.roof_links),
-                                                            selected(authored.roof_groups),
-                                                            {},
-                                                            {},
-                                                            {},
-                                                            enumeration.children,
-                                                            transforms}));
+        const effective_roof_input roof_input{
+            {},        selected(authored.roof_links), selected(authored.roof_groups), {}, {}, {}, enumeration.children,
+            transforms};
+        std::optional<scene_acquisition_admission::workspace> roof_draft;
+        if (request.product_rows) {
+            roof_draft.emplace(request.product_rows->subscope());
+            roof_draft->reserve(roof_draft_bytes(roof_input));
+        }
+        output.roof_ = require(build_effective_roof_intent(roof_input));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
         auto roofs = enumeration.roofs;
         if (seating.seated_transforms.empty())
@@ -115,12 +116,15 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
             return std::move(*error);
         output.annotation_digest_ = require(
             effective_annotations_digest(output.roof_.view(), output.annotations_.lights, output.markers_.markers));
+        const auto final_roof_bytes = output.roof_.publication_bytes();
+        if (roof_work)
+            roof_work->reserve(final_roof_bytes);
         output.roof_.seal_roofs(live);
+        roof_draft.reset();
         roofs.reset();
         if (request.construction)
             request.construction->keep(0);
         if (roof_work && request.product_rows) {
-            const auto final_roof_bytes = 16U * output.roof_.roof_ids.size();
             roof_work->keep(final_roof_bytes);
             roof_work->transfer_to(*request.product_rows, final_roof_bytes);
         }

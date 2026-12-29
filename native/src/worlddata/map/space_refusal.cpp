@@ -1,5 +1,7 @@
 #include "space_refusal.hpp"
 
+#include "membership_work_limit.hpp"
+
 namespace khaoz::worlddata::map {
 namespace {
 
@@ -17,8 +19,8 @@ bool geometry_capacity(const space_refusal& error) noexcept {
     const auto budget = error.detail.budget().view();
     return budget == "WaterDomainPairChecks" ||
            (!error.refinement_status &&
-            (budget == "MaxRecordReads" || budget == "MaxRecordDepth" || budget == "MaxInspectedFaces" ||
-             budget == "MaxRefinementFaces" || budget == "MaxRefinementVertices"));
+            (budget == membership_rooms_budget || budget == "MaxRecordReads" || budget == "MaxRecordDepth" ||
+             budget == "MaxInspectedFaces" || budget == "MaxRefinementFaces" || budget == "MaxRefinementVertices"));
 }
 
 bool geometry_precision_failure(const space_refusal& error) noexcept {

@@ -37,6 +37,12 @@ internal static partial class WaterFixtures
         if (coordinates == "CommonGrid")
             return new(Frame, [], [new(points.Select(p => MapLatticeAddress.Corner(p.X, p.Z)).ToArray())]);
 
+        if (coordinates == "Wide")
+        {
+            var frame = Frame with { CellUnitMetres = new(1 << 30, 1) };
+            return new(frame, [], [new(points.Select(p =>
+                MapLatticeAddress.Create(p.X * (1L << 28) * 3, p.Z * 3 + 1, 3)).ToArray())]);
+        }
         long scale = coordinates == "PerVertex" ? 1L << 40 : 1L << 51;
         int[] divisors = [49, 53, 59, 61, 64, 43, 47];
         var corners = points.Select((p, i) =>

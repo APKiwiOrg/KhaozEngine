@@ -68,9 +68,10 @@ internal static class MapWaterPolygons
                 if (new MapRingGrid.Edge(grid[i], grid[i + 1]).Meets(new(grid[j], grid[j + 1]))) return false;
                 continue;
             }
-            if (representation == MapRingGrid.Representation.PerVertex)
+            if (representation is MapRingGrid.Representation.PerVertex or MapRingGrid.Representation.PerVertex256)
             {
-                if (new MapRingRational.Edge(grid[i], grid[i + 1]).Meets(grid[j], grid[j + 1])) return false;
+                if (new MapRingRational.Edge(grid[i], grid[i + 1]).Meets(grid[j], grid[j + 1],
+                    representation == MapRingGrid.Representation.PerVertex256)) return false;
                 continue;
             }
             wideSegmentTests++;

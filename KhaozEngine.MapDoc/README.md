@@ -446,6 +446,11 @@ Refinement capacity findings name `MaxSourceFacesPerBound`, `MaxPairChecks`, `Ma
 `ActualCount` and the inclusive `Limit`. Source-face findings identify the failed `lower` or `upper` input.
 An unrepresentable measured count leaves `ActualCount` null rather than substituting a truncated value.
 Declared seam and strip vertex sequences stay strict. Refinement never waives a matching subdivision.
+Terrain preparation, terrain physics, support bounds and complete coverage validation check each boundary
+source patch once per operation. A chain reads its named vertices directly and shares its result across
+strips and portals. Work grows with the vertices in a chain and the cells its segments cross. Coverage
+and seam checks calculate only the boundary vertices on those segments. A later reference to an invalid
+source reports the same geometry refusal at its own point in the operation.
 
 `MapPrismCoverage.ValidateFindings(view, limits)` and
 `MapSpaceCoverageValidator.ValidateFindings(view, limits?)` return complete ordered read-only snapshots.
@@ -648,8 +653,8 @@ Count and pair-check refusals use `WorkCapacityExceeded`, `ActualCount`, `Limit`
 of `WaterDomainPieces`, `WaterDomainVertices` or `WaterDomainPairChecks`.
 Forwarded lattice and placement refusals retain the original exception as the inner cause.
 Ring simplicity checks use exact integer segment predicates on a common grid or with one denominator per corner.
-Coordinates outside the integer predicate's range use wide rational predicates. Every path uses the same sweep
-order and pair charges.
+Per-corner determinants use 256 bits when their bound exceeds Int128. Corners that cannot be represented by
+three signed 64-bit components use wide rational predicates. Every path uses the same sweep order and pair charges.
 
 One canonical codec (`MapWaterSetJsonConverter` over `MapWaterJson`) writes the section in the monolithic file,
 the tiled manifest and every identity. It writes media by key and bodies by id in ordinal order, each record's
@@ -2895,12 +2900,12 @@ Context preparation keeps the finding for its first selected capacity refusal wh
 footprints. Later per-cell budget failures retain their own findings without replacing that context.
 Missing occupied lower or upper geometry uses `PatchUnavailable` with `SpaceId`, boundary `OwnerId`
 and `FieldPath` `Lower` or `Upper`. Prism record-count refusal uses `WorkCapacityExceeded` with
-`Budget` `MaxRecordReads`, the measured `ActualCount` and inclusive `Limit`.
+`Budget` `MaxMembershipRooms` (256), the measured `ActualCount` and inclusive `Limit`.
 Prism parent traversal distinguishes a non-Room space (`ReferenceKindMismatch`, with `EnumType` and
 `ActualInteger`), a differing parent (`SpacePrismParentMismatch`), a parent cycle
 (`SpacePrismParentCycle`) and missing parent occupied geometry (`SpacePrismParentFootprintMissing`).
 Depth and geometry work refusals retain the actual `Budget`, `ActualCount` and inclusive `Limit`.
-These budgets are `MaxRecordDepth`, `MaxRecordReads`, `MaxInspectedFaces`, `MaxRefinementFaces` and
+These budgets are `MaxRecordDepth`, `MaxMembershipRooms`, `MaxInspectedFaces`, `MaxRefinementFaces` and
 `MaxRefinementVertices`. An incomplete occupied acquisition carries `AcquisitionIncomplete` and
 `AcquireStatus`. Wide partition status results retain an available original typed `Finding` through
 narrowing. Their status and prose remain unchanged. Throwing adapters preserve the concrete producer
@@ -2909,6 +2914,8 @@ Occupied partition classification retains `WaterDomainPairChecks` capacity prove
 intermediate refinement projected the failure to `Invalid`.
 Membership keeps a compiler-rejected legacy surface frame as `MissingGeometry`. Actual legacy recipe
 eligibility failures keep their `Invalid` projection.
+
+The fixed `MaxMembershipRooms` and `MaxWindowRecords` limits are independent of the scope and are absent from its digest.
 
 `MapChainResolution.Finding` is an additive init property. Its existing positional constructor,
 deconstruction, status and `Detail` remain unchanged. Caught document refusals retain their original

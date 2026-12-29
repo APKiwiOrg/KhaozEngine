@@ -1,4 +1,5 @@
 #include "effective_source_geometry.hpp"
+#include "lattice_answer.hpp"
 
 #include "answer_errors.hpp"
 #include "refusal_error.hpp"
@@ -11,14 +12,6 @@
 
 namespace khaoz::worlddata::map {
 namespace {
-
-template <typename T> T exact_of(lattice_result<T> result) {
-    if (const auto* error = std::get_if<refusal>(&result))
-        reject(*error);
-    if (const auto* status = std::get_if<exact_status>(&result))
-        require(*status);
-    return std::move(*std::get_if<T>(&result));
-}
 
 class bounds_accumulator {
   public:
@@ -83,13 +76,13 @@ std::optional<space_pose> effective_record_transform(std::span<const effective_r
 exact_xz effective_source_geometry::vertex(lattice_vertex value) const {
     const auto& surface = surface_(value.surface_id);
     const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
-    return exact_of(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, value.address));
+    return lattice_value(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, value.address));
 }
 
 cell_polygon effective_source_geometry::cell(patch_key_view key, std::int32_t index) const {
     const auto& surface = surface_(key.surface_id);
     const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
-    return exact_of(surface_cell_polygon(scope_, surface.ground.frame, pose ? &*pose : nullptr, key, index));
+    return lattice_value(surface_cell_polygon(scope_, surface.ground.frame, pose ? &*pose : nullptr, key, index));
 }
 
 membership_rect effective_source_geometry::patch(const surface_patch_view& patch) const {
@@ -105,8 +98,8 @@ membership_rect effective_source_geometry::patch(const surface_patch_view& patch
             if ((patch.presence[index / 64] & (std::uint64_t{1} << (index % 64))) == 0)
                 continue;
             const auto local = (z + rectangle.min_z) * 64 + x + rectangle.min_x;
-            const auto corners =
-                exact_of(surface_cell_polygon(scope_, surface.ground.frame, pose ? &*pose : nullptr, patch.key, local));
+            const auto corners = lattice_value(
+                surface_cell_polygon(scope_, surface.ground.frame, pose ? &*pose : nullptr, patch.key, local));
             if (cell_area(corners) == 0)
                 reject(refusal(refusal_reason::geometry_not_representable)
                            .surface_id(patch.key.surface_id)
@@ -120,7 +113,7 @@ membership_rect effective_source_geometry::patch(const surface_patch_view& patch
                                {cells.max_x, cells.min_z, 1},
                                {cells.max_x, cells.max_z, 1},
                                {cells.min_x, cells.max_z, 1}})
-        bounds.add(exact_of(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, address)));
+        bounds.add(lattice_value(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, address)));
     return bounds.bounds().value_or(membership_rect{});
 }
 
@@ -136,7 +129,7 @@ membership_rect effective_source_geometry::prism(const prism_domain& value, std:
             bounds.add(local);
             return;
         }
-        const auto point = exact_of(pose->point(scope_, {local.x, {}, local.z}));
+        const auto point = lattice_value(pose->point(scope_, {local.x, {}, local.z}));
         bounds.add({point.x, point.z});
     };
     for (const auto rect : value.footprint.rects)

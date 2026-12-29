@@ -59,28 +59,4 @@ scoped_scene::scoped_scene(std::shared_ptr<const scene_generation> generation,
     merge_scene_patches(authored, acquired, [&](const auto& row) { patches_.push_back(row); });
 }
 
-std::uint64_t scoped_scene::retained_bytes() const noexcept {
-    const auto& view = acquisition_->view();
-    const auto context = product_->context().source();
-    std::uint64_t bytes = sizeof(*this) + sizeof(effective_product) + sizeof(sealed_effective_context) +
-                          sizeof(scoped_acquisition) + surfaces_.capacity() * sizeof(const effective_surface*) +
-                          patches_.capacity() * sizeof(effective_patch_input) + context.surfaces.size_bytes() +
-                          context.patches.size_bytes() + view.surfaces.size_bytes() + view.reads.size_bytes() +
-                          view.records.size_bytes() + view.known_empty.size_bytes() +
-                          product_->transforms().size_bytes() + context.storeys.size_bytes();
-    for (const auto& row : patches_) {
-        const auto& patch = row.patch->data();
-        bytes += patch.heights.size_bytes() + patch.cells.size_bytes() + patch.presence.size_bytes() +
-                 patch.corner_dependencies.size_bytes() + patch.edge_subdivisions.size_bytes() +
-                 patch.records.size_bytes();
-    }
-    for (const auto& region : product_->paint_regions())
-        bytes += region.retained_bytes;
-    if (foliage_)
-        for (const auto& layer : foliage_->layers)
-            bytes += sizeof(layer) + layer.advertised.size() * sizeof(const foliage::chunk*) +
-                     layer.densities.size() * (sizeof(foliage::density_read) + foliage::density_bytes);
-    return bytes;
-}
-
 } // namespace khaoz::worlddata::map

@@ -64,7 +64,6 @@ class effective_product {
     std::string annotation_digest_;
     std::vector<paint_region_set> paint_;
     std::vector<std::string_view> group_ids_;
-    std::vector<std::vector<std::string_view>> link_groups_;
     std::vector<space_roof_link> links_;
     std::vector<std::vector<exact_xz>> plant_polygons_;
     std::vector<plant_paint_region> plant_paint_;

@@ -14,6 +14,7 @@ public sealed class FinePatchConversionSeamSpanTests
     const string FineId = "coarse-fine-1";
 
     [Theory]
+    [Trait("Issue", "2439")]
     [InlineData(21, MapCellEdge.South)]
     [InlineData(21, MapCellEdge.East)]
     [InlineData(21, MapCellEdge.North)]
@@ -29,7 +30,13 @@ public sealed class FinePatchConversionSeamSpanTests
         string originalDigest = MapSurfaceSemantics.PatchDigest(original);
         var request = new MapFinePatchRequest(CoarseId,
             new[] { new MapCellRect(cell, cell, cell + 1, cell + 1) }, Subdivision, FineId, false);
+        long before = MapBoundaryPatchSource.ThreadSourceChecks;
         MapConversionResult result = MapFinePatchConversion.Convert(input, request);
+        var sourcePatches = result.Candidate.AllRecords().OfType<MapSurfaceSeam>().SelectMany(seam => new[] { seam.First.Patch, seam.Second.Patch })
+            .Concat(result.Candidate.Patches.Values.SelectMany(patch => patch.CornerDependencies).Select(dependency => dependency.Owner.Patch))
+            .Distinct().ToArray();
+        Assert.Contains(original.Key, sourcePatches);
+        Assert.Equal(sourcePatches.Length, MapBoundaryPatchSource.ThreadSourceChecks - before);
         MapScopedSurfaces view = MapScopedSurfaces.CompleteView(result.Candidate);
         Assert.Equal(MapCellConversionClass.ExactCoplanar, Assert.Single(result.Cells).Class);
         Assert.Equal(originalDigest, MapSurfaceSemantics.PatchDigest(original));

@@ -107,7 +107,7 @@ internal static class MapFoliageReferenceCases
         ["intersections-over"] = () => StackedWithin(new(MaxSupportIntersections: 7)),
         ["room-limits-met"] = () => RoomsWithin(new(MaxInspectedFaces: 14, MaxRecordReads: 8, MaxRecordDepth: 1)),
         ["room-corners-over"] = () => RoomsWithin(new(MaxInspectedFaces: 13)),
-        ["record-reads-over"] = () => RoomsWithin(new(MaxRecordReads: 7)),
+        ["window-records-over"] = WindowRecordsOver,
         ["record-depth-over"] = () => RoomsWithin(new(MaxRecordDepth: 0)),
     };
 
@@ -329,6 +329,17 @@ internal static class MapFoliageReferenceCases
 
     static PlantCase RoomsWithin(MapQueryLimits limits) =>
         new(Yard(On("yard"), 0, 0, 8, 8, indoors: false, rooms: NestedRooms(4)), new(1.5f, 1.5f, 3.5f, 2.5f)) { Limits = limits };
+
+    static PlantCase WindowRecordsOver()
+    {
+        var plants = RoomsWithin(new(MaxRecordReads: 0));
+        var document = plants.World.Document;
+        var patch = document.Surfaces.Patches.Values.Single();
+        while (patch.Records.Count <= MapEffectiveSurfaceSource.MaxWindowRecords)
+            patch.Records.Add(new MapSpaceDoc($"extra-{patch.Records.Count:D4}", MapSpaceKind.Cave, null, null, [], [], [], []));
+        FoliageFixtures.Rehash(document);
+        return plants;
+    }
 
     static FoliageFixture Cave(MapSupportBinding support, float spacing = 0.5f) =>
         Planted(CaveFixtures.RampChamberShaft().Surfaces, support, 0, 0, 8, 8, spacing: spacing);

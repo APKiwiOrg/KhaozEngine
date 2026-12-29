@@ -95,14 +95,20 @@ TEST_CASE("effective roofs keep live transfers and validate in copied intent ord
           doctest::test_suite("map_effective_annotations")) {
     const prefab_reference live{"World", "Placement", "live"};
     const prefab_reference retired{"World", "Placement", "retired"};
-    const std::array inventory{retired, live, live};
+    const prefab_reference removed{"World", "Placement", "removed"};
+    const std::array inventory{retired, live, live, removed};
+    prefab_instance removed_owner{};
+    removed_owner.removed = true;
+    removed_owner.bindings.entries.push_back({{"Placement", "roof"}, removed.id, {}, false});
+    const std::array instances{std::move(removed_owner)};
     const std::array transfers{prefab_binding_transfer{"source", {{"Placement", "roof"}, "retired", {}, false}, true},
                                prefab_binding_transfer{"source", {{"Placement", "roof"}, "live", {}, false}, true}};
     const std::array active{std::string_view("live")};
     const std::array links{prefab_roof_link{"z", live, {}, {}, 1},
                            prefab_roof_link{"a", live, {{"Local", "Placement", "missing"}}, {}, 2}};
     const std::array poses{standalone_transform{"RoofLink", "a", {0, 7, 0, 0, 2}, {}}};
-    const auto value = build_effective_roof_intent({inventory, links, {}, {}, transfers, active, {}, poses});
+    const auto value = build_effective_roof_intent(
+        {inventory, links, {}, effective_authored_instances(std::span(instances)), transfers, active, {}, poses});
     REQUIRE(std::holds_alternative<effective_roof_intent>(value));
     const auto& intent = std::get<effective_roof_intent>(value);
     REQUIRE(intent.roofs.size() == 1);
@@ -126,11 +132,12 @@ TEST_CASE("effective roofs keep live transfers and validate in copied intent ord
     CHECK(error.expected_reference_scope() == 1);
 }
 
-TEST_CASE("marker capture retains selected order and reports all duplicate labels" *
+TEST_CASE("marker capture retains selected order and skips retired origins" *
           doctest::test_suite("map_effective_annotations")) {
     const std::array world{marker("z", "shared"), marker("a", "other")};
     const std::array transfers{prefab_binding_transfer{"source", {{"Marker", "local"}, "z", {}, false}, false},
-                               prefab_binding_transfer{"second", {{"Marker", "local"}, "z", {}, false}, false}};
+                               prefab_binding_transfer{"second", {{"Marker", "local"}, "z", {}, false}, false},
+                               prefab_binding_transfer{"retired", {{"Marker", "local"}, "a", {}, false}, true}};
     const auto local = marker("a", "shared");
     const prefab_child payload{{"Marker", "a"}, local, {{0, 0, 0}, 0, 1}, {}, "Marker"};
     const std::array children{child(local, payload, "Marker")};
@@ -145,14 +152,7 @@ TEST_CASE("marker capture retains selected order and reports all duplicate label
     REQUIRE(rows[0].frame);
     CHECK(rows[0].frame.value_or(effective_transform{}).x == 9);
     CHECK_FALSE(rows[1].frame);
+    CHECK_FALSE(rows[1].instance);
     REQUIRE(rows[2].instance);
     CHECK(rows[2].instance.value_or("") == "building");
-    const auto found = require_unique_effective_markers(rows);
-    REQUIRE(std::holds_alternative<findings_refusal>(found));
-    const auto& report = std::get<findings_refusal>(found);
-    REQUIRE(report.all.size() == 2);
-    CHECK(report.first.marker_id().view() == "a");
-    CHECK(report.all[1].marker_name().view() == "shared");
-    REQUIRE(report.all[1].marker_ids());
-    CHECK(*report.all[1].marker_ids() == std::vector<std::string>{"a", "z"});
 }

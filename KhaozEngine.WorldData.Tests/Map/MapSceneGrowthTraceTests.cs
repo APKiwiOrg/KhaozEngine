@@ -26,7 +26,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         var trace = new StringBuilder();
         string? output = Environment.GetEnvironmentVariable("KE_MAP_SCENE_OUTPUT");
         foreach (string kind in new[] { "generated", "standalone", "native-surfaces", "storeys", "indoor-tags",
-            "effective-patches", "digest-parts", "attachments" })
+            "effective-patches", "digest-parts", "attachments", "roof-links", "roof-groups", "lights", "markers", "water-bodies" })
         {
             foreach (int count in new[] { 8, 32 })
             {
@@ -56,6 +56,16 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 var result = MapSceneAcquisition.Run(source, scope, admission);
                 var scene = MapScenesWindow.Require(kind, result);
                 using var release = scene.PreparationOwnership;
+                int acquired = kind switch
+                {
+                    "roof-links" => scene.CapturedBuildingIntent.RoofLinks.Count,
+                    "roof-groups" => scene.CapturedBuildingIntent.RoofGroups.Count,
+                    "lights" => scene.EffectiveLights.Count,
+                    "markers" => scene.EffectiveMarkers.Count,
+                    "water-bodies" => scene.Water?.Bodies.Count ?? 0,
+                    _ => count,
+                };
+                Assert.Equal(count, acquired);
                 Row(trace, kind, count, result.Status, admission.RetainedBytes, admission.PeakBytes);
             }
         }
@@ -134,6 +144,16 @@ public sealed partial class MapSceneAcquisitionTraceTests
             {
                 Storeys = Enumerable.Range(0, count).Select(i => new MapStoreyDoc(1, "storey-" + i, "Storey " + i, null)).ToArray(),
             };
+
+        if (kind is "roof-links" or "roof-groups" or "lights" or "markers" or "water-bodies")
+        {
+            if (kind == "water-bodies")
+            {
+                AddGrowthResource("water-material", "Material", Encoding.UTF8.GetBytes("inventory-water-material"), [], out var waterMaterial);
+                resources.Add(waterMaterial);
+            }
+            PopulateGrowthAnnotations(document, kind, count);
+        }
 
         if (prefab is not null)
         {

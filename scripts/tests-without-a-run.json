@@ -43,11 +43,6 @@
       "runs": "By hand, in a checkout without a staged library."
     },
     {
-      "test": "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver",
-      "reason": "Runs in the full Vulkan and Metal suites, with the managed renderer that the test names itself.",
-      "runs": "Weekly full suite, and Gate 3 with legs=all."
-    },
-    {
       "test": "KhaozEngine.Tests.Gpu.ManagedRendererReceiptTests.WeeklyRowFinishesAFrameWithTheManagedRenderer",
       "reason": "Proves that the weekly managed renderer row draws with that renderer, and a landing has no such row.",
       "runs": "Weekly full suite, and by hand with legs=managed-vulkan-native."

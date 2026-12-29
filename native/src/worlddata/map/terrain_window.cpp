@@ -2,12 +2,14 @@
 
 #include "common/fp_scope.hpp"
 #include "paint_clip.hpp"
+#include "terrain_byte_sizes.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <new>
 #include <ranges>
@@ -20,6 +22,12 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
+namespace charge = terrain_byte_sizes;
+constexpr auto triangle_bytes = 3U * (charge::mesh_vertex + charge::mesh_index) + charge::mesh_provenance;
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(terrain_covered_face) <= charge::coverage);
+static_assert(sizeof(terrain_window_part) <= charge::part);
+static_assert(sizeof(terrain_mesh_input) <= charge::mesh_input);
+static_assert(sizeof(terrain_coverage_view) <= charge::coverage_view);
 
 struct region_row {
     terrain_face_key face;
@@ -28,8 +36,15 @@ struct region_row {
 };
 
 std::pmr::vector<region_row> ordered_regions(std::span<const paint_region_set> paint,
+                                             scene_acquisition_admission::workspace& admission,
                                              std::pmr::memory_resource& memory) {
+    static_assert(sizeof(region_row) <= charge::published_region);
+    std::size_t count = 0;
+    for (const auto& set : paint)
+        count += set.regions.size();
+    admission.reserve(count * charge::published_region);
     std::pmr::vector<region_row> rows(&memory);
+    rows.reserve(count);
     for (const auto& set : paint)
         for (const auto& region : set.regions)
             rows.push_back({{set.target, patch_key_view{set.target, region.slot_x, region.slot_z}, region.primitive,
@@ -179,20 +194,25 @@ digest256 dependency_stamp(const map_effective_view& view, std::span<const terra
 
 class optional_indices {
   public:
-    optional_indices(const terrain_outlines& outlines, std::pmr::memory_resource& memory)
-        : outlines_(outlines), indices_(outlines.edges.size(), &memory),
-          attempted_(outlines.edges.size(), false, &memory) {}
-
-    void make_room(std::uint64_t required, std::uint64_t remaining) {
-        if (bytes_ == 0 || required <= remaining - bytes_)
-            return;
-        indices_.clear();
-        attempted_.clear();
-        active_ = false;
-        bytes_ = 0;
+    optional_indices(const terrain_outlines& outlines, const scene_acquisition_admission& scene,
+                     scene_acquisition_admission::workspace& required, std::pmr::memory_resource& memory)
+        : outlines_(outlines), scene_(scene), admission_(scene.begin()), indices_(&memory), attempted_(&memory) {
+        constexpr std::uint64_t slot = 48;
+        static_assert(!membership_byte_sizes::release_container_layout ||
+                      sizeof(std::optional<terrain_feather_index>) <= slot);
+        required.reserve(outlines.edges.size() * (slot + 1U));
+        indices_.resize(outlines.edges.size());
+        attempted_.resize(outlines.edges.size(), false);
     }
 
-    void prepare(const fp::FpScope& scope, std::span<const terrain_mesh_input> group, std::uint64_t remaining,
+    void discard() {
+        indices_.clear();
+        attempted_.clear();
+        admission_.release(admission_.bytes());
+        active_ = false;
+    }
+
+    void prepare(const fp::FpScope& scope, std::span<const terrain_mesh_input> group,
                  std::pmr::memory_resource& memory) {
         if (!active_)
             return;
@@ -203,22 +223,29 @@ class optional_indices {
             if (!index || attempted_[*index])
                 continue;
             attempted_[*index] = true;
-            auto built = terrain_feather_index::create(scope, outlines_.edges[*index], remaining - bytes_, memory);
-            if (built) {
-                bytes_ += built->bytes();
-                indices_[*index].emplace(std::move(*built));
+            try {
+                auto built = terrain_feather_index::create(scope, outlines_.edges[*index],
+                                                           terrain_bytes_remaining(scene_), memory, &admission_);
+                if (built)
+                    indices_[*index].emplace(std::move(*built));
+            } catch (const refusal_error& error) {
+                if (error.detail.reason != reason::work_capacity_exceeded)
+                    throw;
+                discard();
+                return;
             }
         }
     }
 
-    [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
+    [[nodiscard]] std::uint64_t bytes() const noexcept { return admission_.bytes(); }
     [[nodiscard]] std::span<const std::optional<terrain_feather_index>> rows() const noexcept { return indices_; }
 
   private:
     const terrain_outlines& outlines_;
+    const scene_acquisition_admission& scene_;
+    scene_acquisition_admission::workspace admission_;
     std::pmr::vector<std::optional<terrain_feather_index>> indices_;
     std::pmr::vector<bool> attempted_;
-    std::uint64_t bytes_ = 0;
     bool active_ = true;
 };
 
@@ -238,38 +265,58 @@ std::array<double, 6> part_bounds(std::span<const terrain_vertex> vertices, subm
 } // namespace
 
 terrain_window_input_result prepare_terrain_window(const map_effective_view& view,
-                                                   std::span<const paint_region_set> paint, terrain_allowance limits,
+                                                   std::span<const paint_region_set> paint,
+                                                   const scene_acquisition_admission& scene,
                                                    std::pmr::memory_resource& memory) noexcept {
     try {
         auto canonical =
-            terrain_value(capture_terrain(view, limits, true, memory), refusal(reason::geometry_not_representable));
-        auto retained = canonical.retained_bytes;
-        auto peak = canonical.peak_bytes;
-        const auto rows = ordered_regions(paint, memory);
+            terrain_value(capture_terrain(view, scene, true, memory), refusal(reason::geometry_not_representable));
+        auto admission = scene.begin();
         std::pmr::vector<terrain_covered_face> coverage(&memory);
-        std::pmr::vector<const paint_region*> matching(&memory);
-        for (std::size_t index = 0; index < canonical.rows.size(); ++index) {
-            const auto& face = canonical.rows[index];
-            const auto range = std::ranges::equal_range(rows, face.key, {}, &region_row::face);
-            matching.clear();
-            terrain_allowance local = limits;
-            local.existing_bytes = retained;
-            terrain_admission admission(local);
-            admission.reserve(16U * static_cast<std::uint64_t>(range.size()));
-            for (const auto& row : range)
-                matching.push_back(row.region);
-            const auto wall = face.role == terrain_face_role::wall;
-            auto result = terrain_value(
-                partition_terrain({face.triangle, face.paint, matching, wall}, {limits.bytes, retained}, memory),
-                refusal(reason::geometry_not_representable));
-            for (auto& partition : result.rows)
-                coverage.push_back({index, std::move(partition)});
-            retained += result.retained_bytes;
-            peak = std::max(peak, result.peak_bytes);
+        {
+            auto scratch = admission.subscope();
+            const auto regions = ordered_regions(paint, scratch, memory);
+            std::size_t maximum = 0;
+            for (const auto& face : canonical.rows) {
+                const auto range = std::ranges::equal_range(regions, face->key, {}, &region_row::face);
+                maximum = std::max(maximum, static_cast<std::size_t>(range.size()));
+            }
+            scratch.reserve(maximum * charge::reference + canonical.rows.size() * charge::vector);
+            std::pmr::vector<const paint_region*> matching(&memory);
+            matching.reserve(maximum);
+            std::pmr::vector<std::pmr::vector<terrain_partition>> groups(&memory);
+            groups.reserve(canonical.rows.size());
+            std::size_t count = 0;
+            for (const auto* face : canonical.rows) {
+                const auto range = std::ranges::equal_range(regions, face->key, {}, &region_row::face);
+                matching.clear();
+                for (const auto& row : range)
+                    matching.push_back(row.region);
+                const auto wall = face->role == terrain_face_role::wall;
+                auto rows = partition_terrain_rows({face->triangle, face->paint, matching, wall}, scratch, memory);
+                count += rows.size();
+                groups.push_back(std::move(rows));
+            }
+            admission.reserve(count * charge::coverage);
+            std::uint64_t polygons = 0;
+            coverage.reserve(count);
+            for (std::size_t i = 0; i < groups.size(); ++i)
+                for (auto& partition : groups[i]) {
+                    polygons += membership_byte_sizes::exact_point * partition.polygon.size();
+                    coverage.push_back({i, std::move(partition)});
+                }
+            scratch.transfer_to(admission, polygons);
         }
-        return terrain_window_input{&view, std::move(canonical), std::move(coverage), retained, peak};
+        const auto retained = terrain_published_bytes(admission);
+        auto ownership = publish_terrain(admission);
+        const auto bytes = retained + canonical.retained_bytes;
+        return terrain_window_input{{},     std::move(ownership),     view,
+                                    &scene, std::move(canonical),     std::move(coverage),
+                                    bytes,  scene.counts().peak_bytes};
     } catch (const refusal_error& error) {
         return error.detail;
+    } catch (const paint::precision_error&) {
+        return refusal(reason::geometry_not_representable);
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
@@ -277,89 +324,122 @@ terrain_window_input_result prepare_terrain_window(const map_effective_view& vie
     }
 }
 
-terrain_window_result mesh_terrain_window(const terrain_window_input& input, terrain_allowance limits,
+terrain_window_result mesh_terrain_window(const terrain_window_input& input, const scene_acquisition_admission& scene,
                                           std::pmr::memory_resource& memory) noexcept {
     try {
-        const auto& view = *input.acquired;
-        limits.existing_faces = input.canonical.prepared_faces;
-        if (limits.existing_bytes > limits.bytes || input.retained_bytes > limits.bytes - limits.existing_bytes) {
-            terrain_admission too_small(limits);
-            too_small.reserve(input.retained_bytes);
-        }
-        limits.existing_bytes += input.retained_bytes;
-        terrain_admission admission(limits);
-        const fp::FpScope scope;
-        std::pmr::vector<terrain_coverage_view> outlines_input(&memory);
-        std::pmr::vector<terrain_mesh_input> ordered(&memory);
-        outlines_input.reserve(input.coverage.size());
-        ordered.reserve(input.coverage.size());
-        for (const auto& row : input.coverage) {
-            const auto& face = input.canonical.rows[row.canonical];
-            const auto& coverage = row.partition;
-            const terrain_coverage_view part{face.key, coverage.material, coverage.polygon};
-            outlines_input.push_back(part);
-            ordered.push_back({&face, part});
-        }
-        static_cast<void>(admit_terrain_mesh(scope, ordered, admission, memory));
-        const auto before_outlines = admission.bytes();
-        const auto outlines = build_terrain_outlines(scope, view, outlines_input, admission, memory);
-        const auto outlines_bytes = admission.bytes() - before_outlines;
-
-        std::pmr::map<group_key, std::size_t> lookup(&memory);
-        std::pmr::vector<group_key> keys(&memory);
-        std::pmr::vector<std::pmr::vector<terrain_mesh_input>> groups(&memory);
-        for (const auto& in : ordered) {
-            if (terrain_base_material(in.partition.paint) == 0)
-                continue;
-            const group_key key{in.partition.sheet(), in.face->anchor};
-            const auto [row, added] = lookup.try_emplace(key, keys.size());
-            if (added) {
-                keys.push_back(key);
-                groups.emplace_back();
-            }
-            groups[row->second].push_back(in);
-        }
-        terrain_window_mesh result{{std::pmr::vector<terrain_vertex>(&memory), std::pmr::vector<std::uint32_t>(&memory),
+        if (input.admission != &scene)
+            return refusal(reason::authored_value_mismatch).field_path("SceneAdmission");
+        const auto& view = input.acquired;
+        auto admission = scene.begin();
+        terrain_window_mesh result{{},
+                                   {std::pmr::vector<terrain_vertex>(&memory), std::pmr::vector<std::uint32_t>(&memory),
                                     std::pmr::vector<terrain_triangle_row>(&memory)},
                                    std::pmr::vector<terrain_window_part>(&memory),
                                    0,
                                    0,
                                    0};
-        const auto outline_hashes = outline_stamps(outlines, memory);
-        optional_indices optional(outlines, memory);
-        std::uint64_t optional_peak = 0;
-        constexpr auto vertex_row_bytes = sizeof(terrain_vertex) + sizeof(std::uint32_t);
-        constexpr auto triangle_rows_bytes = 3U * vertex_row_bytes + sizeof(terrain_triangle_row);
-        constexpr auto grid_vertex_bytes = 4U * sizeof(terrain_vertex);
-        for (std::size_t slot = 0; slot < keys.size(); ++slot) {
-            const auto& key = keys[slot];
-            const auto start = admission.bytes();
-            const auto triangles = count_terrain_triangles(scope, groups[slot], memory);
-            constexpr auto workspace_stride = 2U * triangle_rows_bytes + grid_vertex_bytes;
-            const auto bytes = sizeof(terrain_window_part) + workspace_stride * triangles;
-            optional.make_room(bytes, limits.bytes - admission.bytes());
-            admission.reserve(bytes);
-            optional.prepare(scope, groups[slot], limits.bytes - admission.bytes(), memory);
-            optional_peak = std::max(optional_peak, admission.bytes() + optional.bytes());
-            const auto mesh =
-                build_terrain_mesh(scope, groups[slot], key.anchor, outlines, optional.rows(), triangles, memory);
-            if (mesh.triangles.empty()) {
-                admission.complete(start, 0);
-                continue;
+        {
+            auto workspace = admission.subscope();
+            const fp::FpScope scope;
+            std::pmr::vector<terrain_coverage_view> outlines_input(&memory);
+            std::pmr::vector<terrain_mesh_input> ordered(&memory);
+            workspace.reserve(input.coverage.size() * (charge::coverage_view + charge::mesh_input));
+            outlines_input.reserve(input.coverage.size());
+            ordered.reserve(input.coverage.size());
+            for (const auto& row : input.coverage) {
+                const auto& face = *input.canonical.rows[row.canonical];
+                const auto& coverage = row.partition;
+                const terrain_coverage_view part{face.key, coverage.material, coverage.polygon};
+                outlines_input.push_back(part);
+                ordered.push_back({&face, part});
             }
-            const auto bounds = part_bounds(mesh.vertices, key.anchor);
-            result.parts.push_back({key.sheet, key.anchor, bounds, result.mesh.vertices.size(), mesh.vertices.size(),
-                                    result.mesh.triangles.size(), mesh.triangles.size(), content_stamp(mesh, key),
-                                    dependency_stamp(view, groups[slot], outlines, outline_hashes)});
-            result.mesh.vertices.insert(result.mesh.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
-            result.mesh.indices.insert(result.mesh.indices.end(), mesh.indices.begin(), mesh.indices.end());
-            result.mesh.triangles.insert(result.mesh.triangles.end(), mesh.triangles.begin(), mesh.triangles.end());
-            admission.complete(start, sizeof(terrain_window_part) + triangle_rows_bytes * mesh.triangles.size());
+            const auto total = admit_terrain_mesh(scope, ordered, workspace, memory);
+            if (total > std::numeric_limits<std::uint32_t>::max() / 3U)
+                reject(refusal(reason::work_capacity_exceeded).operation("Terrain.Subdivide"));
+            const auto outlines = build_terrain_outlines(scope, view, outlines_input, workspace, memory);
+
+            constexpr std::uint64_t group_row = 80;
+            static_assert(sizeof(group_key) <= group_row);
+            const auto group_record = group_row + charge::reference + charge::tree_links;
+            workspace.reserve(group_record + ordered.size() * (group_row + charge::reference));
+            std::pmr::map<group_key, std::size_t> lookup(&memory);
+            std::pmr::vector<group_key> keys(&memory);
+            std::pmr::vector<std::size_t> sizes(&memory);
+            keys.reserve(ordered.size());
+            sizes.reserve(ordered.size());
+            for (const auto& in : ordered) {
+                if (terrain_base_material(in.partition.paint) == 0)
+                    continue;
+                const group_key key{in.partition.sheet(), in.face->anchor};
+                auto row = lookup.find(key);
+                if (row == lookup.end()) {
+                    workspace.reserve(group_record);
+                    row = lookup.emplace(key, keys.size()).first;
+                    keys.push_back(key);
+                    sizes.push_back(0);
+                }
+                ++sizes[row->second];
+            }
+            workspace.reserve(keys.size() * charge::vector + ordered.size() * charge::mesh_input);
+            std::pmr::vector<std::pmr::vector<terrain_mesh_input>> groups(&memory);
+            groups.resize(keys.size());
+            for (std::size_t group = 0; group < groups.size(); ++group)
+                groups[group].reserve(sizes[group]);
+            for (const auto& in : ordered) {
+                if (terrain_base_material(in.partition.paint) == 0)
+                    continue;
+                const group_key key{in.partition.sheet(), in.face->anchor};
+                groups[lookup.find(key)->second].push_back(in);
+            }
+            admission.reserve(keys.size() * charge::part + total * triangle_bytes);
+            result.parts.reserve(keys.size());
+            result.mesh.vertices.reserve(static_cast<std::size_t>(3U * total));
+            result.mesh.indices.reserve(static_cast<std::size_t>(3U * total));
+            result.mesh.triangles.reserve(static_cast<std::size_t>(total));
+            workspace.reserve(outlines.edges.size() * 32U);
+            const auto outline_hashes = outline_stamps(outlines, memory);
+            optional_indices optional(outlines, scene, workspace, memory);
+            for (std::size_t slot = 0; slot < keys.size(); ++slot) {
+                const auto& key = keys[slot];
+                auto scratch = admission.subscope();
+                const auto triangles = count_terrain_triangles(scope, groups[slot], memory, &admission);
+                const auto bytes = terrain_mesh_workspace(triangles);
+                if (bytes > terrain_bytes_remaining(scene) && optional.bytes() != 0)
+                    optional.discard();
+                scratch.reserve(bytes);
+                optional.prepare(scope, groups[slot], memory);
+                const auto build = [&] {
+                    return build_terrain_mesh(scope, groups[slot], key.anchor, outlines, optional.rows(), triangles,
+                                              memory, &admission);
+                };
+                const auto mesh = [&] {
+                    try {
+                        return build();
+                    } catch (const refusal_error& error) {
+                        if (error.detail.reason != reason::work_capacity_exceeded ||
+                            error.detail.budget().view() != "MaxPreparedBytes" || optional.bytes() == 0)
+                            throw;
+                        optional.discard();
+                        return build();
+                    }
+                }();
+                if (mesh.triangles.empty())
+                    continue;
+                const auto bounds = part_bounds(mesh.vertices, key.anchor);
+                result.parts.push_back({key.sheet, key.anchor, bounds, result.mesh.vertices.size(),
+                                        mesh.vertices.size(), result.mesh.triangles.size(), mesh.triangles.size(),
+                                        content_stamp(mesh, key),
+                                        dependency_stamp(view, groups[slot], outlines, outline_hashes)});
+                result.mesh.vertices.insert(result.mesh.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+                result.mesh.indices.insert(result.mesh.indices.end(), mesh.indices.begin(), mesh.indices.end());
+                result.mesh.triangles.insert(result.mesh.triangles.end(), mesh.triangles.begin(), mesh.triangles.end());
+            }
         }
-        admission.release(outlines_bytes);
-        result.retained_bytes = admission.bytes();
-        result.peak_bytes = std::max({input.peak_bytes, admission.peak(), optional_peak});
-        result.prepared_faces = admission.faces();
+        result.retained_bytes = terrain_published_bytes(admission);
+        result.ownership = publish_terrain(admission);
+        const auto counts = scene.counts();
+        result.peak_bytes = counts.peak_bytes;
+        result.prepared_faces = counts.prepared_faces;
         return result;
     } catch (const refusal_error& error) {
         return error.detail;
@@ -372,6 +452,30 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, ter
     } catch (const std::length_error&) {
         return refusal(reason::geometry_not_representable);
     }
+}
+
+terrain_window_input_result prepare_terrain_window(const map_effective_view& view,
+                                                   std::span<const paint_region_set> paint,
+                                                   const scene_acquisition_limits& limits,
+                                                   std::pmr::memory_resource& memory) noexcept {
+    try {
+        auto owned = std::make_shared<scene_acquisition_admission>(limits);
+        auto result = prepare_terrain_window(view, paint, *owned, memory);
+        if (auto* input = std::get_if<terrain_window_input>(&result))
+            input->owned_admission = std::move(owned);
+        return result;
+    } catch (const std::invalid_argument&) {
+        return refusal(reason::value_outside_range).field_path("SceneAdmission");
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
+terrain_window_result mesh_terrain_window(const terrain_window_input& input,
+                                          std::pmr::memory_resource& memory) noexcept {
+    if (input.admission == nullptr)
+        return refusal(reason::reference_missing).field_path("SceneAdmission");
+    return mesh_terrain_window(input, *input.admission, memory);
 }
 
 } // namespace khaoz::worlddata::map

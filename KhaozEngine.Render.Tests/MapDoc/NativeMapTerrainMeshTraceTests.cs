@@ -88,7 +88,8 @@ public sealed class NativeMapTerrainMeshTraceTests
         }
         catch (MapDocumentException failure)
         {
-            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.Operation}\t{failure.FieldPath}\t-\t-"));
+            ulong? bits = failure.ActualNumber is { } value ? BitConverter.DoubleToUInt64Bits(value) : null;
+            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.Operation}\t{failure.FieldPath}\t{bits?.ToString(CultureInfo.InvariantCulture) ?? "-"}\t-"));
         }
     }
 

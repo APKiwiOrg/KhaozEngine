@@ -1,5 +1,6 @@
 #pragma once
 
+#include "terrain_byte_sizes.hpp"
 #include "terrain_outlines.hpp"
 #include "wide_rational.hpp"
 
@@ -21,15 +22,14 @@ struct terrain_feather_cell {
 
 class terrain_feather_index {
   public:
-    [[nodiscard]] static std::optional<terrain_feather_index> create(const fp::FpScope& scope,
-                                                                     std::span<const terrain_outline_edge> edges,
-                                                                     std::uint64_t available,
-                                                                     std::pmr::memory_resource& memory);
+    [[nodiscard]] static std::optional<terrain_feather_index>
+    create(const fp::FpScope& scope, std::span<const terrain_outline_edge> edges, std::uint64_t available,
+           std::pmr::memory_resource& memory, scene_acquisition_admission::workspace* admission = nullptr);
 
     [[nodiscard]] std::optional<std::span<const terrain_feather_cell>> candidates(const fp::FpScope& scope,
                                                                                   wide_xz point) const noexcept;
 
-    [[nodiscard]] std::uint64_t bytes() const noexcept { return 128U + 24U * entries_.size(); }
+    [[nodiscard]] std::uint64_t bytes() const noexcept { return terrain_byte_sizes::feather_cell * entries_.size(); }
 
   private:
     explicit terrain_feather_index(std::pmr::memory_resource& memory) : entries_(&memory) {}

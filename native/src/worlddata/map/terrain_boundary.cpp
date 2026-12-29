@@ -2,9 +2,11 @@
 
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
+#include "terrain_byte_sizes.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,41 +17,49 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
+namespace charge = terrain_byte_sizes;
+static_assert(sizeof(terrain_boundary_vertices::value_type) <= charge::seam_vertex);
 
 refusal unresolved(record_ref chain) {
     return refusal(reason::space_chain_unresolved).record_id(chain.id).patch(chain.anchor);
 }
 
 std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effective_view& view, record_ref reference,
-                                      const boundary_chain& chain, std::pmr::memory_resource& memory) {
+                                      const boundary_chain& chain, scene_acquisition_admission::workspace& admission,
+                                      std::pmr::memory_resource& memory) try {
     if (chain.kind > chain_kind::authored || chain.vertices.size() < 2 || chain.vertices.size() > 4097 ||
         (chain.kind == chain_kind::surface_edge) != chain.source_patch.has_value())
         reject(unresolved(reference).resolution_status(2));
 
+    auto scratch = admission.subscope();
+    scratch.reserve(charge::seam_vertex + charge::tree_links);
     terrain_boundary_vertices vertices(&memory);
     if (chain.source_patch) {
         const auto* surface = view.surface(chain.source_patch->surface_id);
         const auto read = view.patch(*chain.source_patch);
         if (surface == nullptr || read.payload == nullptr || read.status != surface_patch_status::present)
             reject(unresolved(reference));
+        scratch.reserve(terrain_boundary_bytes(read.payload->data()));
         vertices = terrain_boundary(scope, surface->ground, *read.payload, memory);
     }
     std::pmr::vector<exact_point> points(&memory);
+    admission.reserve(chain.vertices.size() * membership_byte_sizes::exact_point);
     points.reserve(chain.vertices.size());
     const auto overflow = refusal(reason::geometry_not_representable).record_id(reference.id).operation("ResolveChain");
     for (const auto& vertex : chain.vertices) {
-        if ((chain.kind == chain_kind::authored) != vertex.height_units.has_value())
-            reject(unresolved(reference));
         const auto* surface = view.surface(vertex.vertex.surface_id);
         if (surface == nullptr)
             reject(unresolved(reference));
         exact_point local;
         if (chain.source_patch) {
             const auto found = vertices.find(vertex.vertex.address);
-            if (vertex.vertex.surface_id != chain.source_patch->surface_id || found == vertices.end())
+            if (vertex.height_units || vertex.vertex.surface_id != chain.source_patch->surface_id ||
+                found == vertices.end())
                 reject(unresolved(reference));
             local = found->second;
         } else {
+            if (!vertex.height_units)
+                reject(unresolved(reference));
             exact_xz at;
             exact_value units;
             require(exact_value::make(*vertex.height_units, 1, units));
@@ -61,6 +71,8 @@ std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effect
         points.push_back(terrain_value(placed_point(scope, *surface, local), overflow));
     }
     return points;
+} catch (const not_exact&) {
+    reject(refusal(reason::geometry_not_representable).record_id(reference.id).operation("ResolveChain"));
 }
 
 submission_anchor wall_anchor(std::span<const exact_point> lower, std::span<const exact_point> upper) {
@@ -104,11 +116,25 @@ bool terrain_address_less::operator()(lattice_address first, lattice_address sec
     return first.denominator < second.denominator;
 }
 
+std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept {
+    const auto width = static_cast<std::uint64_t>(patch.rectangle.width);
+    const auto depth = static_cast<std::uint64_t>(patch.rectangle.depth);
+    auto rows = (width + 1) * (depth + 1) + 1;
+    for (const auto word : patch.presence)
+        rows += 4ULL * static_cast<std::uint64_t>(std::popcount(word));
+    for (const auto& edge : patch.edge_subdivisions)
+        rows += static_cast<std::uint64_t>(edge.segments - 1);
+    return rows * (charge::seam_vertex + charge::tree_links);
+}
+
 terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const ground_surface& surface,
                                            const surface_patch& patch, std::pmr::memory_resource& memory) {
     const auto error = refusal(reason::geometry_not_representable).surface_id(surface.id).patch(patch.data().key);
     const auto valid = terrain_value(validate_ground(surface, patch), error);
-    const membership_patch_geometry geometry(scope, valid, terrain_value(submission_anchor_of(valid), error));
+    const auto anchored = submission_anchor_of(valid);
+    if (const auto* precision = std::get_if<exact_status>(&anchored))
+        require(*precision);
+    const membership_patch_geometry geometry(scope, valid, terrain_value(anchored, error));
     terrain_boundary_vertices vertices(&memory);
     const auto add = [&](const ground_vertex& vertex) {
         const auto [position, inserted] = vertices.try_emplace(vertex.address, vertex.exact);
@@ -125,18 +151,18 @@ terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const groun
                  {patch_cell{x, z}, patch_cell{x + 1, z}, patch_cell{x, z + 1}, patch_cell{x + 1, z + 1}}) {
                 ground_vertex vertex;
                 if (!geometry.corner(corner, vertex))
-                    reject(error);
+                    throw not_exact(exact_status::overflow);
                 add(vertex);
             }
             if (!patch_present(patch.data(), {x, z}))
                 continue;
             std::size_t count = 0;
             if (!geometry.parents({x, z}, parents, count))
-                reject(error);
+                throw not_exact(exact_status::overflow);
             for (const auto& parent : std::span{parents}.first(count)) {
                 std::size_t vertices_in_parent = 0;
                 if (!geometry.boundary({x, z}, parent, boundary, vertices_in_parent))
-                    reject(error);
+                    throw not_exact(exact_status::overflow);
                 for (const auto& vertex : std::span{boundary}.first(vertices_in_parent))
                     add(vertex);
             }
@@ -144,13 +170,14 @@ terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const groun
     return vertices;
 }
 
-void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& view, const topology_record& record,
-                          const boundary_chain& low, const boundary_chain& high, terrain_admission& admission,
+void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& view, std::string_view id,
+                          const wall_strip& strip, const boundary_chain& low, const boundary_chain& high,
+                          scene_acquisition_admission::workspace& admission,
                           std::pmr::vector<terrain_canonical_face>& rows, std::pmr::memory_resource& memory) {
-    const auto& strip = std::get<wall_strip>(record.value);
-    const auto lower = resolve(scope, view, strip.lower_chain, low, memory);
-    const auto upper = resolve(scope, view, strip.upper_chain, high, memory);
-    const auto error = [&](reason kind) { return refusal(kind).record_id(record.id); };
+    auto scratch = admission.subscope();
+    const auto lower = resolve(scope, view, strip.lower_chain, low, scratch, memory);
+    const auto upper = resolve(scope, view, strip.upper_chain, high, scratch, memory);
+    const auto error = [&](reason kind) { return refusal(kind).record_id(id); };
     if (strip.facing > strip_facing::two_sided)
         reject(error(reason::schema_enum_unsupported)
                    .field_path("Facing")
@@ -163,8 +190,8 @@ void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& vi
                    .actual_count(static_cast<std::int64_t>(upper.size()))
                    .expected_count(count));
 
-    const auto start = admission.bytes();
-    admission.compilation(4ULL * (count - 1));
+    const auto maximum = 4ULL * (count - 1);
+    scratch.reserve_compilation(maximum, charge::wall_face * maximum);
     const auto vertex = [&](std::uint32_t index) { return index < count ? lower[index] : upper[index - count]; };
     struct wall_face {
         std::uint32_t segment;
@@ -174,7 +201,9 @@ void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& vi
         float3 normal;
         boundary_side side;
     };
+    static_assert(sizeof(wall_face) <= charge::wall_face);
     std::pmr::vector<wall_face> faces(&memory);
+    faces.reserve(static_cast<std::size_t>(maximum));
     submission_anchor anchor{};
     try {
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -215,11 +244,11 @@ void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& vi
     } catch (const not_exact&) {
         reject(error(reason::geometry_not_representable).operation("wall strip geometry"));
     }
-    admission.complete(start, 120ULL * count + 80U * faces.size());
+    admission.reserve(charge::canonical * faces.size());
+    rows.reserve(faces.size());
     for (const auto& face : faces) {
-        admission.reserve(terrain_canonical_row_bytes);
-        const terrain_face_key key{record.id, std::nullopt, static_cast<std::int32_t>(face.segment), face.parent,
-                                   0,         face.side};
+        const terrain_face_key key{id, std::nullopt, static_cast<std::int32_t>(face.segment), face.parent,
+                                   0,  face.side};
         rows.push_back({key,
                         terrain_face_role::wall,
                         face.segment,
@@ -230,7 +259,6 @@ void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& vi
                         {strip.material_id, 0, false, false},
                         anchor});
     }
-    admission.complete(start, terrain_canonical_row_bytes * faces.size());
 }
 
 } // namespace khaoz::worlddata::map

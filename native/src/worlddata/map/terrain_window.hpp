@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <memory_resource>
 #include <span>
 #include <variant>
@@ -21,7 +22,10 @@ struct terrain_covered_face {
 };
 
 struct terrain_window_input {
-    const map_effective_view* acquired;
+    std::shared_ptr<scene_acquisition_admission> owned_admission;
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
+    map_effective_view acquired;
+    const scene_acquisition_admission* admission;
     terrain_canonical canonical;
     std::pmr::vector<terrain_covered_face> coverage;
 
@@ -42,6 +46,7 @@ struct terrain_window_part {
 };
 
 struct terrain_window_mesh {
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     terrain_mesh_rows mesh;
     std::pmr::vector<terrain_window_part> parts;
     std::uint64_t retained_bytes;
@@ -55,12 +60,22 @@ using terrain_window_result = std::variant<terrain_window_mesh, refusal>;
 /// Prepares canonical geometry and paint coverage for the adapter's material preflight.
 [[nodiscard]] terrain_window_input_result
 prepare_terrain_window(const map_effective_view& view, std::span<const paint_region_set> paint,
-                       terrain_allowance limits,
+                       const scene_acquisition_admission& scene,
                        std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
 
-/// Refines the preflighted window. The adapter carries its retained palette charge in existing_bytes.
+/// Refines the preflighted window using the same admission that holds the input and its palette.
 [[nodiscard]] terrain_window_result
-mesh_terrain_window(const terrain_window_input& input, terrain_allowance limits,
+mesh_terrain_window(const terrain_window_input& input, const scene_acquisition_admission& scene,
+                    std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
+
+/// Starts a window with an admission owned by its prepared input.
+[[nodiscard]] terrain_window_input_result
+prepare_terrain_window(const map_effective_view& view, std::span<const paint_region_set> paint,
+                       const scene_acquisition_limits& limits = {},
+                       std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
+
+[[nodiscard]] terrain_window_result
+mesh_terrain_window(const terrain_window_input& input,
                     std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
 
 } // namespace khaoz::worlddata::map

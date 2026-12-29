@@ -1,5 +1,7 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "map_terrain_admission.hpp"
 #include "map_terrain_mesh_trace.hpp"
+#include "worlddata/map/terrain_byte_sizes.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
@@ -92,9 +94,12 @@ std::string describe(const terrain_window_mesh& window) {
         if (next)
             out << ';';
         next = true;
-        const auto patch = part.sheet.patch;
-        REQUIRE(patch.has_value());
-        out << "patch/" << patch->slot_x << '/' << patch->slot_z << "/set/0:" << part.face_count << ':';
+        if (!part.sheet.patch) {
+            FAIL("the window fixture emits only patch parts");
+            return {};
+        }
+        const auto& patch = *part.sheet.patch;
+        out << "patch/" << patch.slot_x << '/' << patch.slot_z << "/set/0:" << part.face_count << ':';
         out << mesh_digest(std::span{window.mesh.vertices}.subspan(part.vertex_first, part.vertex_count),
                            std::span{window.mesh.indices}.subspan(part.vertex_first, part.vertex_count),
                            std::span{window.mesh.triangles}.subspan(part.face_first, part.face_count));
@@ -145,19 +150,20 @@ TEST_CASE("terrain windows match managed partitions, palette preflight and submi
         REQUIRE(parse_integer(row[0], kind));
         const window_fixture data(kind);
         const auto view = data.view();
-        terrain_allowance limits{};
+        std::uint64_t managed_peak = 64ULL * 1024 * 1024;
         if (row[2] == "OK")
-            REQUIRE(parse_integer(row[6], limits.bytes));
-        const auto input = accepted(prepare_terrain_window(view, {}, limits));
+            REQUIRE(parse_integer(row[6], managed_peak));
+        const auto scene = map_terrain_trace::admission({.bytes = managed_peak});
+        const auto input = accepted(prepare_terrain_window(view, {}, scene));
         if (row[2] == "CapacityExceeded") {
             CHECK(first_palette_refusal(input, 1) == 0);
         } else {
             REQUIRE(row[2] == "OK");
             CHECK(std::to_string(input.canonical.rows.size()) == row[3]);
             CHECK(std::to_string(input.coverage.size()) == row[4]);
-            const auto output = accepted(mesh_terrain_window(input, limits));
+            const auto output = accepted(mesh_terrain_window(input, scene));
             CHECK(std::to_string(output.prepared_faces) == row[5]);
-            CHECK(output.peak_bytes <= limits.bytes);
+            CHECK(output.peak_bytes <= managed_peak);
             CHECK(describe(output) == row[7]);
         }
     }
@@ -168,8 +174,9 @@ TEST_CASE("terrain stamps reuse an overlapping part and reflect dependent edits"
           doctest::test_suite("map_terrain_window")) {
     const window_fixture original(0), larger(1), updated_neighbour(2), updated_local(3);
     const auto prepare = [](auto view) {
-        const auto input = accepted(prepare_terrain_window(view, {}, {}));
-        return accepted(mesh_terrain_window(input, {}));
+        const auto scene = map_terrain_trace::admission();
+        const auto input = accepted(prepare_terrain_window(view, {}, scene));
+        return accepted(mesh_terrain_window(input, scene));
     };
     const auto first = prepare(original.view("generation-A"));
     const auto full = prepare(larger.view("generation-B"));
@@ -187,4 +194,64 @@ TEST_CASE("terrain stamps reuse an overlapping part and reflect dependent edits"
     CHECK(first.parts[0].dependency_stamp != nearby.parts[0].dependency_stamp);
     CHECK(first.parts[0].content_stamp != edited.parts[0].content_stamp);
     CHECK(first.parts[0].dependency_stamp != edited.parts[0].dependency_stamp);
+}
+
+TEST_CASE("terrain uses the acquisition allowance before and after adapter preflight" *
+          doctest::test_suite("map_terrain_window")) {
+    const window_fixture fixture(0);
+    const auto view = fixture.view();
+    const auto scene = map_terrain_trace::admission({.faces = 7});
+    auto earlier = scene.begin();
+    earlier.reserve_compilation(3, 0);
+    {
+        const auto input = accepted(prepare_terrain_window(view, {}, scene));
+        CHECK(scene.counts().prepared_faces == 7);
+        CHECK(scene.counts().retained_bytes == input.retained_bytes);
+        CHECK(scene.counts().transient_bytes == 0);
+        const auto result = mesh_terrain_window(input, scene);
+        REQUIRE(std::holds_alternative<refusal>(result));
+        const auto& limit = std::get<refusal>(result);
+        CHECK(limit.budget().view() == "MaxPreparedFaces");
+        CHECK(limit.actual_count() == 263);
+        CHECK(limit.limit() == 7);
+    }
+    CHECK(scene.counts().retained_bytes == 0);
+    CHECK(scene.counts().transient_bytes == 0);
+
+    scene_acquisition_limits limits;
+    limits.prepared_faces = 7;
+    const auto independent = accepted(prepare_terrain_window(view, {}, limits));
+    REQUIRE(independent.canonical.prepared_faces == 4);
+    const auto refused = mesh_terrain_window(independent);
+    REQUIRE(std::holds_alternative<refusal>(refused));
+    const auto& face_limit = std::get<refusal>(refused);
+    CHECK(face_limit.budget().view() == "MaxPreparedFaces");
+    CHECK(face_limit.actual_count() == 260);
+}
+
+TEST_CASE("terrain byte refusal leaves the shared workspaces at their starting charge" *
+          doctest::test_suite("map_terrain_window")) {
+    const window_fixture fixture(0);
+    const auto view = fixture.view();
+    constexpr std::uint64_t limit = 1024ULL * 1024;
+    const auto scene = map_terrain_trace::admission({.bytes = limit});
+    const auto input = accepted(prepare_terrain_window(view, {}, scene));
+
+    auto adapter = scene.begin();
+    adapter.reserve(limit - scene.counts().retained_bytes - 4096);
+    const auto before = scene.counts();
+    const auto output = mesh_terrain_window(input, scene);
+    REQUIRE(std::holds_alternative<refusal>(output));
+    const auto& capacity = std::get<refusal>(output);
+    CHECK(capacity.reason == refusal_reason::work_capacity_exceeded);
+    CHECK(capacity.budget().view() == "MaxPreparedBytes");
+    CHECK(capacity.limit() == static_cast<std::int64_t>(limit));
+    const auto after = scene.counts();
+    CHECK(after.transient_bytes == before.transient_bytes);
+    CHECK(after.retained_bytes == before.retained_bytes);
+    CHECK(after.prepared_faces == before.prepared_faces);
+    namespace charge = terrain_byte_sizes;
+    const auto prep = input.coverage.size() * (charge::coverage_view + charge::mesh_input);
+    CHECK(after.peak_bytes == before.retained_bytes + before.transient_bytes + prep);
+    CHECK(capacity.actual_count() == static_cast<std::int64_t>(after.peak_bytes + terrain_mesh_workspace(256)));
 }

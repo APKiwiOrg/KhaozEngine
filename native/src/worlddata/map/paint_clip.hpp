@@ -2,18 +2,22 @@
 
 #include "posed_surface.hpp"
 #include "refusal_error.hpp"
+#include "scene_acquisition_admission.hpp"
 
 #include "wide_rational.hpp"
 
 #include <exception>
+#include <forward_list>
 #include <memory_resource>
+#include <optional>
 #include <span>
 
 namespace khaoz::worlddata::map::paint {
 
 class arithmetic {
   public:
-    explicit arithmetic(std::pmr::memory_resource& memory) : limbs_(&memory), compare_(&memory), scratch_(&memory) {}
+    explicit arithmetic(std::pmr::memory_resource& memory,
+                        const scene_acquisition_admission::workspace* admission = nullptr);
 
     wide_rational add(const wide_rational& a, const wide_rational& b);
     wide_rational subtract(const wide_rational& a, const wide_rational& b);
@@ -28,9 +32,17 @@ class arithmetic {
                                                       wide_rational&) const noexcept;
     wide_rational apply(operation run, const wide_rational& a, const wide_rational& b);
 
+    using limb_rows = std::pmr::forward_list<std::pmr::vector<std::uint64_t>>;
+    std::span<std::uint64_t> limbs(std::size_t count);
+    void grow(std::pmr::vector<std::uint64_t>& rows, std::size_t& capacity, std::size_t count);
+
+    std::optional<scene_acquisition_admission::workspace> workspace_;
     std::pmr::monotonic_buffer_resource limbs_;
+    std::optional<limb_rows> counted_limbs_;
     std::pmr::vector<std::uint64_t> compare_;
     std::pmr::vector<std::uint64_t> scratch_;
+    std::size_t compare_capacity_ = 0;
+    std::size_t scratch_capacity_ = 0;
 };
 
 using polygon = std::pmr::vector<wide_xz>;

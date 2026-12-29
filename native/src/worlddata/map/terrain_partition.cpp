@@ -2,7 +2,8 @@
 
 #include "int128.hpp"
 #include "paint_clip.hpp"
-#include "refusal_error.hpp"
+#include "terrain_byte_sizes.hpp"
+#include "terrain_preparation.hpp"
 
 #include <cstddef>
 #include <limits>
@@ -13,65 +14,30 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-constexpr auto max_prepared_bytes = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-constexpr auto unmeasured_bytes = uint128::from(max_prepared_bytes + 1);
+namespace charge = terrain_byte_sizes;
 
-class partition_storage {
-  public:
-    explicit partition_storage(terrain_partition_allowance allowance) : limit_(allowance.limit) {
-        reserve(uint128::from(allowance.already_prepared));
-    }
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(terrain_partition) <= charge::partition);
+static_assert(sizeof(wide_xz) <= charge::wide_xz);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(paint::polygon) <= charge::polygon);
+static_assert(sizeof(exact_point) <= membership_byte_sizes::exact_point);
 
-    void reserve(uint128 request) {
-        const auto next = request + uint128::from(bytes_);
-        if (next >= unmeasured_bytes || next > uint128::from(limit_)) {
-            auto fault = refusal(refusal_reason::work_capacity_exceeded).budget("MaxPreparedBytes");
-            if (limit_ <= max_prepared_bytes)
-                fault.limit(static_cast<std::int64_t>(limit_));
-            if (next < unmeasured_bytes)
-                fault.actual_count(static_cast<std::int64_t>(next.low));
-            reject(fault);
-        }
-        bytes_ = next.low;
-        if (bytes_ > peak_)
-            peak_ = bytes_;
-    }
-
-    void release(std::uint64_t bytes) noexcept { bytes_ -= bytes; }
-
-    [[nodiscard]] std::uint64_t current() const noexcept { return bytes_; }
-    [[nodiscard]] std::uint64_t peak() const noexcept { return peak_; }
-
-  private:
-    std::uint64_t limit_;
-    std::uint64_t bytes_ = 0;
-    std::uint64_t peak_ = 0;
-};
-
-uint128 clip_workspace(const terrain_partition_input& input) {
-    if (input.wall)
-        return uint128::from(144);
+std::uint64_t clip_workspace(const terrain_partition_input& input) {
     if (input.regions.empty())
-        return uint128::from(2048);
+        return 2U * (3U * charge::wide_xz + charge::polygon);
     std::uint64_t edges = 3;
-    for (const auto* source : input.regions) {
-        if (source->polygon.size() > max_prepared_bytes - edges)
-            return unmeasured_bytes;
-        edges += source->polygon.size();
-    }
+    for (const auto* region : input.regions)
+        edges += region->polygon.size();
     if (input.regions.size() == 1)
-        return uint128::from(1024) + product(2048, edges);
+        return (6U + 5U * edges) * charge::wide_xz + (2U * edges + 1U) * charge::polygon;
 
-    // The managed workspace check precedes the checked doubling of its result.
     const auto squared = product(edges, edges);
-    if (squared > uint128::from(max_prepared_bytes / 1536))
-        return unmeasured_bytes;
-    const auto workspace = uint128::from(1792) + product(1536, squared.low) + product(1792, edges);
-    if (workspace >= unmeasured_bytes)
-        return unmeasured_bytes;
-    if (workspace > uint128::from(max_prepared_bytes / 2))
-        throw paint::precision_error{};
-    return workspace + workspace;
+    constexpr auto max_bytes = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    constexpr auto per_squared = 4U * charge::polygon + 16U * charge::wide_xz;
+    if (squared > uint128::from(max_bytes / per_squared))
+        return std::numeric_limits<std::uint64_t>::max();
+    const auto piece_rows = squared.low + edges + 1;
+    const auto vertex_rows = 4U * squared.low + 4U * edges + 3;
+    return 4U * (piece_rows * charge::polygon + vertex_rows * charge::wide_xz);
 }
 
 paint::polygon project(paint::arithmetic& math, std::span<const exact_point> source,
@@ -98,20 +64,24 @@ void subtract(paint::arithmetic& math, std::pmr::vector<paint::polygon>& next, p
     }
 }
 
-void reserve_partition(partition_storage& bytes, std::size_t vertices) {
-    bytes.reserve(uint128::from(128) + product(48, vertices));
-}
+} // namespace
 
-void build_partitions(const terrain_partition_input& input, partition_storage& bytes,
-                      std::pmr::vector<terrain_partition>& rows, std::pmr::memory_resource& memory) {
+std::pmr::vector<terrain_partition> partition_terrain_rows(const terrain_partition_input& input,
+                                                           scene_acquisition_admission::workspace& admission,
+                                                           std::pmr::memory_resource& memory) {
+    std::pmr::vector<terrain_partition> rows(&memory);
     if (input.wall) {
-        reserve_partition(bytes, input.triangle.size());
+        admission.reserve(charge::partition + membership_byte_sizes::exact_point * input.triangle.size());
+        rows.reserve(1);
         rows.push_back({std::nullopt, input.base_paint, {input.triangle.begin(), input.triangle.end(), &memory}});
-        return;
+        return rows;
     }
 
-    paint::arithmetic math(memory);
+    auto scratch = admission.subscope();
+    scratch.reserve(clip_workspace(input));
+    paint::arithmetic math(memory, &scratch);
     std::pmr::vector<paint::polygon> remaining(&memory);
+    remaining.reserve(1);
     remaining.push_back(project(math, input.triangle, memory));
     for (const auto* source : input.regions) {
         const auto clip = project(math, source->polygon, memory);
@@ -119,37 +89,38 @@ void build_partitions(const terrain_partition_input& input, partition_storage& b
         for (auto& piece : remaining)
             subtract(math, next, std::move(piece), clip, memory);
         remaining = std::move(next);
-        reserve_partition(bytes, source->polygon.size());
+    }
+    const auto count = input.regions.size() + remaining.size();
+    admission.reserve(charge::partition * count);
+    rows.reserve(count);
+    const auto reserve_polygon = [&](std::size_t size) {
+        const auto bytes = membership_byte_sizes::exact_point * size;
+        admission.reserve(bytes);
+    };
+    for (const auto* source : input.regions) {
+        reserve_polygon(source->polygon.size());
         rows.push_back({source->paint_id, source->material, {source->polygon.begin(), source->polygon.end(), &memory}});
     }
     for (const auto& piece : remaining) {
+        reserve_polygon(piece.size());
         std::pmr::vector<exact_point> polygon(&memory);
         polygon.reserve(piece.size());
         for (const auto& point : piece)
             polygon.push_back(paint::lift(math, input.triangle, point));
-        reserve_partition(bytes, polygon.size());
         rows.push_back({std::nullopt, input.base_paint, std::move(polygon)});
     }
+    return rows;
 }
 
-} // namespace
-
-terrain_partition_result partition_terrain(const terrain_partition_input& input, terrain_partition_allowance allowance,
+terrain_partition_result partition_terrain(const terrain_partition_input& input,
+                                           const scene_acquisition_admission& scene,
                                            std::pmr::memory_resource& memory) noexcept {
     try {
-        partition_storage storage(allowance);
-        const auto region_bytes = product(16, input.regions.size());
-        storage.reserve(region_bytes);
-        const auto workspace = clip_workspace(input);
-        storage.reserve(workspace);
-
-        terrain_partitions result{std::pmr::vector<terrain_partition>(&memory), 0, 0};
-        build_partitions(input, storage, result.rows, memory);
-        storage.release(workspace.low);
-        storage.release(region_bytes.low);
-        result.retained_bytes = storage.current() - allowance.already_prepared;
-        result.peak_bytes = storage.peak();
-        return result;
+        auto admission = scene.begin();
+        auto rows = partition_terrain_rows(input, admission, memory);
+        const auto retained = terrain_published_bytes(admission);
+        auto ownership = publish_terrain(admission);
+        return terrain_partitions{std::move(ownership), std::move(rows), retained, scene.counts().peak_bytes};
     } catch (refusal_error& error) {
         return std::move(error.detail);
     } catch (const paint::precision_error&) {

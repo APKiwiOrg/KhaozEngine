@@ -33,17 +33,22 @@ struct terrain_mesh_rows {
 };
 
 [[nodiscard]] std::uint64_t admit_terrain_mesh(const fp::FpScope& scope, std::span<const terrain_mesh_input> inputs,
-                                               terrain_admission& admission,
+                                               scene_acquisition_admission::workspace& admission,
                                                std::pmr::memory_resource& memory = *std::pmr::get_default_resource());
 [[nodiscard]] std::uint64_t
 count_terrain_triangles(const fp::FpScope& scope, std::span<const terrain_mesh_input> inputs,
-                        std::pmr::memory_resource& memory = *std::pmr::get_default_resource());
+                        std::pmr::memory_resource& memory = *std::pmr::get_default_resource(),
+                        const scene_acquisition_admission::workspace* workspace = nullptr);
+
+/// Counts the native grid and emitted row workspace.
+[[nodiscard]] std::uint64_t terrain_mesh_workspace(std::uint64_t triangles) noexcept;
 
 /// Builds an admitted part, preserving partition, fan, grid and winding order.
 [[nodiscard]] terrain_mesh_rows build_terrain_mesh(const fp::FpScope& scope, std::span<const terrain_mesh_input> inputs,
                                                    submission_anchor anchor, const terrain_outlines& outlines,
                                                    std::span<const std::optional<terrain_feather_index>> indices,
-                                                   std::uint64_t triangles, std::pmr::memory_resource& memory);
+                                                   std::uint64_t triangles, std::pmr::memory_resource& memory,
+                                                   const scene_acquisition_admission::workspace* scene = nullptr);
 
 [[nodiscard]] std::uint16_t terrain_base_material(paint_coverage paint) noexcept;
 

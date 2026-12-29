@@ -3,18 +3,18 @@
 #include "map_text.hpp"
 #include "paint_sources.hpp"
 #include "plant_paint.hpp"
-#include "scene_metadata_bytes.hpp"
 #include "space_geometry.hpp"
-#include "terrain_admission.hpp"
 #include "terrain_boundary.hpp"
+#include "terrain_byte_sizes.hpp"
+#include "terrain_preparation.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <new>
 #include <ranges>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 
@@ -35,6 +35,11 @@ std::strong_ordering terrain_face_key::operator<=>(const terrain_face_key& other
 namespace {
 
 using reason = refusal_reason;
+namespace charge = terrain_byte_sizes;
+static_assert(sizeof(terrain_canonical_face) <= charge::canonical);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(std::pmr::vector<terrain_canonical_face>) <= charge::vector);
+static_assert(sizeof(const terrain_canonical_face*) <= charge::reference);
 
 constexpr auto paint_role = static_cast<std::uint8_t>(surface_role::paint_override);
 
@@ -48,69 +53,96 @@ auto surface_reads(const map_effective_view& view, std::string_view id) noexcept
 
 class capture {
   public:
-    capture(const fp::FpScope& scope, const map_effective_view& view, terrain_allowance limits,
+    capture(const fp::FpScope& scope, const map_effective_view& view, const scene_acquisition_admission& admission,
             std::pmr::memory_resource& memory)
-        : scope_(scope), view_(view), admission_(limits), memory_(memory), rows_(&memory) {}
+        : scope_(scope), view_(view), scene_(admission), admission_(admission.begin()), memory_(memory),
+          chunks_(&memory) {}
 
     terrain_canonical run(bool terrain) {
-        admission_.reserve(512);
-        const auto start = admission_.bytes();
+        std::pmr::vector<const terrain_canonical_face*> order(&memory_);
         if (terrain) {
-            reserve_surfaces();
+            reserve_chunks();
             capture_patches();
             capture_walls();
-            admission_.reserve(8U * rows_.size());
-            std::ranges::sort(rows_, {}, &terrain_canonical_face::key);
-            admission_.complete(start, terrain_canonical_row_bytes * rows_.size());
+            std::size_t count = 0;
+            for (const auto& chunk : chunks_)
+                count += chunk.size();
+            admission_.reserve(count * charge::reference);
+            order.reserve(count);
+            for (const auto& chunk : chunks_)
+                for (const auto& row : chunk)
+                    order.push_back(&row);
+            std::ranges::sort(order, {}, [](const auto* row) { return row->key; });
         }
-        return {std::move(rows_), admission_.bytes(), admission_.peak(), admission_.faces()};
+        const auto bytes = terrain_published_bytes(admission_);
+        auto ownership = publish_terrain(admission_);
+        const auto counts = scene_.counts();
+        return {std::move(ownership), std::move(chunks_),   std::move(order), bytes,
+                counts.peak_bytes,    counts.prepared_faces};
     }
 
   private:
-    void reserve_surfaces() {
-        const auto patch_count = static_cast<std::uint64_t>(std::ranges::count_if(view_.reads, present));
-        const auto surface_count = view_.surfaces.size();
-        std::uint64_t metadata = 128U + 128U * surface_count + 64U * patch_count;
-        if (surface_count != 0)
-            metadata += 8U * std::bit_ceil(std::max(std::size_t{4}, surface_count));
-        for (const auto& surface : view_.surfaces)
-            if (surface.indoor)
-                metadata += 8U * surface.indoor->domain_tags.size();
-        admission_.reserve(metadata);
-        const auto capacity_difference = [](std::size_t count) -> std::uint64_t {
-            return count == 0 ? 0 : std::bit_ceil(std::max(std::size_t{4}, count)) - std::max(std::size_t{4}, count);
-        };
+    void reserve_chunks() {
+        std::size_t count = 0;
         for (const auto& row : view_.reads) {
             if (!present(row))
                 continue;
-            const auto& patch = row.payload->data();
-            const auto size = terrain_value(scene_patch_bytes(patch), refusal(reason::geometry_not_representable));
-            admission_.reserve(static_cast<std::uint64_t>(size) -
-                               8U * (capacity_difference(patch.corner_dependencies.size()) +
-                                     capacity_difference(patch.edge_subdivisions.size())));
+            ++count;
+            count +=
+                static_cast<std::size_t>(std::ranges::count_if(row.payload->data().records, [](const auto& record) {
+                    return std::holds_alternative<wall_strip>(record.value);
+                }));
         }
+        admission_.reserve(count * charge::vector);
+        chunks_.reserve(count);
     }
 
-    ground_shape compile(ground_surface surface, const surface_patch& patch) {
-        const auto start = admission_.bytes();
+    static std::uint64_t shape_bytes(std::size_t vertices, std::size_t faces, std::size_t fallback, std::size_t offsets,
+                                     std::size_t name) noexcept {
+        namespace storage = membership_byte_sizes;
+        const auto used = vertices * (storage::exact_point + storage::lattice_address + storage::float3) +
+                          faces * (storage::ground_face + storage::paint_coverage) + fallback * storage::fallback_cell +
+                          offsets * storage::face_offset + name;
+        return (used + storage::rank - 1) / storage::rank * storage::rank;
+    }
+
+    ground_shape compile(ground_surface surface, const surface_patch& patch,
+                         scene_acquisition_admission::workspace& scratch) {
+        const auto start = scratch.bytes();
         const auto geometry = refusal(reason::geometry_not_representable)
                                   .surface_id(surface.id)
                                   .patch(patch.data().key)
                                   .operation("Compile");
         const auto valid = terrain_value(validate_ground(surface, patch), geometry);
-        const auto count = count_faces(valid, cell_mask::all());
-        admission_.compilation(static_cast<std::uint64_t>(count));
-        const auto subdivisions = 16U * static_cast<std::uint64_t>(patch.data().rectangle.width) *
-                                  static_cast<std::uint64_t>(patch.data().rectangle.depth);
-        admission_.reserve(subdivisions);
-        auto result = terrain_value(compile_ground(valid, {}, memory_), geometry);
-        admission_.release(subdivisions);
-        admission_.complete(start, paint::preparation_bytes::compiled(result.data()));
-        return result;
+        const auto faces = static_cast<std::size_t>(count_faces(valid, cell_mask::all()));
+        const auto fallback = list_fallback_cells(valid, cell_mask::all(), {});
+        const auto& rectangle = patch.data().rectangle;
+        const auto width = static_cast<std::size_t>(rectangle.width);
+        const auto depth = static_cast<std::size_t>(rectangle.depth);
+        const auto index = ((width + 1) * (depth + 1) + width * (depth + 1) + (width + 1) * depth) *
+                           membership_byte_sizes::face_offset;
+        const auto maximum = shape_bytes(3U * faces, faces, fallback, patch.data().cells.size() + 1, surface.id.size());
+        scratch.reserve_compilation(faces, maximum + index);
+        auto compiled = terrain_value(compile_ground(valid, {}, memory_), geometry);
+        const auto& data = compiled.data();
+        scratch.keep(start + shape_bytes(data.addresses.size(), data.faces.size(), data.fallback.size(),
+                                         data.first_face.size(), data.key.surface_id.size()));
+        return compiled;
     }
 
     void capture_patches() {
+        auto workspace = admission_.subscope();
         std::pmr::vector<const effective_surface*> ordered(&memory_), painters(&memory_);
+        const auto sources_count =
+            static_cast<std::size_t>(std::ranges::count_if(view_.surfaces, [](const auto& surface) {
+                return surface.ground.role == paint_role && surface.paint_target && !surface.pose;
+            }));
+        const auto physical_count = static_cast<std::size_t>(std::ranges::count_if(
+            view_.surfaces, [](const auto& surface) { return surface.ground.role != paint_role; }));
+        const auto scratch = (sources_count + physical_count) * charge::reference;
+        workspace.reserve(scratch);
+        ordered.reserve(physical_count);
+        painters.reserve(sources_count);
         for (const auto& surface : view_.surfaces)
             if (surface.ground.role != paint_role)
                 ordered.push_back(&surface);
@@ -136,34 +168,34 @@ class capture {
 
     void capture_patch(const effective_surface& surface, const surface_patch& patch,
                        std::span<const effective_surface* const> sources) {
-        const auto start = admission_.bytes();
-        const auto local = compile(surface.ground, patch);
+        auto scratch = admission_.subscope();
+        const auto local = compile(surface.ground, patch, scratch);
         auto geometry = local.data();
-        const auto inventory = paint::preparation_bytes::compiled(geometry);
         std::pmr::vector<paint_coverage> materials(&memory_);
         for (const auto* source : sources)
             for (const auto& read : surface_reads(view_, source->ground.id))
                 if (present(read)) {
-                    const auto override_start = admission_.bytes();
-                    admission_.reserve(2U * inventory);
+                    if (materials.empty() && !geometry.paint.empty()) {
+                        scratch.reserve(geometry.paint.size() * membership_byte_sizes::paint_coverage);
+                        materials.reserve(geometry.paint.size());
+                        materials.assign(geometry.paint.begin(), geometry.paint.end());
+                    }
+                    auto paint_scratch = scratch.subscope();
                     auto painter = source->ground;
                     painter.role = static_cast<std::uint8_t>(surface_role::support_floor);
                     painter.paint_priority = 0;
-                    const auto regions = compile(painter, *read.payload);
-                    if (materials.empty())
-                        materials.assign(geometry.paint.begin(), geometry.paint.end());
+                    const auto regions = compile(painter, *read.payload, paint_scratch);
                     if (auto error =
                             apply_compiled_world_paint(geometry, read.payload->data(), regions.data(), materials))
                         reject(*error);
-                    admission_.complete(override_start, inventory);
-                    admission_.release(inventory);
                 }
 
         const auto pose = pose_for(surface.pose);
         std::optional<posed_patch> posed;
         if (pose && !geometry.exact.empty()) {
-            const auto pose_start = admission_.bytes();
-            admission_.reserve(2U * inventory);
+            scratch.reserve(geometry.exact.size() *
+                                (membership_byte_sizes::exact_point + membership_byte_sizes::float3) +
+                            geometry.faces.size() * membership_byte_sizes::ground_face);
             const auto error = refusal(reason::geometry_not_representable)
                                    .surface_id(surface.ground.id)
                                    .patch(patch.data().key)
@@ -171,8 +203,6 @@ class capture {
             auto transformed = terrain_value(transform_patch(scope_, geometry, pose_ptr(pose), memory_), error);
             if (transformed)
                 posed.emplace(std::move(*transformed));
-            admission_.complete(pose_start, inventory);
-            admission_.release(inventory);
         }
         if (posed)
             geometry = posed->data();
@@ -181,76 +211,99 @@ class capture {
         const auto role =
             geometry.role == surface_role::ceiling ? terrain_face_role::ceiling : terrain_face_role::floor;
         const auto key = patch.data().key;
+        const auto bytes = charge::canonical * geometry.faces.size();
+        admission_.reserve(bytes);
+        auto& rows = chunks_.emplace_back();
+        rows.reserve(geometry.faces.size());
         for (std::size_t i = 0; i < geometry.faces.size(); ++i) {
-            admission_.reserve(terrain_canonical_row_bytes);
             const auto& face = geometry.faces[i];
-            rows_.push_back({{key.surface_id, key, face.slot_cell, face.parent, face.child, boundary_side::front},
-                             role,
-                             face.a,
-                             face.b,
-                             face.c,
-                             face.normal,
-                             paint::triangle_of(geometry, face),
-                             geometry.paint[i],
-                             geometry.anchor});
+            rows.push_back({{key.surface_id, key, face.slot_cell, face.parent, face.child, boundary_side::front},
+                            role,
+                            face.a,
+                            face.b,
+                            face.c,
+                            face.normal,
+                            paint::triangle_of(geometry, face),
+                            geometry.paint[i],
+                            geometry.anchor});
         }
-        admission_.complete(start, terrain_canonical_row_bytes * geometry.faces.size());
     }
 
     void capture_walls() {
         struct keyed_record {
             record_ref key;
-            const topology_record* row;
+            const boundary_chain* chain;
+        };
+        struct strip_record {
+            std::string_view id;
+            const wall_strip* strip;
         };
         const auto before = [](record_ref a, record_ref b) { return compare_record_ref(a, b) < 0; };
+        auto workspace = admission_.subscope();
         std::pmr::vector<keyed_record> chains(&memory_);
-        std::pmr::vector<const topology_record*> strips(&memory_);
+        std::pmr::vector<strip_record> strips(&memory_);
+        static_assert(sizeof(keyed_record) <= charge::record_lookup);
+        static_assert(sizeof(strip_record) <= charge::wall_record);
+        std::size_t chain_count = 0, strip_count = 0;
         for (const auto& read : view_.reads)
             if (present(read))
                 for (const auto& row : read.payload->data().records) {
-                    if (std::holds_alternative<boundary_chain>(row.value))
-                        chains.push_back({{row.id, read.key}, &row});
-                    else if (std::holds_alternative<wall_strip>(row.value))
-                        strips.push_back(&row);
+                    chain_count += std::holds_alternative<boundary_chain>(row.value);
+                    strip_count += std::holds_alternative<wall_strip>(row.value);
+                }
+        const auto scratch = chain_count * charge::record_lookup + strip_count * charge::wall_record;
+        workspace.reserve(scratch);
+        chains.reserve(chain_count);
+        strips.reserve(strip_count);
+        for (const auto& read : view_.reads)
+            if (present(read))
+                for (const auto& row : read.payload->data().records) {
+                    if (const auto* chain = std::get_if<boundary_chain>(&row.value))
+                        chains.push_back({{row.id, read.key}, chain});
+                    else if (const auto* strip = std::get_if<wall_strip>(&row.value))
+                        strips.push_back({row.id, strip});
                 }
         std::ranges::sort(chains, before, &keyed_record::key);
-        std::ranges::sort(strips, ordinal_less{}, [](const auto* row) { return row->id; });
+        std::ranges::sort(strips, ordinal_less{}, &strip_record::id);
         const auto find = [&](record_ref key) -> const boundary_chain* {
             const auto row = std::ranges::lower_bound(chains, key, before, &keyed_record::key);
             if (row == chains.end() || compare_record_ref(row->key, key) != 0)
                 return nullptr;
-            return &std::get<boundary_chain>(row->row->value);
+            return row->chain;
         };
-        for (const auto* record : strips) {
-            const auto& strip = std::get<wall_strip>(record->value);
-            const auto* lower = find(strip.lower_chain);
-            const auto* upper = find(strip.upper_chain);
+        for (const auto& [id, strip] : strips) {
+            const auto* lower = find(strip->lower_chain);
+            const auto* upper = find(strip->upper_chain);
             if (!lower || !upper)
-                reject(refusal(reason::reference_missing).record_id(record->id));
-            capture_terrain_wall(scope_, view_, *record, *lower, *upper, admission_, rows_, memory_);
+                reject(refusal(reason::reference_missing).record_id(id));
+            auto& rows = chunks_.emplace_back();
+            capture_terrain_wall(scope_, view_, id, *strip, *lower, *upper, admission_, rows, memory_);
         }
     }
 
     const fp::FpScope& scope_;
     const map_effective_view& view_;
-    terrain_admission admission_;
+    const scene_acquisition_admission& scene_;
+    scene_acquisition_admission::workspace admission_;
     std::pmr::memory_resource& memory_;
-    std::pmr::vector<terrain_canonical_face> rows_;
+    std::pmr::vector<std::pmr::vector<terrain_canonical_face>> chunks_;
 };
 
 } // namespace
 
-terrain_canonical_result capture_terrain(const map_effective_view& view, terrain_allowance limits, bool terrain,
-                                         std::pmr::memory_resource& memory) noexcept {
+terrain_canonical_result capture_terrain(const map_effective_view& view, const scene_acquisition_admission& admission,
+                                         bool terrain, std::pmr::memory_resource& memory) noexcept {
     try {
         if (!view.witness.complete)
             return refusal(reason::reference_missing);
         const fp::FpScope scope;
-        return capture(scope, view, limits, memory).run(terrain);
+        return capture(scope, view, admission, memory).run(terrain);
     } catch (const refusal_error& error) {
         return error.detail;
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::geometry_not_representable);
     } catch (const not_exact&) {
         return refusal(reason::geometry_not_representable);
     }

@@ -2,16 +2,16 @@
 
 #include "map_text.hpp"
 #include "space_geometry.hpp"
+#include "terrain_byte_sizes.hpp"
 #include "terrain_line.hpp"
 #include "terrain_sheets.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -50,18 +50,32 @@ struct edge_event {
     std::int32_t coverage;
 };
 
-struct outline_group {
-    std::pmr::vector<const terrain_coverage_view*> partitions;
-    bool feather = false;
+namespace charge = terrain_byte_sizes;
+
+struct group_partition {
+    std::size_t group;
+    std::size_t ordinal;
+    const terrain_coverage_view* partition;
 };
 
 using events = std::pmr::map<exact_value, edge_event>;
 using outlines_by_line = std::pmr::map<terrain_line, std::size_t, terrain_line_less>;
 
-void gather(const terrain_coverage_view& partition, terrain_admission& admission, paint::arithmetic& math,
-            outlines_by_line& lines, std::pmr::vector<events>& ordered, std::pmr::memory_resource& memory) {
+template <typename Tree, typename Key>
+auto admit_entry(Tree& tree, const Key& key, std::uint64_t value, scene_acquisition_admission::workspace& admission) {
+    using mapped = typename Tree::mapped_type;
+    const auto at = tree.lower_bound(key);
+    if (at != tree.end() && !tree.key_comp()(key, at->first))
+        return std::pair{at, false};
+    admission.reserve(value + charge::tree_links);
+    return std::pair{tree.emplace_hint(at, key, mapped{}), true};
+}
+
+void gather(const terrain_coverage_view& partition, scene_acquisition_admission::workspace& admission,
+            paint::arithmetic& math, outlines_by_line& lines, std::pmr::vector<events>& ordered,
+            std::pmr::memory_resource& memory) {
     const auto polygon = partition.polygon;
-    const auto bytes = 256U + 256U * polygon.size();
+    const auto bytes = charge::wide_xz * polygon.size();
     admission.reserve(bytes);
     paint::polygon work(&memory);
     work.reserve(polygon.size());
@@ -73,14 +87,16 @@ void gather(const terrain_coverage_view& partition, terrain_admission& admission
         const auto from = point_at(i), to = point_at((i + 1) % polygon.size());
         if (horizontal(from) == horizontal(to))
             continue;
-        admission.reserve(1024);
         const auto line = terrain_line::through(math, from, to);
-        const auto [row, added] = lines.try_emplace(line, ordered.size());
-        if (added)
+        const auto [row, added] = admit_entry(lines, line, charge::supporting_line + charge::reference, admission);
+        if (added) {
+            row->second = ordered.size();
+            admission.reserve(charge::feather_event + charge::tree_links);
             ordered.emplace_back();
+        }
         auto& changes = ordered[row->second];
         const auto add = [&](exact_point point, std::int32_t delta) {
-            auto& event = changes[line.coordinate(point)];
+            auto& event = admit_entry(changes, line.coordinate(point), charge::feather_event, admission).first->second;
             event.point = horizontal(point);
             event.overlay += partition.paint.overlay_covers ? delta : 0;
             event.coverage += delta;
@@ -91,8 +107,7 @@ void gather(const terrain_coverage_view& partition, terrain_admission& admission
     admission.release(bytes);
 }
 
-terrain_outline sweep(std::span<const events> lines, std::pmr::memory_resource& memory) {
-    terrain_outline edges(&memory);
+template <typename Edge> void sweep(std::span<const events> lines, Edge emit) {
     for (const auto& line : lines) {
         std::int32_t overlay = 0, coverage = 0;
         exact_xz from{};
@@ -105,7 +120,7 @@ terrain_outline sweep(std::span<const events> lines, std::pmr::memory_resource& 
             if (!before && after)
                 from = change.point;
             if (before && !after)
-                edges.push_back({from, change.point});
+                emit(terrain_outline_edge{from, change.point});
         }
         if (overlay != 0 || coverage != 0)
             reject(refusal(refusal_reason::surface_paint_boundary_invalid)
@@ -113,114 +128,98 @@ terrain_outline sweep(std::span<const events> lines, std::pmr::memory_resource& 
                        .field_path(overlay != 0 ? "Overlay" : "Coverage")
                        .actual_integer(overlay != 0 ? overlay : coverage));
     }
-    return edges;
-}
-
-std::uint64_t list_capacity(std::size_t size) noexcept {
-    std::uint64_t capacity = size == 0 ? 0 : 4;
-    while (capacity < size)
-        capacity *= 2;
-    return capacity;
-}
-
-std::uint64_t next_prime(std::uint64_t minimum) noexcept {
-    // The managed dictionary's backing array determines the preparation charge.
-    constexpr std::array<std::uint32_t, 72> primes{
-        3,      7,       11,      17,      23,      29,      37,      47,      59,      71,      89,      107,
-        131,    163,     197,     239,     293,     353,     431,     521,     631,     761,     919,     1103,
-        1327,   1597,    1931,    2333,    2801,    3371,    4049,    4861,    5839,    7013,    8419,    10103,
-        12143,  14591,   17519,   21023,   25229,   30293,   36353,   43627,   52361,   62851,   75431,   90523,
-        108631, 130363,  156437,  187751,  225307,  270371,  324449,  389357,  467237,  560689,  672827,  807403,
-        968897, 1162687, 1395263, 1674319, 2009191, 2411033, 2893249, 3471899, 4166287, 4999559, 5999471, 7199369};
-    const auto known = std::ranges::lower_bound(primes, minimum);
-    if (known != primes.end())
-        return *known;
-    for (auto candidate = minimum | 1U; candidate < std::numeric_limits<std::int32_t>::max(); candidate += 2) {
-        if ((candidate - 1) % 101 == 0)
-            continue;
-        std::uint64_t divisor = 3;
-        while (divisor * divisor <= candidate && candidate % divisor != 0)
-            divisor += 2;
-        if (divisor * divisor > candidate)
-            return candidate;
-    }
-    return minimum;
-}
-
-void admit_binding(std::size_t count, std::uint64_t& capacity, terrain_admission& admission) {
-    constexpr std::uint64_t entry = 80;
-    if (count < capacity)
-        return;
-    const auto request = std::max(std::uint64_t{3}, capacity * 2);
-    const auto scratch = 2 * request * entry;
-    admission.reserve(scratch);
-    const auto next = next_prime(request);
-    admission.release(scratch + capacity * entry - next * entry);
-    capacity = next;
 }
 
 } // namespace
 
 terrain_outlines build_terrain_outlines(const fp::FpScope& scope, const map_effective_view& view,
-                                        std::span<const terrain_coverage_view> partitions, terrain_admission& admission,
+                                        std::span<const terrain_coverage_view> partitions,
+                                        scene_acquisition_admission::workspace& admission,
                                         std::pmr::memory_resource& memory) {
     terrain_outlines result{std::pmr::vector<terrain_outline>(&memory),
                             std::pmr::vector<terrain_outline_binding>(&memory)};
     if (std::ranges::none_of(partitions, [](const auto& row) { return terrain_needs_feather(row.paint); }))
         return result;
 
-    const auto start = admission.bytes();
-    admission.reserve(128U * partitions.size());
-    const auto sheet_start = admission.bytes();
-    const auto sheets = connect_terrain_sheets(scope, view, partitions, admission, memory);
-    const auto sheet_bytes = admission.bytes() - sheet_start;
+    auto workspace = admission.subscope();
+    const auto sheets = connect_terrain_sheets(scope, view, partitions, workspace, memory);
+    constexpr std::uint64_t group_row = 3U * charge::reference;
+    constexpr std::uint64_t group_key = 64;
+    static_assert(sizeof(group_partition) <= group_row);
+    static_assert(sizeof(terrain_outline_key) <= group_key);
+    static_assert(sizeof(outlines_by_line::value_type) <= charge::supporting_line + charge::reference);
+    static_assert(sizeof(events::value_type) <= charge::feather_event);
+    static_assert(!membership_byte_sizes::release_container_layout || sizeof(events) <= 64);
+    static_assert(sizeof(terrain_outline_edge) <= charge::outline_edge);
+    static_assert(sizeof(terrain_outline_binding) <= charge::outline_binding);
+    workspace.reserve(partitions.size() * (group_row + 1U) + group_key + charge::reference + charge::tree_links);
     std::pmr::map<terrain_outline_key, std::size_t> groups(&memory);
-    std::pmr::vector<outline_group> ordered(&memory);
+    std::pmr::vector<group_partition> ordered(&memory);
+    std::pmr::vector<std::uint8_t> feather(&memory);
+    ordered.reserve(partitions.size());
+    feather.reserve(partitions.size());
     for (const auto& partition : partitions) {
         if (partition.paint.overlay != 0 && !partition.paint.overlay_covers)
             continue;
         auto key = terrain_feather_key(partition);
         key.sheet = sheets.representative(key.sheet);
-        const auto [row, added] = groups.try_emplace(key, ordered.size());
-        if (added)
-            ordered.push_back({std::pmr::vector<const terrain_coverage_view*>(&memory)});
-        auto& group = ordered[row->second];
-        group.partitions.push_back(&partition);
-        group.feather = group.feather || terrain_needs_feather(partition.paint);
+        const auto [row, added] = admit_entry(groups, key, group_key + charge::reference, workspace);
+        if (added) {
+            row->second = feather.size();
+            feather.push_back(0);
+        }
+        const auto index = row->second;
+        ordered.push_back({index, ordered.size(), &partition});
+        if (terrain_needs_feather(partition.paint))
+            feather[index] = 1;
     }
 
-    std::uint64_t capacity = 0, retained_edges = 0;
+    std::ranges::sort(ordered, [](const auto& a, const auto& b) {
+        return std::tie(a.group, a.ordinal) < std::tie(b.group, b.ordinal);
+    });
+    const auto outline_count = static_cast<std::size_t>(std::ranges::count(feather, std::uint8_t{1}));
+    admission.reserve(outline_count * charge::vector);
+    workspace.reserve(group_key + charge::reference + charge::tree_links);
+    result.edges.reserve(outline_count);
     std::pmr::map<terrain_outline_key, std::size_t> bound(&memory);
-    for (const auto& group : ordered) {
-        if (!group.feather)
+    for (std::size_t group = 0; group < feather.size(); ++group) {
+        if (feather[group] == 0)
             continue;
-        const auto group_start = admission.bytes();
-        paint::arithmetic math(memory);
-        outlines_by_line lines(terrain_line_less{math}, &memory);
-        std::pmr::vector<events> ordered_events(&memory);
-        for (const auto* partition : group.partitions)
-            gather(*partition, admission, math, lines, ordered_events, memory);
-        auto outline = sweep(ordered_events, memory);
-        const auto bytes = 16U + 128U * list_capacity(outline.size());
-        retained_edges += bytes;
-        admission.complete(group_start, bytes);
-        const auto index = result.edges.size();
-        result.edges.push_back(std::move(outline));
-        for (const auto* partition : group.partitions) {
-            if (!terrain_needs_feather(partition->paint))
+        const auto outlines = std::ranges::equal_range(ordered, group, {}, &group_partition::group);
+        {
+            auto scratch = workspace.subscope();
+            std::size_t line_count = 0;
+            for (const auto& item : outlines)
+                line_count += item.partition->polygon.size();
+            scratch.reserve(line_count * 64U + charge::supporting_line + charge::reference + charge::tree_links);
+            paint::arithmetic math(memory, &scratch);
+            outlines_by_line lines(terrain_line_less{math}, &memory);
+            std::pmr::vector<events> ordered_events(&memory);
+            ordered_events.reserve(line_count);
+            for (const auto& item : outlines)
+                gather(*item.partition, scratch, math, lines, ordered_events, memory);
+            std::size_t edge_count = 0;
+            sweep(ordered_events, [&](auto) { ++edge_count; });
+            const auto bytes = edge_count * charge::outline_edge;
+            admission.reserve(bytes);
+            auto& outline = result.edges.emplace_back();
+            outline.reserve(edge_count);
+            sweep(ordered_events, [&](auto edge) { outline.push_back(edge); });
+        }
+        const auto index = result.edges.size() - 1;
+        for (const auto& item : outlines) {
+            if (!terrain_needs_feather(item.partition->paint))
                 continue;
-            const auto key = terrain_feather_key(*partition);
-            if (bound.contains(key))
-                continue;
-            admit_binding(bound.size(), capacity, admission);
-            bound.emplace(key, index);
+            const auto key = terrain_feather_key(*item.partition);
+            const auto [row, added] = admit_entry(bound, key, group_key + charge::reference, workspace);
+            if (added)
+                row->second = index;
         }
     }
+    admission.reserve(bound.size() * charge::outline_binding);
     result.bindings.reserve(bound.size());
     for (const auto& [key, index] : bound)
         result.bindings.push_back({key, index});
-    admission.release(sheet_bytes);
-    admission.complete(start, capacity * 80U + retained_edges);
     return result;
 }
 

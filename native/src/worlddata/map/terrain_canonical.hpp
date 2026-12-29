@@ -1,10 +1,12 @@
 #pragma once
 
 #include "posed_surface.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "space_effective_view.hpp"
 
 #include <compare>
 #include <cstdint>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <string_view>
@@ -40,24 +42,19 @@ struct terrain_canonical_face {
 };
 
 struct terrain_canonical {
-    std::pmr::vector<terrain_canonical_face> rows;
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
+    std::pmr::vector<std::pmr::vector<terrain_canonical_face>> chunks;
+    std::pmr::vector<const terrain_canonical_face*> rows;
     std::uint64_t retained_bytes;
     std::uint64_t peak_bytes;
     std::uint64_t prepared_faces;
-};
-
-struct terrain_allowance {
-    std::uint64_t bytes = 64ULL * 1024 * 1024;
-    std::uint64_t faces = 262144;
-    std::uint64_t existing_bytes = 0;
-    std::uint64_t existing_faces = 0;
 };
 
 using terrain_canonical_result = std::variant<terrain_canonical, refusal>;
 
 /// Prepares faces of a complete acquired terrain view, borrowing its owner IDs.
 [[nodiscard]] terrain_canonical_result
-capture_terrain(const map_effective_view& view, terrain_allowance limits = {}, bool terrain = true,
+capture_terrain(const map_effective_view& view, const scene_acquisition_admission& admission, bool terrain = true,
                 std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
 
 } // namespace khaoz::worlddata::map

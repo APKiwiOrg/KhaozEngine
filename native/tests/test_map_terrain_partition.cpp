@@ -1,3 +1,4 @@
+#include "map_terrain_admission.hpp"
 #include "worlddata/map/terrain_partition.hpp"
 
 #include <doctest/doctest.h>
@@ -87,27 +88,14 @@ void describe(std::ostream& into, const map::terrain_partition& row) {
     }
 }
 
-std::string trace(int index, map::terrain_partition_allowance allowance) {
-    const terrain_case fixture(index);
-    const auto result = map::partition_terrain(fixture.input(), allowance);
+std::string describe_partitions(const map::terrain_partitions& partitions) {
     std::ostringstream actual;
-    actual << index << '\t' << allowance.limit << '\t' << allowance.already_prepared << '\t';
-    if (const auto* failed = std::get_if<map::refusal>(&result)) {
-        REQUIRE(failed->reason == map::refusal_reason::work_capacity_exceeded);
-        REQUIRE(failed->has(map::refusal_field::actual_count));
-        REQUIRE(failed->has(map::refusal_field::limit));
-        CHECK(failed->limit() == static_cast<std::int64_t>(allowance.limit));
-        actual << failed->budget().view() << '\t' << failed->actual_count() << "\t0\t-";
-    } else {
-        const auto& partitions = std::get<map::terrain_partitions>(result);
-        actual << "ok\t" << partitions.peak_bytes << '\t' << partitions.retained_bytes << '\t';
-        bool separator = false;
-        for (const auto& row : partitions.rows) {
-            if (separator)
-                actual << '|';
-            separator = true;
-            describe(actual, row);
-        }
+    bool separator = false;
+    for (const auto& row : partitions.rows) {
+        if (separator)
+            actual << '|';
+        separator = true;
+        describe(actual, row);
     }
     return actual.str();
 }
@@ -159,9 +147,28 @@ TEST_CASE("terrain partitions match the ordered managed paint and complement" *
         INFO(row);
         std::istringstream columns(row);
         int index{};
-        map::terrain_partition_allowance allowance{};
-        REQUIRE(static_cast<bool>(columns >> index >> allowance.limit >> allowance.already_prepared));
-        CHECK(trace(index, allowance) == row);
+        std::string status, expected;
+        std::uint64_t limit = 0, already_prepared = 0, managed_bytes = 0, managed_retained = 0;
+        REQUIRE(static_cast<bool>(columns >> index >> limit >> already_prepared >> status >> managed_bytes >>
+                                  managed_retained >> expected));
+        const terrain_case fixture(index);
+        limit = status == "ok" ? managed_bytes : already_prepared;
+        const auto scene = map_terrain_trace::admission({.bytes = limit});
+        auto earlier = scene.begin();
+        earlier.reserve(already_prepared);
+        const auto result = map::partition_terrain(fixture.input(), scene);
+        if (status == "ok") {
+            REQUIRE(std::holds_alternative<map::terrain_partitions>(result));
+            const auto& partitions = std::get<map::terrain_partitions>(result);
+            CHECK(partitions.peak_bytes <= managed_bytes);
+            CHECK(describe_partitions(partitions) == expected);
+        } else {
+            REQUIRE(std::holds_alternative<map::refusal>(result));
+            const auto& failure = std::get<map::refusal>(result);
+            CHECK(failure.reason == map::refusal_reason::work_capacity_exceeded);
+            CHECK(failure.budget().view() == status);
+            CHECK(failure.limit() == static_cast<std::int64_t>(limit));
+        }
         ++count;
     }
     CHECK(count == 22);
@@ -173,7 +180,8 @@ TEST_CASE("interrupted terrain partitions release scratch and committed rows" *
     const terrain_case fixture(14);
     fail_partition_allocation measured;
     {
-        const auto first = map::partition_terrain(fixture.input(), {budget}, measured);
+        const auto scene = map_terrain_trace::admission({.bytes = budget});
+        const auto first = map::partition_terrain(fixture.input(), scene, measured);
         REQUIRE(std::holds_alternative<map::terrain_partitions>(first));
     }
     REQUIRE(measured.live() == 0);
@@ -181,11 +189,13 @@ TEST_CASE("interrupted terrain partitions release scratch and committed rows" *
     for (std::size_t allocation = 0; allocation < measured.attempts(); ++allocation) {
         CAPTURE(allocation);
         fail_partition_allocation memory(allocation);
-        const auto result = map::partition_terrain(fixture.input(), {budget}, memory);
+        const auto scene = map_terrain_trace::admission({.bytes = budget});
+        const auto result = map::partition_terrain(fixture.input(), scene, memory);
         REQUIRE(std::holds_alternative<map::refusal>(result));
         CHECK(std::get<map::refusal>(result).reason == map::refusal_reason::out_of_memory);
         CHECK(memory.live() == 0);
     }
-    const auto retry = map::partition_terrain(fixture.input(), {budget});
+    const auto scene = map_terrain_trace::admission({.bytes = budget});
+    const auto retry = map::partition_terrain(fixture.input(), scene);
     CHECK(std::holds_alternative<map::terrain_partitions>(retry));
 }

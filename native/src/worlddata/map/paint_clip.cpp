@@ -1,4 +1,5 @@
 #include "paint_clip.hpp"
+#include "terrain_byte_sizes.hpp"
 
 #include "polygon_half_plane.hpp"
 
@@ -22,13 +23,44 @@ std::size_t longest(const wide_rational& a, const wide_rational& b) noexcept {
 
 } // namespace
 
+arithmetic::arithmetic(std::pmr::memory_resource& memory, const scene_acquisition_admission::workspace* admission)
+    : limbs_(&memory), compare_(&memory), scratch_(&memory) {
+    if (admission != nullptr) {
+        workspace_.emplace(admission->subscope());
+        counted_limbs_.emplace(&memory);
+    }
+}
+
+std::span<std::uint64_t> arithmetic::limbs(std::size_t count) {
+    if (!workspace_ || !counted_limbs_)
+        return {std::pmr::polymorphic_allocator<std::uint64_t>(&limbs_).allocate(count), count};
+    namespace charge = terrain_byte_sizes;
+    static_assert(!membership_byte_sizes::release_container_layout ||
+                  sizeof(std::pmr::vector<std::uint64_t>) <= charge::vector);
+    workspace_->reserve(charge::vector + 2U * charge::reference + charge::limb * count);
+    auto& block = counted_limbs_->emplace_front();
+    block.resize(count);
+    return block;
+}
+
+void arithmetic::grow(std::pmr::vector<std::uint64_t>& rows, std::size_t& capacity, std::size_t count) {
+    if (workspace_ && count > capacity) {
+        namespace charge = terrain_byte_sizes;
+        workspace_->reserve(charge::limb * count);
+        rows.reserve(count);
+        workspace_->release(charge::limb * capacity);
+        capacity = count;
+    }
+    rows.resize(count);
+}
+
 wide_rational arithmetic::apply(operation run, const wide_rational& a, const wide_rational& b) {
     const auto size = longest(a, b);
     const auto required = wide_rational_storage::scratch_limbs(size);
     std::array<std::uint64_t, 136> short_scratch;
     auto scratch = std::span(short_scratch).first(std::min(required, short_scratch.size()));
     if (required > scratch.size()) {
-        scratch_.resize(required);
+        grow(scratch_, scratch_capacity_, required);
         scratch = scratch_;
     }
     std::array<std::uint64_t, 17> small_output;
@@ -36,8 +68,8 @@ wide_rational arithmetic::apply(operation run, const wide_rational& a, const wid
     auto status = (a.*run)(b, {small_output, scratch}, value);
     if (status == exact_status::capacity) {
         const auto count = wide_rational_storage::result_limbs(size);
-        auto* kept = std::pmr::polymorphic_allocator<std::uint64_t>(&limbs_).allocate(count);
-        require_exact((a.*run)(b, {{kept, count}, scratch}, value));
+        const auto kept = limbs(count);
+        require_exact((a.*run)(b, {kept, scratch}, value));
         return value;
     }
     require_exact(status);
@@ -47,13 +79,13 @@ wide_rational arithmetic::apply(operation run, const wide_rational& a, const wid
     if (n <= 1 && d <= 1)
         return value;
     const auto count = (n > 1 ? n : 0) + (d > 1 ? d : 0);
-    auto* kept = std::pmr::polymorphic_allocator<std::uint64_t>(&limbs_).allocate(count);
+    const auto kept = limbs(count);
     const auto keep_scratch = wide_rational_storage::scratch_limbs(std::max(n, d));
     if (keep_scratch > scratch.size()) {
-        scratch_.resize(keep_scratch);
+        grow(scratch_, scratch_capacity_, keep_scratch);
         scratch = scratch_;
     }
-    require_exact(wide_rational::make(parts, {{kept, count}, scratch}, value));
+    require_exact(wide_rational::make(parts, {kept, scratch}, value));
     return value;
 }
 
@@ -78,7 +110,7 @@ int arithmetic::compare(const wide_rational& a, const wide_rational& b) {
     int order{};
     const auto status = a.compare(b, short_scratch, order);
     if (status == exact_status::capacity) {
-        compare_.resize(wide_rational_storage::scratch_limbs(longest(a, b), true));
+        grow(compare_, compare_capacity_, wide_rational_storage::scratch_limbs(longest(a, b), true));
         require_exact(a.compare(b, compare_, order));
     } else {
         require_exact(status);
@@ -91,7 +123,8 @@ int arithmetic::compare(const wide_xz& a, const wide_xz& b) {
     int order{};
     const auto status = a.compare(b, short_scratch, order);
     if (status == exact_status::capacity) {
-        compare_.resize(wide_rational_storage::scratch_limbs(std::max(longest(a.x, b.x), longest(a.z, b.z)), true));
+        grow(compare_, compare_capacity_,
+             wide_rational_storage::scratch_limbs(std::max(longest(a.x, b.x), longest(a.z, b.z)), true));
         require_exact(a.compare(b, compare_, order));
     } else {
         require_exact(status);

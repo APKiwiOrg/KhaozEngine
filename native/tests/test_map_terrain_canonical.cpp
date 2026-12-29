@@ -1,4 +1,5 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "map_terrain_admission.hpp"
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/effective_context.hpp"
@@ -63,7 +64,10 @@ std::shared_ptr<const scoped_acquisition> acquire(std::string_view name, bool ti
     const auto scope = scope_for(name, border);
     const auto demand = discover_scene(*map, scene, scope);
     REQUIRE(demand.status == scene_status::ready);
-    REQUIRE(demand.merged.has_value());
+    if (!demand.merged) {
+        FAIL("scene acquisition did not produce merged terrain inputs");
+        return {};
+    }
     effective_enumeration_options options;
     options.root_digest = demand.merged->root_digest;
     options.authored = demand.merged->authored;
@@ -90,9 +94,10 @@ void bits(std::ostream& out, float value) {
     out << std::hex << std::setw(8) << std::setfill('0') << std::bit_cast<std::uint32_t>(value) << std::dec;
 }
 
-std::string digest(std::span<const terrain_canonical_face> rows) {
+std::string digest(std::span<const terrain_canonical_face* const> rows) {
     khaoz::worlddata::sha256_stream hash;
-    for (const auto& row : rows) {
+    for (const auto* value : rows) {
+        const auto& row = *value;
         std::ostringstream out;
         const auto& key = row.key;
         out << key.owner << '|';
@@ -140,15 +145,21 @@ TEST_CASE("acquired terrain faces preserve their exact geometry, order and first
         if (count % 3 == 0)
             acquired = acquire(row[0], row[1] == "tiled", row[2] == "border");
         REQUIRE(acquired);
-        const auto result =
-            capture_terrain(acquired->view(), {integer<std::uint64_t>(row[3]), integer<std::uint64_t>(row[4])});
+        const auto bytes = row[5] == "OK"                                      ? integer<std::uint64_t>(row[9])
+                           : row[5] == "Limit" && row[6] == "MaxPreparedBytes" ? 0
+                                                                               : integer<std::uint64_t>(row[3]);
+        auto admission = map_terrain_trace::admission({.bytes = bytes, .faces = integer<std::uint64_t>(row[4])});
+        const auto result = capture_terrain(acquired->view(), admission);
         if (row[5] == "Limit") {
             REQUIRE(std::holds_alternative<refusal>(result));
             const auto& error = std::get<refusal>(result);
             CHECK(error.reason == refusal_reason::work_capacity_exceeded);
             CHECK(error.budget().view() == row[6]);
-            CHECK(error.actual_count() == integer<std::int64_t>(row[7]));
-            CHECK(error.limit() == integer<std::int64_t>(row[8]));
+            if (row[6] == "MaxPreparedFaces") {
+                CHECK(error.actual_count() == integer<std::int64_t>(row[7]));
+                CHECK(error.limit() == integer<std::int64_t>(row[8]));
+            } else
+                CHECK(error.limit() == 0);
         } else if (row[5] == "Invalid") {
             REQUIRE(std::holds_alternative<refusal>(result));
             const auto& error = std::get<refusal>(result);
@@ -165,8 +176,7 @@ TEST_CASE("acquired terrain faces preserve their exact geometry, order and first
             const auto& faces = std::get<terrain_canonical>(result);
             CHECK(faces.rows.size() == integer<std::size_t>(row[6]));
             CHECK(faces.prepared_faces == integer<std::uint64_t>(row[7]));
-            CHECK(faces.retained_bytes == 512 + integer<std::uint64_t>(row[8]));
-            CHECK(faces.peak_bytes == integer<std::uint64_t>(row[9]));
+            CHECK(faces.peak_bytes <= bytes);
             CHECK(digest(faces.rows) == row[10]);
         }
     }

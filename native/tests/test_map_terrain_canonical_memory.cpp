@@ -1,3 +1,4 @@
+#include "map_terrain_admission.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 
 #include <doctest/doctest.h>
@@ -60,7 +61,8 @@ TEST_CASE("canonical terrain discards draft faces on every allocation refusal" *
     view.witness.complete = true;
     fail_canonical_allocation counted;
     {
-        const auto result = map::capture_terrain(view, {}, true, counted);
+        const auto admission = map_terrain_trace::admission();
+        const auto result = map::capture_terrain(view, admission, true, counted);
         REQUIRE(std::holds_alternative<map::terrain_canonical>(result));
         CHECK(std::get<map::terrain_canonical>(result).rows.size() == 2);
     }
@@ -69,10 +71,12 @@ TEST_CASE("canonical terrain discards draft faces on every allocation refusal" *
     for (std::size_t at = 0; at < counted.attempts(); ++at) {
         CAPTURE(at);
         fail_canonical_allocation memory(at);
-        const auto result = map::capture_terrain(view, {}, true, memory);
+        const auto admission = map_terrain_trace::admission();
+        const auto result = map::capture_terrain(view, admission, true, memory);
         REQUIRE(std::holds_alternative<map::refusal>(result));
         CHECK(std::get<map::refusal>(result).reason == map::refusal_reason::out_of_memory);
         CHECK(memory.live() == 0);
     }
-    CHECK(std::holds_alternative<map::terrain_canonical>(map::capture_terrain(view)));
+    const auto admission = map_terrain_trace::admission();
+    CHECK(std::holds_alternative<map::terrain_canonical>(map::capture_terrain(view, admission)));
 }

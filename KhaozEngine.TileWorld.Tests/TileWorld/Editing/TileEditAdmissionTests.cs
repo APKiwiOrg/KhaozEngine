@@ -19,6 +19,7 @@ public sealed class TileEditAdmissionTests
     [InlineData("mark saved")]
     [InlineData("acknowledge")]
     [InlineData("clear history")]
+    [InlineData("seal gesture")]
     [InlineData("execute")]
     [InlineData("undo")]
     [InlineData("redo")]
@@ -45,6 +46,7 @@ public sealed class TileEditAdmissionTests
                 "mark saved" => editor.MarkSaved,
                 "acknowledge" => editor.AcknowledgeRebuilds,
                 "clear history" => editor.History.Clear,
+                "seal gesture" => editor.History.SealGesture,
                 "execute" => () => editor.Execute(Block()),
                 "undo" => () => editor.Undo(),
                 "redo" => () => editor.Redo(),
@@ -98,10 +100,34 @@ public sealed class TileEditAdmissionTests
         Assert.Contains(new TileDirtyRect(Tile, 0), editor.PendingRebuilds);
     }
 
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_clean_read_during_a_failed_command_does_not_hide_an_unsaved_write()
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        var editor = new TileEditingDocument(doc, TileWorldCatalogs.Greybox());
+        string original = doc.DisplayName;
+        doc.DisplayName = "Unsaved title";
+        var failure = new InvalidOperationException("Edit failed");
+        var command = new SnapshotRectCommand("Restore title", Tile, [0], d =>
+        {
+            d.DisplayName = original;
+            Assert.False(editor.IsDirty);
+            throw failure;
+        });
+
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => editor.Execute(command)));
+
+        Assert.True(editor.IsDirty);
+        Assert.Equal("Unsaved title", doc.DisplayName);
+        Assert.False(editor.History.CanUndo);
+    }
+
     [Theory]
     [InlineData("throw")]
     [InlineData("paint")]
     [InlineData("dirty")]
+    [InlineData("collision")]
     [Trait("Issue", "2300")]
     public void A_failed_or_writing_merge_leaves_the_world_and_the_prepared_edit_alone(string operation)
     {
@@ -114,12 +140,21 @@ public sealed class TileEditAdmissionTests
             if (operation == "throw") throw failure;
             if (operation == "paint") doc.SetUnderlay(4, 4, 0, 9);
             if (operation == "dirty") doc.GetRegion(default)!.Dirty = false;
+            if (operation == "collision") editor.Collision.RemoveRegion(default);
         }));
         editor.AcknowledgeRebuilds();
 
-        var actual = Assert.Throws<InvalidOperationException>(() => editor.Execute(Block()));
+        if (operation == "collision")
+        {
+            var refused = Assert.Throws<TileWorldException>(() => editor.Execute(Block()));
+            Assert.Equal(TileWorldRefusal.StepRunning, refused.Reason);
+        }
+        else
+        {
+            var actual = Assert.Throws<InvalidOperationException>(() => editor.Execute(Block()));
+            if (operation == "throw") Assert.Same(failure, actual);
+        }
 
-        if (operation == "throw") Assert.Same(failure, actual);
         Assert.Equal((ushort)1, doc.GetUnderlay(4, 4, 0));
         Assert.Equal(TileSettings.None, doc.GetSettings(4, 4, 0));
         Assert.Equal(TileCollisionFlags.None, editor.Collision.Get(4, 4, 0));

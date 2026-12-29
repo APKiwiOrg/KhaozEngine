@@ -49,9 +49,7 @@ public sealed class PlaceObjectCommand : TileCommandBase, ITileEngineCommand
         if (frame.NextIds(this) is { } replay)
         {
             long id = replay[0];
-            if (doc.FindObject(id) is not null)
-                throw new TileWorldException(TileWorldRefusal.EditConflict,
-                    $"Object {id} is already in use.") { ObjectId = id };
+            doc.RequireFreeReplayObjectId(id);
             placed = doc.AddObjectWithId(id, _archetypeId, _x, _z, _plane, _rotation, _tags);
         }
         else

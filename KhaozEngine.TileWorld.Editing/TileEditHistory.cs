@@ -43,7 +43,11 @@ public sealed class TileEditHistory
     internal ITileCommand? PeekRedo() => CanRedo ? _redo[^1].Record.Command : null;
 
     /// <summary>Ends the current gesture so the next edit starts its own undo step.</summary>
-    public void SealGesture() => _mergeBarrier = true;
+    public void SealGesture()
+    {
+        RefuseInsideStep(_active ?? _owner?.Document ?? _document);
+        _mergeBarrier = true;
+    }
 
     /// <summary>Forgets all undo and redo steps without changing the world or its saved position.</summary>
     public void Clear()
@@ -169,10 +173,10 @@ public sealed class TileEditHistory
     ITileCommand? Replay(TileWorldDocument doc, ITileEditFollower? follower, bool undo)
     {
         CheckDocument(doc);
-        _mergeBarrier = true;
         var from = undo ? _undo : _redo;
         var to = undo ? _redo : _undo;
         if (from.Count == 0) return null;
+        _mergeBarrier = true;
 
         _active = doc;
         try
@@ -183,7 +187,7 @@ public sealed class TileEditHistory
             if (undo) record.Undo(doc);
             else record = record.Redo(doc);
             TileDirtyRect[] named = HasGamePart(record)
-                ? [.. entry.Areas, .. record.Command.DirtyRects]
+                ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
                 : entry.Areas;
             follower?.Prepare(named, [.. record.Areas, .. (undo ? [] : entry.Record.Areas)]);
             if (!undo) entry = entry with { Record = record, Areas = named };

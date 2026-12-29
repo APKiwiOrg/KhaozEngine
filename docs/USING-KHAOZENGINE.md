@@ -16326,10 +16326,11 @@ Messages are developer prose, so callers branch on `Reason`.
 | Undo or redo can report `EditConflict` over a value changed directly. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
 | A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
 | Undo preserves paint beside a stroke, restores following upper floors and restores foliage layers in place. | Use the existing undo and redo calls. |
-| History redo replays a snapshot, including effects outside the declared rect, and keeps placed ids. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
+| History redo replays a snapshot's recorded edits, including effects outside its declared rect, with the original object ids. A merged game command reruns its snapshots. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
 | Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
-| A game command's merge may reuse the previous command object. | Keep world writes in `Apply` and `Revert`. Revert absorbed engine commands in reverse order. At redo, a merged command reruns its snapshot actions for the full gesture. |
+| The earlier game command's `TryMerge` can absorb a later apply. `TryMerge` must leave the world untouched. | Keep world writes in `Apply` and `Revert`. Revert the absorbed engine commands before the original ones, in reverse apply order. |
 | An engine-only composite has one record, so an individual child's `Revert` throws `InvalidOperationException`. | Revert the whole composite or undo it through history. |
+| Each placement in a loop opens its own step. | Batch many placements in an engine-only composite or use document placement methods inside one snapshot. |
 | Event listeners run after the edit commits. | Handle a listener exception with the world and history already updated. |
 
 See the [editing package README](../KhaozEngine.TileWorld.Editing/README.md) for the command contract.

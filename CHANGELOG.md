@@ -16,13 +16,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the named region and retry.
 - **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
   `ObjectId` after the execution. Redo keeps the id of the step it restores.
-- **Breaking.** History redo replays a snapshot's world changes and skips its action. Put work outside the
-  world in a game command. For a nested snapshot that edits an object a game command creates, place the object
-  inside the snapshot or through `PlaceObjectCommand` so redo can restore the same id.
+- **Breaking.** History redo replays a snapshot's world changes and skips its action. A merged game command
+  reruns its snapshot actions. Put work outside the world in a game command. For a nested snapshot that
+  edits an object a game command creates, place the object inside the snapshot or through
+  `PlaceObjectCommand` so redo can restore the same id.
 - **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
-  order. Its undo now refuses when an absorbed record still stands.
+  order before reverting its own. Undo refuses when a skipped absorbed record still stands.
 - **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
   throws `InvalidOperationException`. Revert the group or undo it through history.
+- **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
+  engine-only composite or place the objects through the document inside one snapshot.
 - Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
   the command. A listener that throws leaves the committed edit in place.
 - Undo preserves neighbouring paint, restores a following upper floor after it was fixed, and restores a

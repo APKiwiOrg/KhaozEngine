@@ -66,9 +66,10 @@ pre-switch answer, the native answer and the reason for each difference. The Win
 `versioned-wanted-windows/`. Applying the pre-switch answers to the observed rows must still yield
 the frozen digests and the recorded pre-switch allowances.
 
-A test-only C# encoder independently checks changed world files. The judge rejects rewrites of verified,
-unchanged regions in a save without force. A reused hand-formatted region keeps its raw bytes. An unreadable
-manifest left by a refused save is recorded as `left unreadable`.
+A test-only C# encoder checks changed world files and retained regions that differ from the frozen answer.
+The judge rejects rewrites of verified, unchanged regions in a save without force. A reused hand-formatted
+region keeps its raw bytes and is checked by its canonical content. An unreadable manifest left by a
+refused save is recorded as `left unreadable`.
 
 Set `KE_P3B_JUDGE_ROWS` to a diagnostics folder to export the observed deltas for each group. The export leaves
 the comparisons and the frozen fixtures in place.

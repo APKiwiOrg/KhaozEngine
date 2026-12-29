@@ -74,7 +74,7 @@ internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> l
                 else if (rewritten && (sameRaw || SameCanonical(old.Bytes, key, doc.PlaneCount, path, bytes)))
                     _failures.Enqueue($"{save.Key}/{key}: a save without force rewrote an unchanged region.");
             }
-            if (!retained.ContainsKey(key) && (manifestChanged || DifferentFromLegacy(fileKey, bytes)))
+            if (DifferentFromLegacy(fileKey, bytes) || (manifestChanged && !retained.ContainsKey(key)))
                 needsWitness.Add(key, bytes);
         }
         if (!manifestChanged && needsWitness.Count == 0) return;
@@ -82,7 +82,9 @@ internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> l
         foreach (var (key, bytes) in needsWitness)
         {
             byte[] expected = TileRegionFile.PreviewCanonical(doc.Regions[key]);
-            if (!bytes.AsSpan().SequenceEqual(expected))
+            if (!bytes.AsSpan().SequenceEqual(expected) &&
+                !(retained.ContainsKey(key) && SameCanonical(bytes, key, doc.PlaneCount,
+                    TileWorldFile.RegionPath(save.Folder, key), expected)))
                 _failures.Enqueue($"{save.Key}/{key}: the finished region disagrees with the forced C# witness.");
             else
                 _verified.TryAdd(step + "/" + TileWorldFile.RegionsDirectoryName + "/" + TileWorldFile.RegionFileName(key), 0);

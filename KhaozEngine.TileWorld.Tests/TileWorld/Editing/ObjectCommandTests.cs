@@ -163,17 +163,39 @@ public class ObjectCommandTests
         Assert.False(Blocked(ed, 5, 5));
         Assert.False(Blocked(ed, 6, 5));
 
-        // The surviving command is the only one left to revert, so it has to carry A, B AND C or the middle of
-        // the gesture keeps its stale collision after the undo.
-        Assert.Contains(new TileDirtyRect(new TileRect(5, 5, 1, 1), 0), first.DirtyRects);
-        Assert.Contains(new TileDirtyRect(new TileRect(6, 5, 1, 1), 0), first.DirtyRects);
-        Assert.Contains(new TileDirtyRect(new TileRect(7, 5, 1, 1), 0), first.DirtyRects);
-
+        ed.AcknowledgeRebuilds();
         Assert.True(ed.Undo());
         Assert.Equal(5, doc.FindObject(id)!.X);
         Assert.True(Blocked(ed, 5, 5));
         Assert.False(Blocked(ed, 6, 5));
         Assert.False(Blocked(ed, 7, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(5, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(6, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(7, 5));
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Grouping_a_reused_move_keeps_the_earlier_redo_destination()
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        long id = Place(ed, "tree", 5, 5);
+        var reused = new MoveObjectCommand(Cat, id, 6, 5, 0);
+        ed.Execute(reused);
+        ed.SealGesture();
+        ed.Execute(new MoveObjectCommand(Cat, id, 5, 5, 0));
+        ed.SealGesture();
+        ed.Execute(reused);
+        ed.Execute(new MoveObjectCommand(Cat, id, 7, 5, 0));
+        Assert.Equal(4, ed.History.UndoDepth);
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.Equal(5, doc.FindObject(id)!.X);
+
+        Assert.True(ed.Redo());
+
+        Assert.Equal(6, doc.FindObject(id)!.X);
     }
 
     [Fact]

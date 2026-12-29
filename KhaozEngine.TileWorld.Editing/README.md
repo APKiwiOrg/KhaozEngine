@@ -66,23 +66,25 @@ record needs causes `RegionNotLoaded`. Use the refusal's structured fields to lo
 The record remains available for retry. Load the region or resolve the conflict and retry. To abandon the
 history, call `History.Clear()`. It preserves the world and an already current saved position.
 
-A game command's own `Apply` and `Revert` run inside a step. A game command can apply and revert engine
-commands, whose records belong to that invocation. During redo, nested placements reuse their previous ids
-and nested snapshots replay their effects without running their actions. Applies taken back within a game
-command still count in that command's replay sequence. If the game command creates an object with
-`document.AddObject` and then edits it inside a snapshot, redo may refuse when the newly allocated id differs.
-Create it inside the snapshot or through `PlaceObjectCommand`.
+A game command's own `Apply` and `Revert` run inside a step. Engine command records belong to that invocation.
+When a game command redoes an apply of the same nested command instance, a placement reuses its previous id
+and a snapshot replays its effect without running its action. Applies taken back within the game command
+still count in the replay sequence. Extra applies run as new edits. If a nested snapshot edits an object
+the game command created with `document.AddObject`, redo may refuse when the new id differs. Create the
+object inside the snapshot or through `PlaceObjectCommand`.
 
 `TryMerge` runs last, after preparing the edit, and may edit the game's own command fields or catalogs.
 Keep all world writes in `Apply` and `Revert`. When a game command absorbs another, its `Revert` must undo
-the absorbed engine commands in reverse order. An absorbed change still present after that revert refuses
-the undo. At redo, the merged command's snapshot actions run again so they can produce the full gesture.
+the absorbed engine commands before its own, in reverse apply order. Undo refuses if an absorbed record
+was skipped and all its recorded values still stand. On redo, the merged command's snapshot actions run
+again so they can produce the full gesture.
 
 ## `TileEditHistory` and `TileEditingDocument`
 
 The history groups moves of the same object into one gesture while keeping each move's record. Call
-`SealGesture()` on release or focus loss. A save, undo or redo also ends the gesture. Standalone history
-works without an editor or collision map. Failed undo and redo attempts keep both stacks.
+`SealGesture()` on release or focus loss. `MarkSaved()` and any attempt to undo or redo an existing step
+also end the gesture. Standalone history works without an editor or collision map. Failed undo and redo
+attempts keep both stacks.
 
 `TileEditingDocument` derives collision and renderer work from the rects the command reports and the
 recorded areas it changed. `PendingRebuilds` is a read-only view. Consume it and call
@@ -135,6 +137,8 @@ the world rolls back without calling the other children's `Revert`.
 A snapshot records every edit its action made, including outside its declared area. Undo and history redo
 replay the record. An engine group nested in a game command also replays its recorded change during redo.
 In a merged game command, redo runs the group's parts again using their previous ids.
+For many placements, use one engine-only composite or place the objects through the document inside
+one snapshot action. Calling individual placement commands in a loop opens a step for each apply.
 
 ## Refusals
 

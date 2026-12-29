@@ -108,6 +108,22 @@ public class TileEditHistoryTests
     }
 
     [Fact]
+    [Trait("Issue", "2300")]
+    public void Redo_with_nothing_to_redo_does_not_end_the_gesture()
+    {
+        TileWorldDocument doc = Flat();
+        var history = new TileEditHistory();
+        history.Execute(doc, new SetUnderlayCommand(5, 5, 0, 2));
+
+        Assert.False(history.Redo(doc));
+        history.Execute(doc, new SetUnderlayCommand(5, 5, 0, 3));
+
+        Assert.Equal(1, history.UndoDepth);
+        Assert.True(history.Undo(doc));
+        Assert.Equal((ushort)1, doc.GetUnderlay(5, 5, 0));
+    }
+
+    [Fact]
     public void Labels_follow_the_stack_tops()
     {
         TileWorldDocument doc = Flat();

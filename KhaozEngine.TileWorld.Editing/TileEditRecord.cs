@@ -84,15 +84,10 @@ sealed record TileEditRecord(ITileCommand Command, TileWorldChange? Change, IRea
 
     internal void CheckStillApplied(TileWorldDocument document)
     {
-        if (Change is { } change && HasChanges(change) && MatchesAfter(change, document))
+        if (Change is { HasChanges: true } change && change.MatchesAfter(document))
             throw new InvalidOperationException($"The merged command did not undo '{Command.Label}'.");
         foreach (TileEditRecord part in Parts) part.CheckStillApplied(document);
     }
-
-    static bool HasChanges(TileWorldChange change) =>
-        change.Regions.Length != 0 || change.Objects.Length != 0 || change.Markers.Length != 0 || change.Parts is not null;
-
-    static bool MatchesAfter(TileWorldChange change, TileWorldDocument document) => throw null!;
 }
 
 /// <summary>The ids given by one apply.</summary>

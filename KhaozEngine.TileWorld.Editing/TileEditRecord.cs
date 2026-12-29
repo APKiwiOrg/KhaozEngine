@@ -68,12 +68,12 @@ sealed record TileEditRecord(ITileCommand Command, TileWorldChange? Change, IRea
         if (Change is { } change)
         {
             change.Redo(document);
-            if (Command is PlaceObjectCommand place) place.ReportObjectId(Given[0].Ids[0]);
+            foreach (TileEditApply apply in Applies) apply.ReportIds();
             return this;
         }
         if (!IsGroup)
         {
-            TileEditRecord run = Capture(document, Command, TileEditFrame.Replay(this, snapshots: AbsorbedFrom is null));
+            TileEditRecord run = Capture(document, Command, TileEditFrame.Replay(this, replayChanges: AbsorbedFrom is null));
             return run with { AbsorbedFrom = AbsorbedFrom };
         }
 

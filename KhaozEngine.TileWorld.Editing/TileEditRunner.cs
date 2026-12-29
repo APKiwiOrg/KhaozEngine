@@ -12,17 +12,24 @@ sealed class TileEditRunner(ITileCommand command)
 
     internal void Apply(TileWorldDocument document, Action<TileWorldDocument> edit)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.Step is { Context: TileEditFrame { IsBatch: true } batch } running)
+        {
+            if (Command is SnapshotRectCommand) EditSnapshot(document, running, edit, batch);
+            else edit(document);
+            return;
+        }
+
         Run(document, (step, frame) =>
         {
             if (Command is SnapshotRectCommand)
             {
-                TileWorldChange? saved = frame.NextSnapshot(Command);
+                TileWorldChange? saved = frame.ReplayChanges ? frame.NextApply(Command)?.Change : null;
                 if (saved is not null)
                     saved.Redo(document);
                 else
                 {
-                    step.Context = new TileEditFrame();
-                    edit(document);
+                    EditSnapshot(document, step, edit, frame);
                     saved = step.Record();
                 }
                 return new(Command, saved, []) { Applies = [new(Command, null, saved)] };
@@ -33,8 +40,27 @@ sealed class TileEditRunner(ITileCommand command)
         });
     }
 
+    static void EditSnapshot(TileWorldDocument document, TileWorldStep step, Action<TileWorldDocument> edit, TileEditFrame parent)
+    {
+        step.Context = new TileEditFrame();
+        try { edit(document); }
+        finally { step.Context = parent; }
+    }
+
     internal void ApplyParts(TileWorldDocument document, IReadOnlyList<ITileCommand> parts)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.Step?.Context is TileEditFrame { IsBatch: true })
+        {
+            ApplyInOrder(document, parts);
+            return;
+        }
+        if (ContainsOnlyEngineCommands(parts))
+        {
+            Run(document, (step, frame) => Batch(document, step, frame, parts));
+            return;
+        }
+
         Run(document, (_, frame) =>
         {
             var records = new TileEditRecord[parts.Count];
@@ -48,6 +74,36 @@ sealed class TileEditRunner(ITileCommand command)
         });
     }
 
+    TileEditRecord Batch(TileWorldDocument document, TileWorldStep step, TileEditFrame frame, IReadOnlyList<ITileCommand> parts)
+    {
+        TileEditApply? previous = frame.NextApply(Command);
+        if (frame.ReplayChanges && previous is { Change: { } saved } applied)
+        {
+            saved.Redo(document);
+            applied.ReportIds();
+            return new(Command, saved, []) { Applies = [applied] };
+        }
+
+        var batch = TileEditFrame.ForBatch(previous?.Children);
+        step.Context = batch;
+        ApplyInOrder(document, parts);
+        TileWorldChange change = step.Record();
+        return new(Command, change, []) { Applies = [new(Command, null, change, batch.Applies)] };
+    }
+
+    static void ApplyInOrder(TileWorldDocument document, IReadOnlyList<ITileCommand> parts)
+    {
+        foreach (ITileCommand part in parts) part.Apply(document);
+    }
+
+    static bool ContainsOnlyEngineCommands(IReadOnlyList<ITileCommand> parts)
+    {
+        foreach (ITileCommand part in parts)
+            if (part is not ITileEngineCommand &&
+                (part is not CompositeCommand nested || !ContainsOnlyEngineCommands(nested.Commands))) return false;
+        return true;
+    }
+
     void Run(TileWorldDocument document, Func<TileWorldStep, TileEditFrame, TileEditRecord> capture)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -57,7 +113,7 @@ sealed class TileEditRunner(ITileCommand command)
         using var step = TileWorldStep.Begin(document);
         bool replay = direct is { Undone.Count: > 0 };
         TileEditFrame frame = outer?.Child() ??
-            (replay ? TileEditFrame.Replay(direct!.Undone[^1], snapshots: false) : new());
+            (replay ? TileEditFrame.Replay(direct!.Undone[^1], replayChanges: false) : new());
         step.Context = frame;
         try
         {

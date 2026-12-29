@@ -28,16 +28,19 @@ public sealed class TileEditHistory
     public bool CanRedo => _redo.Count != 0;
 
     /// <summary>The label of the next undo step, or null when there is none.</summary>
-    public string? UndoLabel => CanUndo ? _undo[^1].Record.Command.Label : null;
+    public string? UndoLabel => PeekUndo()?.Label;
 
     /// <summary>The label of the next redo step, or null when there is none.</summary>
-    public string? RedoLabel => CanRedo ? _redo[^1].Record.Command.Label : null;
+    public string? RedoLabel => PeekRedo()?.Label;
 
     /// <summary>The number of committed undo steps.</summary>
     public int UndoDepth => _undo.Count;
 
     /// <summary>The number of steps available to redo.</summary>
     public int RedoDepth => _redo.Count;
+
+    internal ITileCommand? PeekUndo() => CanUndo ? _undo[^1].Record.Command : null;
+    internal ITileCommand? PeekRedo() => CanRedo ? _redo[^1].Record.Command : null;
 
     /// <summary>Ends the current gesture so the next edit starts its own undo step.</summary>
     public void SealGesture() => _mergeBarrier = true;
@@ -212,6 +215,6 @@ public sealed class TileEditHistory
 
     static void RefuseInsideStep(TileWorldDocument? document)
     {
-        if (document?.Step is not null) document.ThrowIfStepRuns();
+        document?.ThrowIfStepRuns();
     }
 }

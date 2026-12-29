@@ -3,7 +3,7 @@ using System;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Fills the specified subset of a plane's authored tile layers over a rectangle.</summary>
-public sealed class SetTilesCommand : TileCommandBase
+public sealed class SetTilesCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileRect _rect;

@@ -5,7 +5,7 @@ using System.Linq;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Places an object from a catalog archetype.</summary>
-public sealed class PlaceObjectCommand : TileCommandBase
+public sealed class PlaceObjectCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly string _archetypeId;
@@ -50,7 +50,7 @@ public sealed class PlaceObjectCommand : TileCommandBase
         {
             long id = replay[0];
             if (doc.FindObject(id) is not null)
-                throw new TileWorldException((TileWorldRefusal)((int)TileWorldRefusal.WorldSaveCopyIsHome + 2),
+                throw new TileWorldException(TileWorldRefusal.EditConflict,
                     $"Object {id} is already in use.") { ObjectId = id };
             placed = doc.AddObjectWithId(id, _archetypeId, _x, _z, _plane, _rotation, _tags);
         }
@@ -62,7 +62,7 @@ public sealed class PlaceObjectCommand : TileCommandBase
 }
 
 /// <summary>Moves an object to another anchor and plane.</summary>
-public sealed class MoveObjectCommand : TileCommandBase
+public sealed class MoveObjectCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileWorldCatalogs _catalogs;
@@ -105,7 +105,7 @@ public sealed class MoveObjectCommand : TileCommandBase
 }
 
 /// <summary>Turns an object in place.</summary>
-public sealed class RotateObjectCommand : TileCommandBase
+public sealed class RotateObjectCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileWorldCatalogs _catalogs;
@@ -139,7 +139,7 @@ public sealed class RotateObjectCommand : TileCommandBase
 }
 
 /// <summary>Deletes one object.</summary>
-public sealed class RemoveObjectCommand : TileCommandBase
+public sealed class RemoveObjectCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileWorldCatalogs _catalogs;
@@ -169,7 +169,7 @@ public sealed class RemoveObjectCommand : TileCommandBase
 }
 
 /// <summary>Replaces one object's authoring tags.</summary>
-public sealed class SetObjectTagsCommand : TileCommandBase
+public sealed class SetObjectTagsCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly long _id;

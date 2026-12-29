@@ -32,7 +32,7 @@ public sealed class TileCollisionDraftTests
         };
 
         var refusal = Assert.Throws<TileWorldException>(write);
-        Assert.Equal((TileWorldRefusal)((int)TileWorldRefusal.WorldSaveCopyIsHome + 1), refusal.Reason);
+        Assert.Equal(TileWorldRefusal.StepRunning, refusal.Reason);
         Assert.Equal(home, Assert.Single(map.Regions));
         Assert.Equal(TileCollisionFlags.None, map.Get(4, 4, 0));
         TileCollisionMapHold.Hold(map, false);

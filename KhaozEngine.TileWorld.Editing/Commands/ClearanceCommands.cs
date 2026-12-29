@@ -5,7 +5,7 @@ namespace KhaozEngine.TileWorld.Editing;
 /// <summary>Replaces the world's whole clearance declaration as one reversible edit. The settings are immutable, so
 /// every clearance verb builds the next settings and lands through this one command. Clearance is authoring metadata
 /// that nothing draws or collides with, so the command reports no dirty rects.</summary>
-public sealed class SetClearanceCommand : TileCommandBase
+public sealed class SetClearanceCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileClearanceSettings? _settings;

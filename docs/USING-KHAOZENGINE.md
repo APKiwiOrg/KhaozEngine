@@ -16329,6 +16329,7 @@ Messages are developer prose, so callers branch on `Reason`.
 | History redo replays a snapshot, including effects outside the declared rect, and keeps placed ids. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
 | Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
 | A game command's merge may reuse the previous command object. | Keep world writes in `Apply` and `Revert`. Revert absorbed engine commands in reverse order. At redo, a merged command reruns its snapshot actions for the full gesture. |
+| An engine-only composite has one record, so an individual child's `Revert` throws `InvalidOperationException`. | Revert the whole composite or undo it through history. |
 | Event listeners run after the edit commits. | Handle a listener exception with the world and history already updated. |
 
 See the [editing package README](../KhaozEngine.TileWorld.Editing/README.md) for the command contract.

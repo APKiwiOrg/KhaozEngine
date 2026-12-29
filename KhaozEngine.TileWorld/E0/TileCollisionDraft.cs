@@ -27,6 +27,6 @@ internal sealed class TileCollisionDraft(TileCollisionMap map, IReadOnlyList<(Ti
 
 internal static class TileCollisionMapHold
 {
-    /// <summary>While the history holds a map, every public write to it is refused with <see cref="TileWorldRefusalAdded.StepRunning"/>.</summary>
+    /// <summary>While the history holds a map, every public write to it is refused with <see cref="TileWorldRefusal.StepRunning"/>.</summary>
     internal static void Hold(TileCollisionMap map, bool held) => map.Hold(held);
 }

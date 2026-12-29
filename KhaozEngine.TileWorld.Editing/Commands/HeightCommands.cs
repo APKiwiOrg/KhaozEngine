@@ -3,7 +3,7 @@ using System;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Writes a rectangle of corner heights over loaded regions.</summary>
-public sealed class SetCornerHeightsCommand : TileCommandBase
+public sealed class SetCornerHeightsCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileRect _cornerRect;

@@ -127,9 +127,14 @@ An object restored by an undo or redo may have a new instance. Look it up again 
 `DeleteRegionCommand` requires a loaded region and restores the deleted region's instance on undo.
 Its delete removes the region from the authored world rather than unloading its file.
 
-A composite applies children in order and undoes them in reverse order. If a child throws, the world
-rolls back without calling the other children's `Revert`. A snapshot records every edit its action made,
-including outside its declared area. Undo and history redo replay the record.
+A composite of engine commands records one change for the entire group, including nested engine groups.
+Undo and redo act on the group. A child of an engine group has no individual apply to revert. A composite
+with a game command records its children separately and undoes them in reverse order. If any child throws,
+the world rolls back without calling the other children's `Revert`.
+
+A snapshot records every edit its action made, including outside its declared area. Undo and history redo
+replay the record. An engine group nested in a game command also replays its recorded change during redo.
+In a merged game command, redo runs the group's parts again using their previous ids.
 
 ## Refusals
 

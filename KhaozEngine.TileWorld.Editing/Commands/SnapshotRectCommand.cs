@@ -5,7 +5,7 @@ using System.Linq;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Runs a mutation and records its effects throughout the world.</summary>
-public sealed class SnapshotRectCommand : TileCommandBase
+public sealed class SnapshotRectCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly Action<TileWorldDocument> _mutate;

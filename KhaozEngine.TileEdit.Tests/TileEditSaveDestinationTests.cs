@@ -12,6 +12,24 @@ public sealed class TileEditSaveDestinationTests
 {
     private static readonly RegionCoord Key = new(0, 0);
 
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_save_copy_from_a_command_refuses_before_creating_the_destination()
+    {
+        using var tmp = new TempDir();
+        var session = TileEditSaveOutcomeTests.Open(tmp);
+        string copy = tmp.Sub("copy");
+
+        session.Execute(_ => new SnapshotRectCommand("Try save", new(4, 4, 1, 1), [0], doc =>
+        {
+            var refusal = Assert.Throws<TileWorldException>(() => session.SaveCopy(copy));
+            Assert.Equal(TileWorldRefusal.StepRunning, refusal.Reason);
+            doc.SetUnderlay(4, 4, 0, 1);
+        }));
+
+        Assert.False(Directory.Exists(copy));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

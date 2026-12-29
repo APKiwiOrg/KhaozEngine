@@ -5,7 +5,7 @@ using System.Linq;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Places or moves a uniquely named marker.</summary>
-public sealed class SetMarkerCommand : TileCommandBase
+public sealed class SetMarkerCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly string _name;
@@ -34,7 +34,7 @@ public sealed class SetMarkerCommand : TileCommandBase
 }
 
 /// <summary>Deletes a named marker.</summary>
-public sealed class RemoveMarkerCommand : TileCommandBase
+public sealed class RemoveMarkerCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly string _name;

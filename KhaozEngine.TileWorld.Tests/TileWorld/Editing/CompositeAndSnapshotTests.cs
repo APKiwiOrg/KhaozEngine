@@ -104,53 +104,31 @@ public class CompositeAndSnapshotTests
         Assert.False(composite.TryMerge(new CompositeCommand("Two", composite.Commands)));
     }
 
-    [Fact]
-    public void A_child_that_throws_reverts_the_children_already_applied_and_rethrows()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2300")]
+    public void A_child_that_throws_restores_the_world_and_rethrows_the_same_failure(bool revertWouldThrow)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         var log = new List<string>();
         var failure = new TileWorldException("apply failed");
-        var composite = new CompositeCommand("Doomed", new ITileCommand[]
-        {
+        var forbidden = revertWouldThrow ? new TileWorldException("unexpected revert") : null;
+        var composite = new CompositeCommand("Doomed",
+        [
             new RecordingCommand(log, "a", 1),
-            new RecordingCommand(log, "b", 2),
+            new RecordingCommand(log, "b", 2, revertFailure: forbidden),
             new RecordingCommand(log, "c", 3, applyFailure: failure),
-        });
+        ]);
 
-        TileWorldException ex = Assert.Throws<TileWorldException>(() => ed.Execute(composite));
+        var ex = Assert.Throws<TileWorldException>(() => ed.Execute(composite));
 
         Assert.Same(failure, ex);
-        Assert.Equal(new[] { "apply a", "apply b", "revert b", "revert a" }, log);
+        Assert.Equal(new[] { "apply a", "apply b" }, log);
         Assert.Equal(1, doc.GetUnderlay(1, 0, 0));
         Assert.Equal(1, doc.GetUnderlay(2, 0, 0));
-        Assert.Equal(0, ed.History.UndoDepth);
+        Assert.False(ed.History.CanUndo);
         Assert.False(ed.IsDirty);
-    }
-
-    [Fact]
-    public void A_rollback_that_throws_finishes_the_rest_and_keeps_the_original_failure_first()
-    {
-        TileEditingDocument ed = Editing(out TileWorldDocument doc);
-        var log = new List<string>();
-        var failure = new TileWorldException("apply failed");
-        var rollbackFailure = new TileWorldException("rollback failed");
-        var composite = new CompositeCommand("Stuck", new ITileCommand[]
-        {
-            new RecordingCommand(log, "a", 1),
-            new RecordingCommand(log, "b", 2, revertFailure: rollbackFailure),
-            new RecordingCommand(log, "c", 3, applyFailure: failure),
-        });
-
-        AggregateException ex = Assert.Throws<AggregateException>(() => ed.Execute(composite));
-
-        // b's failed revert must not stop a's, and must not become the exception the caller sees first: the
-        // apply failure is the one that explains the edit.
-        Assert.Equal(new[] { "apply a", "apply b", "revert b", "revert a" }, log);
-        Assert.Equal(2, ex.InnerExceptions.Count);
-        Assert.Same(failure, ex.InnerExceptions[0]);
-        Assert.Same(rollbackFailure, ex.InnerExceptions[1]);
-        Assert.Equal(1, doc.GetUnderlay(1, 0, 0));
-        Assert.Equal(0, ed.History.UndoDepth);
     }
 
     // Throws once where it is told to: before the wrapped command writes, or after it.

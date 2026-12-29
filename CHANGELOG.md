@@ -21,6 +21,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   inside the snapshot or through `PlaceObjectCommand` so redo can restore the same id.
 - **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
   order. Its undo now refuses when an absorbed record still stands.
+- **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
+  throws `InvalidOperationException`. Revert the group or undo it through history.
 - Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
   the command. A listener that throws leaves the committed edit in place.
 - Undo preserves neighbouring paint, restores a following upper floor after it was fixed, and restores a

@@ -14,7 +14,7 @@ public sealed class TileEditingDocument
     {
         Document = doc ?? throw new ArgumentNullException(nameof(doc));
         Catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
-        if (doc.Step is not null) doc.ThrowIfStepRuns();
+        doc.ThrowIfStepRuns();
         Collision = TileCollisionBaker.Bake(doc, catalogs);
         Collision.BindEditingWorld(doc);
         PendingRebuilds = _pending.AsReadOnly();
@@ -80,7 +80,7 @@ public sealed class TileEditingDocument
     /// <summary>Seals the gesture and records the saved history position.</summary>
     public void MarkSaved()
     {
-        if (Document.Step is not null) Document.ThrowIfStepRuns();
+        Document.ThrowIfStepRuns();
         if (Document.SaveState.Home is null) Document.SavedContent = new(Document);
         History.SealGesture();
         _savedPosition = History.Position;
@@ -89,7 +89,7 @@ public sealed class TileEditingDocument
     /// <summary>Clears pending renderer work after it has been consumed.</summary>
     public void AcknowledgeRebuilds()
     {
-        if (Document.Step is not null) Document.ThrowIfStepRuns();
+        Document.ThrowIfStepRuns();
         _pending.Clear();
     }
 

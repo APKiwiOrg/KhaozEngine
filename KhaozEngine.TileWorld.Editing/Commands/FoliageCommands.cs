@@ -3,7 +3,7 @@ using System;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Adds or replaces one immutable cosmetic foliage layer as one reversible edit.</summary>
-public sealed class SetFoliageLayerCommand : TileCommandBase
+public sealed class SetFoliageLayerCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly TileFoliageLayer _layer;
@@ -72,7 +72,7 @@ public sealed class SetFoliageLayerCommand : TileCommandBase
 }
 
 /// <summary>Removes one cosmetic foliage layer as one reversible edit.</summary>
-public sealed class RemoveFoliageLayerCommand : TileCommandBase
+public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
     readonly string _id;

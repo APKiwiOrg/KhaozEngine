@@ -30,13 +30,17 @@ sealed class TileEditFrame
     internal IReadOnlyList<TileEditApply> Applies => _applies;
     internal IReadOnlyList<TileEditRecord> Made => _made;
     internal TileEditFrame Child() => new([], _replay);
-    internal static TileEditFrame Replay(TileEditRecord record, bool snapshots) =>
-        new([], new TileEditReplay(record.Applies, snapshots));
+    internal static TileEditFrame Replay(TileEditRecord record, bool replayChanges) =>
+        new([], new TileEditReplay(record.Applies, replayChanges));
+    internal bool ReplayChanges => _replay.ReplayChanges;
+    internal bool IsBatch { get; private init; }
+    internal static TileEditFrame ForBatch(IReadOnlyList<TileEditApply>? children) =>
+        new([], new TileEditReplay(children ?? [], replayChanges: false)) { IsBatch = true };
     internal int ReplayPosition => _replay.Position;
     internal void Rewind(int position) => _replay.Rewind(position);
 
     internal long[]? NextIds(ITileCommand command) => _replay.Next(command)?.Ids;
-    internal TileWorldChange? NextSnapshot(ITileCommand command) => _replay.Next(command)?.Snapshot;
+    internal TileEditApply? NextApply(ITileCommand command) => _replay.Next(command);
 
     internal void Give(ITileCommand command, long id) => _applies.Add(new(command, [id], null));
 

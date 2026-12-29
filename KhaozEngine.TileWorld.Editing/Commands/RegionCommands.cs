@@ -12,7 +12,7 @@ static class TileRegionEdit
 }
 
 /// <summary>Materialises an empty region.</summary>
-public sealed class CreateRegionCommand : TileCommandBase
+public sealed class CreateRegionCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
 
@@ -45,7 +45,7 @@ public sealed class CreateRegionCommand : TileCommandBase
 }
 
 /// <summary>Deletes a loaded region as one edit.</summary>
-public sealed class DeleteRegionCommand : TileCommandBase
+public sealed class DeleteRegionCommand : TileCommandBase, ITileEngineCommand
 {
     readonly TileEditRunner _runner;
 

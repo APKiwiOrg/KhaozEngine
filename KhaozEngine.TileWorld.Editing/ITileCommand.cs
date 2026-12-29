@@ -28,6 +28,8 @@ public interface ITileCommand
     IEnumerable<TileDirtyRect> DirtyRects { get; }
 }
 
+interface ITileEngineCommand : ITileCommand { }
+
 /// <summary>Shared base for the concrete tile commands: carries the label, the accumulated dirty rects, and a
 /// no-merge default, so a command only writes the mutation itself.</summary>
 public abstract class TileCommandBase : ITileCommand

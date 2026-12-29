@@ -66,9 +66,9 @@ public sealed class TileCollisionMap
     internal void ThrowIfHeld()
     {
         if (_held)
-            throw new TileWorldException((TileWorldRefusal)((int)TileWorldRefusal.WorldSaveCopyIsHome + 1),
+            throw new TileWorldException(TileWorldRefusal.StepRunning,
                 "Cannot write into the collision map while an edit step is running.");
-        if (_editingWorld is { Step: not null } world) world.ThrowIfStepRuns();
+        _editingWorld?.ThrowIfStepRuns();
     }
 
     /// <summary>True when this region has storage (an absent one reads as blocked).</summary>

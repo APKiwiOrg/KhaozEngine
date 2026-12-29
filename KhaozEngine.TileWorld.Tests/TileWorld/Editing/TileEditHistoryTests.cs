@@ -4,10 +4,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.Editing;
 
-/// <summary>Headless tests for the tile world's undo/redo stack: apply and push, undo/redo ordering, redo
-/// invalidation on a fresh edit, gesture coalescing through <see cref="ITileCommand.TryMerge"/>, and the merge
-/// barrier that <see cref="TileEditHistory.SealGesture"/>, <see cref="TileEditHistory.Undo"/> and
-/// <see cref="TileEditHistory.Redo"/> raise.</summary>
+/// <summary>Checks undo and redo order, branch invalidation and gesture boundaries.</summary>
 public class TileEditHistoryTests
 {
     // The minimal reversible edit: one tile's underlay. It merges with a later write to the SAME tile, which is

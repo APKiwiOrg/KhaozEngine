@@ -3981,6 +3981,8 @@ counts the retained exact rational limbs before allocating one contiguous block 
 per limb. During compilation the query charges temporary 512-word blocks, using the requested
 word count for a larger block, and releases those charges with the temporary geometry. The query
 inventory names its separate descriptor, diagnostic text, digest and legacy domain costs.
+Published queries look up spatial groups and fragment IDs in sorted arrays. Scoped cells
+and occupied geometry pack their retained text before releasing the temporary lookup tables.
 
 **Native scene dependencies**
 

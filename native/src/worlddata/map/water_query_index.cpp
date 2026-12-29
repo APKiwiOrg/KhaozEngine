@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -126,10 +127,11 @@ void water_query_entry::keep_fragments(const water_body_geometry& body, scene_ac
         return copy;
     };
 
+    work.reserve((charge::fragment + charge::digest_text) * counts.size());
+    fragments.reserve(counts.size());
     for (const auto& [id, count] : counts) {
-        work.reserve(charge::map_links + charge::text + charge::fragment + charge::digest_text +
-                     charge::polygon * count.parts + charge::region * count.regions + charge::contour * count.contours);
-        auto& group = fragments.try_emplace(id).first->second;
+        work.reserve(charge::polygon * count.parts + charge::region * count.regions + charge::contour * count.contours);
+        auto& group = fragments.emplace_back(fragment{id, {}, {}, {}});
         group.parts.reserve(count.parts);
         group.regions.reserve(count.regions);
         group.contours.reserve(count.contours);
@@ -137,16 +139,16 @@ void water_query_entry::keep_fragments(const water_body_geometry& body, scene_ac
     for (const auto& part : body.occupied->parts) {
         if (!covered(part))
             continue;
-        if (const auto at = fragments.find(part_id(part)); at != fragments.end())
-            at->second.parts.push_back(polygon(part.polygon));
+        if (const auto at = fragment_rank(part_id(part)); at)
+            fragments[*at].parts.push_back(polygon(part.polygon));
     }
     for (const auto& source : body.regions.regions) {
         if (!source.fragment)
             continue;
-        const auto at = fragments.find(source.fragment->id);
-        if (at == fragments.end())
+        const auto at = fragment_rank(source.fragment->id);
+        if (!at)
             continue;
-        auto& row = at->second.regions.emplace_back(region{source.kind, {}, {}});
+        auto& row = fragments[*at].regions.emplace_back(region{source.kind, {}, {}});
         if (source.semantic.empty()) {
             work.reserve(charge::triangle * source.triangles.size());
             row.triangles.assign(source.triangles.begin(), source.triangles.end());
@@ -160,8 +162,8 @@ void water_query_entry::keep_fragments(const water_body_geometry& body, scene_ac
     for (const auto& source : body.regions.closed_contours) {
         if (!source.fragment)
             continue;
-        if (const auto at = fragments.find(*source.fragment); at != fragments.end())
-            at->second.contours.push_back(
+        if (const auto at = fragment_rank(*source.fragment); at)
+            fragments[*at].contours.push_back(
                 {{keep(source.from.x), keep(source.from.z)}, {keep(source.to.x), keep(source.to.z)}});
     }
 }
@@ -260,9 +262,9 @@ std::vector<std::size_t> water_query_candidates::containing(exact_xz point) cons
     return known;
 }
 
-water_query::water_query(const membership_cold_view& view, std::vector<water_query_entry> entries, std::string digest,
-                         scene_acquisition_admission::workspace& preparation)
-    : view_(view), bodies_(std::move(entries)), digest_(std::move(digest)) {
+water_query::water_query(const membership_cold_view& view, std::vector<water_query_entry> entries,
+                         std::string_view digest, scene_acquisition_admission::workspace& preparation)
+    : view_(view), bodies_(std::move(entries)), digest_(digest) {
     std::size_t count = 0;
     for (const auto& body : bodies_)
         count += body.authored->covers.size();

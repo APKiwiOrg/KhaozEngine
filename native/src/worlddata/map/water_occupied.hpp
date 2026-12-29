@@ -3,6 +3,7 @@
 #include "water_bound_source.hpp"
 #include "water_occupied_geometry.hpp"
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <span>
@@ -25,10 +26,20 @@ struct water_occupied_storage {
 
     [[nodiscard]] water_exact_storage& exact() noexcept { return *exact_; }
 
-    std::map<std::pair<std::string_view, std::string_view>, std::string> digests;
+    static constexpr auto unstored_digest = std::numeric_limits<std::size_t>::max();
+
+    struct digest_row {
+        std::string text;
+        std::size_t offset = unstored_digest;
+    };
+
+    using digest_rows = std::map<std::pair<std::string_view, std::string_view>, digest_row>;
+    std::unique_ptr<digest_rows> digests = std::make_unique<digest_rows>();
     std::vector<water_occupied_part> parts;
+    void seal_digests();
 
   private:
+    std::vector<char> digest_text_;
     std::unique_ptr<water_exact_storage> owned_;
     water_exact_storage* exact_;
 };

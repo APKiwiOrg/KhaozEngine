@@ -252,6 +252,35 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
 
 } // namespace
 
+void water_occupied_storage::seal_digests() {
+    const auto visit = [&](auto action) {
+        for (auto& part : parts) {
+            action(part.lower.identity);
+            action(part.upper.identity);
+        }
+    };
+    const auto row_for = [&](const membership_boundary_identity& identity) -> digest_row& {
+        return digests->at({identity.owner, identity.role});
+    };
+    std::size_t bytes = 0;
+    visit([&](const auto& identity) {
+        auto& row = row_for(identity);
+        if (row.offset == unstored_digest) {
+            row.offset = bytes;
+            bytes += row.text.size();
+        }
+    });
+    digest_text_.resize(bytes);
+    for (const auto& [id, row] : *digests)
+        if (row.offset != unstored_digest)
+            std::ranges::copy(row.text, digest_text_.data() + row.offset);
+    visit([&](auto& identity) {
+        const auto& row = row_for(identity);
+        identity.digest = {digest_text_.data() + row.offset, row.text.size()};
+    });
+    digests.reset();
+}
+
 static water_occupied_result prepare(const fp::FpScope& scope, const map_effective_view& view,
                                      const water_occupied_input& input, const space_refinement_limits& limits,
                                      water_work_meter& meter) {
@@ -385,6 +414,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     }
     prepare_water_rooms(scope, view, *storage, raw, prisms, pairs);
     storage->parts = finish_water_partitions(view, *storage, raw, limits, input.area, pairs);
+    storage->seal_digests();
     return std::unique_ptr<const water_occupied_storage>(std::move(storage));
 }
 

@@ -94,11 +94,18 @@ bool water_query_entry::contains(exact_xz point) const {
     return false;
 }
 
-std::optional<water_region_kind> water_query_entry::classify(std::string_view fragment_id, exact_xz exact) const {
-    const auto selected = fragments.find(fragment_id);
-    if (selected == fragments.end())
+std::optional<std::size_t> water_query_entry::fragment_rank(std::string_view id) const {
+    const auto found = std::ranges::lower_bound(fragments, id, ordinal_less{}, &fragment::id);
+    if (found == fragments.end() || found->id != id)
         return std::nullopt;
-    const auto& rows = selected->second;
+    return static_cast<std::size_t>(found - fragments.begin());
+}
+
+std::optional<water_region_kind> water_query_entry::classify(std::string_view fragment_id, exact_xz exact) const {
+    const auto selected = fragment_rank(fragment_id);
+    if (!selected)
+        return std::nullopt;
+    const auto& rows = fragments[*selected];
     const auto point = wide_xz::from(exact);
     if (!std::ranges::any_of(rows.parts, [&](const auto& part) { return water_geometry::ring_contains(part, point); }))
         return std::nullopt;

@@ -20,16 +20,16 @@ static_assert(std::is_nothrow_move_constructible_v<water_query>);
 static_assert(sizeof(wide_xz) <= charge::wide_point);
 static_assert(sizeof(surface_triangle) <= charge::triangle);
 static_assert(sizeof(std::uint64_t) == charge::limb);
+static_assert(charge::digest_text == charge::text_payload(64));
 
 std::uint64_t water_query_entry::compiled_inventory() const noexcept {
     if (!effective)
         return 0;
     auto bytes = charge::compiled + charge::digest_text + charge::limb * limb_count +
                  (effective->domain ? effective->domain->inventory() : 0U);
-    for (const auto& row : fragments) {
-        const auto& group = row.second;
-        bytes += charge::map_links + charge::text + charge::fragment + charge::digest_text +
-                 charge::polygon * group.parts.size() + charge::region * group.regions.size() +
+    bytes += (charge::fragment + charge::digest_text) * fragments.size();
+    for (const auto& group : fragments) {
+        bytes += charge::polygon * group.parts.size() + charge::region * group.regions.size() +
                  charge::contour * group.contours.size();
         for (const auto& part : group.parts)
             bytes += charge::wide_point * part.size();
@@ -47,9 +47,9 @@ std::uint64_t water_query_entry::index_inventory() const noexcept {
 }
 
 std::uint64_t water_query::excluded_inventory() const noexcept {
-    auto bytes = charge::query + charge::entry * bodies_.size() + digest_.size();
+    auto bytes = charge::query + charge::entry * bodies_.size() + charge::digest_text;
     for (const auto& entry : bodies_)
-        bytes += entry.detail.size() + (entry.domain ? entry.domain->inventory() : 0U);
+        bytes += charge::text_payload(entry.detail.size()) + (entry.domain ? entry.domain->inventory() : 0U);
     return bytes;
 }
 

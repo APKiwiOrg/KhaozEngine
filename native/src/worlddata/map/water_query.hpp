@@ -4,7 +4,6 @@
 #include "water_body.hpp"
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -107,13 +106,15 @@ struct water_query_entry {
     };
 
     struct fragment {
+        std::string id;
         std::vector<water_polygon> parts;
         std::vector<region> regions;
         std::vector<contour> contours;
     };
 
     std::optional<water_query_candidates> pieces;
-    std::map<std::string, fragment, ordinal_less> fragments;
+    std::vector<fragment> fragments;
+    [[nodiscard]] std::optional<std::size_t> fragment_rank(std::string_view id) const;
     void index_domain(scene_acquisition_admission::workspace& work);
     void keep_fragments(const water_body_geometry& body, scene_acquisition_admission::workspace& work);
     [[nodiscard]] const water_domain_shape* shape() const noexcept;
@@ -126,7 +127,7 @@ struct water_query_entry {
 /// The query, its source and its prepared entries outlive the returned samples.
 class water_query {
   public:
-    water_query(const membership_cold_view& view, std::vector<water_query_entry> entries, std::string digest,
+    water_query(const membership_cold_view& view, std::vector<water_query_entry> entries, std::string_view digest,
                 scene_acquisition_admission::workspace& preparation);
     water_query(const water_query&) = delete;
     water_query& operator=(const water_query&) = delete;

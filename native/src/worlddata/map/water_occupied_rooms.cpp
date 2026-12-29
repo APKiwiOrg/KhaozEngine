@@ -296,8 +296,8 @@ std::string_view water_space_owner(const map_effective_view& view, const topolog
 membership_boundary_identity water_occupied_boundary(water_occupied_storage& storage, const map_effective_view& view,
                                                      std::string_view owner, std::string_view role) {
     const auto id = std::pair(owner, role);
-    if (const auto found = storage.digests.find(id); found != storage.digests.end())
-        return {owner, role, found->second};
+    if (const auto found = storage.digests->find(id); found != storage.digests->end())
+        return {owner, role, found->second.text};
     auto calculated = occupied_boundary(view, owner, role);
     if (const auto* failure = std::get_if<membership_cold_failure>(&calculated)) {
         require_memory(*failure);
@@ -305,8 +305,8 @@ membership_boundary_identity water_occupied_boundary(water_occupied_storage& sto
             reject(problem->detail);
         throw paint::precision_error{};
     }
-    const auto [saved, added] = storage.digests.emplace(id, std::move(std::get<std::string>(calculated)));
-    return {owner, role, saved->second};
+    const auto saved = storage.digests->try_emplace(id, std::move(std::get<std::string>(calculated))).first;
+    return {owner, role, saved->second.text};
 }
 
 bool water_space_ancestor(const map_effective_view& view, water_space_relation relation) {

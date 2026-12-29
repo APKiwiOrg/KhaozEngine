@@ -4,7 +4,6 @@
 #include "water_containment.hpp"
 #include "water_region_builder.hpp"
 
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -28,7 +27,6 @@ struct water_body_geometry {
     water_work work{};
     std::string digest;
     std::optional<water_domain_shape> domain;
-    std::map<std::string_view, water_footprint_result, ordinal_less> footprints;
     std::unique_ptr<water_exact_storage> limb_storage;
     std::unique_ptr<const water_occupied_storage> occupied;
     water_region_geometry regions;

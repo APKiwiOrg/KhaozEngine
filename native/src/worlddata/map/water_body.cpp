@@ -9,6 +9,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <map>
 #include <memory_resource>
 #include <new>
 #include <set>
@@ -367,8 +368,9 @@ void body_compile::build_regions(water_domain_shape& shape) {
         covers.insert(cover.id);
 
     water_footprints footprints(view_);
+    std::map<std::string_view, water_footprint_result, ordinal_less> gathered;
     const auto gather = [&](std::string_view space) -> const water_footprint_result& {
-        if (const auto ready = result_.footprints.find(space); ready != result_.footprints.end())
+        if (const auto ready = gathered.find(space); ready != gathered.end())
             return ready->second;
         auto attempt = footprints.of(space, shape.extent, meter_);
         if (const auto* error = std::get_if<refusal>(&attempt))
@@ -378,7 +380,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
         auto& result = std::get<water_footprint_result>(attempt);
         meter_.count_footprint_rects(static_cast<std::int32_t>(result.rectangles.size()));
         result_.regions.patches.insert(result_.regions.patches.end(), result.patches.begin(), result.patches.end());
-        return result_.footprints.emplace(space, std::move(result)).first->second;
+        return gathered.emplace(space, std::move(result)).first->second;
     };
 
     std::map<std::string_view, std::vector<const water_occupied_part*>, ordinal_less> parts;
@@ -451,7 +453,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
     }
     if (!result_.uses_occupied)
         for (const auto space : covers) {
-            if (!result_.footprints.at(space).complete) {
+            if (!gathered.at(space).complete) {
                 if (result_.status == water_body_status::complete) {
                     auto finding = body_finding(reason::acquisition_incomplete, input_.authored.id);
                     finding.detail.space_id(space).field_path("Footprints");
@@ -488,7 +490,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
         }
     } else {
         for (const auto space : covers) {
-            for (const auto& rect : result_.footprints.at(space).rectangles) {
+            for (const auto& rect : gathered.at(space).rectangles) {
                 if (auto failed = builder.add(space, rect); failed) {
                     record(builder.take_evidence());
                     fail(status_of(failed->status), label() + ": " + failed->detail, std::move(failed->finding));

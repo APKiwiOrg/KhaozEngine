@@ -2,7 +2,6 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -26,19 +25,12 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
             [MetalShaderEvidence.Bundled(new(MetalShaderStage.Vertex, program.Vertex.EntryPoint, program.Vertex.Msl), program, null, default),
                 MetalShaderEvidence.Bundled(new(MetalShaderStage.Fragment, program.Fragment.EntryPoint, program.Fragment.Msl), program, null, default)],
             "pipeline", "layout").ConstructionIdentity.Stages,
-        GpuBackendKind.Direct3D11Native =>
-            [D3D11Stage(program, program.Vertex, "vertex"), D3D11Stage(program, program.Fragment, "pixel")],
         _ => throw new ArgumentOutOfRangeException(nameof(backend)),
     };
-
-    static GpuPipelineStageIdentity D3D11Stage(GpuShaderProgram program, GpuShaderStageCode code, string stage)
-        => D3D11ShaderEvidence.Bundled(program, code, [1, 2, 3], stage, 0,
-            new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi()).StageIdentity!;
 
     [Theory]
     [InlineData(GpuBackendKind.VulkanNative)]
     [InlineData(GpuBackendKind.MetalNative)]
-    [InlineData(GpuBackendKind.Direct3D11Native)]
     public void A_compiled_program_captured_for_a_backend_corresponds_to_that_backends_witness(GpuBackendKind backend)
     {
         GpuShaderProgram program = Sprite();
@@ -60,9 +52,9 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
         switch (fault)
         {
             case "foreign-encoding":
-                // Direct3D 11's own stages, presented as a Metal pipeline's.
-                captured = Captured(program, GpuBackendKind.Direct3D11Native).Select(s => s with { Stage = s.Stage == "pixel" ? "fragment" : s.Stage }).ToImmutableArray();
-                witnessed = [.. Witnessed(program, GpuBackendKind.Direct3D11Native).Select(s => s with { Stage = s.Stage == "pixel" ? "fragment" : s.Stage })];
+                // Vulkan's own stages, presented as a Metal pipeline's.
+                captured = Captured(program, GpuBackendKind.VulkanNative);
+                witnessed = Witnessed(program, GpuBackendKind.VulkanNative);
                 break;
             case "mixed-encoding":
                 witnessed = witnessed.SetItem(0, witnessed[0] with
@@ -81,7 +73,6 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
     [Theory]
     [InlineData(GpuBackendKind.VulkanNative)]
     [InlineData(GpuBackendKind.MetalNative)]
-    [InlineData(GpuBackendKind.Direct3D11Native)]
     public void Compute_correspondence_accepts_one_stage_in_the_current_backends_bundle_encoding(GpuBackendKind backend)
     {
         var program = RendererPerfConstructionTests.ComputeBundle().GetCompute("step", "wide");
@@ -98,7 +89,7 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
         Assert.NotEmpty(ComputeReasons(captured with { LocalX = captured.LocalX + 1 }, witness, backend));
         Assert.NotEmpty(ComputeReasons(captured with { LocalY = captured.LocalY + 1 }, witness, backend));
         Assert.NotEmpty(ComputeReasons(captured with { LocalZ = captured.LocalZ + 1 }, witness, backend));
-        var foreignBackend = backend == GpuBackendKind.MetalNative ? GpuBackendKind.Direct3D11Native : GpuBackendKind.MetalNative;
+        var foreignBackend = backend == GpuBackendKind.MetalNative ? GpuBackendKind.VulkanNative : GpuBackendKind.MetalNative;
         Assert.NotEmpty(ComputeReasons(CaptureCompute(program, foreignBackend), WitnessCompute(program, foreignBackend), backend));
     }
 
@@ -115,7 +106,6 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
     {
         GpuBackendKind.VulkanNative => WitnessVulkanCompute(program),
         GpuBackendKind.MetalNative => WitnessMetalCompute(program),
-        GpuBackendKind.Direct3D11Native => WitnessD3D11Compute(program),
         _ => throw new ArgumentOutOfRangeException(nameof(backend)),
     };
 
@@ -138,53 +128,6 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
         (uint x, uint y, uint z) = (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         return new MetalPipelineDiagnostics([evidence], MetalPipelineIdentity.Compute(evidence, layout, x, y, z), layout,
             x: x, y: y, z: z).ConstructionIdentity;
-    }
-
-    static GpuPipelineConstructionIdentity WitnessD3D11Compute(GpuComputeProgram program)
-    {
-        var evidence = D3D11ShaderEvidence.Bundled(program, [1, 2, 3], 0,
-            new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi());
-        return D3D11PipelineIdentity.Compute(evidence, [], program.ThreadGroupSizeX,
-            program.ThreadGroupSizeY, program.ThreadGroupSizeZ).ConstructionIdentity;
-    }
-
-    [Fact]
-    public void The_bundled_D3D11_compute_pipeline_resolves_with_the_stored_entry_point()
-    {
-        var program = RendererPerfConstructionTests.ComputeBundle().GetCompute("step", "wide");
-        var witness = WitnessD3D11Compute(program);
-        var recipe = new RendererPerfPipelineRecipe(0, RendererPerfPipelineKind.Compute, 0, [], null, witness.CodeGenerationSha256, "");
-
-        Assert.Equal(witness.PipelineSha256.Sha256, RendererPerfConstructionResolvedIdentity.Pipeline(
-            recipe, witness, witness.LayoutSha256.Sha256!, GpuBackendKind.Direct3D11Native));
-    }
-
-    [Fact]
-    public void The_bundled_D3D11_graphics_pipeline_resolves_with_both_stored_entry_points()
-    {
-        var program = Sprite();
-        var diagnostics = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
-        var vertex = D3D11ShaderEvidence.Bundled(program, program.Vertex, [1, 2, 3], "vertex", 0, diagnostics, new ReflectionApi());
-        var pixel = D3D11ShaderEvidence.Bundled(program, program.Fragment, [4, 5, 6], "pixel", 0, diagnostics, new ReflectionApi());
-        var description = new GpuPipelineDescription
-        {
-            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
-            Topology = GpuPrimitiveTopology.TriangleList,
-            VertexLayouts = [],
-            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm)
-        };
-        var witness = D3D11PipelineIdentity.Graphics(vertex, pixel, [], description).ConstructionIdentity;
-        var graphics = new RendererPerfGraphicsRecipe(default, [GpuBlendAttachment.OverrideBlend], default, default,
-            GpuPrimitiveTopology.TriangleList, [], null, [GpuPixelFormat.R8G8B8A8UNorm], 1);
-        var recipe = new RendererPerfPipelineRecipe(0, RendererPerfPipelineKind.Graphics, 0, [], graphics, witness.CodeGenerationSha256, "");
-
-        Assert.Equal(witness.PipelineSha256.Sha256, RendererPerfConstructionResolvedIdentity.Pipeline(
-            recipe, witness, witness.LayoutSha256.Sha256!, GpuBackendKind.Direct3D11Native));
-    }
-
-    sealed class ReflectionApi : ID3D11ShaderReflectionApi // gitleaks:allow The match is a shader reflection interface name.
-    {
-        public D3D11ShaderReflection Read(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes) => new("synthetic compiler observation", []);
     }
 
     sealed class InertShaderApi : IVulkanShaderApi

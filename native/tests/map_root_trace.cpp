@@ -42,13 +42,29 @@ std::string shown(const refusal_key& value) {
     return shown(value.surface_id) + ',' + std::to_string(value.slot_x) + ',' + std::to_string(value.slot_z);
 }
 
-std::string shown(const refusal_versions& value) { return std::to_string(value.front()); }
+std::string shown(const refusal_versions& value) {
+    return std::to_string(value[0]) + (value.size() == 2 ? ',' + std::to_string(value[1]) : "");
+}
+
+std::string shown(const refusal_names& value) {
+    std::string result;
+    for (const auto& name : *value)
+        result.append(result.empty() ? "" : ",").append(hex(name));
+    return result;
+}
 
 std::string shown(const lattice_address& value) {
     return std::to_string(value.x) + ',' + std::to_string(value.z) + ',' + std::to_string(value.denominator);
 }
 
 std::string shown(double value) { return std::to_string(std::bit_cast<std::int64_t>(value)); }
+
+std::string shown(const refusal_pose& value) {
+    std::string result = shown(value.x);
+    for (const auto part : {value.y, value.z, value.yaw_radians, value.scale})
+        result.append(",").append(shown(part));
+    return result;
+}
 
 template <typename Integer> std::string shown(Integer value) { return std::to_string(value); }
 

@@ -210,14 +210,11 @@ def plain(folder):
     ET.ElementTree(root).write(folder / "plain.trx")
 
 
-def warp(folder, scope):
-    plain(folder)
-    if scope in ("render-3", "render-4"):
-        logs = folder.parent / ("golden-deltas-direct3d11-native-" + scope)
-        logs.mkdir()
-        names = sorted(p.name.split(".direct3d11-native.txt")[0] for p in (EVIDENCE["RENDER"] / "goldens").glob("*.direct3d11-native.txt"))
-        (logs / "golden-deltas.direct3d11-native.txt").write_text("".join(
-            name + " worst=0\n" for name in (names[:1] if scope == "render-3" else names[1:])))
+def golden_deltas(folder, scope):
+    folder.mkdir(parents=True)
+    names = sorted(p.name.split(".metal-native.txt")[0] for p in (EVIDENCE["RENDER"] / "goldens").glob("*.metal-native.txt"))
+    (folder / "golden-deltas.metal-native.txt").write_text("".join(
+        name + " worst=0\n" for name in (names[:1] if scope == "render-1" else names[1:])))
 
 
 def reference(folder, target, stage):

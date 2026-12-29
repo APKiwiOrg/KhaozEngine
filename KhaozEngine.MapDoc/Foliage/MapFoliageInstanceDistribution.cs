@@ -14,7 +14,7 @@ public static partial class MapFoliageDistribution
     internal static MapFoliageInstanceBatch GenerateInstances(MapWindowFoliageContext context, string layerId,
         MapFoliageChunkKey chunk, MapFoliageLimits? limits = null) => GenerateInstances((IMapFoliageInputs)context, layerId, chunk, limits);
 
-    static MapFoliageInstanceBatch GenerateInstances(IMapFoliageInputs context, string layerId, MapFoliageChunkKey chunk,
+    internal static MapFoliageInstanceBatch GenerateInstances(IMapFoliageInputs context, string layerId, MapFoliageChunkKey chunk,
         MapFoliageLimits? limits, RectArea? clipForTests = null, Action<MapFoliageDecision>? observeForTests = null)
     {
         ArgumentNullException.ThrowIfNull(context);

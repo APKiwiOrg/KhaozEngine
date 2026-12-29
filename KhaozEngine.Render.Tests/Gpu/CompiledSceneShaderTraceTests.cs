@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -50,9 +49,6 @@ public sealed class CompiledSceneShaderTraceTests
     [InlineData(GpuBackendKind.VulkanNative, "post.blit", "", false, false)]
     [InlineData(GpuBackendKind.VulkanNative, "ocean.row", "n32", true, false)]
     [InlineData(GpuBackendKind.VulkanNative, "coverage.carry-basis", "", true, true)]
-    [InlineData(GpuBackendKind.Direct3D11Native, "post.blit", "", false, false)]
-    [InlineData(GpuBackendKind.Direct3D11Native, "ocean.row", "n32", true, false)]
-    [InlineData(GpuBackendKind.Direct3D11Native, "coverage.carry-basis", "", true, true)]
     [InlineData(GpuBackendKind.MetalNative, "post.blit", "", false, false)]
     [InlineData(GpuBackendKind.MetalNative, "ocean.row", "n32", true, false)]
     [InlineData(GpuBackendKind.MetalNative, "coverage.carry-basis", "", true, true)]
@@ -166,7 +162,7 @@ public sealed class CompiledSceneShaderTraceTests
     [Fact]
     public void Authentic_bundled_request_is_refused_on_a_backend_other_than_the_pin()
     {
-        const GpuBackendKind backend = GpuBackendKind.Direct3D11Native;
+        const GpuBackendKind backend = GpuBackendKind.MetalNative;
         var shipped = Render3DBundle.GetCompute("ocean.row", "n32");
 
         var request = AssertBundledRefusal(backend, GpuBackendKind.VulkanNative, CompiledSceneShaderRefusal.UnexpectedBackend,
@@ -242,8 +238,6 @@ public sealed class CompiledSceneShaderTraceTests
         {
             GpuBackendKind.VulkanNative => new(stage, "main",
                 GpuDiagnosticIdentityEncoding.Bytes(code.Spirv.Span, "khaozengine.bundle-spirv/1")),
-            GpuBackendKind.Direct3D11Native => new(stage, code.EntryPoint,
-                GpuDiagnosticIdentityEncoding.Text(code.Hlsl, "khaozengine.bundle-hlsl/1")),
             GpuBackendKind.MetalNative => new(stage, code.EntryPoint,
                 GpuDiagnosticIdentityEncoding.Text(code.Msl, "khaozengine.bundle-msl/1")),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
@@ -255,7 +249,6 @@ public sealed class CompiledSceneShaderTraceTests
         return (IGpuResourceFactory)RuntimeHelpers.GetUninitializedObject(backend switch
         {
             GpuBackendKind.VulkanNative => typeof(VulkanResourceFactory),
-            GpuBackendKind.Direct3D11Native => typeof(D3D11ResourceFactory),
             GpuBackendKind.MetalNative => typeof(MetalResourceFactory),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
         });

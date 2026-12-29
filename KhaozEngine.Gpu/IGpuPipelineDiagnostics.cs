@@ -30,12 +30,8 @@ public enum GpuDiagnosticProvenance
     Unknown,
     /// <summary>A documented vendor compiler statistic.</summary>
     VendorCompiler,
-    /// <summary>An intermediate-code statistic, such as DXBC temporary slots.</summary>
-    IntermediateCode,
-    /// <summary>A measured native runtime counter.</summary>
-    RuntimeCounter,
     /// <summary>A device or pipeline limit, such as SIMD execution width.</summary>
-    HardwareLimit,
+    HardwareLimit = 4,
     /// <summary>Requested resource payload or retained capacity, not a backing allocation.</summary>
     LogicalPayload,
     /// <summary>Committed backend allocations, counted once per backing allocation.</summary>

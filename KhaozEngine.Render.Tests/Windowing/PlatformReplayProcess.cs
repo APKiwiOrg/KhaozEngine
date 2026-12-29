@@ -113,7 +113,6 @@ internal static class PlatformReplayProcess
             case "startup-missing-core-export":
             case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
-            case "d3d11-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayDirect3D11Life(); break;
             case "vulkan-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayVulkanLife(); break;
             case "host-choice-window": AppWindowDisposalTests.ReplayHostChoice(scaled: false); break;
             case "host-choice-scaled": AppWindowDisposalTests.ReplayHostChoice(scaled: true); break;
@@ -155,7 +154,7 @@ internal static class PlatformReplayProcess
         var window = AppWindow.CreateNativeReplayWindow(title, () =>
         {
             var device = gpu ?? new FakeGpuDevice();
-            return new GpuDeviceContext(device, null, null,
+            return new GpuDeviceContext(device,
                 new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         }, kind, width, height, static () => s_now, fit);
         window.RendererInitializesSwapchain = true;

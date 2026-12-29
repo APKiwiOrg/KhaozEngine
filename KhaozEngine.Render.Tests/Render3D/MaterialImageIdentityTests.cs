@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.TileWorld;
 using SharpGLTF.Materials;
@@ -43,6 +44,25 @@ public sealed class MaterialImageIdentityTests
         Assert.Equal(expected, second.Identity);
         // One decode: both loads hand back the same pixel array while the first image is still referenced.
         Assert.Same(first.Rgba, second.Rgba);
+    }
+
+    [Theory]
+    [InlineData("a%2Fb/../c.png", "a/c.png")]
+    [InlineData("oak%20wood.png", "oak wood.png")]
+    public void An_external_image_is_named_by_the_file_its_bytes_come_from(string uri, string file)
+    {
+        using var dir = new TempDir();
+        string placeholder = new string('x', uri.Length - 4) + ".png";
+        string glb = MaterialGlbFixture.Write(dir.Path, "a.glb",
+            new MaterialBuilder("oak").WithBaseColor(new SharpGLTF.Memory.MemoryImage(MaterialGlbFixture.UniquePng())),
+            satelliteNames: [placeholder]);
+        string stated = Encoding.Latin1.GetString(File.ReadAllBytes(glb)).Replace(placeholder, uri, StringComparison.Ordinal);
+        File.WriteAllBytes(glb, Encoding.Latin1.GetBytes(stated));
+        string image = Path.GetFullPath(Path.Combine(dir.Path, file));
+        Directory.CreateDirectory(Path.GetDirectoryName(image)!);
+        File.Move(Path.Combine(dir.Path, placeholder), image);
+
+        Assert.Equal("file:" + image, LoadAlbedo(glb, Entry.RigidParts).Identity);
     }
 
     static DecodedImage LoadAlbedo(string path, Entry entry) => entry switch

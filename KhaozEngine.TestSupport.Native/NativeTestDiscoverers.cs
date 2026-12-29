@@ -21,6 +21,15 @@ public sealed class WindowsNativeFactDiscoverer(IMessageSink diagnostic) : IXuni
         => OperatingSystem.IsWindows() ? _native.Discover(options, method, fact) : [];
 }
 
+public sealed class PosixNativeFactDiscoverer(IMessageSink diagnostic) : IXunitTestCaseDiscoverer
+{
+    readonly NativeFactDiscoverer _native = new(diagnostic);
+
+    public IEnumerable<IXunitTestCase> Discover(
+        ITestFrameworkDiscoveryOptions options, ITestMethod method, IAttributeInfo fact)
+        => OperatingSystem.IsWindows() ? [] : _native.Discover(options, method, fact);
+}
+
 public sealed class NativeTheoryDiscoverer(IMessageSink diagnostic) : TheoryDiscoverer(diagnostic)
 {
     protected override IEnumerable<IXunitTestCase> CreateTestCasesForDataRow(

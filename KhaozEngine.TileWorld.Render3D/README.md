@@ -1090,7 +1090,7 @@ the same shot renders the channel as a flat blue ground strip). All four pass a 
 `configureScene`
 (no starfield, no outline), so the comparison grid spends its cells on the tile renderer rather than on a
 procedural sky. Golden images live in `KhaozEngine.Render.Tests/Gpu/goldens/`, one file per backend, and a new or
-rebaked golden must be baked on D3D11 and Vulkan through the `cross-platform-gpu.yml` `bake=true` dispatch before
+rebaked golden must be baked on Metal and Vulkan through the `cross-platform-gpu.yml` `bake=true` dispatch before
 it can gate, or a Metal-only bake turns `main` red on every other backend.
 
 Cut-aware object and walk-surface picks use `ITileWorldScene.InteriorCutFrame` from the current picture.

@@ -201,6 +201,7 @@ public sealed class MapPreparedFoliageClearance
         catch (MapFoliageRefusal refusal) { return Refusal(refusal.Status); }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException)
         { return Refusal(MapFoliageStatus.NotRepresentable); }
+        catch (MapDocumentException error) { return Refusal(MapPreparedFoliageSupport.ClassifySample(error)); }
         MapFoliageSurfacePoint Reject(MapFoliageReason reason) => point with { Reason = reason, Density = 0 };
     }
 
@@ -277,6 +278,8 @@ public sealed class MapPreparedFoliageClearance
         catch (MapFoliageRefusal refusal) { return MapFoliageCardinalSlots.Refused(refusal.Status); }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException)
         { return MapFoliageCardinalSlots.Refused(MapFoliageStatus.NotRepresentable); }
+        catch (MapDocumentException error)
+        { return MapFoliageCardinalSlots.Refused(MapPreparedFoliageSupport.ClassifySample(error)); }
     }
 
     MapFoliageSupportGrid? Grid(MapFoliageSurfacePoint point) => _support.Grids.FirstOrDefault(g => g.Surface.Id == point.Face?.Patch?.SurfaceId);

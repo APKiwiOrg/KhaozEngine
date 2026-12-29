@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
-using System.Text.Json;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -23,6 +22,8 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
     [GpuFact]
     public void FullSceneMode2MatchesAffineControlAndLiteralWetDryCoverage()
     {
+        const string test = nameof(FullSceneMode2MatchesAffineControlAndLiteralWetDryCoverage);
+        fixture.TestOrder.Add(test);
         IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture> captures = fixture.Captures;
         WaterOpticsImage opaque = captures[WaterOpticsFullRenderMode.Opaque].Image;
         WaterOpticsImage control = captures[WaterOpticsFullRenderMode.Bilinear].Image;
@@ -54,19 +55,25 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
                 Comparisons = comparisons
             });
             PrintTiming(capture);
-            foreach ((string name, float coverage) in coverages)
+            try
             {
-                if (name is "wet" or "object" or "coverage")
-                    Assert.InRange(coverage, .96f, 1.04f);
-                if (name == "feather")
-                    Assert.InRange(coverage, ExpectedFeatherCoverage - FeatherCoverageTolerance,
-                        ExpectedFeatherCoverage + FeatherCoverageTolerance);
-                if (name is "dry" or "outside")
-                    Assert.True(Vector3.Distance(image.Sample(name), opaque.Sample(name)) <= DryRgbTolerance,
-                        $"{mode} changed the {name} opaque control.");
+                AssertCoverage(mode, image, opaque, coverages, maximum);
             }
-            Assert.True(maximum <= EquivalentRgbTolerance,
-                $"{mode} full-scene RGB distance {maximum:R} exceeds the unchanged affine allowance {EquivalentRgbTolerance}.");
+            catch (XunitException error)
+            {
+                WaterOpticsFailureEvidence.Retain(fixture, output, test, mode.ToString(), mode, image, control,
+                    capture.Draw, [mode.ToString()], new
+                    {
+                        MaximumRgbDistance = maximum,
+                        Coverages = coverages,
+                        Probes = probes,
+                        EquivalentRgbTolerance,
+                        DryRgbTolerance,
+                        ExpectedFeatherCoverage,
+                        FeatherCoverageTolerance
+                    }, error, opaque: opaque);
+                throw;
+            }
         }
         float fieldNonvacuity = Vector3.Distance(control.Sample("object"), legacy.Sample("object"));
         Write("nonvacuity", new { ObjectBilinearVsLegacyRgb = fieldNonvacuity, Minimum = .12f });
@@ -80,11 +87,12 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
     [GpuFact]
     public void AgedMode2FullSceneMatchesFreshScene()
     {
+        fixture.TestOrder.Add(nameof(AgedMode2FullSceneMatchesFreshScene));
         IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture> captures = fixture.Captures;
         WaterOpticsFullCapture aged = captures[WaterOpticsFullRenderMode.Triangles32];
         using var freshFixture = new WaterOpticsTriangleFullRenderScene();
         WaterOpticsFullCapture fresh = freshFixture.Capture(WaterOpticsFullRenderMode.Triangles32, "FreshTriangles32");
-        fixture.WriteContactSheet(captures.Values, fresh);
+        if (fixture.CaptureOutput.Enabled) fixture.CaptureOutput.WriteContactSheet(fixture.Backend, captures.Values, fresh);
         float maximum = MaximumRgbDifference(aged.Image, fresh.Image);
         Write("aged-fresh", new
         {
@@ -101,23 +109,62 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
     [GpuFact]
     public void AlternatingKindsOnFocusedAndClipmapMatchIndependentControlInBothQueueOrders()
     {
+        const string test = nameof(AlternatingKindsOnFocusedAndClipmapMatchIndependentControlInBothQueueOrders);
+        fixture.TestOrder.Add(test);
         // Initialize the shared fixture's canonical captures before aging it through mixed capabilities.
         _ = fixture.Captures;
         var comparisons = new List<object>();
         foreach (WaterGridMode grid in new[] { WaterGridMode.CameraFocused, WaterGridMode.Clipmap })
         {
-            WaterOpticsImage mixed = fixture.CaptureMixed(grid, reverse: false, bilinearControl: false);
-            WaterOpticsImage control = fixture.CaptureMixed(grid, reverse: false, bilinearControl: true);
-            WaterOpticsImage reversed = fixture.CaptureMixed(grid, reverse: true, bilinearControl: false);
+            var (mixed, forwardDraw) = fixture.CaptureMixed(grid, reverse: false, bilinearControl: false);
+            var (control, _) = fixture.CaptureMixed(grid, reverse: false, bilinearControl: true);
+            var (reversed, reversedDraw) = fixture.CaptureMixed(grid, reverse: true, bilinearControl: false);
             float delta = MaximumRgbDifference(mixed, control);
             float reversal = MaximumRgbDifference(mixed, reversed);
             comparisons.Add(new { Grid = grid.ToString(), MaximumRgbDistance = delta, ReversalDistance = reversal });
             Write("mixed-capabilities", comparisons);
-            Assert.True(delta <= EquivalentRgbTolerance, $"{grid} mixed capability RGB distance {delta:R}.");
-            Assert.Equal(mixed.Rgba, reversed.Rgba);
+            try
+            {
+                Assert.True(delta <= EquivalentRgbTolerance, $"{grid} mixed capability RGB distance {delta:R}.");
+                Assert.Equal(mixed.Rgba, reversed.Rgba);
+            }
+            catch (XunitException error)
+            {
+                bool orderMismatch = delta <= EquivalentRgbTolerance;
+                WaterOpticsFailureEvidence.Retain(fixture, output, test, $"Mixed-{grid}",
+                    WaterOpticsFullRenderMode.Triangles2, mixed, orderMismatch ? reversed : control, forwardDraw,
+                    ["Legacy", "Triangles2", "Bilinear", "Triangles2"], new
+                    {
+                        Grid = grid.ToString(),
+                        MaximumRgbDistance = delta,
+                        ReversalDistance = reversal,
+                        EquivalentRgbTolerance,
+                        FramesInOrder = new[] { "Forward", "Bilinear control", "Reversed" },
+                        Control = orderMismatch ? "Reversed" : "Bilinear"
+                    }, error, controlDraw: orderMismatch ? reversedDraw : null);
+                throw;
+            }
             // Nonvacuity. The triangle strip crosses genuinely wet bed, beside the submerged object.
             Assert.True(Vector3.Distance(mixed.Sample("object"), fixture.Captures[WaterOpticsFullRenderMode.Opaque].Image.Sample("object")) > .12f);
         }
+    }
+
+    static void AssertCoverage(WaterOpticsFullRenderMode mode, WaterOpticsImage image, WaterOpticsImage opaque,
+        Dictionary<string, float> coverages, float maximum)
+    {
+        foreach ((string name, float coverage) in coverages)
+        {
+            if (name is "wet" or "object" or "coverage")
+                Assert.InRange(coverage, .96f, 1.04f);
+            if (name == "feather")
+                Assert.InRange(coverage, ExpectedFeatherCoverage - FeatherCoverageTolerance,
+                    ExpectedFeatherCoverage + FeatherCoverageTolerance);
+            if (name is "dry" or "outside")
+                Assert.True(Vector3.Distance(image.Sample(name), opaque.Sample(name)) <= DryRgbTolerance,
+                    $"{mode} changed the {name} opaque control.");
+        }
+        Assert.True(maximum <= EquivalentRgbTolerance,
+            $"{mode} full-scene RGB distance {maximum:R} exceeds the unchanged affine allowance {EquivalentRgbTolerance}.");
     }
 
     static float MaximumRgbDifference(WaterOpticsImage a, WaterOpticsImage b)
@@ -143,6 +190,8 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
             + $"warm submit/completion wall {capture.WarmFrame.SubmitAndCompletionWallMs:F3} ms.");
     }
 
-    void Write<T>(string name, T metrics) => File.WriteAllText(Path.Combine(fixture.DirectoryPath, name + ".json"),
-        JsonSerializer.Serialize(metrics, new JsonSerializerOptions { WriteIndented = true }));
+    void Write<T>(string name, T metrics)
+    {
+        if (fixture.CaptureOutput.Enabled) fixture.CaptureOutput.WriteMetrics(fixture.Backend, name, metrics);
+    }
 }

@@ -44,8 +44,8 @@ internal sealed record RendererPerfSchedule(string Preset, RendererPerfExecution
 
 internal static class RendererPerfSchedules
 {
-    static readonly ImmutableArray<string> AllLegs = ["linux-vulkan", "windows-d3d11", "windows-vulkan"];
-    static readonly ImmutableArray<string> PilotLegs = ["linux-vulkan", "windows-d3d11"];
+    static readonly ImmutableArray<string> AllLegs = ["linux-vulkan", "windows-vulkan"];
+    static readonly ImmutableArray<string> PilotLegs = ["linux-vulkan"];
     static readonly ImmutableArray<int> PilotControls = [1, 4, 5, 7, 9, 11];
     static readonly ImmutableArray<int> AllControls = [.. Enumerable.Range(1, 12)];
     static readonly ImmutableArray<RendererPerfScheduledRecipe> V1Recipes =
@@ -67,8 +67,6 @@ internal static class RendererPerfSchedules
                 3, 192, 256, AllControls, 64, 128, 1200, 5, 19632, campaign.Legs) { ProfilePairs = campaign.Pairs },
             new(campaign.RehearsalPreset, RendererPerfExecutionClass.Rehearsal, recipes,
                 3, 64, 128, AllControls, 32, 64, 300, 5, 8364, [campaign.Legs[0]]) { ProfilePairs = campaign.Pairs },
-            new(campaign.SinglePreset, RendererPerfExecutionClass.Rehearsal, recipes,
-                1, 32, 64, AllControls, 32, 64, 300, 5, 2604, [campaign.Legs[1]]) { ProfilePairs = campaign.Pairs },
         ];
     }
 

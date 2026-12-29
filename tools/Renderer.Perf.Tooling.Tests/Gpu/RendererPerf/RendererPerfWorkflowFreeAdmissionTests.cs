@@ -49,7 +49,7 @@ public sealed class RendererPerfWorkflowFreeAdmissionTests
     }
 
     [Theory]
-    [MemberData(nameof(RendererPerfColdLimitPolicyTests.Classes), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
+    [MemberData(nameof(RendererPerfColdLimitPolicyTests.DispatchClasses), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
     public void Trusted_command_and_free_job_admit_every_valid_execution_class(string preset, string leg)
     {
         using var workspace = new RendererPerfWorkflowTrustTests.AdmissionWorkspace();

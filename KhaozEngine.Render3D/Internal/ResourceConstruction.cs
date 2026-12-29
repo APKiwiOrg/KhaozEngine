@@ -24,7 +24,7 @@ internal sealed class ResourceConstruction(Action? drain = null, ResourceRollbac
 
     internal void Commit()
     {
-        // Direct3D 11 defers native pipeline creation until the handle is first used.
+        // A pipeline may create its native object only at its first use.
         foreach (var resource in _owned)
             if (resource is IGpuPipeline pipeline) pipeline.EnsureDeviceReady();
         _owned.Clear();

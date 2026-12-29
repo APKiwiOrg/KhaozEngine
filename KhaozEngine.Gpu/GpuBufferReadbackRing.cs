@@ -9,8 +9,7 @@ namespace KhaozEngine.Gpu
     /// reading allocate nothing. Use the ring from one thread.
     /// <para>
     /// This is a thin layer over <see cref="IGpuDevice.TryReadBuffer"/>. It never waits, flushes, submits,
-    /// synchronously maps or takes a blocking lock. On Direct3D 11 a poll completes only after a Present or
-    /// drain, because Submit does not flush. The ring adds no headless flush policy.
+    /// synchronously maps or takes a blocking lock. The ring adds no headless flush policy.
     /// </para>
     /// <para>
     /// The caller keeps each copy's source and fence alive and submits its list once with that fence. Never

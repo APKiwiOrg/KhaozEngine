@@ -9,13 +9,6 @@ namespace KhaozEngine.Gpu
     /// live-device surface in <c>GpuDeviceContext.cs</c>, which owns the instance state, the boot log and
     /// disposal.
     /// <para>
-    /// A CONCERN BOUNDARY RATHER THAN A LINE COUNT, and it is the same split the three native backends already
-    /// take (<c>VulkanGpuDevice.Create.cs</c>, and <c>D3D11GpuDevice</c> before it). Creation reasons about
-    /// what a machine can do, what a caller asked for, and what to do when those disagree. The other half
-    /// reasons about a device that already exists. Nothing here runs again after construction, and nothing
-    /// there runs before it.
-    /// </para>
-    /// <para>
     /// EVERY BACKEND IS PROVIDER-BACKED SINCE 18.0.0. This package builds no device of its own any more: it
     /// resolves a <see cref="GpuBackendKind"/>, asks <see cref="GpuBackendProviders"/> for the registered
     /// <see cref="IGpuBackendProvider"/>, and adopts what comes back. There is no second creation path beside
@@ -103,6 +96,11 @@ namespace KhaozEngine.Gpu
                             created = provider!.CreateForWindow(request.Device);
                     }
                 }
+                catch (Exception ex) when (IsDirect3D11Redirect(selection, ex))
+                {
+                    ReportDirect3D11Redirect(selection, ex);
+                    throw;
+                }
                 catch (Exception ex) when (canFallBack)
                 {
                     // Deliberately broad. The failure can be anything from a driver HRESULT wrapper to a
@@ -178,20 +176,19 @@ namespace KhaozEngine.Gpu
         /// with the setting that caused it unreachable from inside the game. It reports
         /// <see cref="GpuBackendSource.FallbackAfterFailure"/> instead, which is exactly the signal a consuming
         /// game clears a stored preference on. A stored RETIRED member takes the same exemption, since the
-        /// selector has already redirected it onto its API's native backend and that backend may have no package
-        /// on this OS. An <see cref="GpuBackendSource.EnvironmentOverride"/> still throws, because a soak session
+        /// selector has already redirected it onto its replacement. An <see cref="GpuBackendSource.EnvironmentOverride"/> still throws, because a soak session
         /// that pinned a variable must never quietly measure something else, and so does an explicitly named
         /// <c>Create*(kind)</c>, which arrives here with no fallback allowance at all.
         /// <see cref="GpuBackendSelection.CameFromStoredPreference"/> is where that line is drawn.
         /// </para>
         /// <para>
         /// A RETIRED backend throws <see cref="GpuBackendRetiredException"/> here, and it throws AHEAD of the
-        /// registry lookup. That ordering is decision 5.2 of the removal design rather than tidiness: the four
-        /// members retired in 18.0.0 have no provider, so leaving them to
+        /// registry lookup. That ordering is decision 5.2 of the removal design rather than tidiness: a
+        /// retired member has no provider, so leaving it to
         /// <see cref="GpuBackendProviders.Require"/> would report a retirement as a forgotten registration and
         /// send a reader off to add a package reference that would not help. Nothing a PLAYER can store reaches
         /// this, because <see cref="GpuBackendSelector.Resolve(string?, OSPlatformKind, GpuBackendKind?)"/>
-        /// redirects a stored preference and an environment token onto the API's native backend first.
+        /// redirects a stored preference and an environment token onto the replacement first.
         /// </para>
         /// <para>
         /// Returns null when creation should be attempted, or the reason to warn with and fall back on. With
@@ -221,7 +218,7 @@ namespace KhaozEngine.Gpu
                 {
                     Backend = backend,
                     Replacement = replacement,
-                    RetirementVersion = new Version(18, 0, 0),
+                    RetirementVersion = GpuBackendSelector.RetirementVersionOf(backend),
                 };
             }
 
@@ -266,8 +263,7 @@ namespace KhaozEngine.Gpu
             try
             {
                 // The provider built it, so this context owns its disposal.
-                return new GpuDeviceContext(created.Device, created.ThreadingCaps, created.ThreadingProbeFailure,
-                    selection, ownsDevice: true);
+                return new GpuDeviceContext(created.Device, selection, ownsDevice: true);
             }
             catch (Exception error)
             {
@@ -384,6 +380,11 @@ namespace KhaozEngine.Gpu
                     {
                         created = provider!.CreateHeadless();
                     }
+                }
+                catch (Exception ex) when (IsDirect3D11Redirect(selection, ex))
+                {
+                    ReportDirect3D11Redirect(selection, ex);
+                    throw;
                 }
                 catch (Exception ex) when (canFallBack)
                 {

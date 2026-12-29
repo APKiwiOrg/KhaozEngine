@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timedelta, timezone
+import errno
 from functools import lru_cache
 import hashlib
 from http.client import parse_headers
@@ -37,6 +38,8 @@ RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in 
 # The step name that scripts/tests-without-a-run.py looks for. The job listing shows it instead of the upload action.
 KEEPS_RESULTS = "Keep test results: "
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
+# These are faults of this machine, so an older run would not help.
+LOCAL_FAULTS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.EPERM, errno.EMFILE}
 GITHUB_REQUEST_SECONDS = 60
 GITHUB_RETRY_SECONDS = 180
 GITHUB_RETRY_DELAYS = (2, 4, 8)
@@ -321,6 +324,7 @@ def attempt_jobs(run):
     selected = github_object(attempt_path)
     if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
         return None
+    # A rerun of the failed jobs lists the others again under this attempt, with their first log.
     jobs = jobs_in_attempt(run_id, attempt, run["headSha"])
     return [job for job in jobs if successful_job(job)]
 
@@ -377,22 +381,13 @@ def rows_for_job(job):
     return job_log_rows(github_text(f"actions/jobs/{job['id']}/logs"))
 
 
-def pull_request_checkout(run):
-    try:
-        job = producer(attempt_jobs(run), PACKAGE_JOB)
-    except ValueError:
-        return None
-    return checkout_from_job(job, rows_for_job(job))
-
-
-def verified_checkout(run, origin, *, observed_checkout=None, native=NATIVE):
+def verified_checkout(run, origin, checkout, native):
     commit = origin["commit"]
     head = run.get("headSha", "")
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, head)):
         return False
     pull_request = run["event"] == "pull_request"
-    expected = (observed_checkout or pull_request_checkout(run)) if pull_request else head
-    if commit != expected or (observed_checkout is not None and observed_checkout != expected):
+    if commit != checkout or (not pull_request and checkout != head):
         return False
     actual, parents = checkout_identity(commit, native)
     return origin == actual and (not pull_request or (len(parents) == 2 and head in parents))
@@ -533,19 +528,6 @@ def resolve_physics_stage(args, stage, *, retained):
     return path
 
 
-def download(run_id, selector, artifact, destination):
-    destination.mkdir()
-
-    def reset():
-        shutil.rmtree(destination)
-        destination.mkdir()
-
-    return GITHUB.run([
-        "gh", "run", "download", str(run_id), "--repo", REPO,
-        selector, artifact, "--dir", str(destination),
-    ], f"gh run download {REPO} run {run_id} {artifact}", stdout=subprocess.DEVNULL, text=True, reset=reset)
-
-
 def matching_inventory(package, native_inputs):
     try:
         entries = read_inventory(package)
@@ -563,8 +545,10 @@ def check_stage(stage, domains, source):
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
                            pinned_jobs=None, authenticate_upload=None):
+    builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
     pack_job = producer(jobs, PACKAGE_JOB)
+    build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
     if not checkout or (run["event"] != "pull_request" and checkout != run["headSha"]):
@@ -578,7 +562,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
     package = scratch / "package"
     download_verified(package_artifact, package)
     match = matching_inventory(package, native_inputs)
-    if match is None or not verified_checkout(run, match[1], observed_checkout=checkout, native=native):
+    if match is None or not verified_checkout(run, match[1], checkout, native):
         if pinned_jobs is not None:
             entries = read_inventory(package)
             raise StageRefusal("SOURCE", "Product CI inventory does not describe the selected checkout",
@@ -591,10 +575,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
     artifacts = {}
     artifact_jobs = {}
     used_ids = {package_artifact[0]}
-    for job_name, name in RID_ARTIFACTS.items():
-        if rid is not None and name != f"khaoz-native-stage-{rid}":
-            continue
-        job = producer(jobs, job_name)
+    for name, job in build_jobs.items():
         artifact = logged_upload(job, rows_for_job(job), name)
         if authenticate_upload is not None:
             authenticate_upload(job, name, artifact)
@@ -628,25 +609,6 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
     return match
 
 
-def named_stage_inputs(run, scratch, native_inputs):
-    run_id = run["databaseId"]
-    package = scratch / "package"
-    if download(run_id, "--name", PACKAGE_ARTIFACT, package).returncode:
-        return None
-    match = matching_inventory(package, native_inputs)
-    if match is None:
-        return None
-    try:
-        if not verified_checkout(run, match[1]):
-            return None
-    except (*INVALID_INVENTORY, subprocess.CalledProcessError):
-        return None
-    result = download(run_id, "--pattern", "khaoz-native-stage-*", scratch / "parts")
-    if result.returncode:
-        raise StageUnavailable(f"Could not download the matching RID parts: {result.stderr.strip()}")
-    return match
-
-
 def qualified_package(scratch, destination, rid, entry, origin):
     directory = scratch / "package"
     package = directory / "feed" / destination.name
@@ -660,7 +622,7 @@ def qualified_package(scratch, destination, rid, entry, origin):
     return package
 
 
-def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None,
+def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
@@ -673,18 +635,13 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 and gpu_run in (None, run["databaseId"]))
     for run in runs:
         run_id = run["databaseId"]
-        pull_request = run["event"] == "pull_request"
         cache.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
             try:
-                immutable = rid is not None or pull_request or verify_repository
                 provenance = {}
-                if immutable:
-                    match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
-                                                   provenance=provenance)
-                else:
-                    match = named_stage_inputs(run, scratch, source["native_inputs"])
+                match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
+                                               provenance=provenance)
                 if match is None:
                     continue
                 inventory, origin = match
@@ -708,10 +665,10 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                     package = qualified_package(scratch, gpu_package, rid, inventory[rid], origin)
                 if rid is None:
                     check_stage(stage, domains, source)
-            except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
-                if immutable:
-                    continue
-                raise
+            except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError) as error:
+                if isinstance(error, OSError) and error.errno in LOCAL_FAULTS:
+                    raise
+                continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
             try:
                 stage.rename(cache)
@@ -749,7 +706,7 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
     ).strip())
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
-        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite, rid=rid,
+        return hosted_stage(destination, domains, source, gpu_suite=gpu_suite, rid=rid,
                             gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)

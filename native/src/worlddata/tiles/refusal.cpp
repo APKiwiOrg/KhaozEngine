@@ -16,7 +16,7 @@ namespace {
 detail_handle_table<const refusal_bytes> details;
 constexpr uint64_t scalar_mask =
     uint64_t{KHAOZ_TILES_HAS_REGION} | uint64_t{KHAOZ_TILES_HAS_PLANE} | uint64_t{KHAOZ_TILES_HAS_OBJECT_ID};
-constexpr uint16_t last_field = KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT;
+constexpr uint16_t last_field = KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR;
 constexpr uint32_t field_header_bytes = 8;
 
 template <std::unsigned_integral T> void write_le(std::span<uint8_t>& bytes, T value) noexcept {
@@ -29,7 +29,7 @@ template <std::unsigned_integral T> void write_le(std::span<uint8_t>& bytes, T v
 
 bool valid_summary(const khaoz_tiles_refusal& summary) noexcept {
     if (summary.family == KHAOZ_TILES_FAMILY_WORLD &&
-        (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED))
+        (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED))
         return false;
     if (summary.family == KHAOZ_TILES_FAMILY_WRITE &&
         (summary.reason == 0 || summary.reason > KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING))
@@ -82,6 +82,9 @@ constexpr uint8_t declared_wire_type(uint16_t tag) noexcept {
     case KHAOZ_TILES_FIELD_ISSUES:
     case KHAOZ_TILES_FIELD_OVERLAPS:
     case KHAOZ_TILES_FIELD_REQUIRED_TOOLS:
+    case KHAOZ_TILES_FIELD_DISK_ADDED_REGIONS:
+    case KHAOZ_TILES_FIELD_DISK_REMOVED_REGIONS:
+    case KHAOZ_TILES_FIELD_DISK_CHANGED_REGIONS:
         return KHAOZ_TILES_WIRE_ROWS;
     case KHAOZ_TILES_FIELD_TILE_X:
     case KHAOZ_TILES_FIELD_TILE_Z:
@@ -124,6 +127,9 @@ constexpr uint8_t declared_wire_type(uint16_t tag) noexcept {
     case KHAOZ_TILES_FIELD_PARSED_VALUE:
     case KHAOZ_TILES_FIELD_SAMPLE_COUNT:
     case KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT:
+    case KHAOZ_TILES_FIELD_LIMIT:
+    case KHAOZ_TILES_FIELD_ACTUAL:
+    case KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR:
         return KHAOZ_TILES_WIRE_I64;
     case KHAOZ_TILES_FIELD_MATERIAL_ID:
     case KHAOZ_TILES_FIELD_REFERENCE_MATERIAL_ID:
@@ -151,6 +157,8 @@ constexpr uint8_t declared_wire_type(uint16_t tag) noexcept {
         return KHAOZ_TILES_WIRE_F32;
     case KHAOZ_TILES_FIELD_FROM_IS_DEFAULT:
     case KHAOZ_TILES_FIELD_TO_IS_DEFAULT:
+    case KHAOZ_TILES_FIELD_DISK_OTHER_MANIFEST:
+    case KHAOZ_TILES_FIELD_DISK_REGION_COMPARABLE:
         return KHAOZ_TILES_WIRE_BOOL;
     case KHAOZ_TILES_FIELD_ACTUAL_MAGIC:
         return KHAOZ_TILES_WIRE_BYTES;

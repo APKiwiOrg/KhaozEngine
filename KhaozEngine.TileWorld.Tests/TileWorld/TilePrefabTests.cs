@@ -83,6 +83,20 @@ public class TilePrefabTests
     }
 
     [Fact]
+    public void A_rotated_prefab_refuses_an_object_anchor_that_would_wrap()
+    {
+        var prefab = new TilePrefab { Name = "wide", Width = 2, Height = 1, PlaneCount = 1, Planes = [null] };
+        prefab.Objects.Add(new TilePrefabObject { ArchetypeId = "crate", X = 1, SizeX = int.MinValue });
+
+        var error = Assert.Throws<TileWorldException>(() => TilePrefabs.Rotate(prefab, 1));
+
+        Assert.Equal(TileWorldRefusal.PrefabObjectOutsideBounds, error.Reason);
+        Assert.Equal("wide", error.PrefabName);
+        Assert.Equal("crate", error.ArchetypeId);
+        Assert.Equal(new TileCoord(1, 0, 0), error.Tile);
+    }
+
+    [Fact]
     public void Rotate_once_clockwise_moves_north_to_east()
     {
         TilePrefab p = TilePrefabs.Extract(HouseWorld(), Cat, new TileRect(10, 10, 3, 2), 0, 1);

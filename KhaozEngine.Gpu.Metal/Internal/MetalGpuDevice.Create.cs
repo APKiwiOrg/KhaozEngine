@@ -211,11 +211,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 if (MetalDeviceObservation.IsActive)
                     MetalDeviceObservation.ReportCreated(created, new(device.ClassName(), selected.Facts.HighestAppleFamily), log);
 
-                // No threading probe and no threading failure. That pair exists because the GPU package holds
-                // no device object of its own for D3D11ThreadingProbe to read a raw Direct3D 11 pointer
-                // off. Metal has no D3D11_FEATURE_DATA_THREADING analogue at all, so there is nothing to ask and
-                // two nulls are the honest answer rather than a gap (4.2's first two rows).
-                return new GpuProviderDevice(created, ThreadingCaps: null, ThreadingProbeFailure: null);
+                return new GpuProviderDevice(created);
             }
             catch (Exception error) when (settings is not null)
             {

@@ -39,6 +39,13 @@ Window failures carry `Budget`, `ProcessBytes`, `ThreadBytes`, `OtherThreadBytes
 `RuntimeReason` and the original inner exception when the runtime throws. Counters are absent when no window
 opened. All window fields are absent for an isolation refusal.
 
+A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
+message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
+frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
+out a late native binding or replaced code. A first native call from an already compiled method can bind
+while compiling nothing, and tiered compilation replaces code on a background thread, which only the
+process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
+
 | Reason | Refused condition |
 |---|---|
 | `CollectionNotIsolated` | The collection can run beside another test |
@@ -51,11 +58,6 @@ opened. All window fields are absent for an isolation refusal.
 
 Nested starts are rejected before calling the runtime so they cannot invalidate an existing region.
 
-`AllocationRegion.BeforeWindow` is a completion wait that runs before the runtime is touched. Another thread
-allocating while a region is being established can start a background collection that loses the region with no
-collection counted in the window, which reports as `RegionEnded`. An assembly that owns process-wide background work
-registers a wait for it. Projects that reference the D3D11 backend link `D3D11CompileQuiesce.cs`, which waits for
-background shader compiles, since nothing joins the compile of a shader that is created and never used.
 The process-wide budget is checked explicitly even when the runtime grants additional space.
 No measurement retries its workload, keeps the smallest of several readings or accepts an
 interrupted counter.
@@ -114,8 +116,7 @@ assemblies are covered only if explicitly supplied. Invalid IL or metadata fails
 controls. `RefusalConstructorFenceTests` proves private callers of `InvalidDataException(string)`,
 same-assembly base and this constructor chains, and constructed generic exceptions are reported.
 A generic construction after switch, two-byte opcodes and mixed operands remains visible, while
-another constructor overload and an uncalled constructor stay clear. Scanning the D3D11 assembly
-loads no interop off Windows. Existing Metal architecture and tooling fences retain their own
+another constructor overload and an uncalled constructor stay clear. Existing Metal architecture and tooling fences retain their own
 controls and use `IlCallGraph`.
 
 ## Items benchmark fixtures

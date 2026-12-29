@@ -66,8 +66,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     + "(decision V-D4): a structured buffer maps to STORAGE_BUFFER and an image or a sampler has "
                     + "no dynamic form at all. Accepting it would leave the caller's per-draw offset with no "
                     + "dynamic descriptor to land on, so it is silently dropped, and a bind that supplied one "
-                    + "anyway would carry a dynamicOffsetCount the set's dynamic descriptors do not match. The "
-                    + "Direct3D 11 backend refuses the same kinds for its own reasons. Declare it as a uniform "
+                    + "anyway would carry a dynamicOffsetCount the set's dynamic descriptors do not match. "
+                    + "Declare it as a uniform "
                     + "buffer, or build one resource set per window.",
                     nameof(element))
                 {

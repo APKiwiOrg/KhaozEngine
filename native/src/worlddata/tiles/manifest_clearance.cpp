@@ -4,7 +4,7 @@
 #include "manifest.hpp"
 
 #include <cmath>
-#include <unordered_set>
+#include <set>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -92,7 +92,7 @@ bool validate_clearance(const fp::FpScope&, const manifest& value, manifest_inpu
         return reject(KHAOZ_TILES_REASON_CLEARANCE_WAIVER_TAG_BLANK);
     }
 
-    std::unordered_set<std::string> names;
+    std::set<std::string> names;
     for (const auto& item : rules) {
         const auto& rule = required_row(item);
         if (!rule.name || manifest_blank(file_text(*rule.name))) {

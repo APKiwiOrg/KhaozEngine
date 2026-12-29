@@ -5,7 +5,6 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -25,41 +24,24 @@ internal static class RendererPerfConstructionResolvedIdentity
     });
 
     internal static string Pipeline(RendererPerfPipelineRecipe r, GpuPipelineConstructionIdentity identity, string layout, GpuBackendKind backend)
-        => Hash(w =>
+        => backend != GpuBackendKind.VulkanNative ? throw new ArgumentOutOfRangeException(nameof(backend)) : Hash(w =>
         {
             if (r.Kind == RendererPerfPipelineKind.Compute)
             {
-                string entry = backend == GpuBackendKind.Direct3D11Native ? identity.Stages[0].EntryPoint : "main";
-                w.Write($"compute,{entry},no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
+                w.Write("compute,main,no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
                 w.Write(identity.LocalSizeX); w.Write(identity.LocalSizeY); w.Write(identity.LocalSizeZ); return;
             }
             var g = r.Graphics!;
             var vertices = g.VertexLayouts.Select(v => new GpuVertexLayoutDescription(v.Stride, v.InstanceStepRate, v.Elements.ToArray())).ToArray();
-            bool vulkan = backend == GpuBackendKind.VulkanNative;
-            w.Write(vulkan ? "graphics,vertex=main,fragment=main,no-specialization,dynamic=viewport+scissor"
-                : $"graphics,vertex={identity.Stages[0].EntryPoint},pixel={identity.Stages[1].EntryPoint},"
-                  + "no-specialization,dynamic=viewport+scissor,stencil=disabled");
-            if (vulkan) w.Write(identity.ShaderArtifactSha256.Sha256!);
-            else { w.Write(identity.Stages[0].ShaderArtifactSha256.Sha256!); w.Write(identity.Stages[1].ShaderArtifactSha256.Sha256!); }
+            w.Write("graphics,vertex=main,fragment=main,no-specialization,dynamic=viewport+scissor");
+            w.Write(identity.ShaderArtifactSha256.Sha256!);
             w.Write(layout); w.Write((int)g.Topology);
-            if (vulkan)
-            {
-                var bindings = VulkanVertexInput.Build(vertices, out var attributes);
-                w.Write(bindings.Length);
-                foreach (var b in bindings) { w.Write(b.Binding); w.Write(b.Stride); w.Write(b.PerInstance); }
-                w.Write(attributes.Length);
-                foreach (var a in attributes) { w.Write(a.Location); w.Write(a.Binding); w.Write((int)a.Format); w.Write(a.Offset); }
-            }
-            else
-            {
-                var elements = D3D11InputLayoutPlan.Build(vertices, out var strides);
-                w.Write(strides.Length); foreach (uint stride in strides) w.Write(stride);
-                w.Write(elements.Length);
-                foreach (var e in elements)
-                { w.Write(e.SemanticName); w.Write(e.SemanticIndex); w.Write((int)e.Format); w.Write(e.OffsetBytes); w.Write(e.Slot); w.Write(e.InstanceStepRate); }
-            }
-            var blends = vulkan ? VulkanGraphicsPipelineSpec.ResolveBlends(g.BlendAttachments.ToArray(), g.Colour.Length)
-                : g.BlendAttachments.ToArray();
+            var bindings = VulkanVertexInput.Build(vertices, out var attributes);
+            w.Write(bindings.Length);
+            foreach (var b in bindings) { w.Write(b.Binding); w.Write(b.Stride); w.Write(b.PerInstance); }
+            w.Write(attributes.Length);
+            foreach (var a in attributes) { w.Write(a.Location); w.Write(a.Binding); w.Write((int)a.Format); w.Write(a.Offset); }
+            var blends = VulkanGraphicsPipelineSpec.ResolveBlends(g.BlendAttachments.ToArray(), g.Colour.Length);
             w.Write(blends.Length);
             for (int i = 0; i < blends.Length; i++)
             {
@@ -68,10 +50,9 @@ internal static class RendererPerfConstructionResolvedIdentity
                 w.Write((int)b.ColorFunction); w.Write((int)b.SourceAlphaFactor); w.Write((int)b.DestinationAlphaFactor); w.Write((int)b.AlphaFunction);
             }
             w.Write(g.BlendFactor.X); w.Write(g.BlendFactor.Y); w.Write(g.BlendFactor.Z); w.Write(g.BlendFactor.W);
-            if (!vulkan) Depth(w, g.DepthStencil);
             var s = g.Rasterizer;
             w.Write((int)s.CullMode); w.Write((int)s.FillMode); w.Write((int)s.FrontFace); w.Write(s.DepthClipEnabled); w.Write(s.ScissorTestEnabled);
-            if (vulkan) Depth(w, g.DepthStencil);
+            Depth(w, g.DepthStencil);
             w.Write(g.Colour.Length); foreach (var c in g.Colour) w.Write((int)c);
             w.Write(g.Depth.HasValue); if (g.Depth is { } d) w.Write((int)d); w.Write(g.SampleCount);
         });

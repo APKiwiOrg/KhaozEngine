@@ -63,8 +63,8 @@ void point_shadow_casters::collect(const packed_rigid_instances& rigid, std::spa
                                    const asset_store& assets, const recording_meshes& meshes,
                                    const point_caster_rules& rules) {
     interior_version_ = rules.interior_version;
-    casters_.clear();
-    index_.reset();
+    signatures_.begin(casters_, index_);
+    moving_index_.reset();
     for (std::size_t index = 0; const auto& run : rigid.runs) {
         const auto number = index++;
         const auto* mesh = meshes[number];
@@ -74,12 +74,15 @@ void point_shadow_casters::collect(const packed_rigid_instances& rigid, std::spa
             const auto& source = rigid.shadow_sources[slot];
             if (source.casts()) {
                 casters_.push_back({number, run.mesh_key, slot, source});
-                index_.add(shadow_world_sphere(source, mesh->shadow_bounds, rules.fused_transforms));
+                const auto sphere = shadow_world_sphere(source, mesh->shadow_bounds, rules.fused_transforms);
+                index_.add(sphere);
+                if (source.moving)
+                    moving_index_.add(sphere);
             }
         }
     }
     foliage_.collect(plants, assets, rules.fused_transforms, index_);
-    index_.seal();
+    signatures_.compare(casters_, index_, foliage_);
 }
 
 point_shadow_casters::touched point_shadow_casters::query(const point_shadow_shape& shape) {
@@ -90,8 +93,14 @@ point_shadow_casters::touched point_shadow_casters::query(const point_shadow_sha
 }
 
 void point_shadow_casters::classify(point_shadow_request& request) {
-    auto signature = signature_seed;
     const auto& shape = request.absolute;
+    if (const auto previous = signatures_.reuse(request, interior_version_)) {
+        request.signature = *previous;
+        request.touches_moving = moving_index_.size() != 0 && !moving_index_.query(shape).empty();
+        return;
+    }
+    request.touches_moving = false;
+    auto signature = signature_seed;
     mix(signature, interior_version_);
     for (float value : shape.center)
         mix(signature, quantized(value));
@@ -153,6 +162,7 @@ void point_shadow_casters::classify(point_shadow_request& request) {
         }
     }
     request.signature = signature;
+    signatures_.remember(request, interior_version_);
 }
 
 std::span<const uint32_t> point_shadow_casters::append_spans(const point_shadow_shape& shape, point_caster_layer layer,

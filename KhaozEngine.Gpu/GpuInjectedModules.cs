@@ -109,7 +109,7 @@ namespace KhaozEngine.Gpu
         {
             ArgumentNullException.ThrowIfNull(matches);
             return $"Third-party overlay or capture software is hooked into this process: {Describe(matches)}. "
-                + "Software like this injects itself into Direct3D to draw on top of the game, and it is a known "
+                + "Software like this injects itself into the graphics API to draw on top of the game, and it is a known "
                 + "cause of stutter, corrupted frames, and crashes deep inside the graphics driver that look "
                 + "exactly like a bug in the game. If this session misbehaves, close or disable it and try again "
                 + "before investigating anything else.";

@@ -88,6 +88,9 @@ namespace KhaozEngine.Tests.Gpu
         /// megabytes of vertex data a shape assertion never reads, and copying it would make every
         /// <c>[GpuFact]</c> here pay for the one thing only the device-free mirror tests want.</summary>
         public bool CapturePayloads { get; set; }
+        internal Predicate<IGpuBuffer>? CapturePayloadFor { get; init; }
+
+        bool ShouldCapturePayload(IGpuBuffer buffer) => CapturePayloads || CapturePayloadFor?.Invoke(buffer) == true;
 
         /// <summary>The wrapped list. Submit THIS to the device.</summary>
         public IGpuCommandList Inner { get; }
@@ -138,7 +141,7 @@ namespace KhaozEngine.Tests.Gpu
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged
         {
             _uploads.Add(new Upload(b, offsetBytes, (uint)Unsafe.SizeOf<T>(),
-                CapturePayloads ? MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in data)).ToArray() : null, _draws,
+                ShouldCapturePayload(b) ? MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in data)).ToArray() : null, _draws,
                 _framebufferBinds));
             Inner.UpdateBuffer(b, offsetBytes, in data);
         }
@@ -155,7 +158,7 @@ namespace KhaozEngine.Tests.Gpu
                 data = MemoryMarshal.Cast<byte, T>(mapped);
             }
             _uploads.Add(new Upload(b, offsetBytes, (uint)(data.Length * Unsafe.SizeOf<T>()),
-                CapturePayloads ? MemoryMarshal.AsBytes(data).ToArray() : null, _draws, _framebufferBinds));
+                ShouldCapturePayload(b) ? MemoryMarshal.AsBytes(data).ToArray() : null, _draws, _framebufferBinds));
             Inner.UpdateBuffer(b, offsetBytes, data);
         }
 

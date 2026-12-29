@@ -203,7 +203,7 @@ public sealed class QualificationStartupTests
         public bool IsSupported() => true;
         internal bool DeviceClosed { get; private set; }
         public GpuProviderDevice CreateHeadless()
-            => new(new FakeGpuDevice(backend) { OnDispose = () => DeviceClosed = true }, null, null);
+            => new(new FakeGpuDevice(backend) { OnDispose = () => DeviceClosed = true });
         public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new CustomProviderReached();
     }
 }

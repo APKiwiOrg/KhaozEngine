@@ -42,7 +42,7 @@ public sealed class TelemetrySessionInfo
     /// </summary>
     public string? BuildName { get; set; }
 
-    /// <summary>The graphics backend that actually ran, as a name (<c>"Metal"</c>, <c>"Direct3D11"</c>, ...).</summary>
+    /// <summary>The graphics backend that actually ran, as a name (<c>"MetalNative"</c>, <c>"VulkanNative"</c>, ...).</summary>
     public string? GpuBackend { get; set; }
 
     /// <summary>
@@ -76,11 +76,11 @@ public sealed class TelemetrySessionInfo
     /// </summary>
     public string? GpuRequestedOverride { get; set; }
 
-    /// <summary>The adapter the device ran on (on Direct3D11 exactly the DXGI adapter description).</summary>
+    /// <summary>The adapter the device ran on.</summary>
     public string? AdapterDescription { get; set; }
 
     /// <summary>
-    /// Whether that adapter is a SOFTWARE rasterizer (on Direct3D11, <c>DXGI_ADAPTER_FLAG_SOFTWARE</c>). Null when
+    /// Whether that adapter is a SOFTWARE rasterizer. Null when
     /// nothing answered the question, which is every backend that does not report it and every session where the
     /// query failed.
     /// <para>
@@ -93,17 +93,7 @@ public sealed class TelemetrySessionInfo
     /// </summary>
     public bool? SoftwareAdapter { get; set; }
 
-    /// <summary>
-    /// Why the graphics device was LOST, when it was, or null for the ordinary session where it was not. On
-    /// Direct3D11 this is <c>GetDeviceRemovedReason</c>'s answer, read at the first call site that noticed the
-    /// removal and carried here as a stable token plus the site.
-    /// <para>
-    /// Read at the fault site because <c>DXGI_ERROR_DEVICE_REMOVED</c> is STICKY: every later call returns it too,
-    /// so by the time a crash handler asks, the reason has been overwritten by whatever ran next. That is not
-    /// hypothetical. All 25 stacks on the incident this field exists for pointed at a texture view constructor
-    /// that was merely the next call made, and reconstructing what actually happened cost a full investigation.
-    /// </para>
-    /// </summary>
+    /// <summary>Why the graphics device was lost, as a stable token read where the loss was first seen, or null when it was not.</summary>
     public string? DeviceLossReason { get; set; }
 
     /// <summary>
@@ -112,18 +102,6 @@ public sealed class TelemetrySessionInfo
     /// ran (not Windows, or it failed), an empty list means it ran and the process was clean.
     /// </summary>
     public IReadOnlyList<string>? InjectedModules { get; set; }
-
-    /// <summary>
-    /// <c>D3D11_FEATURE_DATA_THREADING.DriverCommandLists</c>, on Direct3D11 only. Null everywhere else. False
-    /// is the pathological case: the runtime is emulating command lists in software.
-    /// </summary>
-    public bool? DriverCommandLists { get; set; }
-
-    /// <summary><c>D3D11_FEATURE_DATA_THREADING.DriverConcurrentCreates</c>, on Direct3D11 only. Null elsewhere.</summary>
-    public bool? DriverConcurrentCreates { get; set; }
-
-    /// <summary>True when either threading field was filled, so the header writes a threading object.</summary>
-    public bool HasThreadingCaps => DriverCommandLists.HasValue || DriverConcurrentCreates.HasValue;
 
     /// <summary>
     /// The game-owned durable values, in the order they were added. These land under the header's own

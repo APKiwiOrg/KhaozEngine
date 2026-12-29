@@ -38,8 +38,8 @@ These graph rules are not just prose. Headless architecture tests in `KhaozEngin
   (`Primitives` is the zero-dependency leaf, `Simulation` may reference `Determinism` and nothing else, the
   Foundation umbrella stays GPU-free, `App` never references `Gui`), the locked ProjectReference membership of the four umbrellas, opt-in backends staying out of
   every umbrella's transitive closure, the `Microsoft.AspNetCore.App` framework reference staying in its two web
-  packages (`AspNetCoreFramework_IsContainedToWebPackages`), the INVERSE rule for the three native GPU backends (every umbrella that
-  carries `Gpu` must carry all three, since 18.0.0), and `Render3D` staying seams-only and ECS-free.
+  packages (`AspNetCoreFramework_IsContainedToWebPackages`), the INVERSE rule for the two GPU backends (every umbrella that
+  carries `Gpu` must carry both), and `Render3D` staying seams-only and ECS-free.
 - Product CI checks shader compiler declarations in all MSBuild files before scope selection and verifies the
   selected solution's resolved package dependencies after restore. The runtime package graph excludes the
   retired GLSL toolchain and the Slang build tool.
@@ -71,7 +71,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
 |---|---|---|---|
-| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. |
+| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | TWO engine-owned native backends, which ship outside the seam and are carried by the `Game2D` / `Game3D` umbrellas: `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. |
 | 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes, poses and queries, and the default-method `Origin`, `CanRebase` and `Rebase` for optional floating-origin support) | Opt-in `KhaozEngine.Physics.Jolt` (`JoltPhysicsWorld`) references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
 | Persistence | `KhaozEngine.WorldStore` (`IWorldStore`, `InMemoryWorldStore`) | `WorldStore.Sqlite`, `WorldStore.SqlServer`. The SQLite one also references `KhaozEngine.Sqlite` for `SqliteStoreConnection`, the shared unpooled open/gate/dispose lifecycle, and `SqliteSchemaWidening`, which reads declared tables, columns and optional indexes before acquiring and rechecking under a write lock. Schema DDL stays in the store | Microsoft.Data.Sqlite / SqlClient |
@@ -365,7 +365,7 @@ The GPU test kit uses these test-only dependencies:
 
 ```
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu
-KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu.D3D11
+
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu.Vulkan
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu.Metal
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Imaging
@@ -1243,7 +1243,7 @@ strokes, and Terrain for public sampling parity.
 
 `KhaozEngine.MapDoc.Render3D` directly references exactly MapDoc, Render3D and Terrain.Render3D.
 It adds no third-party package or direct backend edge, has no editor, TileWorld or MapDoc.Physics edge,
-and belongs to no umbrella. Render3D already carries Metal, D3D11 and Vulkan through Windowing.
+and belongs to no umbrella. Render3D already carries Metal and Vulkan through Windowing.
 MapDoc grants friend access only, with no renderer reference in the reverse direction.
 Terrain.Render3D also grants MapDoc.Render3D friend access for the shared native prop emitter and
 CPU cluster builder and its binary64 precision kernel. Positive-weld cluster requests expose a frozen,
@@ -1691,10 +1691,9 @@ default. The selector falls back to the probe, the run produces a perfectly ordi
 as "the requested backend did not help" when that backend never ran. `GpuBackendSelection` records the
 provenance and the raw override value, and this edge is what lets the engine say so out loud.
 
-The edge has since carried more per-device traffic without changing shape: the 17.22.0 Direct3D11 driver-threading
-line and its WARN, and 17.24.0's adapter line, its Windows overlay-injector line and WARN, and the INFO line for
-the `KE_D3D11_PREVENT_THREADING_OPTIMIZATIONS` flag. All of it is logging out of `Gpu` into `Diagnostics`, so the
-reasoning above is unchanged and no new reference was needed. The 17.24.0 module scan uses `System.Diagnostics.Process`
+The edge also carries per-device traffic without changing shape: the adapter line and the Windows
+overlay-injector line and WARN. All of it is logging out of `Gpu` into `Diagnostics`, so the
+reasoning above is unchanged and no new reference was needed. The module scan uses `System.Diagnostics.Process`
 from the BCL, not a new package.
 
 ### 17.25.0 puts a `Diagnostics` TYPE in a `Gpu` signature for the first time
@@ -1718,21 +1717,17 @@ The seam member is `IGpuDevice.Counters`, default-implemented like `IGpuDevice.D
 appended without breaking any implementer and every backend that counts nothing answers honestly
 (`GpuDeviceCounters.HasValue` false, which is a different fact from counting and finding zero). `GpuDeviceContext`
 and `AppWindow` forward it, both reading THROUGH to the device on every access, because unlike everything else the
-header carries these numbers change on every frame. The two NATIVE backends fill it: `KhaozEngine.Gpu.D3D11` from
-17.32.0, and `KhaozEngine.Gpu.Vulkan` from 17.34.0, which is also where the struct gained its `AcquireWaitCount`
+header carries these numbers change on every frame. Both backends fill it.
+`KhaozEngine.Gpu.Vulkan` has since 17.34.0, which is also where the struct gained its `AcquireWaitCount`
 and `AcquireWaitMs` pair and `GpuTelemetryChannels` gained the matching `gpuAcquireWaits` and `gpuAcquireWaitMs`
 columns.
 
-**Two members mean subtly different things on the two native backends, and the seam scopes both rather than
+**Two members mean subtly different things per backend, and the seam scopes both rather than
 pretending otherwise.** `BackpressureStallCount` folds a second wait onto one accumulator on Vulkan, the command
 list meeting its own oldest buffer slot, because one lever sizes both that and the ring segments there.
-`DrainCount` is the one that can mislead a reader COMPARING the two: a backend that can determine caught-up
-without flushing does not count that call, and the native Vulkan drain can, while the native Direct3D 11 drain
-must signal a fresh point and flush because its immediate context holds work no fence value describes
-([#545](https://github.com/APKiwiOrg/KhaozEngine/issues/545)). Both are locally correct, so the same consumer
-call pattern reads higher on Direct3D 11 for a reason that is not a stall, and `DrainMs` is the figure that
-compares across backends. A seam member whose meaning is backend-shaped has to say so where it is defined, or
-the first cross-backend reading is the place it gets discovered.
+`DrainCount` counts only drains with outstanding work where a backend can tell it is caught up without flushing,
+so `DrainMs` is the figure that compares across backends. A seam member whose meaning is backend-shaped has to say
+so where it is defined, or the first cross-backend reading is the place it gets discovered.
 
 ### The stored backend preference deliberately adds NO edge (17.23.0)
 
@@ -1744,44 +1739,10 @@ file IO for it. The same rule is why the creation fallback only REPORTS
 (`GpuBackendSource.FallbackAfterFailure` plus `RequestedBackend`) and never clears the offending setting: the
 game owns that write. Direction of flow is what keeps the closure intact, not the size of the dependency.
 
-## D3D11 driver-threading probe: a declared package, not a new seam
-
-Since 17.22.0 `KhaozEngine.Gpu` declares a `PackageReference` to `Vortice.Direct3D11`, mapped by
-`ArchitectureTests` to the `Gpu` home:
-
-```
-KhaozEngine.Gpu -> Vortice.Direct3D11   (diagnostics only: ID3D11Device::CheckFeatureSupport with
-                                         D3D11_FEATURE_THREADING, read once at device creation on
-                                         Windows on the native Direct3D 11 backend, and nowhere else)
-```
-
-It arrived as a declaration of something the graph already had: `Vortice.Direct3D11` was a transitive dependency
-of the `Veldrid` package the engine ran on until 18.0.0, and
-`ArchitectureTests.EveryThirdPartyPackage_IsDeliberatelyMapped` requires every third-party reference a packable
-library uses to be a deliberate edit rather than something inherited by accident. `Gpu` is the correct home for
-THIS use: the probe reads a raw `ID3D11Device` pointer the backend hands across the seam, and nothing outside
-`Internal/D3D11ThreadingProbe` names a Vortice type inside this package.
-
-`Vortice.Direct3D11` now has a SECOND home, `KhaozEngine.Gpu.D3D11`, and that is a different use rather than a
-widening of this one: that package IS the Direct3D 11 interop, so the binding is its subject matter and not a
-diagnostic borrowed from a neighbour. Both homes pin the same Vortice 2.3.0 line, so there is exactly one D3D11
-binding and one `SharpGen.Runtime` in the graph. That line was chosen because it was what the removed `Veldrid`
-package depended on, and with it gone the pin is free to move, which is deliberately NOT part of 18.0.0
-([#726](https://github.com/APKiwiOrg/KhaozEngine/issues/726)). The native backend adds
-`Vortice.D3DCompiler` on the same line for its own FXC call, and that one is its alone.
-
-It also does not widen what loads at runtime anywhere else. The probe's guard returns before any Vortice type is
-named, so on macOS and Linux, and on any non-Direct3D11 backend, that assembly is never loaded at all. The
-containment is therefore stronger than "confined to one package": it is confined to one method, on one OS, on one
-backend. Why it is worth having at all is in [USING-KHAOZENGINE.md](USING-KHAOZENGINE.md): a driver that cannot
-build command lists makes Windows emulate them in software, and until 17.22.0 nothing could tell that machine
-apart from one that was simply slow.
-
 ## Out-of-package graphics backends: an INVERTED edge, `GpuBackendProviders`
 
 Every backend before this one lived inside `KhaozEngine.Gpu`, so the seam and its implementation shared an
-assembly and the selector could just construct one. A backend that ships in its own opt-in package (the native
-Direct3D11 backend is the first) cannot work that way: `Gpu` referencing it would be a cycle, and folding it back
+assembly and the selector could just construct one. A backend that ships in its own opt-in package cannot work that way: `Gpu` referencing it would be a cycle, and folding it back
 into `Gpu` would make its interop non-optional for every consumer including the Linux server heads.
 
 So the edge is inverted. `KhaozEngine.Gpu` declares `IGpuBackendProvider` and a `GpuBackendProviders` registry
@@ -1789,8 +1750,8 @@ keyed by `GpuBackendKind`, the backend package implements the interface, and the
 one explicit call at startup:
 
 ```
-KhaozEngine.Gpu.D3D11 -> KhaozEngine.Gpu      (the only direction. Gpu never references a backend package)
-consumer              -> both                 (and calls KhaozEngineD3D11.Register() once)
+KhaozEngine.Gpu.Vulkan -> KhaozEngine.Gpu     (the only direction. Gpu never references a backend package)
+consumer               -> both                (and calls KhaozEngineVulkan.Register() once)
 ```
 
 Two properties are load-bearing, and both are decisions rather than conveniences. Registration is EXPLICIT, not a
@@ -1801,7 +1762,7 @@ And a MISSING registration throws rather than falling back for every provenance 
 distinguishable from the genuinely different fact that a machine cannot run the backend (that one is answered by
 the provider's own functional probe and reported through the existing `FallbackAfterFailure` path). The
 exception is a PLAYER'S STORED CHOICE (`GpuBackendSelection.CameFromStoredPreference`, which covers a
-`UserPreference` and a preference already redirected off a member retired in 18.0.0): a settings file outlives
+`UserPreference` and a preference already redirected off a retired member): a settings file outlives
 the build that wrote it and the machine it was written on, and refusing the boot leaves the player unable to
 reach the setting that caused it, so that one falls back to the platform default and reports
 `FallbackAfterFailure`, the signal a game clears the preference on. `GpuBackendSource.DefaultProviderMissing`,
@@ -1811,11 +1772,10 @@ because the enum is append-only. Full reasoning in
 [design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md](design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md), section 4.1
 and decisions P4 and I2.
 
-### The second instance: `KhaozEngine.Gpu.Vulkan`
+### The first instance: `KhaozEngine.Gpu.Vulkan`
 
-The pattern above is used three times now, which is what turns it from a one-off into the shape an out-of-package
-graphics backend has here. `KhaozEngine.Gpu.Vulkan` is phase 3 of the same program and takes the same inverted
-edge. As of `17.34.0` it registers a real provider through `KhaozEngineVulkan.Register()`, answers a real
+The pattern above is used by both backends, which is the shape an out-of-package
+graphics backend has here. `KhaozEngine.Gpu.Vulkan` takes the inverted edge. As of `17.34.0` it registers a real provider through `KhaozEngineVulkan.Register()`, answers a real
 functional machine probe, and creates a real HEADLESS device
 ([#514](https://github.com/APKiwiOrg/KhaozEngine/issues/514)) that hands out command lists and submits them
 ([#517](https://github.com/APKiwiOrg/KhaozEngine/issues/517)), with a real resource factory behind it
@@ -1850,7 +1810,7 @@ that can fail rather than one that cannot see an image barrier at all. Since
 surface chosen from `GpuWindowKind`, `VK_KHR_swapchain` on the device, and `SwapchainFramebuffer`,
 `ResizeSwapchain` and `Present` all live behind a present boundary that acquires, resizes, recreates and
 presents. **That row also changes what the seam's "a resize reconfigures nothing" wording means here**: on
-Direct3D 11 and Metal vsync is an argument of the present call, and Vulkan cannot change a swapchain's present
+Metal vsync is an argument of the present call, and Vulkan cannot change a swapchain's present
 mode in place at all, so a runtime `SyncToVerticalBlank` change on this backend queues a full recreate applied at
 the next present boundary, exactly as a resize does. Since [#525](https://github.com/APKiwiOrg/KhaozEngine/issues/525) it DRAWS: every member of
 `IGpuCommandList` is built, so a windowed run presents a frame the backend really rendered. Two more device-free
@@ -1869,8 +1829,7 @@ chain inside one list IS ordered here. Both sentences were true of Veldrid's Vul
 one. The comment names each mechanism separately from the portable rule
 ([#529](https://github.com/APKiwiOrg/KhaozEngine/issues/529)). Rule 2 now guarantees in-list storage-buffer
 visibility on every backend. A dispatch or draw reading an earlier dispatch's writes needs no intermediate
-submit or drain. Vulkan emits a global dependency barrier, Direct3D 11 uses SRV/UAV conflict tracking and runtime
-ordering, and Metal uses a serial compute encoder and hazard-tracked buffers
+submit or drain. Vulkan emits a global dependency barrier and Metal uses a serial compute encoder and hazard-tracked buffers
 ([#585](https://github.com/APKiwiOrg/KhaozEngine/issues/585)). Ordering between command lists still requires a
 submit boundary and a wait. The ordering contract adds no explicit barrier member or capability flag.
 It registers under `GpuBackendKind.VulkanNative`, which landed in
@@ -1886,7 +1845,7 @@ measured against.
 
 ```
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Gpu      (the only direction, again)
-KhaozEngine.Gpu.Vulkan -> KhaozEngine.Diagnostics   (the probe's one log line, same as the D3D11 instance)
+KhaozEngine.Gpu.Vulkan -> KhaozEngine.Diagnostics   (the probe's one log line)
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)
 ```
@@ -1896,26 +1855,20 @@ interop assembly by friend access. `Silk.NET.Vulkan` belongs to the managed prov
 as the control of the comparison suites. No public call registers it.
 The checked ABI and staged runtime are documented in [the native package](../native/README.md).
 
-Two things differ from the Direct3D 11 instance, and both are worth knowing before reading one package as a
-template for the other.
-
 **No platform guards, and their absence is the decision** (V-P1 of
-[design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md](design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md)). The
-D3D11 package targets `net10.0` and then spends a whole `[SupportedOSPlatformGuard]`-over-`NoInlining`
-apparatus keeping the Vortice interop off the load path on macOS and Linux, because Direct3D is a Windows API
-in an assembly that must load everywhere. Vulkan is not: the same managed code runs on Windows and Linux, the
-loader resolves at runtime, and a machine without one fails the functional probe and routes through the
-existing fallback. So the Vulkan package has no OS-suffixed TFM, no guard attributes and no `NoInlining`
-bodies, and adding them back by analogy would create a boundary the backend does not have.
+[design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md](design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md)). The same
+managed code runs on Windows and Linux, the loader resolves at runtime, and a machine without one fails the
+functional probe and routes through the existing fallback. So the Vulkan package has no OS-suffixed TFM, no guard
+attributes and no `NoInlining` bodies.
 
-**The binding is contained the same way the Direct3D 11 one is.** `Silk.NET.Vulkan` and its two extension
+**The binding is contained.** `Silk.NET.Vulkan` and its two extension
 packages
 are mapped to `Gpu.Vulkan` alone in `ArchitectureTests.ThirdPartyHomes`, and no `Silk` type may appear on the
 package's externally visible surface (`GpuPublicApiTests.GpuVulkanPublicApi_DoesNotLeakBackendTypes`). The
 reason is the seam rather than the load path: a `Silk.NET.Vulkan` type in a public signature makes a consumer
 that merely reads it compile against the Vulkan binding, which turns an opt-in backend into a second GPU
-vocabulary the engine would owe stability to. Both packages also have their surface pinned member by member
-(`GpuD3D11PublicSurface_IsExactlyTheApprovedMembers` and `GpuVulkanPublicSurface_IsExactlyTheApprovedMembers`),
+vocabulary the engine would owe stability to. The package's surface is pinned member by member
+(`GpuVulkanPublicSurface_IsExactlyTheApprovedMembers`),
 which is what catches a new member that leaks no forbidden type and is therefore invisible to every scan above.
 
 **Both packages grant `InternalsVisibleTo` to `KhaozEngine.TestSupport.Gpu`, and that is the whole cost of one
@@ -1926,16 +1879,13 @@ interface plus one adapter per backend, all of which live in `KhaozEngine.TestSu
 `IsPackable=false` and `IsTestProject=false`, so it ships nothing and no shared production home exists, and it
 already references both backend packages for the `[GpuFact]` registration seats. So the visibility this costs is
 one csproj line each, beside the `KhaozEngine.Render.Tests` grant both already carried. The edge direction is
-unchanged: `TestSupport.Gpu -> Gpu.D3D11`, `TestSupport.Gpu -> Gpu.Vulkan` and, since the Metal instance below,
-`TestSupport.Gpu -> Gpu.Metal`, never the reverse.
+unchanged: `TestSupport.Gpu -> Gpu.Vulkan` and `TestSupport.Gpu -> Gpu.Metal`, never the reverse.
 
-The no-toolchain-package rule below applies to ALL THREE packages, and both assertions are theories over the
-three of them.
+The no-toolchain-package rule below applies to both packages, and both assertions are theories over them.
 
-### The third instance: `KhaozEngine.Gpu.Metal`
+### The second instance: `KhaozEngine.Gpu.Metal`
 
-`KhaozEngine.Gpu.Metal` is phase 4 and the LAST instance, because after it every API the engine renders on has
-an engine-owned implementation behind this seam. It takes the same inverted edge for the third time, registering
+`KhaozEngine.Gpu.Metal` takes the same inverted edge, registering
 through `KhaozEngineMetal.Register()` under `GpuBackendKind.MetalNative`, which landed in `17.35.0` with the
 `metal-native` and `mtl-native` tokens, so the backend is selectable by name
 (`KE_GRAPHICS_BACKEND=metal-native`) and a machine that cannot run it arrives through the reported fallback.
@@ -1949,36 +1899,34 @@ backend has OWNED since `17.41.0` and was a guest in before that, which is the c
 is measured against.
 
 ```
-KhaozEngine.Gpu.Metal -> KhaozEngine.Gpu           (the only direction, for the third time)
-KhaozEngine.Gpu.Metal -> KhaozEngine.Diagnostics   (the probe's log lines, same as both siblings)
+KhaozEngine.Gpu.Metal -> KhaozEngine.Gpu           (the only direction, again)
+KhaozEngine.Gpu.Metal -> KhaozEngine.Diagnostics   (the probe's log lines)
 KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ backend)
 KhaozEngine.Gpu.Metal -> (no direct third-party package)
 ```
 
 **That last line is the difference worth knowing, and it is a decision rather than an omission** (M-P3 of
-[design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md)). Phase 2
-took `Vortice.Direct3D11` and phase 3 took `Silk.NET.Vulkan` on the reasoning that owning the BACKEND and owning
-the BINDING are different things. That reasoning is unchanged and it has nothing to point at here: Silk.NET
-ships no Metal, Vortice ships no Metal, and Apple ships no managed binding of any kind. Vendoring
+[design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md)). The
+Vulkan package takes `Silk.NET.Vulkan` on the reasoning that owning the BACKEND and owning the BINDING are
+different things. That reasoning has nothing to point at here: Silk.NET ships no Metal and Apple ships no
+managed binding of any kind. Vendoring
 `Veldrid.MetalBindings` was rejected by name (the vendored fork was still in the tree when M-P3 was taken), so
 the interop is an engine-owned `[LibraryImport]` layer over
 `objc_msgSend` with blittable-only signatures, one file per Objective-C class, and this is the only backend in
 the program whose `ArchitectureTests.ThirdPartyHomes` row is empty. **Do not add one for symmetry**, and read
 an empty row there as the assertion it is rather than as a missing entry.
 
-**The platform boundary is the Direct3D 11 shape, not the Vulkan one**, and picking the wrong sibling as a
-template is the mistake this paragraph exists to stop. Metal is an OS-specific API exactly as Direct3D is, so
-the package targets plain `net10.0` (M-P1) and carries the whole
-`[SupportedOSPlatformGuard("macos")]`-over-`NoInlining`-`[SupportedOSPlatform("macos")]` apparatus the D3D11
-package carries, which with warnings as errors makes CA1416 the compiler-enforced boundary. The Vulkan
-package's deliberate ABSENCE of that apparatus (V-P1) is right for Vulkan and wrong here. A macOS-suffixed TFM
-would stop this assembly compiling on the Linux `ci.yml` leg and both Windows legs, and stop
+**Metal keeps a platform boundary where Vulkan has none.** Metal is an OS-specific API, so the package targets
+plain `net10.0` (M-P1) and carries the whole
+`[SupportedOSPlatformGuard("macos")]`-over-`NoInlining`-`[SupportedOSPlatform("macos")]` apparatus, which with
+warnings as errors makes CA1416 the compiler-enforced boundary. A macOS-suffixed TFM
+would stop this assembly compiling on the Linux `ci.yml` leg and the Windows legs, and stop
 `KhaozEngine.Render.Tests` referencing it unconditionally, which is where its device-free tests live.
 
 Everything else is the pattern as before. The surface is pinned member by member
 (`GpuMetalPublicSurface_IsExactlyTheApprovedMembers`) beside the leak scan
 (`GpuMetalPublicApi_DoesNotLeakBackendTypes`), it grants `InternalsVisibleTo` to `KhaozEngine.Render.Tests` and
-to `KhaozEngine.TestSupport.Gpu` for the third shared ring adapter, and it declares no shader-toolchain
+to `KhaozEngine.TestSupport.Gpu` for its shared ring adapter, and it declares no shader-toolchain
 package.
 
 ### GPU backend packages and decision P2
@@ -1991,27 +1939,23 @@ as controls for the comparison suites and have no public registration. The unpac
 probe, preserves an existing registration and refuses a provider mismatch. The `desktop-packed`
 dispatch verifies that choice against exact feed bytes. The
 [Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt) joins the same-tree evidence.
-Vulkan is the default on Windows and Linux and Metal on macOS. Direct3D 11 stays a choice on Windows.
+Vulkan is the default on Windows and Linux and Metal on macOS.
 
-The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
-by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
-bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup
-dimensions. Both Vulkan providers and the managed Metal and Direct3D 11 providers apply the bundle's
-[precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
+The Vulkan and Metal backends consume the compiled graphics and compute records defined
+by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V and Metal compiles bundled MSL. Each backend uses the bundle's
+binding table and validated compute workgroup dimensions. Both Vulkan providers and the managed Metal provider
+apply the bundle's [precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
 [Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
 `GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for managed source-compiler references and direct native compiler imports. The factory contract in
 `VulkanResourceCreationTests` requires the two typed shader creators.
 
-The backend packages reference their own platform libraries. Direct3D 11 calls `Vortice.D3DCompiler`
-through `D3D11Fxc`, with the call and DXBC vertex signature reflection behind the Windows boundary.
-The off-Windows test verifies that key generation, cache access and signature policy load no Direct3D
-interop. The [build-only tool edge](#shader-build-tool-a-build-only-edge) supplies Slang.
+The backend packages reference their own platform libraries. The
+[build-only tool edge](#shader-build-tool-a-build-only-edge) supplies Slang.
 
-`InternalsVisibleTo` also exposes `IGpuDeviceLifecycle` to the backends so resources disposed after
-their device can skip calls into released driver objects.
 
-### The shared-internal seam: four types all three backends now sit on
+
+### The shared-internal seam: four types both backends sit on
 
 [#531](https://github.com/APKiwiOrg/KhaozEngine/issues/531) re-assessed every candidate once a third backend
 existed and moved two of them into `KhaozEngine.Gpu/Internal/`, on the same `InternalsVisibleTo` grants, so the
@@ -2030,8 +1974,7 @@ addendum to section 2.8 of
   nine-line accumulator behind it, and the off-timeline deferral counters.
 
 **What did NOT move is the counting, and that is the load-bearing half of the ruling.** The accumulation sites
-stayed per backend because every one of them differs for an argued reason: a Direct3D 11 present has no acquire
-to wait on, a `VkCommandPool` cannot be reset while its buffers are in flight where an `MTLCommandBuffer` is
+stayed per backend because every one of them differs for an argued reason: a `VkCommandPool` cannot be reset while its buffers are in flight where an `MTLCommandBuffer` is
 single-use, and `nextDrawable` has no zero-timeout form to probe with where `vkAcquireNextImageKHR` does.
 `DrainCount` is a shipped seam channel, so a shared drain would have to pick one counting rule and would change a
 number in the field on two backends.
@@ -2046,12 +1989,12 @@ The pattern is applied at the granularity the dependency warrants:
 
 1. **Separate backend package** (the strongest split): GPU, physics, netcode transport, persistence,
    the commerce wallet. The third-party reference lives in its own package. Physics, worldstore and commerce
-   SQL are genuinely opt-in (excluded from umbrellas). The three native GPU backends are NOT, and that is the
+   SQL are genuinely opt-in (excluded from umbrellas). The two GPU backends are NOT, and that is the
    `18.0.0` change: they were opt-in while `KhaozEngine.Gpu` still built a Veldrid device of its own, and
-   deleting it made them the only implementations there are, so the `Game2D` and `Game3D` umbrellas carry all
-   three. The LiteNetLib transport backend is bundled into the `Server` umbrella for the same shape of reason,
-   because a server needs a real transport out of the box. The split still buys what it always did: the D3D11
-   interop is not in a Linux server head's graph, because the `Foundation` and `Server` umbrellas carry no
+   deleting it made them the only implementations there are, so the `Game2D` and `Game3D` umbrellas carry
+   both. The LiteNetLib transport backend is bundled into the `Server` umbrella for the same shape of reason,
+   because a server needs a real transport out of the box. The split still buys what it always did: the
+   graphics interop is not in a Linux server head's graph, because the `Foundation` and `Server` umbrellas carry no
    `Gpu` at all.
 2. **Seam + providers + null, one package** (audio): the contract, native and OpenAL adapters, and a no-op
    `Null*` backend live together. The null backend keeps audio headless-testable and lets a server run with
@@ -2079,8 +2022,8 @@ windowed frame loop, both snapshot hosts, the preview, the offscreen 2D captures
 retire barrier, the mip generates and every readback.
 
 **Why the gate is at the seam and not in a backend.** The backends genuinely disagree about a second concurrent
-recording, and each disagreement is structural for that backend rather than an oversight: the three
-engine-owned native backends each tolerate N recordings for three different reasons, and the Veldrid legs the
+recording, and each disagreement is structural for that backend rather than an oversight: the
+engine-owned backends each tolerate N recordings for their own reasons, and the Veldrid legs the
 gate was written against disagreed three more ways (the Direct3D11 one refused it, and the Metal and Vulkan
 ones silently produced half a frame). A seam whose behaviour changes when a
 failed device creation falls back to another backend is not a seam, so the rule is enforced above all of them,
@@ -2107,7 +2050,7 @@ that leg's, and it went with the vendored fork. The other two stayed, for reason
 than any backend's, and the distinction is the whole point of writing a seam contract down:
 
 - **The rule is not any one backend's.** The gate refuses a nested `Begin` on every backend, including the
-  three that tolerate concurrent recording natively, and it went on refusing after the only backend that
+  ones that tolerate concurrent recording natively, and it went on refusing after the only backend that
   punished a nested `Begin` was deleted. A rule that binds only where a backend punishes you is a backend
   property with a rule's name on it.
 - **The pre-record phase is where work needing its own list legally goes.** The managed FFT ocean retains its
@@ -2127,14 +2070,13 @@ outstanding work. `OpenListTrackingGpuDevice` is kept on the same footing. It is
 a second list while one was recording) on any machine, with no GPU and no CI leg. It was built as the headless
 stand-in for a real device fault, since the Direct3D 11 backend the engine shipped until 18.0.0 made a command
 list the device's immediate context in one of its modes, so a nested `Begin` silently invalidated the outer
-list's bindings and faulted several draws later. The three natives all pass it trivially, which is why it costs
+list's bindings and faulted several draws later. Both backends pass it trivially, which is why it costs
 nothing and not a reason to delete it: a pass on either is evidence that nothing nested, never evidence about a
 backend.
 
 **What the gate COSTS, recorded as a chosen narrowing**
-([#613](https://github.com/APKiwiOrg/KhaozEngine/issues/613)). All three native backends advertise N concurrent
-recordings as an argued property of their design, each in its own README: the Direct3D 11 deferred driver
-because two recorders are two arrays and neither touches device state, Vulkan because per-list command pools
+([#613](https://github.com/APKiwiOrg/KhaozEngine/issues/613)). Both backends advertise N concurrent
+recordings as an argued property of their design, each in its own README: Vulkan because per-list command pools
 plus list-local layout tracking mean nothing shared is read or written while recording, and Metal because each
 list captures its own uniform segment at its own `Begin`. Those paragraphs are accurate and stay. What is new
 since `17.36.0` is that engine code cannot reach the capability at all, where before there was only a rule
@@ -2145,9 +2087,8 @@ The answer that day is not to delete the register. It is an opt-in that keeps th
 a per-device concurrency budget, or an explicit escape naming the backend the caller has checked and the list
 they own. Not a global switch, because a failed device creation still swaps the backend under code that cannot
 see it, so a process-wide relaxation would hand the permissive shape to whatever the fallback landed on.
-[#463](https://github.com/APKiwiOrg/KhaozEngine/issues/463), which asks to SHIP multi-threaded recording on the
-native Direct3D 11 backend, is one backend's supportability work and a separate question: whichever of the two
-lands first, the other is still a gate it has to pass.
+[#463](https://github.com/APKiwiOrg/KhaozEngine/issues/463) was about shipping multi-threaded recording on the
+Direct3D 11 backend that 25.0.0 removed.
 
 ## GPU seam member: deferred retirement leaves Render3D (`GpuRetireQueue`, 17.37.0)
 
@@ -2196,7 +2137,7 @@ The frame-counted factory needed none of this, since a frame count is already a 
 
 **And the bound is sized against the backend rather than fixed
 ([#661](https://github.com/APKiwiOrg/KhaozEngine/issues/661)).** A designed bound still has to be the right size,
-and 8 is right for the pipeline depth the three backends ship at. A consumer who raises
+and 8 is right for the pipeline depth the backends ship at. A consumer who raises
 `KE_*_FRAMES_IN_FLIGHT` lets the CPU get further ahead, so the same 8 starts firing the valve on a loop that was
 never behind, and the docs told that consumer to raise `MaxSealedBatches` with it through a parameter no public
 route into a scene reached. `GpuRetireQueue.SealedBatchCapFor(device)` reads the running backend's own knob and
@@ -2266,7 +2207,7 @@ the split-stage layout the incumbent mis-bound and is now the record of a defect
 
 **WHEN IT WAS LIFTED, AND WHAT CAME OUT WITH IT.** The rule outlived the backend that needed it by one release,
 because the argument for keeping it was never the backend: it was that unfolding a combined buffer MOVES the
-emission on all three backends, so it is its own work with its own gates rather than a free simplification.
+emission on every backend, so it is its own work with its own gates rather than a free simplification.
 #604 is that work, done across three commits in one branch, and #727 is the fourth unfold, done on its own
 branch afterwards for the same reason.
 
@@ -2327,8 +2268,7 @@ whether the flag is a CONTRACT a backend must honour by whatever means its API o
 drop where the concept is missing. It is a contract, and the answer lives on the member's XML doc as well as
 here.
 
-**What each backend does with it.** Direct3D 11 passes it straight to `RasterizerDescription.DepthClipEnable`.
-Vulkan passes its INVERSE to `depthClampEnable` (the two flags are opposites, and it needs the `depthClamp`
+**What each backend does with it.** Vulkan passes its INVERSE to `depthClampEnable` (the two flags are opposites, and it needs the `depthClamp`
 device feature, which `VulkanFeatureChain` enables by name). Metal expresses `false` as
 `-setDepthClipMode:MTLDepthClipModeClamp` on the render encoder, which is its equivalent, available since
 macOS 10.11. Clamping keeps geometry outside the depth range and rasterizes it with its depth pinned to the
@@ -2339,8 +2279,8 @@ every backend.** Metal used to emit `-setDepthClipMode:` inside the same guard a
 that guard is the bound FRAMEBUFFER having a depth attachment, because a depth-stencil state on a depth-less
 pass is a validation failure. A colour-only target therefore rasterized at the encoder default,
 `MTLDepthClipModeClip`, whatever the bound pipeline asked for, and `false` could not be expressed there at all,
-while Direct3D 11 and Vulkan kept the flag in rasterizer state that exists with or without a depth attachment
-and honoured it. [#674](https://github.com/APKiwiOrg/KhaozEngine/issues/674) hoisted the call out of the guard:
+while Vulkan keeps the flag in rasterizer state that exists with or without a depth attachment
+and honours it. [#674](https://github.com/APKiwiOrg/KhaozEngine/issues/674) hoisted the call out of the guard:
 the clip mode is encoder RASTERIZER state, it sits beside the cull mode, the winding and the fill mode, and the
 API validation layer accepts it on a depth-less pass. What stays guarded is the depth PAIR,
 `-setDepthStencilState:` and `-setStencilReferenceValue:`
@@ -2386,11 +2326,11 @@ Metal legs of the day ran the full suite green on the committed grids.
 had no stated constraint on either offset, and the four backends of the day did not agree about one. macOS
 requires both offsets of `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:` to be multiples of four,
 so `KhaozEngine.Gpu.Metal` refused an unaligned offset by name from the day it shipped, while Veldrid, native
-Vulkan and native Direct3D 11 all took it. The same public call therefore succeeded on three backends and threw
-on the fourth ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). The seam now carries the strictest
+Vulkan took it. The same public call therefore succeeded on some backends and threw
+on another ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). The seam now carries the strictest
 backend's requirement as its own contract, and every backend refuses identically.
 
-**Where the rule lives.** `KhaozEngine.Gpu/Internal/GpuCopyAlignment.cs`, internal, reached by the three native
+**Where the rule lives.** `KhaozEngine.Gpu/Internal/GpuCopyAlignment.cs`, internal, reached by both
 backend packages across the `InternalsVisibleTo` seam they already sit on. The Veldrid wrapper inside
 `KhaozEngine.Gpu` reached it too until `18.0.0` deleted it. One helper means one refusal: `GpuCopyAlignmentException` derives from
 `ArgumentOutOfRangeException` and carries `GpuCopyAlignmentRefusal.UnalignedOffset`. Its `ParamName` is the
@@ -2433,8 +2373,8 @@ To swap or add a backend for a seam that already has the separate-package split:
    assembly that references the library.
 3. Leave it out of the umbrella metapackages (`Foundation`/`Game2D`/`Game3D`/`Server`) unless it is
    non-optional, so it stays opt-in like `Physics.Jolt` / `WorldStore.Sqlite`. A GPU backend is the exception
-   since `18.0.0`: `KhaozEngine.Gpu` builds no device of its own, so `Game2D` and `Game3D` carry all three
-   native backends and `ArchitectureTests.NativeGpuBackends_AreCarriedByEveryUmbrellaThatCarriesGpu` asserts
+   since `18.0.0`: `KhaozEngine.Gpu` builds no device of its own, so `Game2D` and `Game3D` carry both
+   backends and `ArchitectureTests.NativeGpuBackends_AreCarriedByEveryUmbrellaThatCarriesGpu` asserts
    it.
 4. Headless test against the contract; for backends with a real device, gate device tests as the existing
    ones are.
@@ -2445,7 +2385,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 
 | Seam | Contract | Backend |
 |---|---|---|
-| GPU | `../KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuInterfaces.cs`, `GpuBackendSelector.cs`, `GpuBackendProviders.cs` | `../KhaozEngine.Gpu.Metal/`, `../KhaozEngine.Gpu.D3D11/`, `../KhaozEngine.Gpu.Vulkan/`, registered through `../KhaozEngine.Windowing/GpuBackends.cs` |
+| GPU | `../KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuInterfaces.cs`, `GpuBackendSelector.cs`, `GpuBackendProviders.cs` | `../KhaozEngine.Gpu.Metal/`, `../KhaozEngine.Gpu.Vulkan/`, registered through `../KhaozEngine.Windowing/GpuBackends.cs` |
 | Physics | `../KhaozEngine.Physics/IPhysicsWorld.cs` | `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` |
 | Netcode | `../KhaozEngine.Netcode/` (`INetTransport`, `LoopbackTransport`) | `../KhaozEngine.Netcode.LiteNetLib/` |
 | Connect-time gate | `../KhaozEngine.Netcode/IConnectionAuthenticator.cs`, `HandshakeToken.cs` | `../KhaozEngine.Netcode/ConnectionGate.cs` (the three decorators + `Wrap` / `BuildToken`), forwarded from `../KhaozEngine.NetWorld/ProtocolHandshake.cs` and `VersionCheckingAuthenticator.cs` |

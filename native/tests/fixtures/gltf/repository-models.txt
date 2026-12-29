@@ -1,0 +1,1331 @@
+model KhaozEngine.Render3D/assets/asteroid.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 642 a899393cc9fed997
+accessor 1 5123 SCALAR 0 3840 3133e0f254a64eda
+material 0 base 3eeb851f 3ee147ae 3ed70a3d 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Render3D/assets/testmodel.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 642 7364e7503bac4409
+accessor 1 5123 SCALAR 0 3840 3133e0f254a64eda
+material 0 base 3f59999a 3f0ccccd 3e99999a 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/bell_tower.glb
+tables buffers=1 views=11 accessors=30 meshes=1 primitives=10 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=10 scenes=1
+accessor 0 5123 SCALAR 0 5946 063ff5d02271c8d0
+accessor 1 5123 SCALAR 0 13182 a47a0d0643d42e3f
+accessor 2 5123 SCALAR 0 8652 ee4ae48324e130ca
+accessor 3 5123 SCALAR 0 492 e285e15e8db74119
+accessor 4 5123 SCALAR 0 2337 6317f39b6db2a425
+accessor 5 5123 SCALAR 0 1524 c2d7bcbfe5db68f3
+accessor 6 5123 SCALAR 0 564 236ecc03826ad725
+accessor 7 5123 SCALAR 0 84 bdb7e40085cbf089
+accessor 8 5123 SCALAR 0 2580 8f77e706d12caf5c
+accessor 9 5123 SCALAR 0 36 ec3cec9f967346a5
+accessor 10 5126 VEC3 0 3946 16e2d67d53e13ad5
+accessor 11 5126 VEC3 0 3946 a609931695040360
+accessor 12 5126 VEC3 0 8614 6b3f84914a961d29
+accessor 13 5126 VEC3 0 8614 6e122c068dbb6a1d
+accessor 14 5126 VEC3 0 4566 b527e0dd05c9fe8d
+accessor 15 5126 VEC3 0 4566 70030b61415f8b69
+accessor 16 5126 VEC3 0 328 4effa10c3acf1165
+accessor 17 5126 VEC3 0 328 3790ce892cea8c0b
+accessor 18 5126 VEC3 0 575 fe3a3d141843fe87
+accessor 19 5126 VEC3 0 575 9b0263144f62ee72
+accessor 20 5126 VEC3 0 482 bd7ebb407c31ad89
+accessor 21 5126 VEC3 0 482 6d2557caeec4ee2d
+accessor 22 5126 VEC3 0 300 fa7364581baaee2d
+accessor 23 5126 VEC3 0 300 0666508979bd8a7b
+accessor 24 5126 VEC3 0 36 ecc1bd88050a5d85
+accessor 25 5126 VEC3 0 36 e07156146a6ef79f
+accessor 26 5126 VEC3 0 1272 ffe9015478153485
+accessor 27 5126 VEC3 0 1272 fbbdb52f4095af76
+accessor 28 5126 VEC3 0 24 040f4916ac9505c5
+accessor 29 5126 VEC3 0 24 94a6fc465df1c3e5
+material 0 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3e9d701f 3e688b50 3dcbf69c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3edc7480 3e615337 3d18d140 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 5 base 3d9efe0b 3da7b06b 3dc36ac7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 6 base 3e5a8740 3dbce85b 3d020c4a 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 7 base 3ce6cabf 3ce6cabf 3ce6cabf 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 8 base 3c7c0eef 3dc60d67 3df15a08 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 9 base 3eafcf37 3ea5e123 3e3c003c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/blacksmith.glb
+tables buffers=1 views=9 accessors=32 meshes=1 primitives=8 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=8 scenes=1
+accessor 0 5123 SCALAR 0 90 bf7269fc3e6e14af
+accessor 1 5123 SCALAR 0 2412 c0e1cbec00a0283f
+accessor 2 5123 SCALAR 0 366 7ea8d2946c7df0ad
+accessor 3 5123 SCALAR 0 9402 5db5dceab181300b
+accessor 4 5123 SCALAR 0 2907 e4c85304c409b0db
+accessor 5 5123 SCALAR 0 4800 75469e0f58f44707
+accessor 6 5123 SCALAR 0 2928 e65b18efd00cc330
+accessor 7 5123 SCALAR 0 72 0b12df681fb5f160
+accessor 8 5126 VEC3 0 52 2630b112db5f04c5
+accessor 9 5126 VEC4 0 52 d1306dbf72770fa5
+accessor 10 5126 VEC3 0 52 ba64b44c4276044d
+accessor 11 5126 VEC3 0 1036 7dd53821af2d1bc9
+accessor 12 5126 VEC4 0 1036 891a9d884afe56a5
+accessor 13 5126 VEC3 0 1036 1a42c986326b611e
+accessor 14 5126 VEC3 0 194 fa842c217ecdb410
+accessor 15 5126 VEC4 0 194 ba259e299fd45265
+accessor 16 5126 VEC3 0 194 e4e7b378b33163d0
+accessor 17 5126 VEC3 0 6118 18d1769d0c65fd33
+accessor 18 5126 VEC4 0 6118 d7ebcce437af18e5
+accessor 19 5126 VEC3 0 6118 c2b301bf1d253516
+accessor 20 5126 VEC3 0 1491 7041a88fa2a4d780
+accessor 21 5126 VEC4 0 1491 96fbe2e4792ba005
+accessor 22 5126 VEC3 0 1491 d0884e9c7d1e9e46
+accessor 23 5126 VEC3 0 2359 ae2be24507d61be7
+accessor 24 5126 VEC4 0 2359 6d92f058fac10085
+accessor 25 5126 VEC3 0 2359 358a7b3c290c56e7
+accessor 26 5126 VEC3 0 1488 4e61d9b125992ba5
+accessor 27 5126 VEC4 0 1488 c244ae3577ce0525
+accessor 28 5126 VEC3 0 1488 c78d8eaff4c7cd88
+accessor 29 5126 VEC3 0 30 156e912a4ef330b5
+accessor 30 5126 VEC4 0 30 b45720fa06c61be5
+accessor 31 5126 VEC3 0 30 465b0d4bfdc4ddd2
+material 0 base 3eafcf37 3ea5e123 3e3c003c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3e5a8740 3dbce85b 3d020c4a 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3e9d701f 3e688b50 3dcbf69c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 5 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 6 base 3df159e8 3caf5acb 3c48d371 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 7 base 3ce6cabf 3ce6cabf 3ce6cabf 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/house_1.glb
+tables buffers=1 views=10 accessors=27 meshes=1 primitives=9 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=9 scenes=1
+accessor 0 5123 SCALAR 0 5316 bdae4331bf17d09f
+accessor 1 5123 SCALAR 0 252 266cb3f90cd410fe
+accessor 2 5123 SCALAR 0 90 865b22f3ae393da7
+accessor 3 5123 SCALAR 0 684 d7f75933e908930e
+accessor 4 5123 SCALAR 0 108 abb4cabb78367416
+accessor 5 5123 SCALAR 0 2580 b4ccbd4447a7f9b8
+accessor 6 5123 SCALAR 0 2490 8f69f22d0f2a1dd9
+accessor 7 5123 SCALAR 0 5082 b8169db3ca9e3193
+accessor 8 5123 SCALAR 0 672 4a24f19ac49670ce
+accessor 9 5126 VEC3 0 3470 646f392025c0a45d
+accessor 10 5126 VEC3 0 3470 a3c524a678f2844d
+accessor 11 5126 VEC3 0 168 e5098e0cdc284c65
+accessor 12 5126 VEC3 0 168 8f0dfa048f7161fd
+accessor 13 5126 VEC3 0 60 d38d4138ca136ca5
+accessor 14 5126 VEC3 0 60 f0fe41b8f7759ca1
+accessor 15 5126 VEC3 0 448 f0a6005fbc3f3cd5
+accessor 16 5126 VEC3 0 448 c06860fe2f9d158d
+accessor 17 5126 VEC3 0 50 700b2096e8aacb15
+accessor 18 5126 VEC3 0 50 a3925856997b582c
+accessor 19 5126 VEC3 0 1712 2c1897f61075f505
+accessor 20 5126 VEC3 0 1712 27d7f964fcad02b1
+accessor 21 5126 VEC3 0 1642 5049f562543f5db5
+accessor 22 5126 VEC3 0 1642 31691685c619c6ab
+accessor 23 5126 VEC3 0 3388 f9690dc6388597dd
+accessor 24 5126 VEC3 0 3388 7aeffa673eedc051
+accessor 25 5126 VEC3 0 434 9a93e33e087078c5
+accessor 26 5126 VEC3 0 434 eea07c5223c3d48d
+material 0 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3e9d701f 3e688b50 3dcbf69c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3eafcf37 3ea5e123 3e3c003c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3e5a8740 3dbce85b 3d020c4a 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3ce6cabf 3ce6cabf 3ce6cabf 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 5 base 3c7c0eef 3dc60d67 3df15a08 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 6 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 7 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 8 base 3d9efe0b 3da7b06b 3dc36ac7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/house_2.glb
+tables buffers=1 views=10 accessors=27 meshes=1 primitives=9 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=9 scenes=1
+accessor 0 5123 SCALAR 0 6156 7dcaccae278d9882
+accessor 1 5123 SCALAR 0 6030 bbd0f0d4c3396ae2
+accessor 2 5123 SCALAR 0 72 cce6a807fbeab725
+accessor 3 5123 SCALAR 0 924 ca58a340debeabe2
+accessor 4 5123 SCALAR 0 144 5d3b267b3c83dd07
+accessor 5 5123 SCALAR 0 3648 d66a9bdcfb662444
+accessor 6 5123 SCALAR 0 240 4a24f68a5930a555
+accessor 7 5123 SCALAR 0 48 5c982d03e7b90091
+accessor 8 5123 SCALAR 0 4224 916e17a2beffa549
+accessor 9 5126 VEC3 0 4096 ae846e691334c0bd
+accessor 10 5126 VEC3 0 4096 666b7f86141d747f
+accessor 11 5126 VEC3 0 3958 7162aa27277ac54d
+accessor 12 5126 VEC3 0 3958 144d7b329c864320
+accessor 13 5126 VEC3 0 48 2838a55a54cbd165
+accessor 14 5126 VEC3 0 48 bc6fc2d358ac7085
+accessor 15 5126 VEC3 0 610 cad2aed9bc18ea25
+accessor 16 5126 VEC3 0 610 51ab8b2ae8612d0b
+accessor 17 5126 VEC3 0 78 59d294c1a4f40675
+accessor 18 5126 VEC3 0 78 c9830e8c35a985dc
+accessor 19 5126 VEC3 0 2430 87bb302513b26bf5
+accessor 20 5126 VEC3 0 2430 df600087444a36dd
+accessor 21 5126 VEC3 0 160 c4d9e9681d88cd65
+accessor 22 5126 VEC3 0 160 3c8911dcb024a65f
+accessor 23 5126 VEC3 0 26 f93fcb8892e9bc05
+accessor 24 5126 VEC3 0 26 b10b0b0d3eb08313
+accessor 25 5126 VEC3 0 2816 d0d0bea088b71e95
+accessor 26 5126 VEC3 0 2816 14f9b131417d6062
+material 0 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3eafcf37 3ea5e123 3e3c003c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3e5a8740 3dbce85b 3d020c4a 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3ce6cabf 3ce6cabf 3ce6cabf 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 5 base 3c7c0eef 3dc60d67 3df15a08 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 6 base 3e9d701f 3e688b50 3dcbf69c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 7 base 3d9efe0b 3da7b06b 3dc36ac7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 8 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/house_3.glb
+tables buffers=1 views=6 accessors=15 meshes=1 primitives=5 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=5 scenes=1
+accessor 0 5123 SCALAR 0 1878 70faaa50b0a1b313
+accessor 1 5123 SCALAR 0 4314 e2fdde4e57b2efce
+accessor 2 5123 SCALAR 0 612 b8149b7b947e0c09
+accessor 3 5123 SCALAR 0 2148 a1beb518ff3d2760
+accessor 4 5123 SCALAR 0 120 0e0e1067b0e2570e
+accessor 5 5126 VEC3 0 1234 b546b3af28b008f5
+accessor 6 5126 VEC3 0 1234 19be1662881ca9bc
+accessor 7 5126 VEC3 0 2868 95fb4f9168dde4a1
+accessor 8 5126 VEC3 0 2868 29bf93121715d298
+accessor 9 5126 VEC3 0 252 2b9ab6661da6c4f9
+accessor 10 5126 VEC3 0 252 e49dba097f8dba06
+accessor 11 5126 VEC3 0 1192 ee704c3f8f1bd545
+accessor 12 5126 VEC3 0 1192 689ff50313b57dfc
+accessor 13 5126 VEC3 0 80 78d4a767ce5042a5
+accessor 14 5126 VEC3 0 80 e961861fbed30ac1
+material 0 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3d9efe0b 3da7b06b 3dc36ac7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3e9d701f 3e688b50 3dcbf69c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/inn.glb
+tables buffers=1 views=8 accessors=21 meshes=1 primitives=7 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=7 scenes=1
+accessor 0 5123 SCALAR 0 6180 6ae4b813d73de7cf
+accessor 1 5123 SCALAR 0 8016 42166ceea8ad4ee3
+accessor 2 5123 SCALAR 0 282 b327516d99a178ae
+accessor 3 5123 SCALAR 0 132 9d255483908b4643
+accessor 4 5123 SCALAR 0 1170 296333e65fb08470
+accessor 5 5123 SCALAR 0 5304 e3924ef656558cd9
+accessor 6 5123 SCALAR 0 2184 ec65bf4918d3075c
+accessor 7 5126 VEC3 0 3248 b2157a6418fb37c1
+accessor 8 5126 VEC3 0 3248 10797e3328a056ae
+accessor 9 5126 VEC3 0 4084 4a18df35048c3589
+accessor 10 5126 VEC3 0 4084 8f0c91986b938345
+accessor 11 5126 VEC3 0 174 9619a7e2883f905d
+accessor 12 5126 VEC3 0 174 e14d5bd31397cdba
+accessor 13 5126 VEC3 0 60 793fd67075803f65
+accessor 14 5126 VEC3 0 60 780bb0034cf9b1b9
+accessor 15 5126 VEC3 0 628 76eca014dccd824d
+accessor 16 5126 VEC3 0 628 d51124938dab2ae6
+accessor 17 5126 VEC3 0 3280 70feaf92c89405c5
+accessor 18 5126 VEC3 0 3280 f8e69f92fd023636
+accessor 19 5126 VEC3 0 1424 31a3eecbdf606365
+accessor 20 5126 VEC3 0 1424 2d8b3f5bbceee8f6
+material 0 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3df159e8 3caf5acb 3c48d371 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3eafcf37 3ea5e123 3e3c003c 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3ce6cabf 3ce6cabf 3ce6cabf 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3e5a8740 3dbce85b 3d020c4a 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 5 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 6 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/buildings/well.glb
+tables buffers=1 views=6 accessors=15 meshes=1 primitives=5 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=5 scenes=1
+accessor 0 5123 SCALAR 0 1590 479f8066902a1a3d
+accessor 1 5123 SCALAR 0 432 68eca01837029d65
+accessor 2 5123 SCALAR 0 420 8c5bf29ec30a364e
+accessor 3 5123 SCALAR 0 1824 6e83546a605d7a4c
+accessor 4 5123 SCALAR 0 1344 1034b1e6be6722df
+accessor 5 5126 VEC3 0 812 7cb02b93b3841c6d
+accessor 6 5126 VEC3 0 812 78ffb4d1de7ccc9f
+accessor 7 5126 VEC3 0 176 6a927d8240d01865
+accessor 8 5126 VEC3 0 176 e185f8d178c41729
+accessor 9 5126 VEC3 0 216 8bd6526553fd4eb5
+accessor 10 5126 VEC3 0 216 c6ab737ddca461f1
+accessor 11 5126 VEC3 0 816 3b15cd63bdeb7192
+accessor 12 5126 VEC3 0 816 f15281ba8104a8f9
+accessor 13 5126 VEC3 0 864 5d2d6645481ccfc0
+accessor 14 5126 VEC3 0 864 f4b9e58afae96a2f
+material 0 base 3dfa8de3 3d6063aa 3c9e51c7 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3e6c2b62 3e39645a 3dd31a25 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3df159e8 3caf5acb 3c48d371 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 3 base 3dfd76bb 3e15b042 3e399d5d 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 4 base 3e357a40 3e587c07 3e6c2b50 3f800000 metallic 3ecccccd roughness 3ed4864c normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/character/Player.glb
+tables buffers=1 views=783 accessors=778 meshes=3 primitives=3 nodes=69 skins=1 animations=5 images=5 textures=5 samplers=1 materials=3 scenes=1
+accessor 0 5126 VEC3 0 646 3170342f0d3fa9b5
+accessor 1 5126 VEC3 0 646 39cb26a112413f12
+accessor 2 5126 VEC2 0 646 d00634fc2a7646a9
+accessor 3 5126 VEC2 0 646 b8ee7faac5a07105
+accessor 4 5126 VEC2 0 646 b8ee7faac5a07105
+accessor 5 5126 VEC2 0 646 b8ee7faac5a07105
+accessor 6 5126 VEC3 0 646 1e1afee75b7993f5
+accessor 7 5123 VEC4 1 646 12a33819afb44ed1
+accessor 8 5121 VEC4 0 646 0f80299875eec5a5
+accessor 9 5126 VEC4 0 646 32f818c8370e01e5
+accessor 10 5123 SCALAR 0 2952 a0a1484b28775997
+accessor 11 5126 MAT4 0 65 bc8b6ada27985b6d
+accessor 12 5126 VEC3 0 556 d6df9120093ef911
+accessor 13 5126 VEC3 0 556 518195c21cd02cf9
+accessor 14 5126 VEC2 0 556 90c36aa2efe621f1
+accessor 15 5126 VEC2 0 556 ad5d82bd0889b959
+accessor 16 5126 VEC2 0 556 d870795119d9df09
+accessor 17 5126 VEC2 0 556 b99c5279c72f16bd
+accessor 18 5126 VEC3 0 556 7855e62070b12ac5
+accessor 19 5123 VEC4 1 556 2fc03495f8445145
+accessor 20 5121 VEC4 0 556 f968e0ab9fce5025
+accessor 21 5126 VEC4 0 556 51ff62c83080a2a5
+accessor 22 5123 SCALAR 0 2304 1c0a65597f170add
+accessor 23 5126 VEC3 0 7281 a76d6841ffb09739
+accessor 24 5126 VEC3 0 7281 1f3e7cdd409e9ec2
+accessor 25 5126 VEC2 0 7281 0889c75dd8d9069c
+accessor 26 5126 VEC2 0 7281 c1d137da42fcdff5
+accessor 27 5126 VEC3 0 7281 1876e29a3d183ac8
+accessor 28 5123 VEC4 1 7281 12a99f665483f2bd
+accessor 29 5121 VEC4 0 7281 b29265daea24a990
+accessor 30 5126 VEC4 0 7281 a336a84eac0abf56
+accessor 31 5123 SCALAR 0 37698 3aa4610b714817a7
+accessor 32 5126 SCALAR 0 2 87611d6a9f7c4d66
+accessor 33 5126 VEC3 0 2 81d23fd7003c2305
+accessor 34 5126 VEC4 0 2 6eaf7f6959c3afcd
+accessor 35 5126 VEC3 0 2 616b7bfc18e4b415
+accessor 36 5126 SCALAR 0 61 4c48fcbbdde5d624
+accessor 37 5126 VEC3 0 61 e2df1a7747df9275
+accessor 38 5126 VEC4 0 61 5fd55aae4942854d
+accessor 39 5126 VEC3 0 2 9a1b3b763cdd3b29
+accessor 40 5126 VEC4 0 2 170a589e39cfd678
+accessor 41 5126 VEC3 0 2 238a663c829481e6
+accessor 42 5126 VEC3 0 2 088a133d2ddf3dd4
+accessor 43 5126 VEC4 0 61 6093ee7ee484db83
+accessor 44 5126 VEC3 0 2 1e3877c83e4127a6
+accessor 45 5126 VEC3 0 2 9592cd4d1ff86c03
+accessor 46 5126 VEC4 0 61 c8a664a2f6d40fc3
+accessor 47 5126 VEC3 0 2 5da244b949dd288b
+accessor 48 5126 VEC3 0 2 b0781b8710db27d6
+accessor 49 5126 VEC4 0 61 a21f4d80b66c4aa6
+accessor 50 5126 VEC3 0 2 b70bf62cbfd2c5ef
+accessor 51 5126 VEC3 0 2 0050a8c11e23241f
+accessor 52 5126 VEC4 0 61 a4e4c6c8d1b443eb
+accessor 53 5126 VEC3 0 2 ae8d978494292d9d
+accessor 54 5126 VEC3 0 2 ea5fabb488cb683f
+accessor 55 5126 VEC4 0 61 28bad6c86fe9b179
+accessor 56 5126 VEC3 0 2 7be5bd2d340d36cf
+accessor 57 5126 VEC3 0 2 58fe6bc41a7735a7
+accessor 58 5126 VEC4 0 61 ba4d100e8b30f061
+accessor 59 5126 VEC3 0 2 dd4eb67653c45e8e
+accessor 60 5126 VEC3 0 2 70ad3573328db5c3
+accessor 61 5126 VEC4 0 61 8a180e912dfef49a
+accessor 62 5126 VEC3 0 2 63c9c1e7f5646db7
+accessor 63 5126 VEC3 0 2 f5f3c025c7d546e3
+accessor 64 5126 VEC4 0 2 c7d39923da54e50b
+accessor 65 5126 VEC3 0 2 3bcb0ed812713e42
+accessor 66 5126 VEC3 0 2 e1dc7133a3035ce3
+accessor 67 5126 VEC4 0 2 4073b7332b0df2ad
+accessor 68 5126 VEC3 0 2 60cb9be4e436610a
+accessor 69 5126 VEC3 0 2 71a8511701b3c4e7
+accessor 70 5126 VEC4 0 2 6aebf9a39be3b91d
+accessor 71 5126 VEC3 0 2 d54eeb52f1786a37
+accessor 72 5126 VEC3 0 2 1cf722f8f636dfd1
+accessor 73 5126 VEC4 0 2 bc38b6077d61ac27
+accessor 74 5126 VEC3 0 2 ddcbf5dc79373ffe
+accessor 75 5126 VEC3 0 2 6937bf8739d51d66
+accessor 76 5126 VEC4 0 2 5dd7c1473097b3e9
+accessor 77 5126 VEC3 0 2 537181db11adb135
+accessor 78 5126 VEC3 0 2 195f35e819c82dea
+accessor 79 5126 VEC4 0 2 490d5cb88a74d4fb
+accessor 80 5126 VEC3 0 2 a4c82fa1e6e3e72c
+accessor 81 5126 VEC3 0 2 e29ccc7ea305b9b4
+accessor 82 5126 VEC4 0 2 9fea86df3df7869d
+accessor 83 5126 VEC3 0 2 024a9d2e1c405927
+accessor 84 5126 VEC3 0 2 641596663fb0e14a
+accessor 85 5126 VEC4 0 2 e0eab8184c17d1eb
+accessor 86 5126 VEC3 0 2 7ee620a8ed2bb202
+accessor 87 5126 VEC3 0 2 41be815dfbbc9f67
+accessor 88 5126 VEC4 0 2 8bd6bb995b459624
+accessor 89 5126 VEC3 0 2 78dd528aa8a8cc95
+accessor 90 5126 VEC3 0 2 6936dbf5eb750370
+accessor 91 5126 VEC4 0 2 7331b9a1324a22e9
+accessor 92 5126 VEC3 0 2 f966a49849e6583d
+accessor 93 5126 VEC3 0 2 e3cc9e7bed711f32
+accessor 94 5126 VEC4 0 2 2c13d909ee103f2b
+accessor 95 5126 VEC3 0 2 230d90416666cbb2
+accessor 96 5126 VEC3 0 2 7b98f04f13de0ff5
+accessor 97 5126 VEC4 0 2 da5a7825dcfb3d3d
+accessor 98 5126 VEC3 0 2 236c538764c9e4b3
+accessor 99 5126 VEC3 0 2 4070f2f501b259bb
+accessor 100 5126 VEC4 0 2 8e1812f225ac5951
+accessor 101 5126 VEC3 0 2 ea5e08485c29a37c
+accessor 102 5126 VEC3 0 2 9e353627f6994025
+accessor 103 5126 VEC4 0 2 f65c8a161bbcb038
+accessor 104 5126 VEC3 0 2 97ffe41d155b693c
+accessor 105 5126 VEC3 0 2 4f78158131f2731a
+accessor 106 5126 VEC4 0 2 374fee50dc89ec95
+accessor 107 5126 VEC3 0 2 afef4b36b66cd91d
+accessor 108 5126 VEC3 0 2 892f32fac3387dec
+accessor 109 5126 VEC4 0 2 36ac468a360c9db4
+accessor 110 5126 VEC3 0 2 85ff5b5f5d643cb5
+accessor 111 5126 VEC3 0 2 3d56373666ac9f06
+accessor 112 5126 VEC4 0 2 2f48e07eab37d10a
+accessor 113 5126 VEC3 0 2 48df5fe20b879234
+accessor 114 5126 VEC3 0 2 1a886e3c75b816f7
+accessor 115 5126 VEC4 0 2 0af6681f3038004e
+accessor 116 5126 VEC3 0 2 05b2e9623d1fd731
+accessor 117 5126 VEC3 0 2 0f1f88723d861e4d
+accessor 118 5126 VEC4 0 2 6e481909ad99a243
+accessor 119 5126 VEC3 0 2 374c6f80a38c596d
+accessor 120 5126 VEC3 0 2 775f10c217e2cef5
+accessor 121 5126 VEC4 0 2 dc8c6942ef951ae6
+accessor 122 5126 VEC3 0 2 e2c52a1523bab09a
+accessor 123 5126 VEC3 0 2 9358c92f316da547
+accessor 124 5126 VEC4 0 2 cc4364303b6a6f8d
+accessor 125 5126 VEC3 0 2 07d2c302d53e7b58
+accessor 126 5126 VEC3 0 2 7aa19715d0887228
+accessor 127 5126 VEC4 0 61 009db3e9feb72ebd
+accessor 128 5126 VEC3 0 2 d7d1162f8b389ba3
+accessor 129 5126 VEC3 0 2 dc6e8e25cee513e4
+accessor 130 5126 VEC4 0 61 aa8c203311d36061
+accessor 131 5126 VEC3 0 2 e06c212efeff0504
+accessor 132 5126 VEC3 0 2 47ee73c225a6ad7a
+accessor 133 5126 VEC4 0 61 81c05db909960885
+accessor 134 5126 VEC3 0 2 43df3f432eddc644
+accessor 135 5126 VEC3 0 2 ff973606f817f538
+accessor 136 5126 VEC4 0 2 c06d31148cdb0f6d
+accessor 137 5126 VEC3 0 2 c9d58f11f73c26a3
+accessor 138 5126 VEC3 0 2 d00dfdafeb63033c
+accessor 139 5126 VEC4 0 2 5d154397f0d3656b
+accessor 140 5126 VEC3 0 2 eeaa50d21cc465f5
+accessor 141 5126 VEC3 0 2 4a2ab1bf03a1aea0
+accessor 142 5126 VEC4 0 2 77b9276eb96387d8
+accessor 143 5126 VEC3 0 2 dd25fcbf6310318c
+accessor 144 5126 VEC3 0 2 f936babe73c13f58
+accessor 145 5126 VEC4 0 2 67701cedb847488d
+accessor 146 5126 VEC3 0 2 b40e19a3adaa7014
+accessor 147 5126 VEC3 0 2 4fdc203cedac6c09
+accessor 148 5126 VEC4 0 2 443117dd70bdd64b
+accessor 149 5126 VEC3 0 2 c9a7187aff8262c4
+accessor 150 5126 VEC3 0 2 2bf7ebd6bdd91311
+accessor 151 5126 VEC4 0 2 04798723e6e2c68d
+accessor 152 5126 VEC3 0 2 608f24a75f5a45c2
+accessor 153 5126 VEC3 0 2 0331672d4ad5e7f9
+accessor 154 5126 VEC4 0 2 8ab7525b39f3603f
+accessor 155 5126 VEC3 0 2 bda10688924a744c
+accessor 156 5126 VEC3 0 2 75611d1119a5026d
+accessor 157 5126 VEC4 0 2 63952e9bbb08e8e2
+accessor 158 5126 VEC3 0 2 7f6c9bb39accce17
+accessor 159 5126 VEC3 0 2 ce66d9d0cd4d58f0
+accessor 160 5126 VEC4 0 2 97046e813b399184
+accessor 161 5126 VEC3 0 2 3bd535e1c824a95d
+accessor 162 5126 VEC3 0 2 cf693beeecbaf774
+accessor 163 5126 VEC4 0 2 b885370e2306e375
+accessor 164 5126 VEC3 0 2 553ee029d1804f2d
+accessor 165 5126 VEC3 0 2 4e7777a3b7420de1
+accessor 166 5126 VEC4 0 2 d11bee18f82e7835
+accessor 167 5126 VEC3 0 2 cb4f38c0f0351d5f
+accessor 168 5126 VEC3 0 2 eb7a0377eccfaa7a
+accessor 169 5126 VEC4 0 2 c7dac7af9ef905ca
+accessor 170 5126 VEC3 0 2 b1ab9ab2e5f612ad
+accessor 171 5126 VEC3 0 2 ec7bd90c9201a6e5
+accessor 172 5126 VEC4 0 2 40e51d9c666b8aba
+accessor 173 5126 VEC3 0 2 156b0799faa9e105
+accessor 174 5126 VEC3 0 2 3684900ecae48ae3
+accessor 175 5126 VEC4 0 2 28c3720558c02136
+accessor 176 5126 VEC3 0 2 774a90501e05e1da
+accessor 177 5126 VEC3 0 2 5b68e719515d76ac
+accessor 178 5126 VEC4 0 2 c419eee410844cdf
+accessor 179 5126 VEC3 0 2 fdb75d3e1265815f
+accessor 180 5126 VEC3 0 2 27deed43ccc65653
+accessor 181 5126 VEC4 0 2 f26dc67aee0db842
+accessor 182 5126 VEC3 0 2 41bd3ec5799bde92
+accessor 183 5126 VEC3 0 2 9176a890c0114693
+accessor 184 5126 VEC4 0 2 8f7a615d47be1787
+accessor 185 5126 VEC3 0 2 e8be90bcccd716d2
+accessor 186 5126 VEC3 0 2 47fad9b11131d4d0
+accessor 187 5126 VEC4 0 2 b9c238d280f0957a
+accessor 188 5126 VEC3 0 2 dbe1aa54b01de7ff
+accessor 189 5126 VEC3 0 2 159aae1c96ec9ea1
+accessor 190 5126 VEC4 0 2 b074d0f2f81036cd
+accessor 191 5126 VEC3 0 2 fd46fa8817faa477
+accessor 192 5126 VEC3 0 2 774249799ed34c46
+accessor 193 5126 VEC4 0 2 ee57a2cd4f4e50b5
+accessor 194 5126 VEC3 0 2 ba840324230329f6
+accessor 195 5126 VEC3 0 2 492e8ad419189e88
+accessor 196 5126 VEC4 0 2 7b2faa64901f8c4b
+accessor 197 5126 VEC3 0 2 2f81a4c8fffc5085
+accessor 198 5126 VEC3 0 2 e649fd08d11cfd7d
+accessor 199 5126 VEC4 0 61 f9ec36a2bde20418
+accessor 200 5126 VEC3 0 2 8b8d6f229d150876
+accessor 201 5126 VEC3 0 2 2ed8264087019552
+accessor 202 5126 VEC4 0 61 4a771fc3197b32a4
+accessor 203 5126 VEC3 0 2 a5ca30cb4683582b
+accessor 204 5126 VEC3 0 2 95ac183f99add9a4
+accessor 205 5126 VEC4 0 61 1838d7cc30fa461a
+accessor 206 5126 VEC3 0 2 a37fb0000d758489
+accessor 207 5126 VEC3 0 2 49bc4f49bce8971d
+accessor 208 5126 VEC4 0 2 3ba917d63c53ab11
+accessor 209 5126 VEC3 0 2 3df8fdbcf2c67455
+accessor 210 5126 VEC3 0 2 1b32ba4b93206c4d
+accessor 211 5126 VEC4 0 2 8b501bd8f6f8ad72
+accessor 212 5126 VEC3 0 2 f13540575083d2c5
+accessor 213 5126 VEC3 0 2 64575f8dc7c8f275
+accessor 214 5126 VEC4 0 61 ab1a4b96c1e10de4
+accessor 215 5126 VEC3 0 2 1b7d4a57004e1340
+accessor 216 5126 VEC3 0 2 a4f846180c942f6c
+accessor 217 5126 VEC4 0 61 708bf56ded2af7fe
+accessor 218 5126 VEC3 0 2 fdad55992b32f765
+accessor 219 5126 VEC3 0 2 d7cf11764523c747
+accessor 220 5126 VEC4 0 61 808ec5d51056604d
+accessor 221 5126 VEC3 0 2 6fec034059c3f20d
+accessor 222 5126 VEC3 0 2 8539f3213e0c54b1
+accessor 223 5126 VEC4 0 2 a8b1aca901dcec6c
+accessor 224 5126 VEC3 0 2 f5bc7c846d4fe2e3
+accessor 225 5126 VEC3 0 2 160c9bcddd5b5cd4
+accessor 226 5126 VEC4 0 2 708e3fab215f62a7
+accessor 227 5126 VEC3 0 2 3916f06c68919e7c
+accessor 228 5126 SCALAR 0 2 19ad5fc8416203f4
+accessor 229 5126 SCALAR 0 33 794a87ae36e3de0b
+accessor 230 5126 VEC3 0 33 7465f304db5be921
+accessor 231 5126 VEC4 0 33 0d50da611d111340
+accessor 232 5126 VEC3 0 2 44c0905cd62ec32d
+accessor 233 5126 VEC4 0 2 db84863f87cd9941
+accessor 234 5126 VEC3 0 2 f79ea19a5a33b8bd
+accessor 235 5126 VEC3 0 2 4d5f5c1c8c359461
+accessor 236 5126 VEC4 0 33 345af5c45520a0ab
+accessor 237 5126 VEC3 0 2 0945dfcc37f1e30d
+accessor 238 5126 VEC3 0 2 4f45b4b6cde8320d
+accessor 239 5126 VEC4 0 33 e4efd0f71a3bbf6b
+accessor 240 5126 VEC3 0 2 097529a1efac9235
+accessor 241 5126 VEC3 0 2 2e28a6c1350ea361
+accessor 242 5126 VEC4 0 33 02f360c7becf4727
+accessor 243 5126 VEC3 0 2 b4f48e4fc8b67a2d
+accessor 244 5126 VEC3 0 2 a0cb24da76821f85
+accessor 245 5126 VEC4 0 33 6dafe25ac225ee9d
+accessor 246 5126 VEC3 0 2 74c219c6a4022565
+accessor 247 5126 VEC3 0 2 f12b23414c3ae1c5
+accessor 248 5126 VEC4 0 33 9177d72a56cfde79
+accessor 249 5126 VEC3 0 2 bb9b047214eed27d
+accessor 250 5126 VEC3 0 2 67c016489dd5eb6d
+accessor 251 5126 VEC4 0 33 b4b7390690f56ecc
+accessor 252 5126 VEC3 0 2 66afd0fd63b7899d
+accessor 253 5126 VEC3 0 2 90fdcac36e1a0e35
+accessor 254 5126 VEC4 0 33 11e7685fce3b3e13
+accessor 255 5126 VEC3 0 2 c035e0cd1499f96d
+accessor 256 5126 VEC3 0 2 cd3d98cb7278db05
+accessor 257 5126 VEC4 0 33 a9ddd0a5843c39d7
+accessor 258 5126 VEC3 0 2 66ec7cf80aa3138d
+accessor 259 5126 VEC3 0 2 832d7583a3a6c38d
+accessor 260 5126 VEC4 0 2 0541596c023b6165
+accessor 261 5126 VEC3 0 2 aaa2b90619aba51d
+accessor 262 5126 VEC3 0 2 1d742c8d795b71d5
+accessor 263 5126 VEC4 0 2 e2dd0627458fdd8d
+accessor 264 5126 VEC3 0 2 94dada759430b73d
+accessor 265 5126 VEC3 0 2 d19d4c80a2132175
+accessor 266 5126 VEC4 0 2 30eb8e809a5b6c85
+accessor 267 5126 VEC3 0 2 fd1656957a1bce1d
+accessor 268 5126 VEC3 0 2 10f97778a80e3d6d
+accessor 269 5126 VEC4 0 2 257e71f4b482c225
+accessor 270 5126 VEC3 0 2 b00159fadebd53ad
+accessor 271 5126 VEC3 0 2 3c7b86d2e4930335
+accessor 272 5126 VEC4 0 2 f2bf45173c6f0cc5
+accessor 273 5126 VEC3 0 2 18dd2e02b00d6811
+accessor 274 5126 VEC3 0 2 6227b9100157a325
+accessor 275 5126 VEC4 0 2 40a2d679e68b65a9
+accessor 276 5126 VEC3 0 2 799f7a0dbc877a9d
+accessor 277 5126 VEC3 0 2 55233d2033a29865
+accessor 278 5126 VEC4 0 2 3bc463348194f491
+accessor 279 5126 VEC3 0 2 906233f26f3b8da5
+accessor 280 5126 VEC3 0 2 0b591d6fd0f1cd71
+accessor 281 5126 VEC4 0 2 24971b3318268f41
+accessor 282 5126 VEC3 0 2 926afc92cd0dc8f9
+accessor 283 5126 VEC3 0 2 4a7d388eb370a431
+accessor 284 5126 VEC4 0 2 1ab8091b9113c401
+accessor 285 5126 VEC3 0 2 04aa60619b87f7e5
+accessor 286 5126 VEC3 0 2 766c71de452c89ed
+accessor 287 5126 VEC4 0 2 e1cf94fc04eb795d
+accessor 288 5126 VEC3 0 2 ce9ff61dfd3c5e25
+accessor 289 5126 VEC4 0 2 2c7c4082370c35e1
+accessor 290 5126 VEC3 0 2 2a847cc4c8bc99bd
+accessor 291 5126 VEC3 0 2 63c1cfaf3c225035
+accessor 292 5126 VEC4 0 2 eda4739d4f32be41
+accessor 293 5126 VEC3 0 2 04fd6422ca457bf5
+accessor 294 5126 VEC3 0 2 32875607072fb7f5
+accessor 295 5126 VEC4 0 2 1f47fd08e3f93de9
+accessor 296 5126 VEC3 0 2 1d8bcb842edb2a65
+accessor 297 5126 VEC3 0 2 8a2b782738991d7d
+accessor 298 5126 VEC4 0 2 ff156ec8d4ef3c4d
+accessor 299 5126 VEC3 0 2 5c0aebded0700c09
+accessor 300 5126 VEC3 0 2 1efb040fac7069bd
+accessor 301 5126 VEC4 0 2 06b825b689137a29
+accessor 302 5126 VEC3 0 2 06f79a264f0a1265
+accessor 303 5126 VEC3 0 2 e85cacc3ba54f64d
+accessor 304 5126 VEC4 0 2 44c053dde5740331
+accessor 305 5126 VEC3 0 2 ea8ca3b246ef6f25
+accessor 306 5126 VEC4 0 2 9faaeefe4806185d
+accessor 307 5126 VEC3 0 2 2873fe2f6cd81d3d
+accessor 308 5126 VEC3 0 2 f1f8049d1b741af1
+accessor 309 5126 VEC4 0 2 457f3a24145d17fd
+accessor 310 5126 VEC3 0 2 c0a8cd3f834a6649
+accessor 311 5126 VEC3 0 2 84987d853407a5e1
+accessor 312 5126 VEC4 0 2 20fb179e638551f9
+accessor 313 5126 VEC3 0 2 58750cbf0cece2f5
+accessor 314 5126 VEC3 0 2 8ed123f8d128afc1
+accessor 315 5126 VEC4 0 2 17a7eca1a411ba05
+accessor 316 5126 VEC3 0 2 7be3131edf76869d
+accessor 317 5126 VEC3 0 2 4d0a945cbade1871
+accessor 318 5126 VEC4 0 33 0d3e589a2bea02af
+accessor 319 5126 VEC3 0 2 fd5a1527b18a4b75
+accessor 320 5126 VEC4 0 33 cf6eb1fe0af0cf9d
+accessor 321 5126 VEC3 0 2 5c968b235a29bf25
+accessor 322 5126 VEC3 0 2 561393b56c392805
+accessor 323 5126 VEC4 0 33 713ae49d6d679508
+accessor 324 5126 VEC3 0 2 bef38c6f189119bd
+accessor 325 5126 VEC3 0 2 66ad7cae510baf39
+accessor 326 5126 VEC4 0 33 34e098780cdcb8d3
+accessor 327 5126 VEC3 0 2 f55130031e107bc1
+accessor 328 5126 VEC3 0 2 231cb9c20b10a0dd
+accessor 329 5126 VEC4 0 2 41a59035e7d16431
+accessor 330 5126 VEC3 0 2 85d08e4038318571
+accessor 331 5126 VEC3 0 2 4023b19c7f994ae5
+accessor 332 5126 VEC4 0 2 1e0d63387d83fb0d
+accessor 333 5126 VEC3 0 2 ed1c9907800f9df5
+accessor 334 5126 VEC3 0 2 87b75e94dc477a21
+accessor 335 5126 VEC4 0 2 4daa5f53968193b1
+accessor 336 5126 VEC3 0 2 fa4d659308ff4315
+accessor 337 5126 VEC4 0 2 86782ab3d14d0a81
+accessor 338 5126 VEC3 0 2 758c72165c621f65
+accessor 339 5126 VEC3 0 2 2c15ff5da8f9d6a1
+accessor 340 5126 VEC4 0 2 a60c4733434bff01
+accessor 341 5126 VEC3 0 2 2369df0f3d85f37d
+accessor 342 5126 VEC3 0 2 e54d6ebbe1f91dc9
+accessor 343 5126 VEC4 0 2 c99ef5f843e6e629
+accessor 344 5126 VEC3 0 2 420272930d093f2d
+accessor 345 5126 VEC3 0 2 a293ac0405ed8911
+accessor 346 5126 VEC4 0 2 86b540f7bb413ad5
+accessor 347 5126 VEC3 0 2 cb8eb19a8d4bbee5
+accessor 348 5126 VEC3 0 2 78ea0dccb0dbdc55
+accessor 349 5126 VEC4 0 2 f9f620b97a599bc5
+accessor 350 5126 VEC3 0 2 590009c9610928bd
+accessor 351 5126 VEC3 0 2 72d9026742cec949
+accessor 352 5126 VEC4 0 2 9551739c6c2595c5
+accessor 353 5126 VEC3 0 2 d96009ab652a8615
+accessor 354 5126 VEC4 0 2 2cadc2458e9bbaa5
+accessor 355 5126 VEC3 0 2 3b29498bfc3650f5
+accessor 356 5126 VEC3 0 2 669e0388e8314511
+accessor 357 5126 VEC4 0 2 98ddef19f71ab055
+accessor 358 5126 VEC3 0 2 cceb2b9d15d20751
+accessor 359 5126 VEC3 0 2 a219e67cdaaad095
+accessor 360 5126 VEC4 0 2 43e853a029f1d8ed
+accessor 361 5126 VEC3 0 2 e7ae57367b38e3ed
+accessor 362 5126 VEC3 0 2 cfe347d61ade1325
+accessor 363 5126 VEC4 0 2 7ee33f92131e4839
+accessor 364 5126 VEC3 0 2 efff3b0e8fe3d52d
+accessor 365 5126 VEC3 0 2 1cfd129512bbd3ad
+accessor 366 5126 VEC4 0 2 bc13ff6e82b3ea55
+accessor 367 5126 VEC3 0 2 f9b2aaa04083e59d
+accessor 368 5126 VEC3 0 2 8dc59d955e0083a5
+accessor 369 5126 VEC4 0 2 c638228240360f15
+accessor 370 5126 VEC3 0 2 b732a4a9f6dd8d2d
+accessor 371 5126 VEC3 0 2 86726325d5b7f221
+accessor 372 5126 VEC4 0 2 f44cb6b78e1b6135
+accessor 373 5126 VEC3 0 2 faaebe2e4ab8d025
+accessor 374 5126 VEC3 0 2 3f4d013d006b9321
+accessor 375 5126 VEC4 0 2 4f24a9ec5df37d05
+accessor 376 5126 VEC3 0 2 9cfae999bdb5dec9
+accessor 377 5126 VEC3 0 2 268ddc0307bf3d41
+accessor 378 5126 VEC4 0 2 52b8dd2a3ab5ca9d
+accessor 379 5126 VEC3 0 2 5cb4846012fb02e5
+accessor 380 5126 VEC3 0 2 86db911ac3b38b79
+accessor 381 5126 VEC4 0 2 60fe1b9ab8cd0361
+accessor 382 5126 VEC3 0 2 9e285ae188b8b899
+accessor 383 5126 VEC3 0 2 f6d8874c22d93cad
+accessor 384 5126 VEC4 0 2 3578040fe8b87b11
+accessor 385 5126 VEC3 0 2 c9970145cfeca029
+accessor 386 5126 VEC4 0 33 19b32b00f6c9a38c
+accessor 387 5126 VEC3 0 2 b9c1122601acf501
+accessor 388 5126 VEC3 0 2 169d962ab8bd4885
+accessor 389 5126 VEC4 0 33 7cb51e20c88a11f3
+accessor 390 5126 VEC3 0 2 407ee12c24e474bd
+accessor 391 5126 VEC3 0 2 aec0a1426e3df905
+accessor 392 5126 VEC4 0 33 eaccda5965c420ca
+accessor 393 5126 VEC3 0 2 806e405802ec967d
+accessor 394 5126 VEC4 0 33 e038acee8d23c33e
+accessor 395 5126 VEC3 0 2 d7791113acf306e5
+accessor 396 5126 VEC3 0 2 423df6015550d545
+accessor 397 5126 VEC4 0 2 1fe9efa6c80aeb35
+accessor 398 5126 VEC3 0 2 d9ac3d3ddc5f794d
+accessor 399 5126 VEC3 0 2 43004f7c4eefbeb9
+accessor 400 5126 VEC4 0 33 af36de95cc64a54b
+accessor 401 5126 VEC3 0 2 35b7d0816b9f4915
+accessor 402 5126 VEC3 0 2 27fe0f7e2652a7ed
+accessor 403 5126 VEC4 0 33 35f99205304c39ea
+accessor 404 5126 VEC3 0 2 1cc36407813ed289
+accessor 405 5126 VEC3 0 2 6c88663e64efbead
+accessor 406 5126 VEC4 0 33 85ccb01a63cb7457
+accessor 407 5126 VEC3 0 2 c80892a622dbadd5
+accessor 408 5126 VEC3 0 2 2be1faa243072525
+accessor 409 5126 VEC4 0 33 4df137e8074c43c6
+accessor 410 5126 VEC3 0 2 69f6183860acaae5
+accessor 411 5126 VEC3 0 2 8fce4e0f8a90412d
+accessor 412 5126 VEC4 0 2 a95bc783b2526a35
+accessor 413 5126 VEC3 0 2 4e588688e828835d
+accessor 414 5126 SCALAR 0 2 4267d44559c20767
+accessor 415 5126 SCALAR 0 23 df25cdf489fe9523
+accessor 416 5126 VEC3 0 23 3d7e70aa9fed2e82
+accessor 417 5126 VEC4 0 23 e255bcc69d6e593c
+accessor 418 5126 VEC3 0 2 05ccbbdaa94d09fc
+accessor 419 5126 VEC3 0 2 ecf3eed63e32461b
+accessor 420 5126 VEC4 0 2 58078415bc167a5e
+accessor 421 5126 VEC3 0 2 5ab68244348acd5a
+accessor 422 5126 VEC3 0 2 b2c9880dc1869cf6
+accessor 423 5126 VEC4 0 23 08e312fe16a6f4c7
+accessor 424 5126 VEC3 0 2 01f92707881c0b57
+accessor 425 5126 VEC3 0 2 0085d23a01aa88b2
+accessor 426 5126 VEC4 0 23 063bb33eb627dee3
+accessor 427 5126 VEC3 0 2 3d648fbbb3abbe4d
+accessor 428 5126 VEC3 0 2 70b45d80eccad53b
+accessor 429 5126 VEC4 0 23 89ad70256249b90b
+accessor 430 5126 VEC3 0 2 a48c8dcdf768c554
+accessor 431 5126 VEC3 0 2 9b7907a037d8465f
+accessor 432 5126 VEC4 0 23 cb27f174fbab43ff
+accessor 433 5126 VEC3 0 2 53602a6373a4c15e
+accessor 434 5126 VEC4 0 23 5e68003587d66c4e
+accessor 435 5126 VEC3 0 2 359b40a786af239f
+accessor 436 5126 VEC3 0 2 d3998f49ba32f86a
+accessor 437 5126 VEC4 0 23 2eb31fe102bf5ba8
+accessor 438 5126 VEC3 0 2 068ada6c7905a6c7
+accessor 439 5126 VEC3 0 2 0f235cc4d90f9303
+accessor 440 5126 VEC4 0 23 a132ed54a553ea11
+accessor 441 5126 VEC3 0 2 c9b414586c6f4cbf
+accessor 442 5126 VEC3 0 2 ad2217ccd8e225af
+accessor 443 5126 VEC4 0 2 1f29570520fd1ab7
+accessor 444 5126 VEC3 0 2 5836aa692180bb7d
+accessor 445 5126 VEC3 0 2 6765946688991e5f
+accessor 446 5126 VEC4 0 2 5108ecd1b8f4fc41
+accessor 447 5126 VEC3 0 2 06d5bb7295c13743
+accessor 448 5126 VEC3 0 2 8da6a53fd07799b5
+accessor 449 5126 VEC4 0 2 3255b82bda779ce4
+accessor 450 5126 VEC3 0 2 548b21422922dfdb
+accessor 451 5126 VEC3 0 2 e02b4403129d9e1d
+accessor 452 5126 VEC4 0 2 14b8f783c47b344a
+accessor 453 5126 VEC3 0 2 72d82ade05245a57
+accessor 454 5126 VEC3 0 2 79e6bc48e7e30b14
+accessor 455 5126 VEC4 0 2 78b351a59c47e745
+accessor 456 5126 VEC3 0 2 de1c11211f39a4a6
+accessor 457 5126 VEC3 0 2 8cbef670516c89aa
+accessor 458 5126 VEC4 0 2 4b4f7bd49c514b7b
+accessor 459 5126 VEC3 0 2 6eb35df3f0f4b4e5
+accessor 460 5126 VEC3 0 2 4cbbd3944872c95d
+accessor 461 5126 VEC4 0 2 4030dac3e973bd3b
+accessor 462 5126 VEC3 0 2 f1c0a42690246d1b
+accessor 463 5126 VEC3 0 2 abc3fd43cedfcb42
+accessor 464 5126 VEC4 0 2 618726e710a014ae
+accessor 465 5126 VEC3 0 2 8e363c5dd481db68
+accessor 466 5126 VEC3 0 2 c921b062682ebc89
+accessor 467 5126 VEC4 0 2 87b367ab3b0ec9ad
+accessor 468 5126 VEC3 0 2 b9ffca3159ff196f
+accessor 469 5126 VEC3 0 2 8020e64581c147c4
+accessor 470 5126 VEC4 0 2 8180e8e46e97058a
+accessor 471 5126 VEC3 0 2 dde7f645d5a70c9d
+accessor 472 5126 VEC3 0 2 5205500ccdb104a2
+accessor 473 5126 VEC4 0 2 007ab27dd17ff4cf
+accessor 474 5126 VEC3 0 2 b259527e2d4cac54
+accessor 475 5126 VEC3 0 2 309259b15b797d52
+accessor 476 5126 VEC4 0 2 0b8507546acd3b2f
+accessor 477 5126 VEC3 0 2 75d90b596522efc9
+accessor 478 5126 VEC3 0 2 1e3ad7332073d1a8
+accessor 479 5126 VEC4 0 2 464db33e632f735d
+accessor 480 5126 VEC3 0 2 d6fb08d6bda865cc
+accessor 481 5126 VEC3 0 2 7c125e782ee54d3f
+accessor 482 5126 VEC4 0 2 8e2a0423d0934335
+accessor 483 5126 VEC3 0 2 2592b39c7b9400a0
+accessor 484 5126 VEC3 0 2 62dd98f2b24b6b0d
+accessor 485 5126 VEC4 0 2 c8359b4b7dd789a1
+accessor 486 5126 VEC3 0 2 8b239475bf1af234
+accessor 487 5126 VEC3 0 2 8b7380c2797ab004
+accessor 488 5126 VEC4 0 2 092e5786ffab7f8f
+accessor 489 5126 VEC3 0 2 d6a5459218919a28
+accessor 490 5126 VEC3 0 2 d54bff3723a9ca36
+accessor 491 5126 VEC4 0 2 d618bc646c7f5101
+accessor 492 5126 VEC3 0 2 30125fa1c626de8d
+accessor 493 5126 VEC3 0 2 2d98bbf772b1cb92
+accessor 494 5126 VEC4 0 2 00e60663bb5b1ed3
+accessor 495 5126 VEC3 0 2 cf6ddf7349cd0d87
+accessor 496 5126 VEC3 0 2 97dd035c4e996e51
+accessor 497 5126 VEC4 0 2 27bd307142d8edb8
+accessor 498 5126 VEC3 0 2 d2f52ecdf1fb0224
+accessor 499 5126 VEC3 0 2 cbda74fa4a24ca8b
+accessor 500 5126 VEC4 0 2 846c85e1f2fab086
+accessor 501 5126 VEC3 0 2 255ae0455915b552
+accessor 502 5126 VEC3 0 2 1385a7259affe199
+accessor 503 5126 VEC4 0 2 6612c30c949d36d3
+accessor 504 5126 VEC3 0 2 0d040a4a7130ee34
+accessor 505 5126 VEC3 0 2 48d182b49fb18d9a
+accessor 506 5126 VEC4 0 23 0fe032f2527d42a9
+accessor 507 5126 VEC3 0 2 ec76ee1df754c27f
+accessor 508 5126 VEC3 0 2 3359af42b00de6cb
+accessor 509 5126 VEC4 0 23 5caf8bbe0725932c
+accessor 510 5126 VEC3 0 2 8bfdc5c3c3b6fca8
+accessor 511 5126 VEC3 0 2 c27295ae8766553d
+accessor 512 5126 VEC4 0 23 d38a2d33ac359019
+accessor 513 5126 VEC3 0 2 cc08b4a14eae32c3
+accessor 514 5126 VEC3 0 2 05a4435c28be4c95
+accessor 515 5126 VEC4 0 2 80bc5d6d8c925361
+accessor 516 5126 VEC3 0 2 3e2ffeb1a0b1e7ce
+accessor 517 5126 VEC3 0 2 5f0af0c1a716016a
+accessor 518 5126 VEC4 0 2 6caa40796dd9267c
+accessor 519 5126 VEC3 0 2 ad62c6cd45bacdef
+accessor 520 5126 VEC3 0 2 7453f28d81944c3f
+accessor 521 5126 VEC4 0 2 c41d7269c5ba6c0e
+accessor 522 5126 VEC3 0 2 a84e662d5c7046d0
+accessor 523 5126 VEC3 0 2 2622059a6ff3a6c8
+accessor 524 5126 VEC4 0 2 8b588fc9ac7aba4c
+accessor 525 5126 VEC3 0 2 006c7909b9e39955
+accessor 526 5126 VEC3 0 2 f366bb4c039077f6
+accessor 527 5126 VEC4 0 2 e27eb766e04997a1
+accessor 528 5126 VEC3 0 2 e0edf142366ba0c5
+accessor 529 5126 VEC3 0 2 8fd216a1b324b302
+accessor 530 5126 VEC4 0 2 3eaf8814b1c224a3
+accessor 531 5126 VEC3 0 2 122cdecb9882e8f9
+accessor 532 5126 VEC3 0 2 9dad7e10dea2da51
+accessor 533 5126 VEC4 0 2 0e30201e5d6e7b96
+accessor 534 5126 VEC3 0 2 cf7c7ad156325474
+accessor 535 5126 VEC3 0 2 9d4d2e455309e1c3
+accessor 536 5126 VEC4 0 2 255cd02299a729b2
+accessor 537 5126 VEC3 0 2 47df51eb9cd21d36
+accessor 538 5126 VEC3 0 2 ce3b04da5db11d03
+accessor 539 5126 VEC4 0 2 3ea4a889fba7131e
+accessor 540 5126 VEC3 0 2 b682c537ed5c439e
+accessor 541 5126 VEC3 0 2 07e4369cbfa87a83
+accessor 542 5126 VEC4 0 2 1c48483ef0267cb1
+accessor 543 5126 VEC3 0 2 1be6cb6dfd096df9
+accessor 544 5126 VEC3 0 2 dec84198e28f8553
+accessor 545 5126 VEC4 0 2 51d450fb55c6dfdc
+accessor 546 5126 VEC3 0 2 e773be5c1cfbc86b
+accessor 547 5126 VEC3 0 2 53aeed007c873de4
+accessor 548 5126 VEC4 0 2 a4397263b2a8dab9
+accessor 549 5126 VEC3 0 2 e526f5e81b1872a3
+accessor 550 5126 VEC3 0 2 25af759f4499b56f
+accessor 551 5126 VEC4 0 2 d745fb83c520310d
+accessor 552 5126 VEC3 0 2 943d29b08501a3fe
+accessor 553 5126 VEC3 0 2 5adffdba0a8b504b
+accessor 554 5126 VEC4 0 2 9671e061b08ad525
+accessor 555 5126 VEC3 0 2 9f5ec26f0611f4a3
+accessor 556 5126 VEC3 0 2 dfa23b38663afc59
+accessor 557 5126 VEC4 0 2 7cec1f481cbf06c5
+accessor 558 5126 VEC3 0 2 8a6c646e74ae4ba7
+accessor 559 5126 VEC3 0 2 ca2a05c064a42695
+accessor 560 5126 VEC4 0 2 6a72b53097247c05
+accessor 561 5126 VEC3 0 2 8bd1d6b83465b1de
+accessor 562 5126 VEC3 0 2 d5cb176150ac6d3e
+accessor 563 5126 VEC4 0 2 f1080f4b8ff8d6e4
+accessor 564 5126 VEC3 0 2 58a7ec83be565f55
+accessor 565 5126 VEC3 0 2 fbaef25a066f8bf3
+accessor 566 5126 VEC4 0 2 6c09328be461eb65
+accessor 567 5126 VEC3 0 2 f8e09974b6d76407
+accessor 568 5126 VEC3 0 2 7d9ebbd57df49d91
+accessor 569 5126 VEC4 0 2 1d6eff48a7103a5f
+accessor 570 5126 VEC3 0 2 2ad05e74bda34446
+accessor 571 5126 VEC3 0 2 a6563644f3759e5a
+accessor 572 5126 VEC4 0 2 2fe11202171c4770
+accessor 573 5126 VEC3 0 2 8a67a35d9506e687
+accessor 574 5126 VEC3 0 2 015eddb054969dcf
+accessor 575 5126 VEC4 0 2 6d5a77a2e66ffb18
+accessor 576 5126 VEC3 0 2 1b09b80d00971725
+accessor 577 5126 VEC3 0 2 e82c99c1bac54e67
+accessor 578 5126 VEC4 0 23 17a9861b256d4c56
+accessor 579 5126 VEC3 0 2 5aa35c0535c1a673
+accessor 580 5126 VEC3 0 2 d71e269730d646a1
+accessor 581 5126 VEC4 0 23 5cc52a2c1d43e620
+accessor 582 5126 VEC3 0 2 3e019819bb5e1622
+accessor 583 5126 VEC3 0 2 54b8b7f127c8bc45
+accessor 584 5126 VEC4 0 23 8c528cdd8baa03f2
+accessor 585 5126 VEC3 0 2 0e8fcb754c26d5da
+accessor 586 5126 VEC3 0 2 de1e5cde96973806
+accessor 587 5126 VEC4 0 23 16a58d5023d534fc
+accessor 588 5126 VEC3 0 2 3e3be5aba1b35ffc
+accessor 589 5126 VEC3 0 2 e91a48b1277c45c9
+accessor 590 5126 VEC4 0 2 c4b91c3f247cda5d
+accessor 591 5126 VEC3 0 2 9beea118a2d8f9e4
+accessor 592 5126 VEC3 0 2 7b3755d6e0ddb3f7
+accessor 593 5126 VEC4 0 23 1fb16978bcfe56ac
+accessor 594 5126 VEC3 0 2 a5eb56d1008d87c2
+accessor 595 5126 VEC4 0 23 277a443f080056b6
+accessor 596 5126 VEC3 0 2 7939a973cbdbdecc
+accessor 597 5126 VEC3 0 2 332ce43d8c540701
+accessor 598 5126 VEC4 0 23 3b46817915c02777
+accessor 599 5126 VEC3 0 2 2467781c60e7f51d
+accessor 600 5126 VEC3 0 2 74bd8baedc81f2f5
+accessor 601 5126 VEC4 0 23 64aaf625cc026f25
+accessor 602 5126 VEC3 0 2 23cef14b9b866167
+accessor 603 5126 VEC3 0 2 a932c97979f3244d
+accessor 604 5126 VEC4 0 2 5007f1aae9840798
+accessor 605 5126 VEC3 0 2 e22669f197dcf97d
+accessor 606 5126 VEC3 0 61 e0c7744f73f2f306
+accessor 607 5126 VEC4 0 61 ae331d3632ab3601
+accessor 608 5126 VEC3 0 2 6bf3fa87d1d6ef9d
+accessor 609 5126 VEC3 0 2 7e5da57b5a51ca15
+accessor 610 5126 VEC4 0 2 034496632a4bfead
+accessor 611 5126 VEC3 0 2 0c4e970979bb45c5
+accessor 612 5126 VEC4 0 61 c74b49b9915d1e74
+accessor 613 5126 VEC3 0 2 2f5b572ee317d86d
+accessor 614 5126 VEC3 0 2 34c3b69e6abddee1
+accessor 615 5126 VEC4 0 61 793cb93cabf79887
+accessor 616 5126 VEC3 0 2 37c37fd3f67e6f7d
+accessor 617 5126 VEC4 0 61 7e0aaacddf6a221e
+accessor 618 5126 VEC3 0 2 277b54d250b07635
+accessor 619 5126 VEC3 0 2 5e1b56c9489e9e49
+accessor 620 5126 VEC4 0 61 8ae8a1c4a431cfb1
+accessor 621 5126 VEC3 0 2 bf77bd470253fe55
+accessor 622 5126 VEC3 0 2 114d96b97fd15369
+accessor 623 5126 VEC4 0 61 028cb9472b5e50a3
+accessor 624 5126 VEC3 0 2 93ee391547d8a0a5
+accessor 625 5126 VEC4 0 61 b63f066cbf3daa90
+accessor 626 5126 VEC3 0 2 e0135e2fdb714075
+accessor 627 5126 VEC3 0 2 09afb579e4467665
+accessor 628 5126 VEC4 0 61 c365c926230c8d47
+accessor 629 5126 VEC3 0 2 218536a4ea2b8d75
+accessor 630 5126 VEC3 0 2 4404d85f78999971
+accessor 631 5126 VEC4 0 2 f6812ccc8551840d
+accessor 632 5126 VEC3 0 2 3539165fa5a1c63d
+accessor 633 5126 VEC3 0 2 2b1d5fbab935b625
+accessor 634 5126 VEC4 0 2 3e980133fdf1ed8d
+accessor 635 5126 VEC3 0 2 4191ed659a908879
+accessor 636 5126 VEC4 0 2 625aa235ef6a5309
+accessor 637 5126 VEC3 0 2 18f940d399e87ac5
+accessor 638 5126 VEC4 0 2 943aa90edd1dd679
+accessor 639 5126 VEC3 0 2 6cc09b911dcfe8ed
+accessor 640 5126 VEC4 0 2 2b95c483cee42c2d
+accessor 641 5126 VEC3 0 2 35967a251b4dfaad
+accessor 642 5126 VEC3 0 2 fac8adb55a4e0d9d
+accessor 643 5126 VEC4 0 2 1763dda3dfe1b249
+accessor 644 5126 VEC3 0 2 4c07d965262754d5
+accessor 645 5126 VEC3 0 2 7e0a89d557ffb31d
+accessor 646 5126 VEC4 0 2 fe7dcee3925981c1
+accessor 647 5126 VEC3 0 2 a37bbbb462bbf2a9
+accessor 648 5126 VEC4 0 2 1b7363e624b02aad
+accessor 649 5126 VEC3 0 2 abbaa2405cac7a1d
+accessor 650 5126 VEC3 0 2 8c424168db36cc85
+accessor 651 5126 VEC4 0 2 62ee518ee47d9219
+accessor 652 5126 VEC3 0 2 b7f483a5ac29a765
+accessor 653 5126 VEC3 0 2 735f435b46fc0bf5
+accessor 654 5126 VEC4 0 2 98db8e1089a8aff9
+accessor 655 5126 VEC3 0 2 9fa80fe3c94ca4b1
+accessor 656 5126 VEC3 0 2 a9857bad15f666cd
+accessor 657 5126 VEC4 0 2 cc90c28ec380afed
+accessor 658 5126 VEC3 0 2 76ec7678fa3f6555
+accessor 659 5126 VEC4 0 2 2b59009abaf727ed
+accessor 660 5126 VEC3 0 2 4221f901581b1065
+accessor 661 5126 VEC3 0 2 7449cadbcd4bf7e5
+accessor 662 5126 VEC4 0 2 7b7174c6126e7a65
+accessor 663 5126 VEC3 0 2 58f6e1292da26e79
+accessor 664 5126 VEC4 0 2 8b9b09114bbf3ea5
+accessor 665 5126 VEC3 0 2 5491bee3c99b0fbd
+accessor 666 5126 VEC3 0 2 fe95dd0d0312ce21
+accessor 667 5126 VEC4 0 2 c468e52daaa14a81
+accessor 668 5126 VEC3 0 2 5ffc6e1e3b0ca9e5
+accessor 669 5126 VEC3 0 2 d8d1ce1d3b93c7c5
+accessor 670 5126 VEC4 0 2 5789a7eecb1c5bd5
+accessor 671 5126 VEC3 0 2 ffde2c62c14fecb9
+accessor 672 5126 VEC4 0 2 d756906a813b2e1d
+accessor 673 5126 VEC3 0 2 e026eb236efbb475
+accessor 674 5126 VEC3 0 2 7c78c5a0528eda0d
+accessor 675 5126 VEC4 0 2 d332fd7347784589
+accessor 676 5126 VEC3 0 2 4b7b9c6459058e65
+accessor 677 5126 VEC3 0 2 36081f0fc05f67b1
+accessor 678 5126 VEC4 0 2 0bbddeace637536d
+accessor 679 5126 VEC3 0 2 96d04f210b999725
+accessor 680 5126 VEC4 0 2 7e05105dce9c8c7d
+accessor 681 5126 VEC3 0 2 53f011b0208be19d
+accessor 682 5126 VEC3 0 2 752539f51c7ac619
+accessor 683 5126 VEC4 0 2 a0769f3aa1d1c5d9
+accessor 684 5126 VEC3 0 2 fabd0b056d0c5609
+accessor 685 5126 VEC3 0 2 4d9bf50aeb02a649
+accessor 686 5126 VEC4 0 2 99132552669844c5
+accessor 687 5126 VEC3 0 2 03ecdb5c9dacb865
+accessor 688 5126 VEC3 0 2 1b85a0d0a5ddf661
+accessor 689 5126 VEC4 0 61 35f969e4e459ea29
+accessor 690 5126 VEC3 0 2 0b77403b68b55ed1
+accessor 691 5126 VEC3 0 2 9f71a009d1253175
+accessor 692 5126 VEC4 0 61 690a0f0d52317175
+accessor 693 5126 VEC3 0 2 f76c48f97096eb15
+accessor 694 5126 VEC4 0 2 2e1f578671d35a15
+accessor 695 5126 VEC3 0 2 b8b4ba39f8bb70f5
+accessor 696 5126 VEC3 0 2 b390fd19c0cbed9d
+accessor 697 5126 VEC4 0 2 9164b54bb5adc3f1
+accessor 698 5126 VEC3 0 2 ec6a884fea5feb51
+accessor 699 5126 VEC3 0 2 8e04a716428d4b71
+accessor 700 5126 VEC4 0 2 e11f9b0d553ac9d1
+accessor 701 5126 VEC3 0 2 c9743d3bc49ad8e5
+accessor 702 5126 VEC3 0 2 cddd9c39251c718d
+accessor 703 5126 VEC4 0 2 385255297769060d
+accessor 704 5126 VEC3 0 2 ea44a6454dfa275d
+accessor 705 5126 VEC3 0 2 904eef4640b99f25
+accessor 706 5126 VEC4 0 2 1e1135d09ace4cd1
+accessor 707 5126 VEC3 0 2 bebd321c1522c0b9
+accessor 708 5126 VEC3 0 2 e41977cf53891435
+accessor 709 5126 VEC4 0 2 992863ae8b255edd
+accessor 710 5126 VEC3 0 2 1edb8bdc51833cbd
+accessor 711 5126 VEC3 0 2 26d4e1d00209a5f9
+accessor 712 5126 VEC4 0 2 e77483bfb8dd2341
+accessor 713 5126 VEC3 0 2 72e744bef97b35a5
+accessor 714 5126 VEC4 0 2 ded2c16088c5ef45
+accessor 715 5126 VEC3 0 2 14452103e98bf0f5
+accessor 716 5126 VEC3 0 2 f11b15c80d510f99
+accessor 717 5126 VEC4 0 2 05291bdee14c9715
+accessor 718 5126 VEC3 0 2 a8c6f4ff014f7de1
+accessor 719 5126 VEC4 0 2 85f632551a6e85e5
+accessor 720 5126 VEC3 0 2 6e52632568e4b59d
+accessor 721 5126 VEC3 0 2 6663967182a604c5
+accessor 722 5126 VEC4 0 2 e12674fb8433ce45
+accessor 723 5126 VEC3 0 2 a39077a2001718bd
+accessor 724 5126 VEC3 0 2 d39b8260e15972ed
+accessor 725 5126 VEC4 0 2 3eb0495c68785f35
+accessor 726 5126 VEC3 0 2 839c854b48696e9d
+accessor 727 5126 VEC3 0 2 09a7afad2508b621
+accessor 728 5126 VEC4 0 2 3d1f9f7141709ff5
+accessor 729 5126 VEC3 0 2 90b7593e280dc91d
+accessor 730 5126 VEC4 0 2 487081746dae12f1
+accessor 731 5126 VEC3 0 2 9ad7ec149abeebad
+accessor 732 5126 VEC3 0 2 18abc972145048d9
+accessor 733 5126 VEC4 0 2 124a649e8ce6bafd
+accessor 734 5126 VEC3 0 2 3c19f196f733892d
+accessor 735 5126 VEC3 0 2 5b5e7157f83fad55
+accessor 736 5126 VEC4 0 2 bc27440e962a68c1
+accessor 737 5126 VEC3 0 2 4f481a3be2e4ff75
+accessor 738 5126 VEC3 0 2 582384cf7e47fbb9
+accessor 739 5126 VEC4 0 2 1d26b792a8c86325
+accessor 740 5126 VEC3 0 2 6198a66c6db8a915
+accessor 741 5126 VEC3 0 2 8e251b3a4a9ec03d
+accessor 742 5126 VEC4 0 2 ebf6cded14204fed
+accessor 743 5126 VEC3 0 2 5581b40495cbc19d
+accessor 744 5126 VEC3 0 2 0f098a29fb8614c1
+accessor 745 5126 VEC4 0 2 c6445b94667f8861
+accessor 746 5126 VEC3 0 2 429750400ca3895d
+accessor 747 5126 VEC4 0 2 e4ab0d1286e722e5
+accessor 748 5126 VEC3 0 2 5b351410b7f5e895
+accessor 749 5126 VEC3 0 2 da1a0a549ba8d49d
+accessor 750 5126 VEC4 0 2 23d581917c7d576d
+accessor 751 5126 VEC3 0 2 7897b874105c728d
+accessor 752 5126 VEC4 0 61 5b26bde337845ccd
+accessor 753 5126 VEC3 0 2 399dfe6a10404ab5
+accessor 754 5126 VEC3 0 2 833716cb91f9d879
+accessor 755 5126 VEC4 0 61 83b5c9401e16d025
+accessor 756 5126 VEC3 0 2 8836ac29d30f6201
+accessor 757 5126 VEC3 0 2 67d51c9ea173a7f5
+accessor 758 5126 VEC4 0 61 680b7ef604c5a5a4
+accessor 759 5126 VEC3 0 2 17c2dcbe426de57d
+accessor 760 5126 VEC3 0 2 576d7f1cf74968c5
+accessor 761 5126 VEC4 0 2 78964afa07150c49
+accessor 762 5126 VEC3 0 2 e8007d1544409ad5
+accessor 763 5126 VEC3 0 2 49e2b442d9e69f35
+accessor 764 5126 VEC4 0 2 58e8f48df5d16305
+accessor 765 5126 VEC3 0 2 1c19f1b7c27eb411
+accessor 766 5126 VEC4 0 61 18a277716cc40547
+accessor 767 5126 VEC3 0 2 2b87c52af34a32e5
+accessor 768 5126 VEC3 0 2 f31eae79bdf6e525
+accessor 769 5126 VEC4 0 61 64e61116a34bfe07
+accessor 770 5126 VEC3 0 2 67a572b6c29886e5
+accessor 771 5126 VEC3 0 2 d49e9bb77499901d
+accessor 772 5126 VEC4 0 61 ec242985b87448ad
+accessor 773 5126 VEC3 0 2 2f62a3fd2788d285
+accessor 774 5126 VEC4 0 2 5e9fbe1eb2011e59
+accessor 775 5126 VEC3 0 2 c22ddcd882268b15
+accessor 776 5126 VEC4 0 2 a4877b0bd59d61c1
+accessor 777 5126 VEC3 0 2 c2e31cd6dd79060d
+node 0 translation a5999268 3da9ae7e b1800000
+node 0 rotation be073d5e b2cc6909 b1c17707 3f7dc1ee
+node 0 scale 3f800000 3f7ffffd 3f7fffff
+node 1 translation 273ccdb3 3e5c4158 b3100000
+node 1 rotation 3e83b777 316998fc 328b7d7e 3f776238
+node 2 translation b1d5f000 3cc58285 b3ed9c00
+node 2 rotation b324a601 3f7ff466 312863a1 3c9a2415
+node 2 scale 3f7fffff 3f7fffff 3f800000
+node 3 translation b1666000 3ce4a673 b3aea200
+node 3 rotation 3605829b b6ed5038 b942b19c 3f800000
+node 4 translation b0bc0000 3d0594d4 3298a800
+node 4 rotation 350021e1 384f8f14 ba0bba4b 3f7ffffe
+node 4 scale 3f7fffff 3f7fffff 3f800000
+node 5 translation 3bea9b0f 3df070c0 3d2679a1
+node 5 rotation 3c0b589a 3f34f199 bc97bfdc 3f35050b
+node 5 scale 3f800000 3f7ffffd 3f800000
+node 6 translation 31a7b000 3cfa0477 342f0e00
+node 6 rotation b0817849 3f7ff491 31133e94 3c990660
+node 7 translation 31bc9000 3cf6b750 b4c86080
+node 7 rotation b4bf9d5d b863d2ee baba17a4 3f7ffff0
+node 7 scale 3f7fffff 3f7ffffd 3f800000
+node 8 translation 31cb2000 3d19b4f8 b42b2200
+node 8 rotation 351d74f6 38a45d30 3b0687f3 3f7fffdd
+node 9 translation 3b99721e 3dec6b30 3c779e13
+node 9 rotation 3ba60bfc 3f34ee69 bcb3e19b 3f3503f4
+node 9 scale 3f800000 3f7ffffe 3f7fffff
+node 10 translation b1905000 3cb051b3 342d4800
+node 10 rotation 2fa32422 3f7ff4ce b1c3908d 3c976b33
+node 10 scale 3f800000 3f800000 3f7fffff
+node 11 translation b1380000 3ce0b685 b2b1f000
+node 11 rotation 365af274 b910056c 39f45dfe 3f7ffffe
+node 11 scale 3f7ffffe 3f7fffff 3f7ffffe
+node 12 translation 3152b000 3d018f96 33822000
+node 12 rotation 34ea23b2 38c7e279 bacd74bc 3f7fffec
+node 12 scale 3f800000 3f7fffff 3f800000
+node 13 translation 3bc5d93d 3dc9d00f bd0dcaef
+node 13 rotation 3b2a7676 3f34e91f bcc80158 3f3504d6
+node 14 translation 32770000 3cee66bb 31d53800
+node 14 rotation b1190f1c 3f7ff41c 331b31cf 3c9c0e3d
+node 15 translation b26d3000 3ce7d5b6 b4056900
+node 15 rotation 36724e67 b984a26b bb5e0227 3f7fff9f
+node 15 scale 3f7fffff 3f800000 3f7fffff
+node 16 translation b19d0000 3d1375df b1730800
+node 16 rotation b6a0e667 3965292f 3b1d4534 3f7fffcf
+node 16 scale 3f7ffffe 3f7fffff 3f7ffffe
+node 17 translation 3b9bb72f 3de00d77 bc4aac45
+node 17 rotation 3c7b10b8 3f34f885 bc3fe8fa 3f350025
+node 18 translation 33878000 3d0d8ce3 b1400000
+node 18 rotation b27b6370 3ec3f267 320ee09b 3f6c82af
+node 18 scale 3f800001 3f800001 3f800000
+node 19 translation 31ac0000 3d115ed2 b3be8000
+node 19 rotation b407d000 b7f95021 35dd0001 3f800000
+node 19 scale 3f7fffff 3f800000 3f800000
+node 20 translation b1900000 3d21dfb0 33700000
+node 20 rotation 35464402 369b5f40 b685d000 3f800000
+node 20 scale 3f800000 3f7fffff 3f7fffff
+node 21 translation 3ce12084 3d0a8020 3d2831d8
+node 21 rotation be7a5496 bf718da6 be5d3f39 3d68fb21
+node 21 scale 3f7fffff 3f7ffffc 3f7ffffe
+node 22 translation b2b99e67 3e7970c6 afe17000
+node 22 rotation bc7f9dfb b4dff7ac b23b7473 3f7ff806
+node 22 scale 3f800000 3f800000 3f800001
+node 23 translation 32aa7ec0 3e809226 b306b800
+node 23 rotation 3cfbc200 382e968e b5c6586a 3f7fe10c
+node 24 translation bc15ae19 3e52ad3c bd227e83
+node 24 rotation 3e196604 3f30edf2 be18f93e 3f30ea17
+node 24 scale 3f7ffffe 3f7ffffc 3f7fffff
+node 25 translation 3d009d47 3e31e30b 3d89e381
+node 25 rotation bf075b56 bea8800e bed3dea9 3f29fbae
+node 25 scale 3f800001 3f800001 3f800000
+node 26 translation 31cfe000 3cc58277 b46f4500
+node 26 rotation 30c77ccb bf7ff466 b1736f08 3c9a2414
+node 26 scale 3f7fffff 3f800000 3f800001
+node 27 translation 31297000 3ce4a67c 33303b00
+node 27 rotation 36052f08 36ed50ea 3942a9ff 3f800000
+node 28 translation b00c0000 3d0594b6 330c6a00
+node 28 rotation 34dc8461 b84f2e34 3a0bbd5a 3f7ffffe
+node 28 scale 3f7fffff 3f800001 3f800000
+node 29 translation bbea990f 3df070d7 3d2679a0
+node 29 rotation 3c0b58bd bf34f19c 3c97bffb 3f350508
+node 30 translation aeb80000 3cfa045f 33e74200
+node 30 rotation b386b427 bf7ff491 b0b3b807 3c990621
+node 31 translation b15e2000 3cf6b71d b4a97d00
+node 31 rotation b4e75f90 386406e2 3aba1a5b 3f7fffef
+node 31 scale 3f7fffff 3f7ffffe 3f800000
+node 32 translation b1a73000 3d19b4f6 b4635100
+node 32 rotation 351f535e b8a47a17 bb0688da 3f7fffdd
+node 33 translation bb99701e 3dec6b47 3c779e1c
+node 33 rotation 3ba60c0b bf34ee68 3cb3e1a8 3f3503f5
+node 33 scale 3f800000 3f800000 3f7fffff
+node 34 translation 31452000 3cb051a2 33133000
+node 34 rotation b0997136 bf7ff4ce 3168ca30 3c976b33
+node 34 scale 3f800000 3f7fffff 3f7fffff
+node 35 translation b1e60000 3ce0b656 322de000
+node 35 rotation 36577bf4 391016d8 b9f4516c 3f7ffffe
+node 35 scale 3f7ffffe 3f7ffffe 3f7ffffe
+node 36 translation b0fc4000 3d018f8c b3925c00
+node 36 rotation 34e3c6f5 b8c8112e 3acd7221 3f7fffeb
+node 36 scale 3f800001 3f7ffffd 3f800000
+node 37 translation bbc5d63d 3dc9d017 bd0dcaee
+node 37 rotation 3b2a7749 bf34e920 3cc80145 3f3504d4
+node 38 translation 30f40000 3cee66e4 b3275000
+node 38 rotation 2f474943 bf7ff41c b15677d8 3c9c0e3d
+node 38 scale 3f7fffff 3f7ffffd 3f800000
+node 39 translation b1ef5800 3ce7d5ba b37f6000
+node 39 rotation 367794df 39848d7c 3b5e01e7 3f7fff9f
+node 40 translation 31dd0000 3d1375b3 b4660600
+node 40 rotation b6a44aa7 b9651c29 bb1d44cf 3f7fffd0
+node 40 scale 3f7fffff 3f800000 3f7fffff
+node 41 translation bb9bb52f 3de00d8f bc4aac40
+node 41 rotation 3c7b10e7 bf34f885 3c3fe91d 3f350024
+node 42 translation 348fa000 3d0d8cdb b3310000
+node 42 rotation b349766b bec3f267 328a01b0 3f6c82ae
+node 42 scale 3f7fffff 3f7fffff 3f7ffffe
+node 43 translation b3b7e000 3d115ee1 b3130000
+node 43 rotation b458cc00 37f8a9d0 b60ba000 3f800000
+node 44 translation b488a000 3d21dfb0 32b20000
+node 44 rotation 3536de00 b6a05580 36554000 3f800000
+node 45 translation bce12004 3d0a802e 3d2831cc
+node 45 rotation be7a5463 3f718daa 3e5d3f31 3d68fae7
+node 45 scale 3f7fffff 3f7fffff 3f7fffff
+node 46 translation 32b99e70 3e7970ca 32ebc740
+node 46 rotation bc7f9df4 34dff7ae 323b7450 3f7ff806
+node 46 scale 3f800000 3f7fffff 3f7fffff
+node 47 translation b42fa858 3e809228 b316a000
+node 47 rotation 3cfbc205 b82e3cfb 35c8218e 3f7fe10c
+node 48 translation 3c15ae21 3e52ad3d bd227e84
+node 48 rotation 3e196602 bf30edf2 3e18f93a 3f30ea17
+node 48 scale 3f7ffffd 3f7ffff7 3f7ffffe
+node 49 translation bd009d49 3e31e30b 3d89e380
+node 49 rotation bf075b57 3ea8800d 3ed3deab 3f29fbae
+node 49 scale 3f800001 3f800000 3f800000
+node 50 translation 27f5deaf 3e08543a b31a0000
+node 50 rotation bdfe56c7 b389507f b2845422 3f7e04a9
+node 50 scale 3f800000 3f7fffff 3f800000
+node 51 translation 26bc0000 3dd9cdf5 b2960000
+node 51 rotation bd222449 33824896 b1adc960 3f7fcca2
+node 52 translation 27480000 3e032a9f b3480000
+node 52 rotation bdbc1f18 317eeaf8 b1c7e10b 3f7eeaee
+node 52 scale 3f800000 3f800001 3f800001
+node 53 translation b10baf11 3da19635 b05ceab0
+node 53 rotation 32fffffb b38f979b a85c1a1b 3f800000
+node 54 translation b286ba12 3e22e430 b2787b50
+node 54 rotation 33dd6432 3f791e5d be6bd3e9 34a4009c
+node 54 scale 3f800000 3f800003 3f800001
+node 55 translation b0c5eb6d 3eeae651 b1a579b3
+node 55 rotation bf127999 34a4616a b46e83c2 3f51f477
+node 55 scale 3f800000 3f800000 3f7fffff
+node 56 translation b28c2945 3edb8bb3 b0f0f254
+node 56 rotation 3d6554a5 b203d3c3 30852957 3f7f9933
+node 57 translation 3dea18d0 3cbddd92 39ffc56a
+node 57 rotation 3f7d6591 b1239cb6 333f27f1 3e11a990
+node 57 scale 3f800000 3f800000 3f800008
+node 58 translation 310baf01 3da19635 b05cea50
+node 58 rotation 32fffffb 338f978b 285c1a1c 3f800000
+node 59 translation 3286ba16 3e22e430 b2787b60
+node 59 rotation 33dd642b bf791e5d 3e6bd3e9 34a4009d
+node 59 scale 3f800000 3f800003 3f800001
+node 60 translation b0c5eb6b 3eeae651 b20d4326
+node 60 rotation bf127999 b4aaf10d 34655c25 3f51f477
+node 60 scale 3f800000 3f800000 3f7fffff
+node 61 translation 3267ad76 3edb8bb3 b0a70dac
+node 61 rotation 3d6554a5 b203d3c3 3085294f 3f7f9933
+node 62 translation bdea18d0 3cbddd92 39ffc396
+node 62 rotation 3f7d6591 b1239cb6 333f27f1 3e11a990
+node 62 scale 3f800000 3f800000 3f800008
+node 63 translation 00000000 3d3020c0 3f72f837
+node 63 rotation 3f4cf239 329967a8 32ccf239 3f1967a8
+node 64 rotation bf3504f3 00000000 00000000 3f3504f3
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f529e41 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3eb0df6b normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 2 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_ceiling.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 8 a4f776d64f6ffe1d
+accessor 1 5123 SCALAR 0 36 89ff58930fc14145
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_doorframe.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 20 aa878cc52b29f6f5
+accessor 1 5123 SCALAR 0 108 018540014e4ec7ed
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_floor.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 8 a4f776d64f6ffe1d
+accessor 1 5123 SCALAR 0 36 89ff58930fc14145
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_landing.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 8 a4f776d64f6ffe1d
+accessor 1 5123 SCALAR 0 36 89ff58930fc14145
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_stair.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 110 12e3d76e791af7b1
+accessor 1 5123 SCALAR 0 648 128cc8373e304ebd
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/dungeon/dungeon_wall.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 8 1eea66e98ec563a5
+accessor 1 5123 SCALAR 0 36 89ff58930fc14145
+material 0 base 3f000000 3f000000 3f0ccccd 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/props/oak_a.glb
+tables buffers=1 views=6 accessors=9 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=3 textures=3 samplers=1 materials=2 scenes=1
+accessor 0 5123 SCALAR 0 12936 7f2067422ce68690
+accessor 1 5123 SCALAR 0 5697 43f100d2ecb9c3c4
+accessor 2 5126 VEC3 0 5595 09336e6f2cdf7ddb
+accessor 3 5126 VEC2 0 5595 28f58660d28376b1
+accessor 4 5126 VEC4 0 5595 6ecc5325b9964a31
+accessor 5 5126 VEC3 0 5595 27a4af17f84c43e8
+accessor 6 5126 VEC3 0 3799 d4b765f8544ed7cb
+accessor 7 5126 VEC3 0 3799 91fb4795ed992090
+accessor 8 5126 VEC2 0 3799 8d497eddd25de64a
+node 0 translation bd1eb580 4058ef8b 3d83c3a0
+node 0 scale 4068791f 4068791f 4068791f
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+model KhaozEngine.Showcase/assets/props/oak_b.glb
+tables buffers=1 views=6 accessors=9 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=3 textures=3 samplers=1 materials=2 scenes=1
+accessor 0 5123 SCALAR 0 12822 332cff2c0bd440bc
+accessor 1 5123 SCALAR 0 3918 cd472c21a38696a7
+accessor 2 5126 VEC3 0 5403 356e4087f4d157d8
+accessor 3 5126 VEC2 0 5403 fcf8bb1ec06eb0e8
+accessor 4 5126 VEC4 0 5403 92f30ff1998332dc
+accessor 5 5126 VEC3 0 5403 725a1cb30a97087a
+accessor 6 5126 VEC3 0 2612 7f9b04855a37e168
+accessor 7 5126 VEC3 0 2612 dfdc4cb9de14e564
+accessor 8 5126 VEC2 0 2612 3f2e43439a93e11d
+node 0 translation 3c15b400 406509d8 3e92aa6c
+node 0 scale 4074936c 4074936c 4074936c
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+model KhaozEngine.Showcase/assets/props/pine_a.glb
+tables buffers=1 views=6 accessors=9 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=3 textures=3 samplers=1 materials=2 scenes=1
+accessor 0 5123 SCALAR 0 9363 14c8e57b7541c8e7
+accessor 1 5123 SCALAR 0 2229 6c8c99d62eb64054
+accessor 2 5126 VEC3 0 4035 d85b454cc0f97620
+accessor 3 5126 VEC2 0 4035 0daa5cb6dded35f1
+accessor 4 5126 VEC4 0 4035 a71ee30ee97878ea
+accessor 5 5126 VEC3 0 4035 b2df4cdab6afa3c1
+accessor 6 5126 VEC3 0 1143 410a5468a18edabc
+accessor 7 5126 VEC3 0 1143 bc4436d8c528d790
+accessor 8 5126 VEC2 0 1143 35871ad0a9670348
+node 0 translation 3cc0c1c0 405b187f be54b778
+node 0 scale 406a2431 406a2431 406a2431
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+model KhaozEngine.Showcase/assets/props/pine_b.glb
+tables buffers=1 views=6 accessors=9 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=3 textures=3 samplers=1 materials=2 scenes=1
+accessor 0 5123 SCALAR 0 8481 524db4e2d75fd063
+accessor 1 5123 SCALAR 0 2277 32011c8097e22f1c
+accessor 2 5126 VEC3 0 3580 82e8feacb88f6d22
+accessor 3 5126 VEC2 0 3580 7791ab4bed9c39c5
+accessor 4 5126 VEC4 0 3580 5997702045b742b3
+accessor 5 5126 VEC3 0 3580 4137d88ebaae7d1d
+accessor 6 5126 VEC3 0 1299 bd4e41fc5231478e
+accessor 7 5126 VEC3 0 1299 1856d4fab1c8d2e0
+accessor 8 5126 VEC2 0 1299 a14730abb65f41ad
+node 0 translation bce4afc0 405cfe73 bdaa2df0
+node 0 scale 406c0a25 406c0a25 406c0a25
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+model KhaozEngine.Showcase/assets/props/pine_c.glb
+tables buffers=1 views=6 accessors=9 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=3 textures=3 samplers=1 materials=2 scenes=1
+accessor 0 5123 SCALAR 0 13353 a5a2d3713e3087fd
+accessor 1 5123 SCALAR 0 1341 d73128378fac5a7f
+accessor 2 5126 VEC3 0 5734 dfb394440a8871c7
+accessor 3 5126 VEC2 0 5734 d12a74b1af2d1f8f
+accessor 4 5126 VEC4 0 5734 7cecb857425e698d
+accessor 5 5126 VEC3 0 5734 a28c05882167c578
+accessor 6 5126 VEC3 0 787 f803132919fa0b65
+accessor 7 5126 VEC3 0 787 9c5be3c2e6d5bff8
+accessor 8 5126 VEC2 0 787 74fc315157e9d94e
+node 0 translation be9db75c 405d8133 be96c06c
+node 0 scale 406c8ce5 406c8ce5 406c8ce5
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3e4ccccd
+model KhaozEngine.Showcase/assets/props/rock_a.glb
+tables buffers=1 views=3 accessors=4 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=1 textures=1 samplers=1 materials=1 scenes=1
+accessor 0 5123 SCALAR 0 1026 92c47ac7981d0526
+accessor 1 5126 VEC3 0 351 53b57dcb6ccc2301
+accessor 2 5126 VEC3 0 351 21a2a0936f107a9a
+accessor 3 5126 VEC2 0 351 2b92b0a633e50e9d
+node 0 translation bdeaeeb0 3f5bd827 3eb07a8c
+node 0 scale 3fce68d5 3fce68d5 3fce68d5
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/props/rock_b.glb
+tables buffers=1 views=3 accessors=4 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=1 textures=1 samplers=1 materials=1 scenes=1
+accessor 0 5123 SCALAR 0 732 18f5532d4ad11b6a
+accessor 1 5126 VEC3 0 249 7f08098be70e7d21
+accessor 2 5126 VEC3 0 249 2410a02b4d34bfe5
+accessor 3 5126 VEC2 0 249 6fbf9bc089039360
+node 0 translation be41cdd0 3f660da8 3da4ae40
+node 0 scale 3fc31ee4 3fc31ee4 3fc31ee4
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model KhaozEngine.Showcase/assets/props/signpost.glb
+tables buffers=1 views=4 accessors=8 meshes=1 primitives=2 nodes=1 skins=0 animations=0 images=2 textures=2 samplers=0 materials=2 scenes=1
+accessor 0 5126 VEC3 0 24 3051504f9733ddb5
+accessor 1 5126 VEC3 0 24 6032c0607d875265
+accessor 2 5126 VEC2 0 24 45961641f00da2a5
+accessor 3 5123 SCALAR 0 36 38b7b89a9ff6b085
+accessor 4 5126 VEC3 0 24 0d2c282268e46235
+accessor 5 5126 VEC3 0 24 6032c0607d875265
+accessor 6 5126 VEC2 0 24 45961641f00da2a5
+accessor 7 5123 SCALAR 0 36 38b7b89a9ff6b085
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f59999a normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+material 1 base 3f800000 3f800000 3f800000 3f800000 metallic 00000000 roughness 3f19999a normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000

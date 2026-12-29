@@ -2,6 +2,7 @@
 
 from collections import Counter
 from contextlib import contextmanager, redirect_stdout
+import errno
 import hashlib
 from io import BytesIO, StringIO
 import json
@@ -13,9 +14,9 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -69,10 +70,7 @@ RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
 )
 
-WINDOWS_WINDOW_CASES = tuple(
-    f"KhaozEngine.Tests.Windowing.AppWindowDisposalTests.{backend}_follows_an_SDL_window_through_its_life"
-    for backend in ("Direct3D11", "VulkanNative")
-)
+WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
 
 
 def results(suite, names, skipped=None, message=""):
@@ -1466,27 +1464,25 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
 
-    def test_a_windows_host_must_pass_both_window_life_replays(self):
+    def test_a_windows_host_must_pass_the_vulkan_window_life_replay(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         project = runner["RENDER_PROJECT"]
-        adapters = ["Direct3D 11 adapter: Microsoft Basic Render Driver", "Vulkan adapter: llvmpipe"]
+        adapter = "Vulkan adapter: llvmpipe"
 
         def write_report(args, **_):
             filter_expression = args[args.index("--filter") + 1]
             self.assertEqual(windows, "WindowsVulkan=Required" in filter_expression)
-            names = [*RENDER_STEEP_NAMES, *(case for case in WINDOWS_WINDOW_CASES if windows and case != absent)]
-            report = results("managed", names, skipped=skipped)
-            pin = json.loads((SCRIPTS.parents[1] / "scripts/windows-vulkan-leg-driver.json").read_text())
-            for index, (case, adapter) in enumerate(zip(WINDOWS_WINDOW_CASES, adapters)):
-                row = report.find(f"UnitTestResult[@testName='{case}']")
-                if row is not None:
-                    proof = {"Backend": ("d3d11-native", "vulkan-native")[index],
-                             "Adapter": adapter if index == 0 else f"llvmpipe ({pin['compiler']}, 256 bits)",
-                             "DriverVersion": "1" if index == 0 else str(pin["driver_version"] + (evidence == "driver")),
-                             "Steps": [{"Name": name, "Presents": 0 if name == "minimize" else 1}
-                                       for name in REQUIRED_TEST_GATE["WINDOW_LIFE_STEPS"]]}
-                    receipt = "" if evidence == "absent" and index == 1 else "KE_WINDOW_LIFE " + json.dumps(proof)
-                    ET.SubElement(ET.SubElement(row, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n{receipt}\n"
+            names = [*RENDER_STEEP_NAMES, *([WINDOWS_WINDOW_CASE] if windows and not absent else [])]
+            report = results("managed", names, skipped=WINDOWS_WINDOW_CASE if skipped else None)
+            row = report.find(f"UnitTestResult[@testName='{WINDOWS_WINDOW_CASE}']")
+            if row is not None:
+                pin = json.loads((SCRIPTS.parents[1] / "scripts/windows-vulkan-leg-driver.json").read_text())
+                proof = {"Backend": "vulkan-native", "Adapter": f"llvmpipe ({pin['compiler']}, 256 bits)",
+                         "DriverVersion": str(pin["driver_version"] + (evidence == "driver")),
+                         "Steps": [{"Name": name, "Presents": 0 if name == "minimize" else 1}
+                                   for name in REQUIRED_TEST_GATE["WINDOW_LIFE_STEPS"]]}
+                receipt = "" if evidence == "absent" else "KE_WINDOW_LIFE " + json.dumps(proof)
+                ET.SubElement(ET.SubElement(row, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n{receipt}\n"
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
             ET.ElementTree(report).write(directory / "native.trx")
@@ -1494,20 +1490,20 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
             (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
-            cases = [(False, None, None), (True, None, None)] + [
-                row for case in WINDOWS_WINDOW_CASES for row in ((True, case, None), (True, None, case))]
-            cases = [(*case, "valid") for case in cases] + [
-                (True, None, None, "absent"), (True, None, None, "driver")]
+            cases = [(False, False, False, "valid"), (True, False, False, "valid"),
+                     (True, True, False, "valid"), (True, False, True, "valid"),
+                     (True, False, False, "absent"), (True, False, False, "driver")]
             for windows, absent, skipped, evidence in cases:
                 with self.subTest(windows=windows, absent=absent, skipped=skipped, evidence=evidence):
                     if absent or skipped or evidence != "valid":
-                        expected = absent or skipped or ("completion record" if evidence == "absent" else "active Vulkan driver")
+                        expected = WINDOWS_WINDOW_CASE if absent or skipped else (
+                            "completion record" if evidence == "absent" else "active Vulkan driver")
                         with self.assertRaisesRegex(ValueError, re.escape(expected)):
                             runner["run_managed_tests"]([project], root, root, windows=windows)
                     else:
                         with redirect_stdout(StringIO()) as log:
                             runner["run_managed_tests"]([project], root, root, windows=windows)
-                        self.assertEqual(adapters if windows else [], log.getvalue().splitlines()[1:])
+                        self.assertEqual([adapter] if windows else [], log.getvalue().splitlines()[1:])
 
     @patch("sys.stdout", new_callable=StringIO)
     def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
@@ -1561,9 +1557,54 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+        for job, expected in (("native-build", []), ("native-managed", ["build", "physics"]),
+                              ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
+
+    def test_managed_fixture_archive_transfers_all_and_only_the_inputs(self):
+        from native_stage import LIBRARIES
+
+        tool = runpy.run_path(str(SCRIPTS / "managed-test-fixtures.py"))
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        root = SCRIPTS.parents[1]
+        paths = [root / project for project in managed(root, "build")]
+        paths.append(root / "KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets")
+        assets = set()
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            for reference in re.findall(r'\$\(KhaozNativeFixturePath\)/([^"]+)"', text):
+                if reference == "$(_ImageCodecAbiFixture)":
+                    reference = ET.fromstring(text).findtext(".//_ImageCodecAbiFixture")
+                assets.add(reference)
+
+        for rid in LIBRARIES:
+            prefix, suffix, executable = {
+                "osx-arm64": ("lib", ".dylib", ""), "win-x64": ("", ".dll", ".exe"),
+                "linux-x64": ("lib", ".so", ""), "linux-arm64": ("lib", ".so", ""),
+            }[rid]
+            expected = {"CMakeCache.txt", *(reference.replace("$(_KhaozNativePrefix)", prefix)
+                                           .replace("$(_KhaozNativeExtension)", suffix)
+                                           .replace("$(_TileOrdinalExtension)", executable) for reference in assets)}
+            with self.subTest(rid=rid), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                source = folder / "build"
+                source.mkdir()
+                archive, extracted = folder / "fixtures.tar", folder / "fixtures"
+                for name in expected | {LIBRARIES[rid], "ctest.xml"}:
+                    (source / name).write_text(name, encoding="utf-8")
+                program = f"khaoz_native_tiles_ordinal_fixture{executable}"
+                (source / program).chmod(0o755)
+                tool["pack"](rid, source, archive)
+                with tarfile.open(archive) as bundle:
+                    self.assertCountEqual(bundle.getnames(), expected)
+                    self.assertTrue(bundle.getmember(program).mode & 0o100)
+                tool["unpack"](rid, extracted, archive)
+                self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in extracted.iterdir()},
+                                 {name: name for name in expected})
+                (source / program).unlink()
+                with self.assertRaises(ValueError):
+                    tool["pack"](rid, source, archive)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -1597,16 +1638,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
-        self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
-        build = next((step for step in lint.split("\n      - ") if "uses: docker/build-push-action@" in step), "")
-        self.assertIn("DOMAINS=${{ env.DOMAINS }}", build)
+        lint, tidy, sanitized = (self.workflow_job(workflow, job) for job in ("native-lint", "native-tidy", "native-sanitized"))
+        for job in (lint, tidy, sanitized):
+            self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", job)
+            provision = next(step for step in job.split("\n      - ") if "uses: ./.github/actions/native-sanitizer-image" in step)
+            self.assertIn("domains: ${{ env.DOMAINS }}", provision)
+        action = (WORKFLOW.parents[1] / "actions/native-sanitizer-image/action.yml").read_text(encoding="utf-8")
+        self.assertIn("DOMAINS=${{ inputs.domains }}", action)
         image = SANITIZER_IMAGE.read_text(encoding="utf-8")
         self.assertIn("ARG DOMAINS", image.splitlines())
         install = next(line.strip().removeprefix("&& ").removesuffix("\\").strip()
                        for line in image.splitlines() if 'install-linux-build-packages.sh "$DOMAINS" ubuntu' in line)
         install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
+        self.assertIn(configure, tidy)
+        self.assertIn("bash native/scripts/build-sanitized.sh", sanitized)
+        build = (SCRIPTS / "build-sanitized.sh").read_text(encoding="utf-8").replace("\\\n", " ")
+        cached = next(line for line in build.splitlines() if line.startswith("cmake --preset "))
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -1633,6 +1681,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(output.splitlines(),
                              ["install", "-y", "libgraphics-dev", "--preset", preset,
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
+            # Lint audits the compile commands of its own folder, so the tested build may differ by the launcher alone.
+            output = subprocess.check_output(["bash", "-ec", 'cmake() { printf "%s\\n" "$@"; }; ' + cached],
+                                             cwd=root, env=environment, text=True)
+            self.assertEqual(output.splitlines(), ["--preset", preset, "-DKHAOZ_NATIVE_DOMAINS=gpu",
+                                                   "-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"])
 
     @staticmethod
     def workflow_jobs(workflow):
@@ -1652,9 +1705,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
         self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
 
-    def test_default_d3d11_gpu_selection_runs_the_managed_bloom_guard(self):
+    def test_default_windows_gpu_selection_runs_the_managed_bloom_guard(self):
         selector = WORKFLOW.parents[2] / "scripts/gpu-test-shards.py"
-        leg = {"os": "windows-latest", "backend": "direct3d11-native", "fullSuite": "scheduled"}
+        leg = {"leg": "windows-vulkan-native", "os": "windows-latest", "backend": "vulkan-native", "fullSuite": "scheduled"}
         environment = {**os.environ, "EVENT": "push", "BAKE": "false", "RENDER_FILTER": ""}
         result = subprocess.check_output([sys.executable, "-B", str(selector), "expand"], text=True,
                                          input=json.dumps([leg]), env=environment)
@@ -1844,26 +1897,23 @@ class NativeHandoffTests(unittest.TestCase):
                     write_package(extra)
                     check(package, root, "1.2.3")
 
-    def test_historical_pr_checkout_survives_a_moved_merge_ref(self):
-        with self.pr_checkout_fixture() as (verify, run, historical, _):
-            self.assertTrue(verify(run, historical))
-            self.assertFalse(verify(run, {**historical, "tree": "1" * 40}))
-            self.assertFalse(verify(run, {**historical, "native_inputs": "2" * 40}))
-
     def test_pr_stage_refuses_another_checkout_from_the_same_parents(self):
-        with self.pr_checkout_fixture() as (verify, run, historical, newer):
-            self.assertFalse(verify(run, newer))
+        self.check_hosted_pr_stage("other-checkout")
+
+    def test_pr_stage_refuses_inventory_that_differs_from_the_logged_checkout_tree(self):
+        for field in ("tree", "native_inputs"):
+            with self.subTest(field=field):
+                self.check_hosted_pr_stage(field)
 
     def test_pr_stage_refuses_incomplete_run_attempt_evidence(self):
         for changes in ({"job_attempt": 1}, {"checkout_seen": False}, {"head_is_parent": False}, {"fork": True}):
-            with self.subTest(changes=changes), self.pr_checkout_fixture(**changes) as (verify, run, source, _):
-                self.assertFalse(verify(run, source))
+            with self.subTest(changes=changes):
+                self.check_hosted_pr_stage(**changes)
 
     @staticmethod
     @contextmanager
     def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, fork=False, stage_setup=None, event="pull_request"):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
-        verify = resolver["verified_checkout"]
         head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
         checkout_sha = merge if event == "pull_request" else head
         source = {"commit": checkout_sha, "tree": tree, "native_inputs": native}
@@ -1899,10 +1949,9 @@ class NativeHandoffTests(unittest.TestCase):
         hooks = {"checkout_identity": lambda commit, _native=None: identities[commit],
                  "github_object": responses.__getitem__,
                  "github_text": logs.__getitem__}
-        if stage_setup:
-            hooks.update(stage_setup(run, source, responses, logs, job))
-        with patch.dict(verify.__globals__, hooks):
-            yield verify, run, source, newer
+        hooks.update(stage_setup(run, source, newer, responses, logs, job))
+        with patch.dict(resolver["hosted_stage"].__globals__, hooks):
+            yield resolver, source
 
     def test_pr_stage_rejects_a_rid_upload_from_another_attempt(self):
         self.check_hosted_pr_stage("previous-attempt")
@@ -1916,38 +1965,47 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_skips_a_log_with_an_upload_that_no_step_made(self):
         self.check_hosted_pr_stage("unlisted-upload")
 
-    def test_pr_stage_uses_each_exact_producer_archive(self):
+    def test_a_full_disk_is_no_missing_stage(self):
+        with self.assertRaises(OSError) as failure:
+            self.check_hosted_pr_stage("full-disk", event="push")
+        self.assertEqual(failure.exception.errno, errno.ENOSPC)
+
+    def test_pr_stage_uses_each_exact_producer_archive_after_the_merge_ref_moves(self):
         self.check_hosted_pr_stage()
 
     def test_hosted_only_stage_rejects_a_named_upload_from_another_attempt(self):
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.check_hosted_pr_stage("previous-attempt", event=event, hosted_only=True)
+                self.check_hosted_pr_stage("previous-attempt", event=event)
 
     def test_hosted_only_stage_uses_exact_producers_for_all_events(self):
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.check_hosted_pr_stage(event=event, hosted_only=True)
+                self.check_hosted_pr_stage(event=event)
 
     def test_hosted_only_stage_rejects_a_different_head_repository(self):
-        self.check_hosted_pr_stage(event="push", hosted_only=True, fork=True)
+        self.check_hosted_pr_stage(event="push", fork=True)
 
-    def check_hosted_pr_stage(self, fault=None, *, event="pull_request", hosted_only=False, fork=False):
+    def check_hosted_pr_stage(self, fault=None, *, event="pull_request", **evidence):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
 
-            def setup(run, source, responses, logs, package_job):
-                return self.stub_pr_stage(root, fault, run, source, responses, logs, package_job)
+            def setup(run, source, newer, responses, logs, package_job):
+                inventory_source = newer if fault == "other-checkout" else source
+                hooks = self.stub_pr_stage(root, fault, run, inventory_source, responses, logs, package_job)
+                if fault in ("tree", "native_inputs"):
+                    parents = [responses["actions/runs/12"]["pull_requests"][0]["base"]["sha"], run["headSha"]]
+                    hooks["checkout_identity"] = lambda _commit, _native=None: ({**source, fault: "1" * 40}, parents)
+                return hooks
 
-            with self.pr_checkout_fixture(stage_setup=setup, event=event, fork=fork) as (verify, _, source, _):
-                resolver = verify.__globals__
+            with self.pr_checkout_fixture(stage_setup=setup, event=event, **evidence) as (resolver, source):
                 cache = root / "cache" / "stage"
-                if fault or fork:
+                if fault or evidence:
                     with self.assertRaises(resolver["StageUnavailable"]):
-                        resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only)
+                        resolver["hosted_stage"](cache, [], source)
                     self.assertFalse(cache.exists())
                 else:
-                    self.assertEqual(resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only), cache)
+                    self.assertEqual(resolver["hosted_stage"](cache, [], source), cache)
                     self.assertTrue((cache / "inventory.json").is_file())
 
     @staticmethod
@@ -1997,13 +2055,14 @@ class NativeHandoffTests(unittest.TestCase):
             if name == "khaoz-native-stage-linux-x64":
                 kept = "native-results-linux-x64"
                 # The listing shows a named step by its name, and the log shows every upload by its action.
-                for number, extra, step in ((8, "native-gpu-fixtures-linux-x64", upload), (9, kept, "Keep test results: " + kept)):
+                for number, extra, step in ((7, "native-gpu-fixtures-linux-x64", upload), (8, kept, "Keep test results: " + kept),
+                                            (9, "native-managed-fixtures-linux-x64", upload)):
                     if fault != "unlisted-upload" or extra != kept:
                         job["steps"].append({"number": number, "name": step, "status": "completed", "conclusion": "success"})
                     rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
                                  "SHA256 digest of uploaded artifact is " + "a" * 64,
                                  f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 19{number}",
-                                 "##[group]Run native managed tests", "##[endgroup]"))
+                                 "##[group]Run another native build step", "##[endgroup]"))
             rows.extend(("##[group]" + upload, "with:", f"  name: {name}", "##[endgroup]"))
             if fault != "missing-digest" or name != "khaoz-native-stage-linux-arm64":
                 rows.append(f"SHA256 digest of uploaded artifact is {digest}")
@@ -2016,17 +2075,13 @@ class NativeHandoffTests(unittest.TestCase):
                     archive.comment = b"different uploaded bytes with identical inventory"
                 archive_bytes[artifact_id] = buffer.getvalue()
 
-        def download_by_name(run_id, selector, name, destination):
-            if fault is None:
-                raise AssertionError("Verified PR reuse must select artifacts by producer ID")
-            shutil.copytree(package if selector == "--name" else parts, destination)
-            return SimpleNamespace(returncode=0)
-
         def download_by_id(artifact_id, destination):
+            if fault == "full-disk":
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             destination.write_bytes(archive_bytes[artifact_id])
 
         return {"successful_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,
-                "download": download_by_name, "github_archive": download_by_id}
+                "github_archive": download_by_id}
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):
         inspector = runpy.run_path(str(SCRIPTS / "check-native-package.py"))

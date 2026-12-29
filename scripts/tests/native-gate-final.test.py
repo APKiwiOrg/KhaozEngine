@@ -40,9 +40,9 @@ class Final(GateCase):
 
     def test_names_what_it_leaves_to_product_ci(self):
         others = len(EVERY_SOURCE - MAC_SOURCES - RENDERED)
-        for line in (r"the tests of 5 managed projects, .*: Linux x64 product", r"the compile of \d+ projects .*: Linux x64 product",
-                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-lint",
-                     r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg"):
+        for line in (r"the tests of 5 managed projects, .*: Test: product", r"the compile of \d+ projects .*: Linux x64 product",
+                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-tidy",
+                     r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg of the merge queue, a pull request has none"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
 
@@ -72,6 +72,10 @@ class Final(GateCase):
     def test_leaves_native_steps_out_when_nothing_native_changed(self):
         self.assertEqual(self.plan(("KhaozEngine.Plain/Plain.cs", "class Another { }\n"))[0],
                          {"managed build 1", *DOCUMENTS, *WHOLE_TREE, *GPU})
+
+    def test_checks_required_names_in_the_final_plan_when_a_list_changes(self):
+        steps, _ = self.plan(("scripts/native-gate-moltenvk.json", "\n"))
+        self.assertIn("required test names", steps)
 
     def test_takes_every_step_when_the_gate_or_its_tools_changed(self):
         for path in ("scripts/native_gate/steps.py", "build/WorldDataTestStage.targets"):
@@ -106,6 +110,18 @@ class Final(GateCase):
                 self.assertEqual([command.partition(" -f ")[2] for command in self.plan((path, "// More\n"))[1].by_hand], legs)
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")
         self.assertIn("native-gate: passed, 1 known failures, but the change still needs a full hosted GPU run", self.first.output)
+
+    def test_a_change_of_the_metal_windows_asks_for_the_hosted_run_that_opens_them(self):
+        ordinary, both, vulkan = "legs=metal-native -f renderer=ordinary", "legs=metal-native -f renderer=both", "legs=vulkan-native -f renderer=both"
+        for path, legs in {
+                "KhaozEngine.Windowing/AppWindow.cs": [ordinary], "KhaozEngine.Game/GameAppDisposal.cs": [ordinary],
+                "native/src/platform/platform_cocoa_window.mm": [ordinary], "KhaozEngine.Gpu/IGpuCloseOutcome.cs": [both, vulkan],
+                "KhaozEngine.Gpu.Metal/Internal/Cpp/CppMetalWindowDevice.cs": [both, vulkan], "native/src/gpu/metal/window.cpp": [both, vulkan],
+                "KhaozEngine.Render.Tests/Gpu/MetalWindowCaptureGpuTests.cs": [both, vulkan]}.items():
+            with self.subTest(path):
+                notes = self.plan((path, "// More\n"))[1]
+                self.assertEqual([command.partition(" -f ")[2] for command in notes.by_hand], legs)
+                self.assertFalse([line for line in notes.hosted if "MetalWindowCaptureGpuTests" in line])
 
     def test_builds_a_commit_with_the_ordinary_preset(self):
         self.assertEqual([preset for preset in self.presets if preset.endswith("-dev")], [])

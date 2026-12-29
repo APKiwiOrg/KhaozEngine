@@ -168,10 +168,6 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = created.Device;
 
             Assert.NotNull(device);
-            // No threading probe and no threading failure: Metal has no D3D11_FEATURE_DATA_THREADING analogue at
-            // all, so two nulls are the honest answer rather than a gap (4.2's first two rows).
-            Assert.Null(created.ThreadingCaps);
-            Assert.Null(created.ThreadingProbeFailure);
         }
 
         /// <summary>

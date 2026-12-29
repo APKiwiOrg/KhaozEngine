@@ -39,9 +39,13 @@ inline constexpr bool can_set_flush_mode = true;
 inline constexpr bool can_set_flush_mode = false;
 #endif
 
+inline void set_fp_rounding(int rounding) { REQUIRE(std::fesetround(rounding) == 0); }
+
+inline void set_default_fp() { REQUIRE(std::fesetenv(FE_DFL_ENV) == 0); }
+
 inline void set_upward_with_flush() {
-    REQUIRE(std::fesetenv(FE_DFL_ENV) == 0);
-    REQUIRE(std::fesetround(FE_UPWARD) == 0);
+    set_default_fp();
+    set_fp_rounding(FE_UPWARD);
 #if defined(__x86_64__) || defined(_M_X64)
     _mm_setcsr(_mm_getcsr() | std::uint32_t{0x8040U});
 #elif defined(__aarch64__) && (defined(__APPLE__) || defined(__GLIBC__))

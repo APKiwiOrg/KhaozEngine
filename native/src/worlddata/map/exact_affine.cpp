@@ -1,7 +1,9 @@
 #include "exact_affine.hpp"
 
+#include "bounded_exact.hpp"
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace khaoz::worlddata::map {
@@ -69,6 +71,22 @@ wide_integer exact_affine::evaluate_numerator(exact_xz point, const wide_integer
     return x + z + coefficient(2) * denominator;
 }
 
+bool exact_affine::bounded_value(exact_xz point, bool with_denominator, int128& numerator,
+                                 int128& denominator) const noexcept {
+    if (!std::all_of(coefficients_.begin(), coefficients_.end(), [](const auto& token) { return token.length == 0; }))
+        return false;
+    const std::array values{coefficients_[0].inline_value, coefficients_[1].inline_value, coefficients_[2].inline_value,
+                            coefficients_[3].inline_value};
+    return bounded_exact::affine(values, point, with_denominator, numerator, denominator);
+}
+
+int exact_affine::side(const fp::FpScope& scope, exact_xz point) const noexcept {
+    int128 numerator, denominator;
+    if (bounded_value(point, false, numerator, denominator))
+        return bounded_exact::sign(numerator);
+    return sign(scope, point).sign;
+}
+
 predicate_sign exact_affine::sign(const fp::FpScope& scope, exact_xz point) const noexcept {
     if (const auto filtered = filter(scope, point); filtered != 0)
         return {filtered, false};
@@ -81,6 +99,9 @@ exact_status exact_affine::try_value(exact_xz point, exact_value& out) const noe
         out = *value;
         return exact_status::ok;
     }
+    int128 numerator, divisor;
+    if (bounded_value(point, true, numerator, divisor))
+        return bounded_exact::reduce(numerator, divisor, out);
     const auto denominator = wide_integer{point.x.denominator()} * wide_integer{point.z.denominator()};
     const auto n = evaluate_numerator(point, denominator);
     const auto d = coefficient(3) * denominator;

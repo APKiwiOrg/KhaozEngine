@@ -104,7 +104,7 @@ public enum TileWorldRefusal
     PrefabPlaneCountMismatch,
     /// <summary>Refuses a prefab layer whose entry count differs from its declared size.</summary>
     PrefabLayerCountMismatch,
-    /// <summary>Refuses a prefab file with an object anchored outside its footprint.</summary>
+    /// <summary>Refuses a prefab with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range.</summary>
     PrefabObjectOutsideBounds,
     /// <summary>Refuses a prefab object on a plane the prefab does not have.</summary>
     PrefabObjectPlaneOutsideRange,
@@ -355,4 +355,19 @@ public enum TileWorldRefusal
     PlaneAlreadyPlaced,
     /// <summary>Refuses a layer that already belongs to a plane. Carries LayerName, and Region and Plane when that plane has a region.</summary>
     LayerAlreadyPlaced,
+
+    /// <summary>Refuses a file whose size or contents exceed a loading limit.</summary>
+    WorldFileLimitExceeded,
+    /// <summary>Refuses a file path that leaves its world directory or cannot be traversed safely.</summary>
+    WorldFilePathUnsafe,
+    /// <summary>Refuses a prefab whose corner grid exceeds the supported sample count. Carries PrefabName, Width, Height, Actual and Limit.</summary>
+    PrefabFootprintTooLarge,
+    /// <summary>Refuses a save while another one holds the world's lock.</summary>
+    WorldSaveLockBusy,
+    /// <summary>Refuses a save whose lock file cannot be opened, as in a folder without write permission.</summary>
+    WorldSaveLockUnavailable,
+    /// <summary>Refuses to finish a save when a region the manifest names is missing or damaged. Carries Region.</summary>
+    WorldSaveRegionUnavailable,
+    /// <summary>Refuses a save after a file operation failed. Carries the original InnerException.</summary>
+    WorldSaveIoFailed,
 }

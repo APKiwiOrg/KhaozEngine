@@ -18,6 +18,7 @@ from native_source import NATIVE
 from native_stage import domain_set
 
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
+CTEST_SUITES = {"ctest", "ctest-gpu-abi", "ctest-gpu"}
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
@@ -108,8 +109,8 @@ TILE_COMPANIONS = {
         "knownDeletion": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: True)",
         "reload": "TileNativeWorldCauseTests.LoadingAKnownRegionRemovesItsSourceWithResidencyCause",
         "layout": "TileLayoutTests.RecordsMatchC11Layout",
-        "refusal": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: False)",
-        "refusalUnknown": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: True)",
+        "refusal": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(wrongReason: null)",
+        "refusalUnknown": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(wrongReason: 4294967295)",
         "lineage": "TileNativeWorldTests.StaleBaseAbandonsHiddenVersionsAndResetsOnlyForAForeignShow(foreignShown: True, duringPublish: False)",
         "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
         "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
@@ -2225,7 +2226,6 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
 WINDOW_LIFE_CASES = {
-    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life": "d3d11-native",
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life": "vulkan-native",
 }
 WINDOW_LIFE_STEPS = ("show", "resize", "borderless", "windowed after borderless",
@@ -2292,8 +2292,7 @@ def check_window_life_proof(root):
                 or (step["Presents"] > 0) != (expected != "minimize")
                 for step, expected in zip(steps, WINDOW_LIFE_STEPS)):
             raise ValueError(f"Invalid window life steps for {name}")
-        if backend == "vulkan-native" and (
-                driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
+        if (driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
                 or pin["compiler"] not in adapter):
             raise ValueError(f"Unexpected active Vulkan driver {driver} on {adapter} for {name}")
 
@@ -2506,6 +2505,11 @@ def tile_families(directory, inventory):
     return summary, digest
 
 
+def tile_witness_companions(inventory):
+    steps = (witness["step"] for witness in inventory["pending"] if witness["opcode"] == 2)
+    return {f"w0c{step}": f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})" for step in steps}
+
+
 def check_tile_trace(root, side, counts, native):
     managed = side == "managed"
     name = TILE_FQN if managed else TILE_CTEST
@@ -2531,10 +2535,7 @@ def check_tile_trace(root, side, counts, native):
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
     companions = dict(TILE_COMPANIONS[side])
     if managed:
-        for witness in inventory["pending"]:
-            if witness["opcode"] == 2:
-                step = witness["step"]
-                companions[f"w0c{step}"] = f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})"
+        companions.update(tile_witness_companions(inventory))
     if any(counts[prefix + case] != 1 for case in companions.values()):
         raise ValueError(f"Missing or duplicated TileWorld companion for {name}")
     for role in companions:
@@ -2558,7 +2559,7 @@ def ctest_passed(case):
 
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
                   native_part=None):
-    if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
+    if suite not in CTEST_SUITES:
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
                    for result in root.findall(".//{*}UnitTestResult")]
@@ -2577,7 +2578,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         part_of = native_renderer_planner()["native_renderer_part"]
         required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
-    if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
+    if suite in CTEST_SUITES:
         selected = domain_set(domains)
         if suite != "ctest" and "gpu" not in selected:
             selected.append("gpu")

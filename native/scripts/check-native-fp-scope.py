@@ -5,16 +5,22 @@ import argparse
 import json
 import re
 from bisect import bisect_right
+from collections import defaultdict, deque
 from pathlib import Path
 
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
-from native_fp_exceptions import NATIVE, documented_fp_options
+from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
+                                  SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
 FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
 FP_TEST_ENVIRONMENT = NATIVE / "tests/fp_test_environment.hpp"
 FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, FP_TEST_ENVIRONMENT}
+GLTF_FP_HELPERS = {
+    NATIVE / "src/render/gltf" / f"{name}.cpp"
+    for name in ("accessor_scans", "accessor_values", "json_values", "matrix_checks", "node_checks", "primitive_checks")
+}
 FP_DOMAINS = {"physics", "worlddata"}
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 COMMENT = r"/\*.*?\*/|//[^\n]*"
@@ -167,15 +173,29 @@ def scan_source(contents):
     return "".join(masked), assembly, includes
 
 
-def includes_scope(source, operands):
+def quoted_headers(source, operands):
     for operand in operands:
         for parent in (source.parent, *FIRST_PARTY_INCLUDE_ROOTS):
             resolved = (parent / operand).resolve()
             if resolved.is_file():
-                if resolved == SCOPE_HEADER:
-                    return True
+                yield resolved
                 break
-    return False
+
+
+def includes_scope(source, operands):
+    return SCOPE_HEADER in quoted_headers(source, operands)
+
+
+def numeric_dependencies(includers, direct):
+    users = {source: source for source in direct}
+    pending = deque(users)
+    while pending:
+        header = pending.popleft()
+        for source in includers[header]:
+            if source not in users:
+                users[source] = users[header]
+                pending.append(source)
+    return users
 
 
 def source_domain(source, areas):
@@ -197,7 +217,8 @@ def source_domain(source, areas):
 def audit_sources(problems, areas):
     header_enables_access = False
     boundaries = set()
-    numeric_users = set()
+    includers = defaultdict(list)
+    numeric_headers = []
     for folder in ("include", "src", "tests"):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
@@ -205,15 +226,18 @@ def audit_sources(problems, areas):
             contents = SplicedSource(source.read_text(encoding="utf-8-sig"))
             text, assembly, includes = scan_source(contents)
             pragmas = list(FP_PRAGMA.finditer(text))
+            headers = set(quoted_headers(source, includes))
+            for header in headers:
+                includers[header].append(source)
+            if NUMERIC_INCLUDE.search(text):
+                numeric_headers.append(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
                 direct_scope_include = includes_scope(source, includes)
-                if source in FP_TESTS or direct_scope_include:
+                if source in FP_TESTS or source in GLTF_FP_HELPERS or direct_scope_include:
                     boundaries.add(source)
                 if not direct_scope_include and (scope := FP_SCOPE_OBJECT.search(text)):
                     line = contents.physical_line(scope.start())
                     problems.append(f"{source}:{line}: FpScope object requires a direct include of common/fp_scope.hpp")
-                if NUMERIC_INCLUDE.search(text):
-                    numeric_users.add(source)
             if source == ENVIRONMENT_HEADER:
                 header_enables_access = bool(pragmas and (pragmas[-1]["mode"] or "").lower() == "on")
             else:
@@ -229,7 +253,7 @@ def audit_sources(problems, areas):
                 for offset in assembly:
                     line = contents.physical_line(offset)
                     problems.append(f"{source}:{line}: inline assembly outside {SCOPE_HEADER.name}")
-    return header_enables_access, boundaries, numeric_users
+    return header_enables_access, boundaries, numeric_dependencies(includers, numeric_headers)
 
 
 def configured_boundaries(boundaries, domains, tests, areas):
@@ -237,7 +261,8 @@ def configured_boundaries(boundaries, domains, tests, areas):
         if not tests and source.is_relative_to(NATIVE / "tests"):
             continue
         domain = source_domain(source, areas)
-        if domain == "core" or domains is None or domain in domains:
+        enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
+        if "core" in enabled or domains is None or enabled.intersection(domains):
             yield source
 
 
@@ -257,7 +282,9 @@ def main():
         source = compile_source(entry)
         enabled_by, msvc = effective_fp_access(entry, header_enables_access, problems)
         if enabled_by and source in numeric_users:
-            problems.append(f"{source}: <numeric> does not compile with FP environment access on MSVC")
+            origin = numeric_users[source]
+            via = "" if origin == source else f" via {origin}"
+            problems.append(f"{source}: <numeric>{via} does not compile with FP environment access on MSVC")
         if source in boundaries:
             seen.add(source)
             if not enabled_by:

@@ -47,13 +47,13 @@ public sealed partial class TileFormatParityTests
         using var reader = result;
         if (failure is not null)
         {
-            if (failure is OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
+            if (failure is TileNativeOperationException { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
                 return AssertRows(command, ManifestOracle.Refused(untyped: 5));
             }
             Assert.IsNotType<NullReferenceException>(failure);
-            if (failure is OriginalOperationFailure)
+            if (failure is TileNativeOperationException)
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE);
                 return AssertRows(command, ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure));
@@ -98,7 +98,7 @@ public sealed partial class TileFormatParityTests
 
     private static void AssertInputFailure(Exception failure, khaoz_tiles_input_failure expected)
     {
-        var result = Assert.IsType<OriginalOperationFailure>(failure);
+        var result = Assert.IsType<TileNativeOperationException>(failure);
         Assert.Equal(khaoz_status_code.KHAOZ_OK, result.Status);
         Assert.Equal(khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_INPUT_CONTRACT, result.Family);
         Assert.Equal(expected, result.Reason);
@@ -155,7 +155,10 @@ public sealed partial class TileFormatParityTests
         if (failure is InvalidOperationException)
         {
             Assert.IsType<InvalidOperationException>(failure);
-            Assert.Throws<InvalidOperationException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+            var wrapped = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+            Assert.Equal((TileWorldRefusal.CatalogJsonMalformed, CatalogSchemaOracle.Source), (wrapped.Reason, wrapped.SourceName));
+            Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+            // The frozen schema row records the parser cause retained by the public refusal.
             return AssertRows(command, CatalogSchemaOracle.UnicodeFailure());
         }
         if (failure is null && report!.IsValid)
@@ -255,7 +258,7 @@ public sealed partial class TileFormatParityTests
             Assert.True(name == a || name == b);
             return Path.GetFileName(name);
         }
-        if (failure is NullReferenceException or OriginalOperationFailure)
+        if (failure is NullReferenceException or TileNativeOperationException)
         {
             if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
             return AssertRows(command, CatalogOracle.NullEntry());
@@ -360,7 +363,7 @@ public sealed partial class TileFormatParityTests
         var options = new TileWorldLoadOptions();
 
         var rows = new List<TileRow>();
-        Exception? failure = Record.Exception(() => AddHeader(rows, TileWorldFile.ReadManifest(fixture.Directory, options)));
+        Exception? failure = Record.Exception(() => AddHeader(rows, TileLegacyFileReader.ReadManifest(fixture.Directory, options)));
         var observed = AssertRows(command, failure is null ? rows.ToArray() : Refusal(failure, fixture.Path));
 
         // Only root names are decoded at admission. Native binding checks the remaining text.
@@ -412,10 +415,17 @@ public sealed partial class TileFormatParityTests
         if (failure is not null)
         {
             Assert.False(reader is null ? source!.IsLoaded(key) : Assert.Single(reader.CopyManifest().Loaded));
-            if (failure is NullReferenceException or OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
+            if (failure is NullReferenceException or TileNativeOperationException { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
                 return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
+            }
+            if (!native && step is 5067 or 5069)
+            {
+                var wrapped = Assert.IsType<TileWorldException>(failure);
+                Assert.Equal((TileWorldRefusal.RegionJsonMalformed, path, key), (wrapped.Reason, wrapped.SourceName, wrapped.Region));
+                Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+                return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
             }
             if (failure is InvalidOperationException)
             {
@@ -426,6 +436,13 @@ public sealed partial class TileFormatParityTests
             var e = Assert.IsType<TileWorldException>(failure);
             Assert.Equal(path, e.SourceName);
             Assert.NotNull(e.Reason);
+            if (!native && e.InnerException is NullReferenceException)
+            {
+                Assert.Equal(TileWorldRefusal.RegionJsonMalformed, e.Reason);
+                Assert.Equal(key, e.Region);
+                Assert.Null(e.Field);
+                return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
+            }
             byte cause = e.InnerException switch
             {
                 null => 0, JsonException => 1, FormatException => 5, _ => throw failure,
@@ -480,7 +497,7 @@ public sealed partial class TileFormatParityTests
             return;
         }
 
-        CompareMetadata(command, source!, TileWorldFile.ReadManifest(fixture.Directory, new()));
+        CompareMetadata(command, source!, TileLegacyFileReader.ReadManifest(fixture.Directory, new()));
     }
 
     private static void CompareMetadata(TileCommand command, TileWorldSource source, TileWorldManifest manifest)
@@ -579,6 +596,12 @@ public sealed partial class TileFormatParityTests
         if (failure.GetType() == typeof(InvalidOperationException)) return Refusal(failure, path);
         var e = Assert.IsType<TileWorldException>(failure);
         Assert.Equal(path, e.SourceName);
+        if (e.Reason == TileWorldRefusal.ManifestJsonMalformed && e.InnerException is ArgumentNullException argumentNull)
+            return ManifestOracle.Refused(field: argumentNull.ParamName, untyped: 4);
+        if (e.Reason == TileWorldRefusal.ManifestJsonMalformed && e.InnerException is NullReferenceException)
+            return ManifestOracle.Refused(untyped: 5);
+        if (e.Reason == TileWorldRefusal.ManifestJsonMalformed && e.InnerException?.GetType() == typeof(InvalidOperationException))
+            return ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure);
         if (e.Reason is TileWorldRefusal.ManifestJsonMalformed or TileWorldRefusal.ManifestIdMissing
             or TileWorldRefusal.ManifestPlaneCountInvalid or TileWorldRefusal.ManifestTileSizeInvalid)
             return Refusal(e, path);
@@ -659,7 +682,10 @@ public sealed partial class TileFormatParityTests
         {
             Assert.Equal(ManifestInputTag.MigratedOriginal, prepared.Tag);
             Assert.Equal(fixture.Path, prepared.SourceName);
-            AddHeader(rows, TileWorldFile.ReadManifest(fixture.Directory, options));
+            var control = TileLegacyFileReader.ReadManifest(fixture.Directory, options);
+            AddHeader(rows, control);
+            var live = TileWorldSource.Open(fixture.Directory, options).Document;
+            Assert.Equal((control.Id, control.PlaneHeight), (live.Id, live.PlaneHeight));
             ManifestOracle.AddPrepared(rows, Encoding.UTF8.GetString(prepared.Utf8));
             AssertRows(command, rows.ToArray());
         }
@@ -669,7 +695,7 @@ public sealed partial class TileFormatParityTests
                 Assert.Same(sentinel, failure);
             AssertRows(command, Refusal(failure, fixture.Path, sentinel));
             var live = Assert.IsAssignableFrom<Exception>(
-                Record.Exception(() => { _ = TileWorldFile.ReadManifest(fixture.Directory, options); }));
+                Record.Exception(() => { _ = TileWorldSource.Open(fixture.Directory, options); }));
             AssertRows(command, Refusal(live, fixture.Path, sentinel));
             var staged = Assert.IsAssignableFrom<Exception>(
                 Record.Exception(() => { using var reader = TileOriginalReader.Read(fixture.Directory, options); }));

@@ -71,14 +71,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.False(GpuBackendKind.OpenGL.IsMetal());
         }
 
-        // --- rows 1 and 2: GpuDeviceContext.LogThreadingCaps and D3D11ThreadingProbe.IsApplicable. NO CHANGE,
-        // for the reason the Vulkan append records: both gate on IsDirect3D11, which correctly excludes both
-        // Metal implementations, and there is no D3D11_FEATURE_DATA_THREADING analogue to log. ThreadingCaps and
-        // ThreadingProbeFailure are both null on this backend, which the record documents as "there was nothing
-        // to ask". Pinned by the row added to
-        // GpuBackendKindAppendAuditTests.ThreadingProbe_AppliesToBothDirect3D11Implementations, which is one
-        // theory over one probe and gains an InlineData rather than a copy. ---
-
         // --- row 3: the CreateForWindow / CreateHeadless Veldrid switches. In the registry class below. ---
 
         // The fourteenth site needs no edit: GpuBackendProviders.RequiresProvider is unconditionally true since
@@ -447,24 +439,19 @@ namespace KhaozEngine.Tests.Gpu
             var selection = new GpuBackendSelection(
                 GpuBackendKind.MetalNative, GpuBackendSource.EnvironmentOverride, "metal-native");
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "Apple M2 Max", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "Apple M2 Max", null);
 
             Assert.Equal("MetalNative", info.GpuBackend);
             Assert.Equal("EnvironmentOverride", info.GpuBackendSource);
             Assert.Equal("metal-native", info.GpuRequestedOverride);
-            // And the two driver-threading fields stay ABSENT, which is rows 1 and 2's answer showing up in the
-            // artifact they feed: there is no D3D11_FEATURE_DATA_THREADING analogue on this backend, so "there
-            // was nothing to ask" has to read as null rather than as a default.
-            Assert.Null(info.DriverCommandLists);
-            Assert.Null(info.DriverConcurrentCreates);
         }
     }
 
     /// <summary>
     /// Rows 3, 6 and 8 of the Metal append audit, split out of
     /// <see cref="GpuBackendKindMetalAppendAuditTests"/> because they touch the process-wide provider registry
-    /// under the real <see cref="GpuBackendKind.MetalNative"/> kind. The full reasoning for the split, and for
-    /// the collection, is on <see cref="GpuBackendKindAppendAuditRegistryTests"/> and is not repeated.
+    /// under the real <see cref="GpuBackendKind.MetalNative"/> kind. The registry and the support cache behind it
+    /// are process-wide, so these rows run in their own non-parallel collection.
     /// <para>
     /// Every row here that means "nothing is registered" says so explicitly with a scope rather than leaning on
     /// the ambient state, which is the same shape the Vulkan rows use and is the stronger form either way: it

@@ -39,12 +39,6 @@ exempt KETEST002 KhaozEngine.Movement.Tests/ContactNavigationInitialHoldReuseTes
 exempt KETEST002 KhaozEngine.Movement.Tests/Fixtures/RuntimeStaticScene.cs
 # Serialized-field discovery catches retained tuning and option fields omitted from the KENB identity encoding (owner approved)
 exempt KETEST002 KhaozEngine.Movement.Tests/NavBakeIdentityTests.cs
-# Constructor and field walks enforce caller-provided device state and prohibit Vortice or SharpGen types on off-Windows surfaces (owner approved)
-exempt KETEST002 KhaozEngine.Render.Tests/Gpu/D3D11EmitterResolutionTests.cs
-# Constructor and field walks enforce caller-provided device state without missing newly added violating members (owner approved)
-exempt KETEST002 KhaozEngine.Render.Tests/Gpu/D3D11ReplayContractTests.cs
-# Complete instance-field discovery enforces strict leaf ownership of the D3D11 creation gate (owner approved)
-exempt KETEST002 KhaozEngine.Render.Tests/Gpu/D3D11ThreadingContractTests.cs
 # Metadata and IL walks enforce autorelease pool ownership at encoder seams and frame-capture roots, with native, interface and generic positive controls (owner approved)
 exempt KETEST002 KhaozEngine.Render.Tests/Gpu/MetalAutoreleaseArchitectureTests.cs
 # Field-graph traversal enforces no factory, device, layout or liveness reachability from bind records, with plain-data positive controls (owner approved)
@@ -81,5 +75,3 @@ exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerf
 exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfExecutable.cs
 # A private-method IL fence verifies the orphan route without constructing a native Metal device headlessly (owner approved)
 exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfMetalDiagnosticsTests.Orphan.cs
-# Cold native D3D11 adapter identity inspection deliberately avoids backend API changes (owner approved)
-exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfNativeIdentity.cs

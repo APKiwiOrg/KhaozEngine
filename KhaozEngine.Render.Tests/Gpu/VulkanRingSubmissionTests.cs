@@ -7,8 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>
-    /// A SUBMITTED RECORDING KEEPS ITS UNIFORMS on the native Vulkan backend, the same statement as
-    /// <see cref="D3D11RingSubmissionTests"/> over this backend's mechanism. A record-time write is a memcpy into the
+    /// A SUBMITTED RECORDING KEEPS ITS UNIFORMS on the native Vulkan backend. A record-time write is a memcpy into the
     /// current ring segment, and a submission reads that segment when the GPU gets to it. So a record-time write
     /// that follows a submission which carried record-time writes opens the next segment first, with the same close,
     /// gate and publish the present applies, and never lands in memory a queued submission still has to read.

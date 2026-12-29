@@ -16,6 +16,12 @@ on:
         description: Run the six packaged physics replays per RID on GitHub-hosted runners
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      linux-only:
+        description: Run the branch-scoped Linux jobs
+        type: boolean
+        default: false
 
 concurrency:
   group: >-
@@ -27,6 +33,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # A test host can start slowly on a busy runner, and the runner's 90 seconds turned a green run red.
+  VSTEST_CONNECTION_TIMEOUT: 900
 
 jobs:
   test-secrets:
@@ -53,8 +63,9 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      full: ${{ steps.scope.outputs.full }}
-      segments: ${{ steps.scope.outputs.segments }}
+      full: ${{ steps.linux-scope.outputs.full || steps.scope.outputs.full }}
+      segments: ${{ steps.linux-scope.outputs.segments || steps.scope.outputs.segments }}
+      linux-base: ${{ steps.linux-scope.outputs.base }}
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
@@ -62,9 +73,9 @@ jobs:
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
+      test-parts: ${{ steps.plan.outputs.test-parts }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
-      native-test-stage: ${{ steps.plan.outputs.native-test-stage }}
       native: ${{ steps.plan.outputs.native }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
@@ -88,9 +99,32 @@ jobs:
       - name: 'Test: shader package declarations'
         run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
+        if: ${{ !inputs.linux-only }}
         uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           base-events: push merge_group
+      - name: Check out the scope matcher
+        if: inputs.linux-only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: APKiwiOrg/ci-workflows
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
+          path: obj/ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ci-scope
+            .github/actions/_shared
+      - name: Scope the branch against main
+        id: linux-scope
+        if: inputs.linux-only
+        shell: bash
+        run: |
+          base=$(git merge-base HEAD refs/remotes/origin/main)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          event="$RUNNER_TEMP/linux-scope-event.json"
+          jq -n --arg sha "$base" '{pull_request: {base: {sha: $sha}}}' > "$event"
+          GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$event" PYTHONDONTWRITEBYTECODE=1 \
+            python3 -B obj/ci-workflows/.github/actions/ci-scope/scope.py
       - id: tested
         if: >-
           (github.event_name == 'push' || github.event_name == 'schedule') &&
@@ -123,11 +157,13 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          routes=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --native-base "$BASE_SHA" \
-            --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH" |
-            jq -c '[.pr_routes | to_entries[] | select(.value) | .key]')
+          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
+            --native-base "$BASE_SHA" --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH")
+          routes=$(jq -c '[.pr_routes | to_entries[] | select(.value) | .key]' <<< "$plan")
+          test_parts=$(jq -c '.test_parts' <<< "$plan")
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
-            --routes "$routes" --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
+            --routes "$routes" --product-test-parts "$test_parts" \
+            --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
             2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
           else
@@ -138,19 +174,20 @@ jobs:
       - name: Resolve build and test roots
         id: plan
         env:
-          FULL: ${{ steps.scope.outputs.full }}
-          SEGMENTS: ${{ steps.scope.outputs.segments }}
-          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
+          FULL: ${{ steps.linux-scope.outputs.full || steps.scope.outputs.full }}
+          SEGMENTS: ${{ steps.linux-scope.outputs.segments || steps.scope.outputs.segments }}
+          SCOPE_REASON: ${{ steps.linux-scope.outputs.reason || steps.scope.outputs.reason }}
           TESTED: ${{ github.event_name == 'push' && (steps.landing-marker.outputs.reuse || 'false') || steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-          SCOPE_EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ steps.linux-scope.outputs.base || github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          SCOPE_EVENT: ${{ inputs.linux-only && 'pull_request' || github.event_name }}
+          LINUX_ONLY: ${{ inputs.linux-only }}
           VOUCH: ${{ steps.vouch.outputs.vouch }}
           GH_TOKEN: ${{ github.token }}
           XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
           pr_args=()
-          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ]]; then
+          if [[ "$LINUX_ONLY" != true && ( "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ) ]]; then
             pr_args=(--pr-event-file "$GITHUB_EVENT_PATH")
           fi
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
@@ -211,11 +248,11 @@ jobs:
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
+            echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
-            echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
@@ -271,8 +308,13 @@ jobs:
           echo "domains=$domains" >> "$GITHUB_OUTPUT"
       - id: native-recipe
         name: Read the native build recipe
+        env:
+          LINUX_ONLY: ${{ inputs.linux-only }}
         run: |
           matrix=$(python3 -B native/scripts/native_build_recipe.py shipping)
+          if [[ "$LINUX_ONLY" == true ]]; then
+            matrix=$(jq -c '.include |= map(select(.runner | startswith("ubuntu")))' <<< "$matrix")
+          fi
           physics=$(jq -c '.include |= map(select(.runner | startswith("macos") | not))' <<< "$matrix")
           llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
           {
@@ -292,7 +334,6 @@ jobs:
     timeout-minutes: 75
     env:
       GITHUB_PACKAGES_PAT: ${{ github.token }}
-      # The shader build tool tests run here, so a missing spirv-val fails them instead of skipping validation.
       KHAOZ_REQUIRE_SPIRV_VAL: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -313,88 +354,40 @@ jobs:
           sh scripts/check-fp-control-tests.sh --tree
           python3 -B scripts/check-managed-renderer-tests.py
           python3 -B scripts/check-vulkan-skips.py
+          python3 -B scripts/check-required-test-names.py
           bash scripts/check-doc-versions.sh
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        if: needs.scope.outputs.build == 'true'
-        with:
-          dotnet-version: '10.0.x'
-      - name: Install spirv-val
-        if: needs.scope.outputs.build == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq spirv-tools
-      - uses: ./.github/actions/slangc-cache
-        if: needs.scope.outputs.build == 'true'
-      - uses: ./.github/actions/shader-stage-cache
-        if: needs.scope.outputs.build == 'true'
-      - name: Prepare the selected solutions
-        id: plan
-        env:
-          FULL: ${{ needs.scope.outputs.full }}
-          SEGMENTS: ${{ needs.scope.outputs.segments }}
-        run: |
-          mkdir -p obj/ci-product
-          plan=obj/ci-product/selection.json
-          python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --include-candidate-gate --solutions obj/ci-product > "$plan"
-          echo "test=$(jq -r '.test_roots | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
-          echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
-          for name in sql-catalog sql-accounts sql-server; do
-            echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
-          done
-          for name in Foundation FloatingPoint; do
-            echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
-              '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
-          done
-      - name: Stage khaoz_native for x64 tests
-        if: needs.scope.outputs.native-test-stage == 'true'
-        uses: ./.github/actions/physics-test-stage
-        with:
-          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
-          rid: linux-x64
-          world-data: ${{ steps.plan.outputs.world-data }}
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'
-        run: |
-          test "$RUNNER_ARCH" = X64
-          mkdir -p local-feed
-          touch obj/ci-product/build-start
-          dotnet restore obj/ci-product/product.slnx
-          python3 -B scripts/check-shader-package-graph.py --solution obj/ci-product/product.slnx
-          dotnet build obj/ci-product/product.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
-          debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
-          if [[ -n "$debug_outputs" ]]; then
-            printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
-            exit 1
-          fi
+        uses: ./.github/actions/product-build
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
       - name: 'Test: native physics canary'
         if: needs.scope.outputs.physics == 'true'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
-      - name: 'Test: product'
-        if: steps.plan.outputs.test == 'true'
-        run: bash scripts/ci-product-test.sh product
       - name: 'Test: foundation-determinism'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.plan.outputs.Foundation == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.Foundation == 'true' }}
         run: bash scripts/ci-product-test.sh determinism KhaozEngine.Foundation.Tests
       - name: 'Test: floating-point-determinism'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.plan.outputs.FloatingPoint == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.FloatingPoint == 'true' }}
         run: bash scripts/ci-product-test.sh determinism KhaozEngine.FloatingPoint.Tests
       - name: Start disposable SQL Server
         id: sql
         if: >-
           !cancelled() && steps.build.outcome == 'success' &&
-          (steps.plan.outputs.sql-catalog == 'true' || steps.plan.outputs.sql-accounts == 'true' || steps.plan.outputs.sql-server == 'true')
+          (steps.build.outputs.sql-catalog == 'true' || steps.build.outputs.sql-accounts == 'true' || steps.build.outputs.sql-server == 'true')
         timeout-minutes: 10
         run: bash scripts/ci-product-sql.sh start
       - name: 'Test: sql-catalog'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-catalog == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-catalog == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-catalog
       - name: 'Test: sql-accounts'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-accounts == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-accounts == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-accounts
       - name: 'Test: sql-server'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-server == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-server == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-server
       - name: Collect SQL diagnostics
         if: failure() && steps.sql.outcome != 'skipped'
@@ -404,14 +397,60 @@ jobs:
       - name: List the test names
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.scope.outputs.pr-full == 'true' }}
         run: python3 -B scripts/tests-without-a-run.py list obj/ci-product/selection.json "$RUNNER_TEMP/product-ci-results/test-names.txt"
-      - name: 'Keep test results: product-ci-linux-x64'
+      # The landing check expects an archive from every job whose keep step ran, and many selections have no test here.
+      - name: Look for test results
+        id: results
         if: ${{ !cancelled() && needs.scope.outputs.build == 'true' }}
+        run: if [[ -d "$RUNNER_TEMP/product-ci-results" ]]; then echo 'found=true' >> "$GITHUB_OUTPUT"; fi
+      - name: 'Keep test results: product-ci-linux-x64'
+        if: ${{ !cancelled() && steps.results.outputs.found == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         timeout-minutes: 5
         with:
           name: product-ci-linux-x64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  product-tests:
+    name: 'Test: product (${{ matrix.part }})'
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.test-parts != '[]' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.scope.outputs.test-parts) }}
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+      KHAOZ_REQUIRE_SPIRV_VAL: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Build
+        uses: ./.github/actions/product-build
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          test-part: ${{ matrix.part }}/${{ strategy.job-total }}
+          stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      - name: 'Test: product'
+        run: bash scripts/ci-product-test.sh product
+      - name: 'Keep test results: product-ci-linux-x64-${{ matrix.part }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 5
+        with:
+          name: product-ci-linux-x64-${{ matrix.part }}
+          path: ${{ runner.temp }}/product-ci-results
+          if-no-files-found: error
           overwrite: ${{ github.run_attempt > 1 }}
 
   tooling:
@@ -448,62 +487,7 @@ jobs:
       - name: 'Test: tooling'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          sh scripts/tests/check-home-paths.test.sh
-          sh scripts/tests/check-scratch.test.sh
-          sh scripts/tests/tree-guards.test.sh
-          sh scripts/tests/check-doc-versions.test.sh
-          sh scripts/tests/check-test-health.test.sh
-          sh scripts/tests/check-fp-control-tests.test.sh
-          python3 -B scripts/tests/check-managed-renderer-tests.test.py
-          python3 -B scripts/tests/check-vulkan-skips.test.py
-          sh scripts/tests/check-agent-instructions.test.sh
-          sh scripts/tests/ci-prior-gate.test.sh
-          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
-          sh scripts/tests/build-release-tests.test.sh
-          python3 scripts/tests/renderer-tooling-selection.test.py
-          python3 scripts/tests/outside-solution-projects.test.py
-          sh scripts/tests/gpu-test-shards.test.sh
-          sh scripts/tests/hooks-file-change-guard.test.sh
-          sh scripts/tests/hooks-filesize-guard.test.sh
-          sh scripts/tests/ledger.test.sh
-          sh scripts/tests/pack-local-feed.test.sh
-          python3 -B scripts/tests/packed-gpu-cell.test.py
-          python3 -B scripts/tests/packed-gpu-window.test.py
-          python3 -B scripts/tests/packed-gpu-stock-window.test.py
-          python3 -B scripts/tests/packed-gpu-goldens.test.py
-          python3 -B scripts/tests/packed-gpu-showcase.test.py
-          python3 -B scripts/tests/packed-gpu-sizes.test.py
-          python3 -B scripts/tests/packed-gpu-gate-roster.test.py
-          python3 -B scripts/tests/workflow-permissions.test.py
-          python3 -B scripts/tests/dump-uploads.test.py
-          python3 -B scripts/tests/windows-page-heap-records.test.py
-          pwsh -NoProfile -File scripts/tests/windows-page-heap.test.ps1
-          python3 -B scripts/tests/packed-gpu-gate.test.py
-          python3 -B scripts/tests/vulkan-hardware.test.py
-          python3 -B scripts/tests/vulkan-crash-stack.test.py
-          CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
-          CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
-          python3 -B scripts/tests/native-break-csharp.test.py
-          python3 -B scripts/tests/native-break-csharp-changes.test.py
-          python3 -B scripts/tests/native-break-csharp-refusals.test.py
-          sh scripts/tests/pack-packages.test.sh
-          sh scripts/tests/release-lock.test.sh
-          sh scripts/tests/tag-collision-guard.test.sh
-          sh scripts/tests/version-push-guard.test.sh
-          python3 -B scripts/tests/resolve-native-host.test.py
-          python3 -B scripts/tests/native-gate.test.py
-          python3 -B scripts/tests/native-gate-verdicts.test.py
-          python3 -B scripts/tests/native-gate-failures.test.py
-          python3 -B scripts/tests/native-gate-selection.test.py
-          python3 -B scripts/tests/native-gate-receipts.test.py
-          python3 -B scripts/tests/native-gate-builds.test.py
-          python3 -B scripts/tests/native-gate-driver.test.py
-          python3 -B scripts/tests/native-gate-final.test.py
-          python3 -B scripts/tests/native-gate-managed.test.py
-          python3 -B scripts/tests/ci-product-trx.test.py
-          python3 -B scripts/tests/tests-without-a-run.test.py
-          python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
+        run: python3 -B scripts/run-script-tests.py --all --jobs 4
 
   gpu-test-output:
     name: 'Build: GPU test output'
@@ -625,7 +609,7 @@ jobs:
     name: macOS ARM64 water
     needs: [scope, native-build]
     if: >-
-      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      ${{ !inputs.linux-only && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.water == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
@@ -683,7 +667,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
@@ -698,7 +682,8 @@ jobs:
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
         shell: bash
         run: |
-          # The mirror can stall or crawl, so apt retries on short timeouts and downloads while the build runs
+          # The mirror can stall or crawl, so apt retries on short timeouts, ends after four minutes and downloads
+          # while the build runs. The test step waits for the lock and installs what is missing
           # (https://github.com/APKiwiOrg/KhaozEngine/issues/1537).
           printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "10";' 'APT::Install-Recommends "false";' |
             sudo tee /etc/apt/apt.conf.d/99-desktop-tests > /dev/null
@@ -706,19 +691,13 @@ jobs:
           exec 9> "$RUNNER_TEMP/desktop-packages.lock"
           flock 9
           {
-            sudo apt-get update && sudo apt-get install -y --download-only "${packages[@]}" &&
+            sudo timeout -k 10 240 apt-get update &&
+              sudo timeout -k 10 240 apt-get install -y --download-only "${packages[@]}" &&
               touch "$RUNNER_TEMP/desktop-packages.fetched"
           } > "$RUNNER_TEMP/desktop-packages.log" 2>&1 < /dev/null &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: '10.0.x'
-      - uses: ./.github/actions/slangc-cache
-        with:
-          save: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
-      - uses: ./.github/actions/shader-stage-cache
       - name: Restore recipe build tool archives
         id: build-tool-archives
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -752,6 +731,7 @@ jobs:
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
+            -e KHAOZ_REPOSITORY_ROOT=/src \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
           for tool in pkg-config pkgconf; do
             while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
@@ -764,7 +744,7 @@ jobs:
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
-          "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
+          "$CTEST_EXE" -LE gpu-driver -j 4 --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             platform_probe="$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             platform_deps=$(readelf -d "$platform_probe")
@@ -785,15 +765,21 @@ jobs:
         shell: bash
         run: |
           flock "$RUNNER_TEMP/desktop-packages.lock" cat "$RUNNER_TEMP/desktop-packages.log"
-          [[ -e "$RUNNER_TEMP/desktop-packages.fetched" ]] || sudo apt-get update
+          bounded_apt() {
+            sudo timeout -k 10 240 apt-get "$@" && return
+            echo "::error::apt-get $1 for the desktop tests failed or had no end after four minutes, the package server may hang."
+            return 1
+          }
+          [[ -e "$RUNNER_TEMP/desktop-packages.fetched" ]] || bounded_apt update
           read -ra packages <<< "$DESKTOP_PACKAGES"
-          sudo apt-get install -y "${packages[@]}"
+          bounded_apt install -y "${packages[@]}"
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         shell: bash
         env:
           KE_NATIVE_COCOA_WARP_TESTS: '1'
+          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
@@ -829,6 +815,7 @@ jobs:
           MSVC_ARCH: ${{ matrix.msvc_arch }}
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
           MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
+          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
@@ -923,6 +910,88 @@ jobs:
             "$PYTHON" -B "$snapshot/scripts/report-sdl-build.py" "$BUILD_DIR" --rid "$RID"
           fi
           sh "$snapshot/scripts/refresh-third-party.sh" --check
+      - name: 'Keep test results: native-results-${{ matrix.rid }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-results-${{ matrix.rid }}
+          path: ${{ env.BUILD_DIR }}/ctest*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: khaoz-native-stage-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-stage
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+      - name: Verify the Metal Cocoa fixture pair
+        if: matrix.rid == 'osx-arm64'
+        shell: bash
+        run: |
+          test -f "$BUILD_DIR/libkhaoz_native.dylib"
+          test -f "$BUILD_DIR/libkhaoz_gpu_window_fixture.dylib"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.rid == 'osx-arm64'
+        with:
+          name: metal-cocoa-test-fixture
+          path: |
+            ${{ env.BUILD_DIR }}/libkhaoz_native.dylib
+            ${{ env.BUILD_DIR }}/libkhaoz_gpu_window_fixture.dylib
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - name: Archive managed native fixtures
+        shell: bash
+        run: >-
+          python -B native/scripts/managed-test-fixtures.py pack "$RID" "$BUILD_DIR"
+          "$RUNNER_TEMP/native-managed-fixtures.tar"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-managed-fixtures-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-managed-fixtures.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  native-managed:
+    name: 'Test: native-managed-${{ matrix.rid }}'
+    needs: [scope, native-build]
+    if: ${{ !cancelled() && needs.native-build.result != 'skipped' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - id: stage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khaoz-native-stage-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-stage
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Fetch managed native fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-managed-fixtures-${{ matrix.rid }}
+          path: ${{ runner.temp }}
+      - name: Extract managed native fixtures
+        shell: bash
+        run: >-
+          python -B native/scripts/managed-test-fixtures.py unpack "$RID" "$RUNNER_TEMP/native-managed-fixtures"
+          "$RUNNER_TEMP/native-managed-fixtures.tar"
       - name: Prepare the Windows Vulkan provider
         if: runner.os == 'Windows'
         shell: pwsh
@@ -933,32 +1002,22 @@ jobs:
           Write-Host ("Windows Vulkan setup: {0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
       - name: 'Test: managed native'
         shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/native-results"
-          cp "$BUILD_DIR"/ctest*.xml "$RUNNER_TEMP/native-results"
-          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR" \
-            --results "$RUNNER_TEMP/native-results"
+        run: >-
+          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID"
+          "$RUNNER_TEMP/native-managed-fixtures" --results "$RUNNER_TEMP/native-results"
       - name: 'Test: native physics'
-        # Few hosted macOS jobs can run at once, so macOS keeps these suites in its build.
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.stage.outcome == 'success' }}
         shell: bash
         run: >-
           python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
           --results "$RUNNER_TEMP/native-results"
-      - name: 'Keep test results: native-results-${{ matrix.rid }}'
+      - name: 'Keep test results: native-managed-results-${{ matrix.rid }}'
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: native-results-${{ matrix.rid }}
+          name: native-managed-results-${{ matrix.rid }}
           path: ${{ runner.temp }}/native-results
           if-no-files-found: ignore
-          retention-days: 7
-          overwrite: ${{ github.run_attempt > 1 }}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: khaoz-native-stage-${{ matrix.rid }}
-          path: ${{ runner.temp }}/native-stage
-          if-no-files-found: error
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
 
@@ -1004,7 +1063,7 @@ jobs:
     name: GPU
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/cross-platform-gpu.yml
     permissions:
@@ -1018,7 +1077,7 @@ jobs:
     name: Terrain format
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
       needs.scope.outputs.group-reuse != 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/terrain-format.yml
@@ -1033,7 +1092,7 @@ jobs:
     name: Tooling validation
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
       (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true') &&
       (needs.scope.outputs.group-reuse != 'true' || needs.scope.outputs.group-reuse-tooling == 'true')
     uses: ./.github/workflows/tooling-validation.yml
@@ -1054,7 +1113,7 @@ jobs:
   native-pack:
     name: 'Package: native'
     needs: [scope, native-build]
-    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: ${{ !inputs.linux-only && github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
@@ -1101,7 +1160,7 @@ jobs:
   native-smoke:
     name: 'Test: native-smoke-${{ matrix.rid }}'
     needs: [scope, native-pack]
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: ${{ !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
@@ -1221,7 +1280,7 @@ jobs:
   native-smoke-unsupported:
     name: 'Test: native-smoke-unsupported'
     needs: [scope, native-pack]
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: ${{ !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -1646,7 +1705,7 @@ jobs:
     name: 'Test: native-gpu-osx-arm64'
     needs: [scope, gpu-test-output, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
+      ${{ !inputs.linux-only && !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
@@ -1717,66 +1776,43 @@ jobs:
       CLANG: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
       CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
       CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
-      CLANG_FORMAT_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).format_package }}
-      CLANG_TIDY_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).tidy_package }}
-      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
       SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
-      ASAN_OPTIONS: detect_leaks=1
-      UBSAN_OPTIONS: halt_on_error=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check native ABI version against the base
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: inputs.linux-only || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          LINUX_BASE: ${{ needs.scope.outputs.linux-base }}
         run: |
           # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
-          base=$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)
+          base=${LINUX_BASE:-$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)}
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$base"
           fi
           python3 -B native/scripts/check-native-abi-bump.py --base "$base"
+      # Its other tests run after a change of the scripts, but this one reads the native build files.
+      - name: Check that the local gate knows every source for a Mac alone
+        run: python3 -B scripts/tests/native-gate.test.py MacSources
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Restore recipe build tool archives
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
         with:
-          path: ${{ runner.temp }}/native-build-tool-archives
-          key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
-      - id: tools
-        name: Install and verify recipe build tools
-        run: |
-          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" \
-            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Provision pinned sanitizer image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: native
-          file: native/ci/sanitizer.Dockerfile
-          build-contexts: host-ca=/etc/ssl/certs
-          build-args: |
-            DOMAINS=${{ env.DOMAINS }}
-            CC=${{ env.CC }}
-            CLANG_RUNTIME_PACKAGE=${{ env.CLANG_RUNTIME_PACKAGE }}
-            CLANG_FORMAT_PACKAGE=${{ env.CLANG_FORMAT_PACKAGE }}
-            CLANG_TIDY_PACKAGE=${{ env.CLANG_TIDY_PACKAGE }}
-          tags: khaoz-native-sanitizer
-          load: true
-          cache-from: type=gha,scope=native-lint
-          cache-to: type=gha,mode=max,scope=native-lint
-      - name: Check and test native sources offline
+          domains: ${{ env.DOMAINS }}
+          llvm: ${{ needs.scope.outputs.native-llvm }}
+      - name: Check native sources offline
         env:
-          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
-            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET \
-            -e CMAKE_EXE -e NINJA_EXE \
+            -e CC -e CXX -e CLANG -e DOMAINS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
             khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
           export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src
@@ -1784,18 +1820,11 @@ jobs:
           if command -v pkg-config || command -v pkgconf; then exit 1; fi
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
-          python3 scripts/test_native_abi.py
-          python3 scripts/test_native_abi_bump.py
-          python3 -B scripts/test_native_build_flags.py
-          python3 -B scripts/test_native_fp_scope.py
-          python3 -B scripts/test_physics_trace_hashes.py
-          python3 -B scripts/test_vendored_includes.py
-          python3 -B scripts/test_floor_audit.py
-          python3 -B scripts/test_native_pose_object.py
-          python3 -B scripts/test_stage_qualification.py
-          python3 -B scripts/test_native_dev_sources.py
-          python3 -B scripts/test_native_ci.py
-          python3 -B scripts/test_native_build_tools.py
+          printf 'scripts/%s.py\n' test_native_ci test_native_abi test_native_abi_bump test_native_build_flags \
+            test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
+            test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
+            test_native_build_tools |
+            xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version
             dpkg-query -W libwayland-bin libwayland-dev
@@ -1804,30 +1833,15 @@ jobs:
               -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
-          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
+          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --jobs 4
           python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
             "--domains=$DOMAINS" --tests
           python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
-          python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party |
-            xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
-          cmake --build --preset "$SANITIZER_PRESET"
-          ctest -LE gpu-driver --preset "$SANITIZER_PRESET" --no-tests=error --output-junit "$PWD/out/build/$SANITIZER_PRESET/ctest.xml"
-          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest "--domains=$DOMAINS"
-          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest-gpu-abi
           sh scripts/refresh-third-party.sh --check
           OFFLINE
-      - name: 'Keep test results: native-lint-results'
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: native-lint-results
-          path: native/out/build/${{ env.SANITIZER_PRESET }}/ctest.xml
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native pack contract'
         run: |
           mkdir -p local-feed
@@ -1838,9 +1852,106 @@ jobs:
           dotnet tool restore
           sh native/scripts/generate-bindings.sh --check
 
+  native-tidy:
+    name: 'Test: native-tidy (${{ matrix.part }})'
+    needs: scope
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
+      PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
+        with:
+          domains: ${{ env.DOMAINS }}
+          llvm: ${{ needs.scope.outputs.native-llvm }}
+      - name: Run clang-tidy offline
+        env:
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
+        run: |
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e CC -e CXX -e DOMAINS -e PART -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party --part "$PART" |
+            xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
+          OFFLINE
+
+  native-sanitized:
+    name: 'Test: native-sanitized-linux-x64'
+    needs: scope
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
+        with:
+          domains: ${{ env.DOMAINS }}
+          llvm: ${{ needs.scope.outputs.native-llvm }}
+      - name: Restore sanitizer objects
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: native-sanitizer-objects-v1-${{ github.run_id }}
+          restore-keys: native-sanitizer-objects-v1-
+      - name: Build and test with ASan and UBSan offline
+        env:
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-objects"
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
+            -v "$RUNNER_TEMP/native-objects:/objects" -w /src -e CCACHE_DIR=/objects \
+            -e CC -e CXX -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          if command -v pkg-config || command -v pkgconf; then exit 1; fi
+          bash native/scripts/build-sanitized.sh
+          bash native/scripts/test-sanitized.sh
+          sh native/scripts/refresh-third-party.sh --check
+          OFFLINE
+      - name: 'Keep test results: native-sanitized-results'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-sanitized-results
+          path: native/out/build/${{ env.SANITIZER_PRESET }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, product-tests, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-managed, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -1922,22 +2033,25 @@ jobs:
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-managed' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-tidy native-sanitized native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-faults-linux-x64 native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '',
-                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.full != 'true' && !contains(fromJSON(needs.scope.outputs.segments), 'tooling')) && 'tooling' || '') || '' }}
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.full != 'true' && !contains(fromJSON(needs.scope.outputs.segments), 'tooling')) && 'tooling' || '',
+                inputs.linux-only && 'water-arm64 native-gpu-osx-arm64 native-pack native-smoke native-smoke-unsupported' || '') || '' }}
           allow-skipped-always: >-
-            ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+            ${{ (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+                '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
-            ${{ (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||
+            ${{ (inputs.linux-only || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && (needs.scope.outputs.pr-full || 'false') ||
                 needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}

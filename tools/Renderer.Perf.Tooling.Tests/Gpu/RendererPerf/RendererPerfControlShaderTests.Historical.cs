@@ -11,9 +11,7 @@ public sealed partial class RendererPerfControlShaderTests
 {
     [Theory]
     [InlineData("linux-vulkan-full-linux")]
-    [InlineData("windows-d3d11-full-windows")]
     [InlineData("linux-vulkan-full-linux-t4-baseline")]
-    [InlineData("windows-d3d11-full-windows-t4-baseline")]
     public void Published_authorizations_verify_the_recorded_control_work(string summary)
     {
         string path = Path.Combine(RendererPerfRepositoryPaths.Root, "docs", "performance", "renderer", summary + ".md");

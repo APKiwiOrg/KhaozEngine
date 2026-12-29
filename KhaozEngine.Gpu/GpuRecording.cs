@@ -70,14 +70,8 @@ namespace KhaozEngine.Gpu
     /// <see cref="Open"/>, so a second one on the same device is refused BY NAME, on every backend, before it
     /// can touch anything.
     /// <para>
-    /// WHY THIS IS NOT LEFT TO THE BACKENDS. They disagree, and each disagreement is load-bearing for that
-    /// backend rather than negotiable: the Veldrid Direct3D11 leg rejected a second recording outright, the
-    /// engine's own native Direct3D11, Vulkan and Metal backends each tolerate N concurrent recordings for
-    /// three different structural reasons, and the Veldrid Metal and Vulkan legs silently produced a
-    /// half-recorded frame. Code written against any one of those does not port, and the machine a fallback
-    /// lands on swaps the backend without telling the code. So the refusal lives above them all, where it reads
-    /// the same everywhere and is provable with no GPU at all
-    /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/424">#424</see>).
+    /// The engine enforces one open recording per device on both Vulkan and Metal so consumers can use the
+    /// same recording order on either backend.
     /// </para>
     /// <para>
     /// WHAT IT DOES NOT SEE, stated plainly because the limit matters. This register knows about the recordings
@@ -89,16 +83,8 @@ namespace KhaozEngine.Gpu
     /// the outer one whose bindings the inner recording destroys.
     /// </para>
     /// <para>
-    /// WHAT IT COSTS, WRITTEN DOWN AS A CHOSEN NARROWING RATHER THAN LEFT TO BE REDISCOVERED
-    /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/613">#613</see>). All three engine-owned
-    /// native backends advertise N CONCURRENT RECORDINGS as a real, argued property of their design, each for its
-    /// own structural reason: the Direct3D 11 deferred driver because two recorders are two arrays and neither
-    /// touches device state, Vulkan because per-list command pools plus list-local layout tracking mean nothing
-    /// shared is read or written while recording, and Metal because each list captures its own uniform segment at
-    /// its own <c>Begin</c>. Those README paragraphs are accurate and stay. What changed at 17.36.0 is that the
-    /// engine acquired a MECHANISM that makes the capability unreachable from engine code, where before there was
-    /// only a rule saying not to use it. That is deliberate: the portable contract is one open recording per
-    /// device, and enforcing the contract rather than the loosest backend is the entire point.
+    /// Vulkan has per-list command pools and layout tracking, and Metal captures a uniform segment per list.
+    /// Engine callers still share the portable one-open-recording contract.
     /// </para>
     /// <para>
     /// SO THE DAY SOMETHING WANTS PARALLEL RECORDING, THE ANSWER IS NOT TO DELETE THIS. A streaming upload

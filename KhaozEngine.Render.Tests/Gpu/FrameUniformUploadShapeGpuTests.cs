@@ -10,31 +10,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The regression guard for batched frame-uniform uploads and disjoint SpriteBatch matrix slots.
-    /// <para>
-    /// Why the shape matters, and why it matters on ONE backend in particular. Direct3D 11 forbids a partial box
-    /// on a constant buffer, so a partial write to a uniform buffer that is not ring-backed cannot go up as one
-    /// <c>UpdateSubresource</c>: it has to take a staging copy, and a staging copy that maps the immediate context
-    /// blocks until the GPU is done with the buffer being recycled. That is a CPU/GPU sync point sitting in the
-    /// middle of a pass's encode. It was measured rather than reasoned: the model pass recorded five partial
-    /// writes per destination and the shadow depth pass three per cascade, which turned a Windows client's shadow
-    /// and model encode into 12 to 17 ms while the same scene encoded in under 1 ms on Metal. The native
-    /// Direct3D 11 backend's uniform ring (<c>D3D11UniformRing</c>) is what makes such a write a memcpy into
-    /// already-mapped memory today, and Metal and Vulkan never had the split at all, so what this test holds is
-    /// the SHAPE: a renderer that goes back to a run of partial writes has grown that cost back the moment a
-    /// destination leaves the ring. The structural rows run on <see cref="FakeGpuDevice"/> in the normal test
-    /// loop. The two compute-skinning rows retain a native device because that path requires compute support.
-    /// </para>
-    /// <para>
-    /// Asserted by destination SIZE rather than by a handle, because the buffers are private to the renderers. The
-    /// two sizes are structural constants of the UBO layout: the model frame block is
-    /// <c>ModelRenderer.UboBytes</c> and the shadow cascade buffer is
-    /// <c>MaxCascades * 256</c> = 1024. The uniqueness assertion below is what keeps that indirection honest: if
-    /// some other buffer ever lands on one of these sizes the test fails loudly instead of quietly asserting the
-    /// wrong thing.
-    /// </para>
-    /// </summary>
+    /// <summary>Frame uniforms go up as one whole-buffer write per destination, which keeps them on the uniform ring.</summary>
     public sealed class FrameUniformUploadShapeGpuTests
     {
         const int W = 128, H = 96;
@@ -74,11 +50,11 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.True(hits.Count == 1,
                 $"{what}: expected ONE upload per frame, got {hits.Count}. A run of partial per-frame writes to a " +
-                "uniform buffer is what the D3D11 encode decay was made of (see the class remarks). Pack the " +
+                "uniform buffer is what a measured encode decay was made of. Pack the " +
                 "block and upload it once.");
             Assert.True(hits[0].IsWholeBuffer,
                 $"{what}: the upload covered [{hits[0].Offset}, {hits[0].Offset + hits[0].Bytes}) of {size} bytes. " +
-                "Only a whole-buffer write from offset 0 avoids a staging copy on a Direct3D 11 constant buffer.");
+                "Only a whole-buffer write from offset 0 keeps a buffer on the uniform ring.");
         }
 
         /// <summary>As <see cref="AssertOneWholeBufferWrite"/>, but for a SIZE that identifies more than one
@@ -99,7 +75,7 @@ namespace KhaozEngine.Tests.Gpu
                 perBuffer[u.Buffer] = perBuffer.TryGetValue(u.Buffer, out int n) ? n + 1 : 1;
                 Assert.True(u.IsWholeBuffer,
                     $"{what}: an upload covered [{u.Offset}, {u.Offset + u.Bytes}) of {size} bytes. Only a "
-                    + "whole-buffer write from offset 0 avoids a staging copy on a Direct3D 11 constant buffer.");
+                    + "whole-buffer write from offset 0 keeps a buffer on the uniform ring.");
             }
 
             Assert.True(perBuffer.Count == expectedBuffers,
@@ -110,7 +86,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 Assert.True(writes == 1,
                     $"{what}: one {size}-byte destination was written {writes} times. A run of per-slot writes to "
-                    + "a uniform buffer is what the D3D11 encode decay was made of (see the class remarks). Pack "
+                    + "a uniform buffer is what a measured encode decay was made of. Pack "
                     + "every slot and upload the buffer once.");
             }
         }

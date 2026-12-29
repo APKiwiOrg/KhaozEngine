@@ -279,7 +279,8 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
-            made.cardinals_.push_back(std::make_unique<std::atomic<std::uint32_t>[]>(grid.index.size()));
+            made.cardinals_.push_back(grid.rows.empty() ? nullptr
+                                                       : std::make_unique<std::atomic<std::uint32_t>[]>(grid.rows.size()));
     }
     return made;
 } catch (const std::bad_alloc&) {

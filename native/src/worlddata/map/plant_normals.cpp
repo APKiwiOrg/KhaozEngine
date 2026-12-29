@@ -70,21 +70,31 @@ std::optional<float> plant_metres(const ground_frame& frame, std::int32_t units)
     return metres.to_single();
 }
 
-plant_lattice::plant_lattice(const map_effective_view& view, const effective_surface& surface, float boundary_height,
-                             const lattice_rect& cells)
-    : view_(&view), surface_(&surface), pose_(pose_for(surface.pose)), boundary_(boundary_height), cells_(cells) {
+plant_lattice::plant_lattice(const map_effective_view& view, const effective_surface& surface, float boundary_height)
+    : view_(&view), surface_(&surface), pose_(pose_for(surface.pose)), boundary_(boundary_height) {
     const auto unit = surface.ground.frame.lattice.cell_unit_metres;
     exact_value size;
     if (exact_value::make(unit.numerator, unit.denominator, size) == exact_status::ok)
         span_ = 2.0F * size.to_single();
     else
         error_ = plant_status::not_representable;
-    normals_.resize(static_cast<std::size_t>((cells.max_x - cells.min_x + 1) * (cells.max_z - cells.min_z + 1)));
+}
+
+void plant_lattice::prepare_patch(std::span<const std::uint64_t> vertices, lattice_cell origin) {
+    vertex_origin_ = origin;
+    vertices_ = plant_slot_index(vertices);
+    normals_.assign(vertices_.count(), std::nullopt);
 }
 
 std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64_t x, std::int64_t z) {
-    auto& kept =
-        normals_[static_cast<std::size_t>((z - cells_.min_z) * (cells_.max_x - cells_.min_x + 1) + (x - cells_.min_x))];
+    const auto slot = static_cast<std::size_t>((z - vertex_origin_.z) * (slot_cells_per_side + 1) +
+                                               (x - vertex_origin_.x));
+    const auto vertex = vertices_.find(slot);
+    if (!vertex) {
+        error_ = plant_status::not_representable;
+        return std::nullopt;
+    }
+    auto& kept = normals_[*vertex];
     if (kept)
         return kept;
     const auto east = height(scope, x + 1, z);

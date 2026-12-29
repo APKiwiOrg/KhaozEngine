@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plant_chunk_view.hpp"
+#include "plant_slot_index.hpp"
 
 #include "ground_shape.hpp"
 #include "resource_pose.hpp"
@@ -25,9 +26,8 @@ struct plant_exact_rect {
 /// MapFoliageLattice: the corner lattice of one surface inside the acquisition, each slot and normal read once.
 class plant_lattice {
   public:
-    /// Normals are kept for the corners of the cells in the rectangle.
-    plant_lattice(const map_effective_view& view, const effective_surface& surface, float boundary_height,
-                  const lattice_rect& cells);
+    plant_lattice(const map_effective_view& view, const effective_surface& surface, float boundary_height);
+    void prepare_patch(std::span<const std::uint64_t> vertices, lattice_cell origin);
 
     /// Nothing when a height it reads is refused, which error() names.
     [[nodiscard]] std::optional<float3> normal(const fp::FpScope& scope, std::int64_t x, std::int64_t z);
@@ -44,7 +44,8 @@ class plant_lattice {
     std::optional<resource_pose> pose_;
     float boundary_;
     float span_ = 0;
-    lattice_rect cells_;
+    lattice_cell vertex_origin_{};
+    plant_slot_index vertices_;
     std::map<std::pair<std::int64_t, std::int64_t>, const surface_patch*> slots_;
     std::vector<std::optional<float3>> normals_;
     plant_status error_ = plant_status::complete;

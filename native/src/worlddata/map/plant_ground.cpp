@@ -5,11 +5,11 @@
 #include "plant_raster.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <new>
 #include <stdexcept>
-#include <tuple>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -82,16 +82,15 @@ struct plant_ground::builder {
         return plant_status::complete;
     }
 
-    /// The present cells of the range in z then x order. A patch that was read and is not there refuses.
+    /// Present cells in patch order, then z and x within each patch.
     [[nodiscard]] plant_status find(const effective_surface& surface, const lattice_rect& range,
                                     std::vector<found_cell>& out) const {
         const auto& view = *chunk.effective;
-        for (auto z = range.min_z; z < range.max_z; ++z) {
-            for (auto x = range.min_x; x < range.max_x; ++x) {
-                const patch_key_view key{surface.ground.id, floor_slot(x), floor_slot(z)};
+        for (auto slot_z = floor_slot(range.min_z); slot_z <= floor_slot(range.max_z - 1); ++slot_z) {
+            for (auto slot_x = floor_slot(range.min_x); slot_x <= floor_slot(range.max_x - 1); ++slot_x) {
+                const patch_key_view key{surface.ground.id, slot_x, slot_z};
                 const auto found = view.patch(key);
-                if (found.status != surface_patch_status::present &&
-                    found.status != surface_patch_status::known_empty) {
+                if (found.status != surface_patch_status::present && found.status != surface_patch_status::known_empty) {
                     if (view.read(key) != nullptr)
                         return plant_status::unavailable;
                     continue;
@@ -99,9 +98,16 @@ struct plant_ground::builder {
                 if (found.payload == nullptr)
                     continue;
                 const auto& data = found.payload->data();
-                if (present(data, x - key.slot_x * slot_cells_per_side - data.rectangle.min_x,
-                            z - key.slot_z * slot_cells_per_side - data.rectangle.min_z))
-                    out.push_back({key.slot_x, key.slot_z, x, z, found.payload});
+                const auto x = slot_x * slot_cells_per_side, z = slot_z * slot_cells_per_side;
+                const auto& rect = data.rectangle;
+                const auto min_x = std::max<std::int64_t>(rect.min_x, range.min_x - x);
+                const auto min_z = std::max<std::int64_t>(rect.min_z, range.min_z - z);
+                const auto max_x = std::min<std::int64_t>(rect.min_x + rect.width, range.max_x - x);
+                const auto max_z = std::min<std::int64_t>(rect.min_z + rect.depth, range.max_z - z);
+                for (auto row = min_z; row < max_z; ++row)
+                    for (auto col = min_x; col < max_x; ++col)
+                        if (present(data, col - rect.min_x, row - rect.min_z))
+                            out.push_back({slot_x, slot_z, x + col, z + row, found.payload});
             }
         }
         return plant_status::complete;
@@ -128,7 +134,8 @@ struct plant_ground::builder {
             return plant_status_of(*error);
         const auto number = static_cast<std::uint32_t>(into.patches.size());
         auto& compiled_patch =
-            into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {}});
+            into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {},
+                                           plant_slot_index(mask.rows, into.rows.size())});
         if (const auto status = paint(paints, compiled_patch); status != plant_status::complete)
             return status;
         auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());
@@ -141,7 +148,16 @@ struct plant_ground::builder {
             compiled_patch.placed.emplace(std::move(**world));
 
         const auto& data = cells.front().patch->data();
-        const auto width = into.cells.max_x - into.cells.min_x;
+        constexpr std::size_t vertex_side = slot_cells_per_side + 1;
+        std::array<std::uint64_t, (vertex_side * vertex_side + 63) / 64> vertices{};
+        for (const auto& at : cells) {
+            const auto slot = static_cast<std::size_t>(slot_cell(at.x, at.z));
+            const auto first = (slot / slot_cells_per_side) * vertex_side + slot % slot_cells_per_side;
+            for (const auto corner : {first, first + 1, first + vertex_side, first + vertex_side + 1})
+                vertices[corner / 64] |= std::uint64_t{1} << (corner % 64);
+        }
+        lattice.prepare_patch(vertices, {cells.front().slot_x * slot_cells_per_side,
+                                         cells.front().slot_z * slot_cells_per_side});
         for (const auto& at : cells) {
             const auto x = static_cast<std::int32_t>(at.x - at.slot_x * slot_cells_per_side - data.rectangle.min_x);
             const auto z = static_cast<std::int32_t>(at.z - at.slot_z * slot_cells_per_side - data.rectangle.min_z);
@@ -170,8 +186,6 @@ struct plant_ground::builder {
             const auto split = split_sw_ne(heights, {authored.cut, authored.rotation, authored.topology});
             if (const auto* error = std::get_if<refusal>(&split))
                 return plant_status_of(*error);
-            into.index[static_cast<std::size_t>((at.z - into.cells.min_z) * width + (at.x - into.cells.min_x))] =
-                static_cast<std::int32_t>(into.rows.size());
             into.rows.push_back({{*sw, *se, *nw, *ne, *sw_normal, *se_normal, *nw_normal, *ne_normal},
                                  authored,
                                  number,
@@ -205,17 +219,14 @@ struct plant_ground::builder {
                           (static_cast<double>(cells.max_z) - static_cast<double>(cells.min_z));
         if (area > 4.0 * static_cast<double>(chunk.limits.faces) + 64.0)
             return plant_status::capacity_exceeded;
-        into = {&surface, coordinates, cells, {}, {}, {}, {}};
-        into.index.assign(static_cast<std::size_t>((cells.max_x - cells.min_x) * (cells.max_z - cells.min_z)), -1);
-        plant_lattice lattice(*chunk.effective, surface, chunk.layer->sampling.normal_boundary_height, cells);
+        into = {&surface, coordinates, cells, {}, {}, {}};
+        plant_lattice lattice(*chunk.effective, surface, chunk.layer->sampling.normal_boundary_height);
         if (lattice.error() != plant_status::complete)
             return lattice.error();
 
         std::vector<found_cell> found;
         if (const auto status = find(surface, cells, found); status != plant_status::complete)
             return status;
-        std::ranges::sort(found, {},
-                          [](const found_cell& cell) { return std::tie(cell.slot_z, cell.slot_x, cell.z, cell.x); });
         const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;
@@ -234,9 +245,15 @@ struct plant_ground::builder {
 std::optional<std::size_t> plant_ground::grid::find(std::int64_t column, std::int64_t row) const noexcept {
     if (column < cells.min_x || column >= cells.max_x || row < cells.min_z || row >= cells.max_z)
         return std::nullopt;
-    const auto place =
-        static_cast<std::size_t>((row - cells.min_z) * (cells.max_x - cells.min_x) + (column - cells.min_x));
-    return index[place] < 0 ? std::nullopt : std::optional{place};
+    const auto slot = std::pair{floor_slot(row), floor_slot(column)};
+    const auto coords = [](const patch& part) {
+        const auto key = part.shape.data().key;
+        return std::pair{key.slot_z, key.slot_x};
+    };
+    const auto found = patches.size() == 1 ? patches.begin() : std::ranges::lower_bound(patches, slot, {}, coords);
+    if (found == patches.end() || coords(*found) != slot)
+        return std::nullopt;
+    return found->cells.find(static_cast<std::size_t>(slot_cell(column, row)));
 }
 
 plant_cell_probe plant_ground::grid::probe(exact_xz point) const noexcept {
@@ -248,10 +265,9 @@ plant_cell_probe plant_ground::grid::probe(exact_xz point) const noexcept {
     const auto place = find(address->x, address->z);
     if (!place)
         return {};
-    const auto item = static_cast<std::size_t>(index[*place]);
-    const auto& row = rows[item];
+    const auto& row = rows[*place];
     const auto key = patches[row.patch].shape.data().key;
-    return proved->read(item, {*address, key, row.slot_cell, row.fallback});
+    return proved->read(*place, {*address, key, row.slot_cell, row.fallback});
 }
 
 plant_surface_point plant_refused(plant_failure failure) noexcept {
@@ -380,7 +396,7 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
         if (!place)
             return false;
         chosen_grid = &of;
-        chosen = &of.rows[static_cast<std::size_t>(of.index[*place])];
+        chosen = &of.rows[*place];
         // The fractions inside the chosen cell, even when the point itself rounds out of it.
         const auto at = of.coordinates.locate(world);
         fx = at.tx - static_cast<float>(column);

@@ -5,6 +5,7 @@
 #include "plant_paint.hpp"
 #include "plant_pose_geometry.hpp"
 #include "plant_space.hpp"
+#include "plant_slot_index.hpp"
 
 #include <optional>
 #include <utility>
@@ -57,6 +58,7 @@ class plant_ground {
         std::optional<posed_patch> placed;
         /// Empty without world paint, when the paint of the shape holds.
         std::vector<paint_coverage> paint;
+        plant_slot_index cells;
 
         [[nodiscard]] const ground_shape_view& world() const noexcept { return placed ? placed->data() : shape.data(); }
     };
@@ -64,13 +66,12 @@ class plant_ground {
         const effective_surface* surface;
         plant_grid_coordinates coordinates;
         lattice_rect cells;
-        std::vector<std::int32_t> index;
         std::vector<cell> rows;
         std::vector<patch> patches;
         std::optional<plant_cell_cache> proved;
         [[nodiscard]] plant_cell_probe probe(exact_xz point) const noexcept;
 
-        /// The place in the index of a cell that stands, empty without one.
+        /// The packed row of a cell that stands, empty without one.
         [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;
     };
     struct builder;

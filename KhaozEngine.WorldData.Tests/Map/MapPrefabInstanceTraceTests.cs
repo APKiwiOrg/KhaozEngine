@@ -66,6 +66,26 @@ public sealed class MapPrefabInstanceTraceTests
         }
     }
 
+    [Fact]
+    public void AnOverrideHashesOnlyItsChangedVerifiedChild()
+    {
+        var root = Scene("rooms");
+        var assets = MapAssetClosure.Load(Read(root.ToJsonString()).NativeAssets,
+            new MapDirectoryAssetSource(Path.Combine(Fixture, "maps", "rooms")));
+        var prefab = assets.BorrowPrefab("house");
+        MapPrefabOverride[] overrides = [MapPrefabJson.ReadOverride("""
+            {"type":"Transform","child":{"kind":"Placement","key":"roof"},
+             "transform":{"position":{"x":4,"y":-2,"z":6},"yawRadians":-0.5,"scale":1.25}}
+            """)];
+        var original = MapPrefabMaterializationOverrides.Reconcile(prefab, overrides);
+        var reuse = MapPrefabReuse.ForVerifiedAsset(prefab, overrides);
+        var cached = MapPrefabMaterializationOverrides.Reconcile(prefab, overrides, reuse);
+        Assert.Equal(original.EffectiveDigests, cached.EffectiveDigests);
+        Assert.Equal(1, reuse.DigestsWritten);
+        Assert.Equal(1, reuse.FormsWritten);
+        Assert.Equal(1, reuse.VerdictsChecked);
+    }
+
     static void Rooms(StringBuilder rows, JsonObject rooms, MapAssetClosure assets)
     {
         void Case(string name, Action<JsonObject> edit)

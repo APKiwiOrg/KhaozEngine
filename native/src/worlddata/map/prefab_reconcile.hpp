@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prefab_asset.hpp"
+#include "prefab_reuse.hpp"
 
 #include <map>
 #include <set>
@@ -24,12 +25,15 @@ struct reconciled_prefab {
 struct prefab_base_cache {
     std::shared_ptr<const verified_assets> assets;
     std::map<const prefab_asset*, std::shared_ptr<const reconciled_prefab>> definitions;
+    std::map<const prefab_asset*, std::shared_ptr<const prefab_definition_facts>> facts;
 };
 
 [[nodiscard]] prefab_child borrow_prefab_child(const prefab_child& child);
 [[nodiscard]] prefab_asset borrow_prefab(const prefab_asset& asset);
 [[nodiscard]] prefab_asset ordered_prefab(const prefab_asset& asset);
 [[nodiscard]] reconciled_prefab reconcile(prefab_asset original, std::span<const prefab_override> overrides);
+[[nodiscard]] reconciled_prefab reconcile(prefab_asset original, std::span<const prefab_override> overrides,
+                                          const prefab_reuse* reuse);
 [[nodiscard]] prefab_asset live_prefab(const reconciled_prefab& reconciled);
 
 /// Applies retained Add, Replace and placement intent to the reconciled definitions.

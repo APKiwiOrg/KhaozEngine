@@ -167,6 +167,36 @@ TEST_CASE("implicit children are admitted at their limit" * doctest::test_suite(
     }
 }
 
+TEST_CASE("an override hashes only its changed verified prefab child" * doctest::test_suite("map_prefab_instances")) {
+    std::ifstream input("fixtures/map/prefab-instance.tsv");
+    std::string line;
+    while (std::getline(input, line) && !line.starts_with("transform-override\t")) {
+    }
+    REQUIRE(line.starts_with("transform-override\t"));
+    const auto row = columns<5>(line, '\t');
+    const auto parsed = read_map_root(row[2]);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
+    const auto& document = *std::get<std::shared_ptr<const map_root>>(parsed);
+    const auto loaded = verify_assets(source(document, row[1], "fixtures/map/prefab-instance-files.json"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(loaded));
+    const auto& assets = *std::get<std::shared_ptr<const verified_assets>>(loaded);
+    const auto* prefab = assets.find_prefab("house");
+    REQUIRE(prefab != nullptr);
+    const auto* set = document.prefabs();
+    REQUIRE(set != nullptr);
+    const auto& overrides = set->data().instances.front().overrides;
+    const auto facts = capture_prefab_definition(*prefab);
+    auto reuse = reuse_prefab_children(*prefab, overrides, facts);
+    prefab_reuse_work work;
+    reuse.work = &work;
+    const auto original = prefab_document::reconcile(prefab_document::ordered_prefab(*prefab), overrides);
+    const auto cached = prefab_document::reconcile(prefab_document::ordered_prefab(*prefab), overrides, &reuse);
+    CHECK(cached.effective_digests == original.effective_digests);
+    CHECK(work.digests_written == 1);
+    CHECK(work.forms_written == 1);
+    CHECK(work.verdicts_checked == 1);
+}
+
 TEST_CASE("shared definitions retain the managed failure on a later instance" *
           doctest::test_suite("map_prefab_instance_seeds")) {
     compare_instances(true);

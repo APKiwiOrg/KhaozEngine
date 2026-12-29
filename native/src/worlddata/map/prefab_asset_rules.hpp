@@ -15,4 +15,14 @@ validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets =
 validate_leaf_resources(std::span<const prefab_child> children, const verified_assets& assets,
                         std::optional<std::span<const std::string>> dependencies = {}) noexcept;
 
+[[nodiscard]] std::optional<prefab_child_refusal>
+validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
+                      std::optional<std::span<const prefab_local_materialization>> suppressed,
+                      const prefab_reuse* reuse) noexcept;
+
+[[nodiscard]] std::optional<refusal> validate_leaf_resources(std::span<const prefab_child> children,
+                                                             const verified_assets& assets,
+                                                             std::optional<std::span<const std::string>> dependencies,
+                                                             const prefab_reuse* reuse) noexcept;
+
 } // namespace khaoz::worlddata::map

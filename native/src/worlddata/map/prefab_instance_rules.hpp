@@ -3,6 +3,7 @@
 #include "building_intent.hpp"
 #include "prefab_child_set.hpp"
 #include "prefab_reconcile.hpp"
+#include "prefab_reuse.hpp"
 
 namespace khaoz::worlddata::map::prefab_document {
 
@@ -26,6 +27,7 @@ class instance_rules {
 
         prefab_asset original;
         std::optional<checked_base> checked;
+        std::shared_ptr<const prefab_definition_facts> facts;
         std::vector<const prefab_child*> markers;
         bool finished = false;
     };
@@ -38,7 +40,7 @@ class instance_rules {
 
     base_rules& base(const prefab_instance& instance);
     void check_base(base_rules& source, const prefab_instance& instance);
-    void check_modified(const prefab_asset& source, const prefab_instance& instance);
+    void check_modified(base_rules& source, const prefab_instance& instance);
 
     const verified_assets& assets_;
     std::map<const prefab_asset*, base_rules> bases_;

@@ -112,6 +112,7 @@ public static class MapPrefabValidation
             MapPrefabRequiredMembers.Transfers(set.Transfers, doc.Id);
             // Removed sources read transfers by key before the instance loop ends, so duplicates refuse first.
             Unique(set.Transfers, t => (t.InstanceId, t.Binding.Child), "transfer");
+            var checkedDefinitions = new HashSet<MapPrefabAsset>(ReferenceEqualityComparer.Instance);
             foreach (MapPrefabInstance instance in set.Instances)
             {
                 MapPrefabRequiredMembers.Instance(instance);
@@ -143,9 +144,12 @@ public static class MapPrefabValidation
                         ExpectedResourceKind = MapResourceKind.Prefab,
                         ActualResourceKind = resource.Kind,
                     };
-                MapPrefabAsset asset = assets.GetPrefab(instance.ResourceId);
-                RequireAsset(asset, assets);
-                MapPrefabLocalMaterializations.Validate(asset, assets);
+                MapPrefabAsset asset = assets.BorrowPrefab(instance.ResourceId);
+                if (checkedDefinitions.Add(asset))
+                {
+                    RequireAsset(asset, assets);
+                    MapPrefabLocalMaterializations.Validate(asset, assets);
+                }
                 var keys = asset.Children.Select(c => c.Key).ToHashSet();
                 foreach (MapPrefabAddOverride add in Intents(instance.Overrides).OfType<MapPrefabAddOverride>())
                     if (!keys.Add(add.Child)) throw new MapDocumentException(MapDocumentRefusal.PrefabAddedChildExists, "Add override duplicates a declared child.")
@@ -153,7 +157,8 @@ public static class MapPrefabValidation
                 foreach (MapPrefabOverride value in instance.Overrides)
                     if (!keys.Contains(value.Child)) throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "Override names an undeclared child.")
                     { InstanceId = instance.Id, Child = value.Child, SubjectKind = "override target" };
-                var reconciled = MapPrefabMaterializationOverrides.Reconcile(asset, instance.Overrides);
+                var reuse = instance.Overrides.Count == 0 ? null : MapPrefabReuse.ForVerifiedAsset(asset, instance.Overrides);
+                var reconciled = MapPrefabMaterializationOverrides.Reconcile(asset, instance.Overrides, reuse);
                 var childSet = MapPrefabChildSet.Compute(asset, assets, instance.Overrides);
                 RequireBindings(instance, childSet);
                 var effective = reconciled.EffectiveAsset.Children.ToDictionary(c => c.Key);
@@ -169,11 +174,11 @@ public static class MapPrefabValidation
                 if (needsParent && instance.ParentSpace is null) throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "Prefab rooms and $parent references require ParentSpace.")
                 { InstanceId = instance.Id, FieldPath = "$.parentSpace" };
                 if (instance.ParentSpace is { } parent) { Text(parent.Id); Text(parent.Anchor.SurfaceId); }
-                RequireAsset(reconciled.LiveAsset, assets);
-                MapPrefabLocalMaterializations.Validate(reconciled.LiveAsset, assets);
+                RequireAsset(reconciled.LiveAsset, assets, reuse: reuse);
+                MapPrefabLocalMaterializations.Validate(reconciled.LiveAsset, assets, reuse);
                 // Rows pin the original captured definitions, so the effective view is checked without them.
-                RequireAsset(asset with { Children = effective.Values.ToArray(), MaterializedAttachments = [] }, assets, asset.MaterializedAttachments);
-                RequireLeafResources(effective.Values, assets, null);
+                RequireAsset(asset with { Children = effective.Values.ToArray(), MaterializedAttachments = [] }, assets, asset.MaterializedAttachments, reuse: reuse);
+                RequireLeafResources(effective.Values, assets, null, reuse);
                 foreach (MapPrefabPlacementOverride placement in Intents(instance.Overrides).OfType<MapPrefabPlacementOverride>())
                     if (placement.AssetId is { } assetId) _ = assets.GetAsset(assetId);
             }
@@ -244,7 +249,8 @@ public static class MapPrefabValidation
     internal static void RequireAsset(MapPrefabAsset asset) => RequireAsset(asset, null);
 
     internal static void RequireAsset(MapPrefabAsset asset, MapAssetClosure? assets,
-        IReadOnlyList<MapPrefabLocalMaterialization>? suppressed = null, long? maximumImplicitChildren = null)
+        IReadOnlyList<MapPrefabLocalMaterialization>? suppressed = null, long? maximumImplicitChildren = null,
+        MapPrefabReuse? reuse = null)
     {
         if (asset.PayloadVersion != 1) throw new MapDocumentException(MapDocumentRefusal.SchemaPayloadVersionUnsupported, "Unsupported prefab payload version.")
         { FieldPath = "$.payloadVersion", ActualVersion = asset.PayloadVersion, SupportedVersions = [1], AssetId = asset.Id };
@@ -259,8 +265,12 @@ public static class MapPrefabValidation
             maximumImplicitChildren ?? MapPrefabJson.Limits.MaxChildren);
         foreach (MapPrefabChild child in asset.Children)
         {
-            Child(child);
-            foreach (MapPrefabReferenceSlot slot in child.References) if (slot?.Target is { } target) Reference(target);
+            if (reuse?.Knows(child.Key) != true)
+            {
+                reuse?.CountVerdict();
+                Child(child);
+                foreach (MapPrefabReferenceSlot slot in child.References) if (slot?.Target is { } target) Reference(target);
+            }
             var (_, occurrences) = MapPrefabReferenceWalker.Child(child, MapPrefabReferenceMap.Identity);
             MapPrefabReferences.RequireSlots(child.References, occurrences, targets,
                 child is MapPrefabRecordChild ? child.LocalTransform : null, $"Prefab {child.Key.Kind} '{child.Key.Key}'", child.Key);
@@ -281,15 +291,16 @@ public static class MapPrefabValidation
                 throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "Roof inventory names an undeclared placement.")
                 { EntityId = roof.Id, ChildKind = roof.Kind, SubjectKind = "roof placement" };
         }
-        MapPrefabLocalMaterializations.RequireStructure(asset);
-        using var json = JsonDocument.Parse(MapPrefabJson.Bytes(asset));
-        MapPrefabJson.Preflight(json.RootElement);
+        MapPrefabLocalMaterializations.RequireStructure(asset, reuse);
+        MapPrefabReuse.RequireForm(asset, reuse);
     }
 
-    internal static void RequireLeafResources(IEnumerable<MapPrefabChild> children, MapAssetClosure assets, IReadOnlyList<string>? dependencies)
+    internal static void RequireLeafResources(IEnumerable<MapPrefabChild> children, MapAssetClosure assets,
+        IReadOnlyList<string>? dependencies, MapPrefabReuse? reuse = null)
     {
         foreach (MapPrefabChild child in children)
         {
+            if (dependencies is null && reuse?.Knows(child.Key) == true) continue;
             if (child is MapPrefabPlacementChild placement)
             {
                 MapResolvedAsset asset = assets.GetAsset(placement.Value.AssetId!);

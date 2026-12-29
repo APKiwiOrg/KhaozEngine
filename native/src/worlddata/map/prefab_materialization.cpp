@@ -1,5 +1,6 @@
 #include "prefab_materialization.hpp"
 #include "prefab_pose.hpp"
+#include "prefab_reuse.hpp"
 
 #include "prefab_asset_admission.hpp"
 #include "prefab_asset_index.hpp"
@@ -85,6 +86,7 @@ struct materialization_structure {
     std::set<edge_key> edges;
     std::set<prefab_key_index> owned;
     std::map<std::string_view, effective_transform, std::less<>> frames;
+    const prefab_reuse* reuse;
 
     void capture(const row_context& context, const prefab_local_materialized_child& captured, const std::string& path,
                  const std::set<std::string_view>& surfaces) {
@@ -105,14 +107,15 @@ struct materialization_structure {
         if (!owned.insert(key).second)
             reject(context.child_failure(reason::identity_duplicate, target_path, target));
         context.pose(captured.owner_local_pose, target, path + ".ownerLocalPose");
-        const auto digest = prefab_child_digest(*at->second);
-        const auto* hashed = std::get_if<std::string>(&digest);
-        if (!hashed) {
-            if (const auto* error = std::get_if<refusal>(&digest))
+        const auto* fact = reuse ? reuse->find(at->second->key) : nullptr;
+        const auto written = fact ? prefab_digest_result(std::string{}) : prefab_child_digest(*at->second);
+        const auto* hash = fact ? &fact->digest : std::get_if<std::string>(&written);
+        if (!hash) {
+            if (const auto* error = std::get_if<refusal>(&written))
                 reject(*error);
             reject(refusal(reason::operation_kind_unsupported));
         }
-        const auto& actual = *hashed;
+        const auto& actual = *hash;
         if (captured.source_digest != actual)
             reject(context.child_failure(reason::digest_mismatch, path + ".sourceDigest", target)
                        .digest_kind("captured definition")
@@ -178,10 +181,15 @@ const advertised_edges& leaf_edges(std::map<const asset_descriptor*, advertised_
 } // namespace
 
 std::optional<refusal> validate_materialization_structure(const prefab_asset& asset) noexcept {
+    return validate_materialization_structure(asset, nullptr);
+}
+
+std::optional<refusal> validate_materialization_structure(const prefab_asset& asset,
+                                                          const prefab_reuse* reuse) noexcept {
     try {
         if (asset.materialized_attachments.empty())
             return {};
-        materialization_structure structure{index_prefab_definitions(asset.children), {}, {}, {}};
+        materialization_structure structure{index_prefab_definitions(asset.children), {}, {}, {}, reuse};
         for (std::size_t i = 0; i < asset.materialized_attachments.size(); ++i) {
             auto path = std::string("$.materializedAttachments[");
             path.append(std::to_string(i)).append("]");
@@ -246,12 +254,17 @@ std::optional<refusal> prefab_admission::validate_materialization_pins(const pre
 
 std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
                                                         const verified_assets& assets) noexcept {
+    return validate_prefab_materializations(asset, assets, nullptr);
+}
+
+std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset, const verified_assets& assets,
+                                                        const prefab_reuse* reuse) noexcept {
     if (assets.owns(asset)) {
         if (const auto* error = assets.materialization_failure(asset))
             return *error;
         return {};
     }
-    if (auto error = validate_materialization_structure(asset))
+    if (auto error = validate_materialization_structure(asset, reuse))
         return error;
     return prefab_admission::validate_materialization_pins(asset, assets);
 }

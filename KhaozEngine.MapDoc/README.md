@@ -2705,6 +2705,8 @@ uses `AssetClosureRequired` with `DocumentId`. Context preflight exposes its con
 Prefab validation counts implicit support surfaces, records and lights before building the child rows.
 A prefab above `MaxChildren` refuses with `WorkCapacityExceeded`, the prefab `AssetId`, `Budget`,
 `ActualCount` and `Limit`. Captured attachments are excluded from that count.
+Prefab overrides reuse validation and canonical content facts for unchanged children. References and anchors
+are checked against the effective prefab.
 
 Prefab expansion preflight reports the first failing `MaxInstances`, `MaxChildren`, `MaxReferenceEdges`,
 `MaxPatches`, `MaxRecords`, `MaxGeometryElements`, `MaxBindings`, `MaxOverrides`, `MaxTransfers` or

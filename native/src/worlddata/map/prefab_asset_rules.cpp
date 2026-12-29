@@ -4,6 +4,7 @@
 #include "annotation_rules.hpp"
 #include "prefab_asset_targets.hpp"
 #include "prefab_materialization.hpp"
+#include "prefab_reuse.hpp"
 #include "refusal_error.hpp"
 #include "water_block.hpp"
 
@@ -62,8 +63,8 @@ void require_roofs(const prefab_asset& asset, const prefab_definition_index& def
 
 std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, const verified_assets* assets,
                                                    std::span<const prefab_local_materialization> suppressed,
-                                                   bool checked_structure,
-                                                   std::int64_t maximum_implicit_children) noexcept {
+                                                   bool checked_structure, std::int64_t maximum_implicit_children,
+                                                   const prefab_reuse* reuse = nullptr) noexcept {
     try {
         if (asset.payload_version != 1)
             return refusal(reason::schema_payload_version_unsupported)
@@ -87,7 +88,9 @@ std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, co
         targets.admit_implicit(asset.id, maximum_implicit_children);
         const auto view = targets.slots();
         for (const auto& child : asset.children) {
-            if (!checked_structure) {
+            if (!checked_structure && (!reuse || !reuse->find(child.key))) {
+                if (reuse && reuse->work)
+                    ++reuse->work->verdicts_checked;
                 if (auto error = validate_prefab_child(child))
                     return error;
                 if (auto error = validate_prefab_slot_targets(child))
@@ -112,9 +115,9 @@ std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, co
         }
         if (!checked_structure) {
             require_roofs(asset, definitions);
-            if (auto error = validate_materialization_structure(asset))
+            if (auto error = validate_materialization_structure(asset, reuse))
                 return std::move(*error);
-            require_prefab_asset_form(asset);
+            require_prefab_asset_form(asset, reuse);
         }
         return {};
     } catch (refusal_error& error) {
@@ -133,12 +136,19 @@ std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, co
 std::optional<prefab_child_refusal>
 validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
                       std::optional<std::span<const prefab_local_materialization>> suppressed) noexcept {
+    return validate_prefab_asset(asset, assets, suppressed, nullptr);
+}
+
+std::optional<prefab_child_refusal>
+validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
+                      std::optional<std::span<const prefab_local_materialization>> suppressed,
+                      const prefab_reuse* reuse) noexcept {
     if (assets && assets->owns(asset) &&
         (!suppressed || (suppressed->size() == asset.materialized_attachments.size() &&
                          (suppressed->empty() || suppressed->data() == asset.materialized_attachments.data()))))
         return {};
     return validate_asset(asset, assets, suppressed.value_or(asset.materialized_attachments), false,
-                          prefab_wire::limits{}.children);
+                          prefab_wire::limits{}.children, reuse);
 }
 
 std::optional<prefab_child_refusal>
@@ -149,6 +159,12 @@ prefab_admission::validate_bound_asset(const prefab_asset& asset, const verified
 
 std::optional<refusal> validate_leaf_resources(std::span<const prefab_child> children, const verified_assets& assets,
                                                std::optional<std::span<const std::string>> dependencies) noexcept {
+    return validate_leaf_resources(children, assets, dependencies, nullptr);
+}
+
+std::optional<refusal> validate_leaf_resources(std::span<const prefab_child> children, const verified_assets& assets,
+                                               std::optional<std::span<const std::string>> dependencies,
+                                               const prefab_reuse* reuse) noexcept {
     try {
         std::set<std::string_view, std::less<>> declared;
         std::set<std::string_view, std::less<>> seen_leaves;
@@ -160,6 +176,8 @@ std::optional<refusal> validate_leaf_resources(std::span<const prefab_child> chi
                 reject(refusal(reason::reference_missing).resource_id(id).subject_kind("prefab dependency"));
         };
         for (const auto& child : children) {
+            if (reuse && !dependencies && reuse->find(child.key))
+                continue;
             if (const auto* placement = std::get_if<prefab_placement>(&child.value)) {
                 const auto id = placement->asset_id.value_or(std::string_view{});
                 if (!seen_leaves.insert(id).second)

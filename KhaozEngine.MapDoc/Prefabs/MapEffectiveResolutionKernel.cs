@@ -98,7 +98,9 @@ internal static class MapEffectiveResolutionKernel
         {
             if (instance.Removed) continue;
             var instancePose = MapEffectiveTransform.From(instance.Transform);
-            var reconciled = MapPrefabMaterializationOverrides.Reconcile(assets.BorrowPrefab(instance.ResourceId), instance.Overrides);
+            var prefab = assets.BorrowPrefab(instance.ResourceId);
+            var reuse = instance.Overrides.Count == 0 ? null : MapPrefabReuse.ForVerifiedAsset(prefab, instance.Overrides);
+            var reconciled = MapPrefabMaterializationOverrides.Reconcile(prefab, instance.Overrides, reuse);
             var explicitChildren = reconciled.EffectiveAsset.Children.Where(c => !reconciled.Removed.Contains(c.Key)).ToArray();
             var suppression = reconciled.EffectiveAsset.MaterializedAttachments;
             MapPrefabImplicitChildren.Require(reconciled.EffectiveAsset.Id, assets, explicitChildren, suppression,

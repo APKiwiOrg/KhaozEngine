@@ -9,16 +9,18 @@ namespace khaoz::worlddata::map::prefab_document {
 namespace {
 
 void check_asset(const prefab_asset& asset, const verified_assets& assets,
-                 std::optional<std::span<const prefab_local_materialization>> suppressed = {}) {
-    if (auto error = validate_prefab_asset(asset, &assets, suppressed)) {
+                 std::optional<std::span<const prefab_local_materialization>> suppressed = {},
+                 const prefab_reuse* reuse = nullptr) {
+    if (auto error = validate_prefab_asset(asset, &assets, suppressed, reuse)) {
         if (const auto* first = std::get_if<refusal>(&*error))
             reject(*first);
         throw collected_refusal(std::get<findings_refusal>(std::move(*error)));
     }
 }
 
-void check_materializations(const prefab_asset& asset, const verified_assets& assets) {
-    if (const auto error = validate_prefab_materializations(asset, assets))
+void check_materializations(const prefab_asset& asset, const verified_assets& assets,
+                            const prefab_reuse* reuse = nullptr) {
+    if (const auto error = validate_prefab_materializations(asset, assets, reuse))
         reject(*error);
 }
 
@@ -74,10 +76,11 @@ void check_replacement_assets(const prefab_instance& instance, const asset_graph
     }
 }
 
-void check_retained(prefab_asset& retained, const prefab_asset& original, const verified_assets& assets) {
+void check_retained(prefab_asset& retained, const prefab_asset& original, const verified_assets& assets,
+                    const prefab_reuse* reuse = nullptr) {
     retained.materialized_attachments.clear();
-    check_asset(retained, assets, std::span(original.materialized_attachments));
-    if (const auto error = validate_leaf_resources(retained.children, assets))
+    check_asset(retained, assets, std::span(original.materialized_attachments), reuse);
+    if (const auto error = validate_leaf_resources(retained.children, assets, {}, reuse))
         reject(*error);
 }
 
@@ -185,17 +188,21 @@ void instance_rules::check_base(base_rules& source, const prefab_instance& insta
         markers_.push_back({&instance, source.markers, {}});
 }
 
-void instance_rules::check_modified(const prefab_asset& source, const prefab_instance& instance) {
-    check_targets(source, instance);
-    auto reconciled = reconcile(ordered_prefab(source), instance.overrides);
-    const auto targets = compute_child_set(source, assets_, instance.overrides);
+void instance_rules::check_modified(base_rules& source, const prefab_instance& instance) {
+    const auto& original = source.original;
+    check_targets(original, instance);
+    if (!source.facts)
+        source.facts = std::make_shared<const prefab_definition_facts>(capture_prefab_definition(original));
+    const auto reuse = reuse_prefab_children(original, instance.overrides, *source.facts);
+    auto reconciled = reconcile(ordered_prefab(original), instance.overrides, &reuse);
+    const auto targets = compute_child_set(original, assets_, instance.overrides);
     require_live_bindings(instance, targets);
     auto live = live_prefab(reconciled);
     replay_retained(reconciled, instance.overrides);
     require_parent(instance, std::ranges::any_of(reconciled.effective.children, parent_required));
-    check_asset(live, assets_);
-    check_materializations(live, assets_);
-    check_retained(reconciled.effective, source, assets_);
+    check_asset(live, assets_, {}, &reuse);
+    check_materializations(live, assets_, &reuse);
+    check_retained(reconciled.effective, original, assets_, &reuse);
     check_replacement_assets(instance, assets_.graph());
     marker_batch markers{&instance, {}, {}};
     for (auto& row : live.children)
@@ -210,13 +217,16 @@ void instance_rules::check(const prefab_instance& instance) {
     if (instance.overrides.empty())
         check_base(source, instance);
     else
-        check_modified(source.original, instance);
+        check_modified(source, instance);
 }
 
 void instance_rules::retain_bases(prefab_base_cache& cache) const {
     for (const auto& [definition, row] : bases_)
         if (row.checked)
             cache.definitions.try_emplace(definition, row.checked->reconciled);
+    for (const auto& [source, entry] : bases_)
+        if (entry.facts)
+            cache.facts.emplace(source, entry.facts);
 }
 
 void instance_rules::check_marker_names(const building_intent_records* intent) const {

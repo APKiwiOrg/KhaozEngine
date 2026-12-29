@@ -28,10 +28,18 @@ public sealed partial class TileWorldDocument
     /// <summary>Catalog files this world was authored against, relative to <c>world.json</c>.</summary>
     public TileList<string> CatalogPaths { get; }
     /// <summary>Document-wide object id allocator. Never reused.</summary>
-    public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header, authored: false); } } = 1;
+    public long NextObjectId
+    {
+        get;
+        set
+        {
+            field = Step is null ? value : Math.Max(field, value);
+            Touch(TileWorldPart.Header, authored: false);
+        }
+    } = 1;
 
     readonly TileRegionTable _regions = new();
-    readonly Dictionary<long, TileRegion> _objectIndex = new(TileFileKeyHash.Instance);
+    readonly TileObjectIndex _objectIndex = new();
     internal IEqualityComparer<long> ObjectIdComparer => _objectIndex.Comparer;
 
     /// <summary>Makes an empty document with the default header.</summary>
@@ -115,11 +123,13 @@ public sealed partial class TileWorldDocument
     {
         if (_regions.ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
         _regions.Reserve();
-        if (region.Objects.Count != 0) _objectIndex.EnsureCapacity(checked(_objectIndex.Count + region.Objects.Count));
-        _regions.Add(region);
+        if (region.Objects.Count != 0) _objectIndex.Reserve(region.Objects.Count);
+        UnloadedRegionHashes.MakeWritable();
+        NoteJoining(region, arrival);
+        _regions.AddReserved(region);
         region.SetWorld(this, arrival);
         UnloadedRegionHashes.Arrived(region.Coord);
-        foreach (TileObject o in region.Objects) _objectIndex[o.Id] = region;
+        foreach (TileObject o in region.Objects) _objectIndex.Set(o.Id, region);
     }
 
     /// <summary>Drops the region and its objects from the index. False when it was not there.
@@ -149,6 +159,8 @@ public sealed partial class TileWorldDocument
         // Without a source nothing can bring the region back, so its removal is an edit.
         bool edited = deleted || Source is null;
         UnloadedRegionHashes.ReserveDeparture();
+        _objectIndex.ReserveNotes(r.Objects.Count);
+        NoteLeaving(r);
         _regions.Remove(c, out _);
         if (deleted) UnloadedRegionHashes.Deleted(c);
         else UnloadedRegionHashes.Left(r, edited);

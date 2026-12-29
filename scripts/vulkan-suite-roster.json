@@ -919,6 +919,12 @@
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
         "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
         "KhaozEngine.Tests.TileWorld.TileWorldCatalogsTests.ASharedCatalogReadFailureKeepsTheWindowsErrorCode",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.AFailedStepPersistsTheAdvancedAllocator",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.FailedSourceEditsRestoreTheKnownRegionsAndMarkerIndex",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.FailedStepRestoresHeldLayersAndTagsInPlace",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.RollbackLeavesAPlaneAndTagsWithTheWorldThatReceivedThem",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.RollbackMakesSavedContentAskAgain",
+        "KhaozEngine.Tests.TileWorld.TileWorldStepTests.TheTileRecordKeepsOnlyTheTilesThatChanged",
         "KhaozEngine.Tests.TileWorld.TileWorldWriteClockTests.AWriteIsCollectedFromThePreviousVersion"
       ]
     },
@@ -931,6 +937,7 @@
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.PublicFilesMatchTheBuilderByteForByte",
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.TileCellsParityTests.AnAbortedQuestionCannotReplaceThePublishedWorld",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.CompanionScatterSamplesEachHostBeforeReadingTheNextIndexer",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.ConfigPublishesOnlyWhenBitsChange",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.ConfigSwapKeepsTheVersionChosenForTheRead",

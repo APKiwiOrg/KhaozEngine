@@ -40,6 +40,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             T old = this[index];
             if (ReferenceEquals(old, value)) return;
             ThrowIfCalling();
+            Keeper?.BeforeRelease(old);
             Keeper?.Take(new ReadOnlySpan<T>(in value));
             _items[index] = value;
             Keeper?.Release(old);
@@ -95,6 +96,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         T old = this[index];
         ThrowIfCalling();
+        Keeper?.BeforeRelease(old);
         _count--;
         Array.Copy(_items, index + 1, _items, index, _count - index);
         _items[_count] = null!;
@@ -119,10 +121,15 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         ThrowIfCalling();
 
         T[] gone = new T[hits.Count];
+        for (int i = 0; i < hits.Count; i++)
+        {
+            gone[i] = _items[hits[i]];
+            Keeper?.BeforeRelease(gone[i]);
+        }
         int kept = hits[0], next = 0;
         for (int i = kept; i < _count; i++)
         {
-            if (next < hits.Count && hits[next] == i) gone[next++] = _items[i];
+            if (next < hits.Count && hits[next] == i) next++;
             else _items[kept++] = _items[i];
         }
         Array.Clear(_items, kept, _count - kept);
@@ -138,6 +145,8 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         int count = _count;
         if (count == 0) return;
         ThrowIfCalling();
+        if (Keeper is { } keeper)
+            foreach (T item in Items) keeper.BeforeRelease(item);
         _count = 0;
         for (int i = 0; i < count; i++)
         {
@@ -246,6 +255,18 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
 
     /// <summary>The items as they stand, for a loop of the engine that calls nobody.</summary>
     internal ReadOnlySpan<T> Items => _items.AsSpan(0, _count);
+
+    internal void PutBack(ReadOnlySpan<T> items)
+    {
+        items.CopyTo(_items);
+        if (_count > items.Length) Array.Clear(_items, items.Length, _count - items.Length);
+        _count = items.Length;
+        _version++;
+    }
+
+    internal void SetKeeper(ITileListKeeper<T>? keeper) => Keeper = keeper;
+
+    internal void AddForRollback(T item) => _items[_count++] = item;
 
     internal void ReserveForAdd()
     {
@@ -394,6 +415,9 @@ internal interface ITileListKeeper<T> where T : class
 {
     /// <summary>Gives these items their place here, all of them or none. It refuses a null and one that has a place already.</summary>
     void Take(ReadOnlySpan<T> items) { }
+
+    /// <summary>Reserves what a running step needs before an item can leave.</summary>
+    void BeforeRelease(T item) { }
 
     /// <summary>Takes the place of one item away, which is free then. Never fails.</summary>
     void Release(T item) { }

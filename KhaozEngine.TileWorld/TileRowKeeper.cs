@@ -7,6 +7,7 @@ namespace KhaozEngine.TileWorld;
 internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 {
     private TileNativeBlock? _rows;
+    private object? _stepMark;
 
     private protected TileRowKeeper(TileRegion region) => (Region, List) = (region, new(this));
 
@@ -28,6 +29,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
     public void Changed()
     {
+        _stepMark = null;
         if (!IsMarked) return;
         IsMarked = false;
         _rows = null;
@@ -52,6 +54,41 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
             if (batch?.Add(item) == false) throw AlreadyPlaced(item, Region.Coord);
         }
         foreach (var item in items) Place(item);
+    }
+
+    public void BeforeRelease(T item) => Region.World?.NoteLeaving(item);
+
+    internal bool KeptStepMark(object mark) => ReferenceEquals(_stepMark, mark);
+
+    internal TileListMark<T, TValue> MarkForStep<TValue>(Func<T, TValue> capture) where TValue : class
+    {
+        if (_stepMark is TileListMark<T, TValue> mark) return mark;
+        T[] items = List.ToArray();
+        var values = new TValue[items.Length];
+        for (int i = 0; i < items.Length; i++) values[i] = capture(items[i]);
+        IsMarked = true;
+        var result = new TileListMark<T, TValue>(items, values) { Rows = _rows };
+        _stepMark = result;
+        return result;
+    }
+
+    internal void ClearForRollback()
+    {
+        foreach (var item in List.Items) Release(item);
+        List.PutBack([]);
+        _stepMark = null;
+    }
+
+    internal void PutBack(T item)
+    {
+        Place(item);
+        List.AddForRollback(item);
+    }
+
+    internal void PutBackBlock(TileNativeBlock? block)
+    {
+        _rows = block;
+        IsMarked = true;
     }
 
     private protected abstract TileRowKeeper<T>? GetPlace(T item);

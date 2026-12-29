@@ -32,7 +32,7 @@ public enum TileOverlayShape : byte
 }
 
 /// <summary>The six dense layers of one plane, which belongs to at most one region at a time.</summary>
-public sealed class TilePlaneData
+public sealed partial class TilePlaneData
 {
     internal const int LayerCount = 6;
 
@@ -86,9 +86,10 @@ public sealed class TilePlaneData
         if (removed) Region?.TouchKeepingFile();
     }
 
-    private static bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
+    private bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
         if (slot is not { } layer || !IsAllZero(layer)) return false;
+        Region?.World?.NoteLeaving(layer);
         layer.Plane = null;
         slot = null;
         return true;
@@ -114,8 +115,9 @@ public sealed class TilePlaneData
                     Region = owner.Region?.Coord,
                     Plane = owner.Region?.Planes.IndexOf(owner),
                 };
-            value.Plane = this;
         }
+        if (slot is not null) Region?.World?.NoteLeaving(slot);
+        if (value is not null) value.Plane = this;
         if (slot is not null) slot.Plane = null;
         slot = value;
         Region?.Touch();

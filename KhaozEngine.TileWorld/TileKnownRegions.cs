@@ -13,12 +13,38 @@ internal readonly record struct TileDeparture(ulong At, bool Known, string? File
 internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDictionary<RegionCoord, string>
 {
     // A world that loads takes these out from the front, for which an OrderedDictionary moves all the others each time.
-    private readonly LinkedList<KeyValuePair<RegionCoord, TileDeparture>> _order = [];
-    private readonly Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>> _known = [];
+    private LinkedList<KeyValuePair<RegionCoord, TileDeparture>> _order = [];
+    private Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>> _known = [];
     private LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>? _spare;
-    private readonly Dictionary<RegionCoord, ulong> _departed = [];
-    private readonly Dictionary<RegionCoord, ulong> _edits = [];
+    private Dictionary<RegionCoord, ulong> _departed = [];
+    private Dictionary<RegionCoord, ulong> _edits = [];
     private ulong _forgottenThrough;
+    private bool _shared;
+
+    internal TileKnownState Capture()
+    {
+        _shared = true;
+        return new(_order, _known, _departed, _edits, _forgottenThrough);
+    }
+
+    internal void PutBack(TileKnownState mark)
+    {
+        (_order, _known, _departed, _edits, _forgottenThrough) =
+            (mark.Order, mark.Known, mark.Departed, mark.Edits, mark.ForgottenThrough);
+        _shared = true;
+    }
+
+    internal void MakeWritable()
+    {
+        if (!_shared) return;
+        var order = new LinkedList<KeyValuePair<RegionCoord, TileDeparture>>(_order);
+        var known = new Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>>(_known.Count);
+        for (var node = order.First; node is not null; node = node.Next) known.Add(node.Value.Key, node);
+        var departed = new Dictionary<RegionCoord, ulong>(_departed);
+        var edits = new Dictionary<RegionCoord, ulong>(_edits);
+        (_order, _known, _departed, _edits) = (order, known, departed, edits);
+        _shared = false;
+    }
 
     public int Count => _known.Count;
     public IEnumerable<RegionCoord> Keys
@@ -85,6 +111,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     internal bool Remove(RegionCoord key)
     {
         if (!_known.ContainsKey(key)) return false;
+        MakeWritable();
         _departed.EnsureCapacity(checked(_departed.Count + 1));
         TakeOut(key);
         _departed[key] = world.Tick();
@@ -95,6 +122,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     internal void Clear()
     {
         if (Count == 0) return;
+        MakeWritable();
         _departed.EnsureCapacity(checked(_departed.Count + Count));
         ulong at = world.Tick();
         foreach (var entry in _order) _departed[entry.Key] = at;
@@ -105,18 +133,21 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
     internal void ReserveKnown()
     {
+        MakeWritable();
         _known.EnsureCapacity(checked(Count + 1));
         _spare ??= new(default);
     }
 
     internal void ReserveDeparture()
     {
+        MakeWritable();
         _departed.EnsureCapacity(checked(_departed.Count + 1));
         _edits.EnsureCapacity(checked(_edits.Count + 1));
     }
 
     internal void Arrived(RegionCoord key)
     {
+        MakeWritable();
         _departed.Remove(key);
         if (TakeOut(key)) world.Tick();
         world.RegionMembershipChanged();
@@ -161,6 +192,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
     internal void Forget(ulong upTo)
     {
+        MakeWritable();
         _forgottenThrough = Math.Max(_forgottenThrough, upTo);
         foreach (var (key, at) in _departed)
             if (at <= upTo) _departed.Remove(key);
@@ -170,6 +202,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
     private void WriteKnown(RegionCoord key, string? hash)
     {
+        MakeWritable();
         if (!_known.TryGetValue(key, out var node))
         {
             ReserveKnown();

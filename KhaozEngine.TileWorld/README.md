@@ -609,6 +609,8 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldSaveRequiresLoadedRegions` | Replacement requires all regions loaded, or the destination cannot carry an unloaded region with its recorded hash | `WorldDirectory`, plus `SourceName`, `Region` and available hashes for a carried-region refusal |
 | `WorldSaveReadBackMismatch` | The encoded world or region did not preserve the prepared content when read back | `SourceName`, plus `Region` for a region file |
 | `WorldSaveCopyIsHome` | The copy destination resolves to the world's home directory | `WorldDirectory` |
+| `StepRunning` | The operation must run outside a tile world edit | |
+| `EditConflict` | Undo or redo found a changed value or an occupied destination | `Region`, `Tile`, `LayerName`, `ObjectId`, `MarkerName`, `LayerId` or `Field`, where applicable |
 | `WorldSaveRegionUnavailable` | Save planning or recovery could not verify a required region payload | `SourceName`, `Region`, hashes when available |
 | `WorldSaveIoFailed` | A file operation failed during save or recovery | `SourceName`, original I/O cause, `Region` when available and `SaveOutcome` for a save |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, projected file-read cause in `InnerException` |

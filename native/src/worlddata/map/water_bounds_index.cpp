@@ -12,10 +12,6 @@ namespace {
 constexpr std::size_t leaf_bounds = 8;
 constexpr auto no_child = std::numeric_limits<std::size_t>::max();
 
-bool overlaps(paint::arithmetic& math, const water_geometry::bounds& a, const water_geometry::bounds& b) {
-    return paint::overlaps(math, {a.minimum, a.maximum}, {b.minimum, b.maximum});
-}
-
 std::size_t nodes_for(std::size_t count) noexcept {
     if (count == 0)
         return 0;
@@ -105,7 +101,7 @@ std::vector<std::size_t> water_bounds_index::overlapping(const water_geometry::b
             budget->charge(1);
         const auto& next = nodes_[pending.back()];
         pending.pop_back();
-        if (!overlaps(math, extent(next), query))
+        if (!water_geometry::overlaps(math, extent(next), query))
             continue;
         if (next.left != no_child) {
             pending.push_back(next.left);
@@ -113,7 +109,7 @@ std::vector<std::size_t> water_bounds_index::overlapping(const water_geometry::b
             continue;
         }
         for (auto i = next.begin; i < next.end; ++i)
-            if (overlaps(math, bounds_[order_[i]], query))
+            if (water_geometry::overlaps(math, bounds_[order_[i]], query))
                 result.push_back(order_[i]);
     }
     std::ranges::sort(result);

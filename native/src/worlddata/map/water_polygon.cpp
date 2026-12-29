@@ -1,5 +1,6 @@
 #include "water_polygon.hpp"
 
+#include "membership_coordinates.hpp"
 #include "paint_clip.hpp"
 
 #include <algorithm>
@@ -115,9 +116,13 @@ template <typename Point> void retain(water_exact_storage& storage, std::vector<
 
 } // namespace
 
-bool edge_owns(wide_xz from, wide_xz to) {
-    arithmetic math(*std::pmr::new_delete_resource());
-    return owns(math, from, to);
+bool overlaps(const membership_rect& left, const membership_rect& right) noexcept {
+    return left.minimum.x < right.maximum.x && right.minimum.x < left.maximum.x && left.minimum.z < right.maximum.z &&
+           right.minimum.z < left.maximum.z;
+}
+
+bool overlaps(paint::arithmetic& math, const bounds& left, const bounds& right) {
+    return paint::overlaps(math, {left.minimum, left.maximum}, {right.minimum, right.maximum});
 }
 
 bool ring_contains(std::span<const wide_xz> ring, wide_xz point) {
@@ -140,18 +145,6 @@ bool ring_contains(std::span<const wide_xz> ring, wide_xz point) {
         }
     }
     return winding != 0;
-}
-
-bool is_collinear(std::span<const wide_xz> ring) {
-    if (ring.empty())
-        return true;
-    const auto first = ring.front();
-    const auto different = std::ranges::find_if(ring, [&](const auto& point) { return point != first; });
-    if (different == ring.end())
-        return true;
-    arithmetic math(*std::pmr::new_delete_resource());
-    return std::ranges::all_of(ring,
-                               [&](const auto& point) { return math.cross(first, *different, point).sign() == 0; });
 }
 
 wide_rational signed_area(water_exact_storage& storage, std::span<const wide_xz> ring) {

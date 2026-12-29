@@ -127,11 +127,6 @@ bool window_holds(const map_effective_view& view, const membership_rect& area) {
            held.contains(area.maximum);
 }
 
-bool overlaps(const membership_rect& a, const membership_rect& b) {
-    return a.minimum.x < b.maximum.x && b.minimum.x < a.maximum.x && a.minimum.z < b.maximum.z &&
-           b.minimum.z < a.maximum.z;
-}
-
 std::vector<const topology_record*> records_of(const map_effective_view& view) {
     std::vector<const topology_record*> records;
     records.reserve(view.records.size());
@@ -193,17 +188,17 @@ footprint_outcome prepare_cell(const fp::FpScope& scope, const map_effective_vie
     return result;
 }
 
+struct cell_records {
+    const topology_record& footprint;
+    const topology_record& owner;
+};
+
 std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, water_occupied_storage& storage,
                                              const map_effective_view& view, const membership_bound_context& context,
-                                             const topology_record& row, const planned_water_cell& plan,
+                                             cell_records records, const planned_water_cell& plan,
                                              const space_refinement_limits& limits, water_pair_budget& pairs) {
+    const auto& row = records.footprint;
     const auto& footprint = std::get<space_footprint>(row.value);
-    const auto read = view.record(footprint.space);
-    if (read.record == nullptr || !std::holds_alternative<space_record>(read.record->value)) {
-        auto failure = record_refusal(footprint.space, read, "MapSpaceDoc");
-        return water_bound_gap{status::missing_geometry, std::move(failure), "missing occupied space"};
-    }
-
     auto lower = read_water_bound_plan(context, plan.lower);
     if (auto* gap = std::get_if<water_bound_gap>(&lower))
         return bound_gap(std::move(*gap));
@@ -238,7 +233,7 @@ std::optional<water_bound_gap> add_canonical(water_occupied_collector& raw, wate
         return partition_gap(std::move(error));
     }
 
-    const auto owner = water_space_owner(view, *read.record);
+    const auto owner = water_space_owner(view, records.owner);
     const auto lo = water_occupied_boundary(storage, view, canonical_boundary_id(footprint.lower), "canonical-floor");
     const auto hi = water_occupied_boundary(storage, view, canonical_boundary_id(footprint.upper),
                                             upper ? "canonical-ceiling" : "open-top");
@@ -298,13 +293,8 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
         if (std::holds_alternative<prism_domain>(record->value))
             prisms.push_back(record);
     }
-    if (const auto& declared = input.declared; declared) {
-        for (const auto* row : *declared)
-            charge_footprint(scope, view, *row, input.area, meter);
-    } else {
-        for (const auto* row : footprints)
-            charge_footprint(scope, view, std::get<space_footprint>(row->value), input.area, meter);
-    }
+    for (const auto* row : footprints)
+        charge_footprint(scope, view, std::get<space_footprint>(row->value), input.area, meter);
     if (!view.witness.complete) {
         auto gap = missing(reason::acquisition_incomplete, "missing geometry: occupied water acquisition", "Witness");
         if (!view.unavailable.empty()) {
@@ -347,7 +337,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
         for (const auto slot : footprint.slot_cells) {
             std::optional<cell_polygon> predicted;
             auto plan = prepare_cell(scope, view, planner, *record, slot, predicted);
-            const bool inside = !predicted || overlaps(polygon_extent(*predicted), input.area);
+            const bool inside = !predicted || water_geometry::overlaps(polygon_extent(*predicted), input.area);
             if (const auto* found = std::get_if<planned_water_cell>(&plan)) {
                 if (inside && !patch_capacity) {
                     demands.insert(demands.end(), found->lower.cells.begin(), found->lower.cells.end());
@@ -401,15 +391,15 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
             const auto* shape = std::get_if<cell_polygon>(&authored);
             if (shape == nullptr)
                 return not_representable("BuildWide");
-            if (!overlaps(polygon_extent(*shape), input.area))
+            if (!water_geometry::overlaps(polygon_extent(*shape), input.area))
                 continue;
             std::optional<cell_polygon> predicted;
             // The prepared read charges both bounds before reporting the first bound refusal.
             auto outcome = prepare_cell(scope, view, planned, *record, slot, predicted, true);
             if (auto* gap = std::get_if<water_bound_gap>(&outcome))
                 return bound_gap(std::move(*gap));
-            if (auto error = add_canonical(raw, *storage, view, held, *record, std::get<planned_water_cell>(outcome),
-                                           limits, pairs))
+            if (auto error = add_canonical(raw, *storage, view, held, {.footprint = *record, .owner = *owner.record},
+                                           std::get<planned_water_cell>(outcome), limits, pairs))
                 return std::move(*error);
         }
     }

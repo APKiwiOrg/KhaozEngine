@@ -6,6 +6,16 @@
 #include <span>
 #include <vector>
 
+namespace khaoz::worlddata::map {
+
+struct membership_rect;
+
+namespace paint {
+class arithmetic;
+}
+
+} // namespace khaoz::worlddata::map
+
 namespace khaoz::worlddata::map::water_geometry {
 
 struct bounds {
@@ -28,9 +38,9 @@ struct height_split {
     std::optional<std::vector<wide_point>> at_or_below;
 };
 
-[[nodiscard]] bool edge_owns(wide_xz from, wide_xz to);
+[[nodiscard]] bool overlaps(const membership_rect& left, const membership_rect& right) noexcept;
+[[nodiscard]] bool overlaps(paint::arithmetic& math, const bounds& left, const bounds& right);
 [[nodiscard]] bool ring_contains(std::span<const wide_xz> ring, wide_xz point);
-[[nodiscard]] bool is_collinear(std::span<const wide_xz> ring);
 [[nodiscard]] wide_rational signed_area(water_exact_storage& storage, std::span<const wide_xz> ring);
 [[nodiscard]] std::vector<wide_xz> clip_to_rect(water_exact_storage& storage, std::span<const wide_xz> ring,
                                                 const bounds& box);

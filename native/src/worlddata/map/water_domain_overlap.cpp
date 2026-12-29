@@ -14,11 +14,6 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-bool overlaps(const membership_rect& a, const membership_rect& b) {
-    return a.minimum.x < b.maximum.x && b.minimum.x < a.maximum.x && a.minimum.z < b.maximum.z &&
-           b.minimum.z < a.maximum.z;
-}
-
 bool intersect_parts(const fp::FpScope& scope, water_domain_piece& first, water_domain_piece& second,
                      water_pair_budget& pairs, std::pmr::memory_resource& memory) {
     const auto a = first.convex_parts(scope, pairs);
@@ -27,8 +22,7 @@ bool intersect_parts(const fp::FpScope& scope, water_domain_piece& first, water_
     for (const auto& left : a) {
         for (const auto& right : b) {
             pairs.charge(1);
-            if (!paint::overlaps(math, {left.extent.minimum, left.extent.maximum},
-                                 {right.extent.minimum, right.extent.maximum}))
+            if (!water_geometry::overlaps(math, left.extent, right.extent))
                 continue;
             pairs.charge(static_cast<std::uint64_t>(left.ring.size()) * right.ring.size());
             water_exact_storage storage(memory);
@@ -44,7 +38,7 @@ bool intersect_parts(const fp::FpScope& scope, water_domain_piece& first, water_
 
 bool water_domains_overlap(const fp::FpScope& scope, water_domain_pair domains, water_pair_budget& pairs,
                            std::pmr::memory_resource& scratch) {
-    if (!overlaps(domains.first.extent, domains.second.extent))
+    if (!water_geometry::overlaps(domains.first.extent, domains.second.extent))
         return false;
     const auto boundary = domains.first.pieces.size();
     std::pmr::vector<water_domain_piece*> pieces(&scratch);

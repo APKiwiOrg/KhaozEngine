@@ -207,3 +207,8 @@ worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneAcquisitionSeeds
 worlddata.MapSceneAcquisitionAllocations
+worlddata.MapTerrainCanonicalAllocations
+worlddata.MapTerrainCanonicalSeeds
+worlddata.MapTerrainOutlines
+worlddata.MapTerrainPartition
+worlddata.MapTerrainPartitionAllocations

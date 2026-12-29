@@ -6032,6 +6032,50 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Canonical terrain acquisition
+
+The reader takes a complete acquired surface view and returns ordered canonical
+faces with exact triangles, anchors, original vertex indices and paint coverage.
+It applies whole-face overrides by ascending priority and descending source ID,
+then transforms the physical patch. Wall strips resolve both acquired chains
+and preserve their front and back face keys. Published partial paint regions
+remain separate from physical faces.
+
+The managed trace compares five public scenes over two windows and both whole
+and tiled sources. It compares every encoded face field, cumulative compilation
+counts, peak and retained bytes, and the first byte or face allowance refusal.
+The reader borrows the view's owner IDs and releases its draft on refusal.
+
+### Terrain paint partitions
+
+The map reader can prepare the exact render coverage of an acquired canonical
+triangle. It emits the published paint regions in their original order, then
+the uncovered polygons with base paint. It keeps the vertices on the canonical
+plane. A wall emits its uncut triangle with base paint. Palette selection,
+material lookup and mesh subdivision belong to later stages.
+
+The input keeps the region IDs alive. The output owns its polygons and charges
+16 bytes per published region reference, the managed clipping workspace, and
+128 bytes plus 48 per vertex for each output partition. A refusal drops the
+entire draft and preserves the first prepared-byte demand. The managed oracle
+covers four material and shape arrangements across four sizes, four capacity
+refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
+painted face and checks that preparation can be retried.
+
+### Terrain sheets and feather outlines
+
+Exact three-dimensional edges connect patches of the same owner or patches
+joined by a validated seam of the same role. A point contact leaves the sheets
+separate. The ordinal-lowest sheet represents each connected component.
+Feather outlines cancel opposing runs of matching visible material, including
+bare coverage, and preserve the source edge order. The optional one-metre
+cell index is admitted before its entries are allocated. A point outside the
+indexed coordinate range uses the complete outline.
+
+The managed outline trace covers eight arrangements over four sizes and four
+first-demand refusals. It compares the returned edge order and seam findings,
+including duplicate pairs and mismatched heights.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic

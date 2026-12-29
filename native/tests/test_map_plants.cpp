@@ -99,9 +99,7 @@ std::string cell_row(std::string_view theme, const map::plant_cell_metrics& metr
     return result;
 }
 
-void compare(std::string_view name, const std::vector<std::string>& rows) {
-    std::ifstream file("fixtures/map/" + std::string(name), std::ios::binary);
-    REQUIRE(file.is_open());
+void compare_rows(std::istream& file, const std::vector<std::string>& rows) {
     std::string expected;
     for (const auto& row : rows) {
         REQUIRE(std::getline(file, expected));
@@ -109,7 +107,13 @@ void compare(std::string_view name, const std::vector<std::string>& rows) {
             expected.pop_back();
         CHECK(row == expected);
     }
-    CHECK(!std::getline(file, expected));
+}
+
+void compare(std::string_view name, const std::vector<std::string>& rows) {
+    std::ifstream file("fixtures/map/" + std::string(name), std::ios::binary);
+    REQUIRE(file.is_open());
+    compare_rows(file, rows);
+    CHECK(file.peek() == std::char_traits<char>::eof());
 }
 
 void matrix(map_ground_tests::words& into, const khaoz::worlddata::tiles::world_matrix& value) {
@@ -416,6 +420,7 @@ TEST_SUITE("map_plants") {
         auto dump = details("instances.native.tsv");
         const bool use_cache = cache_cells();
         std::vector<std::string> cell_rows{std::string(cell_columns)};
+        map::space_scope plain{}, posed{};
         for (std::size_t theme = 0; theme < map_plant_tests::clearance_themes.size(); ++theme) {
             const auto name = map_plant_tests::clearance_themes[theme].name;
             map_ground_tests::group group;
@@ -426,6 +431,8 @@ TEST_SUITE("map_plants") {
                  ++index) {
                 map_plant_tests::instance_case made(static_cast<int>(theme), index);
                 load_scope(scopes, made.cleared.ground.effective.scope);
+                if (index == 6 && (name == "plain" || name == "posed-plain"))
+                    (name == "plain" ? plain : posed) = made.cleared.ground.effective.scope;
                 const auto& view = made.cleared.ground.view;
                 INFO(name, " case ", index);
                 std::optional<std::pair<std::int32_t, std::int32_t>> accepted;
@@ -470,7 +477,10 @@ TEST_SUITE("map_plants") {
             cell_rows.push_back(cell_row(name, metrics));
             groups.push_back(group.row(name, decisions));
         }
-        compare("plant-instance-cases.tsv", rows);
+        std::ifstream instances("fixtures/map/plant-instance-cases.tsv", std::ios::binary);
+        REQUIRE(instances.is_open());
+        compare_rows(instances, rows);
+        map_plant_tests::check_instance_boundaries(instances, scope, plain, posed);
         compare("plant-instance-groups.tsv", groups);
         if (use_cache)
             compare("plant-cell-instance.tsv", cell_rows);

@@ -87,10 +87,91 @@ public sealed class MapPlantInstanceTraceTests
             groups.Add(group.Row(Themes[theme].Name, decisions));
         }
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "instances.managed.tsv"), details);
+        WriteScaleCases(rows, assets);
+        WriteDecompositionCases(rows);
         MapPlantGroundTraceTests.Fixture("plant-instance-cases.tsv", rows);
         MapPlantGroundTraceTests.Fixture("plant-instance-groups.tsv", groups);
         if (MapPlantCellTrace.Enabled)
             MapPlantGroundTraceTests.Fixture("plant-cell-instance.tsv", cellRows);
+    }
+
+    private static void WriteScaleCases(List<string> rows, MapAssetClosure assets)
+    {
+        float overflow = MathF.ScaleB(1f, 64);
+        (string Name, float Scale, bool Posed, int? MaxSamples)[] cases =
+        [
+            ("overflow", overflow, false, null),
+            ("below-overflow", MathF.BitDecrement(overflow), false, null),
+            ("small-posed", 0.00005f, true, null),
+            ("full-before-overflow", overflow, false, 0),
+        ];
+        rows.Add("scale\tstatus\tdecisions\tsamples\tinstances\ttilted");
+        foreach (var (name, scale, posed, maxSamples) in cases)
+        {
+            const int seed = 6;
+            var made = MapPlantGroundCase.Make(MapPlantGroundTheme.Plain, seed, posed);
+            var dress = new Dress(0, seed, scale);
+            MapFoliageLayer layer = null!;
+            var scene = new MapPlantClearanceTraceTests.Scene(made, 0, seed, drawn => layer = dress.Apply(drawn))
+            { Models = assets };
+            scene.Captured = dress.Captured;
+            scene.Limits = dress.Apply(scene.Limits);
+            if (maxSamples is int limit) scene.Limits = scene.Limits with { MaxSamples = limit };
+            int decisions = 0;
+            bool tilted = false;
+            var batch = Generate(scene, layer, dress.Chunk, decision =>
+            {
+                decisions++;
+                if (decision.Distribution.Instance is not null && decision.Surface is { } surface)
+                    tilted |= surface.Normal.X != 0f || surface.Normal.Z != 0f;
+            });
+            rows.Add(FormattableString.Invariant(
+                $"{name}\t{(int)batch.Status}\t{decisions}\t{batch.Work.Samples}\t{batch.Count}\t{(tilted ? 1 : 0)}"));
+        }
+    }
+
+    private static void WriteDecompositionCases(List<string> rows)
+    {
+        float overflow = MathF.ScaleB(1f, 64);
+        float[] scales =
+        [
+            0f, 0.00005f, MathF.BitDecrement(0.0001f), 0.0001f, MathF.BitIncrement(0.0001f),
+            0.01f, 1f, -1f, 32f, MathF.BitDecrement(overflow), overflow,
+        ];
+        float[] shears = [0f, 0.1f, 0.1422f, 0.1428f, 0.2f, 1f];
+        rows.Add("basis\tm11\tm12\tm13\tm21\tm22\tm23\tm31\tm32\tm33\tdecomposable");
+        for (int i = 0; i < 192; i++)
+        {
+            var dice = new MapGroundRandom(0x6261736973UL, i);
+            float x = scales[dice.Below(scales.Length)];
+            float y = scales[dice.Below(scales.Length)];
+            float z = scales[dice.Below(scales.Length)];
+            float shear = shears[i % shears.Length];
+            float skew = y * shear;
+            Vector3 a, b, c;
+            if ((i & 1) == 0)
+            {
+                a = new(x, 0, 0);
+                b = new(skew, y, 0);
+                c = new(0, 0, z);
+            }
+            else
+            {
+                float alongX = skew * 0.8f, alongZ = skew * -0.6f;
+                a = new(x * 0.8f, 0, x * -0.6f);
+                b = new(alongX + y * 0.36f, y * 0.8f, alongZ + y * 0.48f);
+                c = new(z * 0.48f, z * -0.6f, z * 0.64f);
+            }
+            (a, b, c) = (i % 3) switch { 0 => (a, b, c), 1 => (b, c, a), _ => (c, a, b) };
+            var value = new Matrix4x4(a.X, a.Y, a.Z, 0, b.X, b.Y, b.Z, 0, c.X, c.Y, c.Z, 0, 0, 0, 0, 1);
+            var row = new string[11];
+            row[0] = "basis";
+            for (int axis = 0; axis < 3; axis++)
+                for (int cell = 0; cell < 3; cell++)
+                    row[axis * 3 + cell + 1] = BitConverter.SingleToUInt32Bits(value[axis, cell]).ToString("x8");
+            row[^1] = Matrix4x4.Decompose(value, out _, out _, out _) ? "1" : "0";
+            rows.Add(string.Join('\t', row));
+        }
     }
 
     private static MapFoliageInstanceBatch Generate(MapPlantClearanceTraceTests.Scene scene, MapFoliageLayer layer,
@@ -211,7 +292,7 @@ public sealed class MapPlantInstanceTraceTests
         internal bool Captured { get; }
         internal bool Tied { get; }
 
-        internal Dress(int theme, int index)
+        internal Dress(int theme, int index, float? fixedScale = null)
         {
             var dice = new MapGroundRandom(0x696e7374UL + (ulong)theme * 0x100000001b3UL, index);
             int count = 1 + dice.Below(4);
@@ -219,6 +300,7 @@ public sealed class MapPlantInstanceTraceTests
             for (int i = 0; i < count; i++) _models.Add(new(Names[(_first + i) % 4], Weights[dice.Below(6)]));
             _scaleMin = ScaleFloors[dice.Below(3)];
             _scaleMax = _scaleMin + ScaleSpans[dice.Below(3)];
+            if (fixedScale is float scale) _scaleMin = _scaleMax = scale;
             _rootOffset = RootOffsets[dice.Below(4)];
             // One sample leaves almost every candidate off the raster, so only the digest prepares the chunk.
             _narrow = dice.Chance(8);

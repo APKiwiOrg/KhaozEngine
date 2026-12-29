@@ -9,6 +9,59 @@
 #include <new>
 
 namespace khaoz::worlddata::map {
+
+bool plant_basis_decomposes(const fp::FpScope&, const tiles::world_matrix& transform) noexcept {
+    using axis_vector = std::array<float, 3>;
+    constexpr float epsilon = 0.0001F;
+    static constexpr std::array<axis_vector, 3> canonical{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    const auto dot = [](const axis_vector& a, const axis_vector& b) {
+        return (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2];
+    };
+    const auto cross = [](const axis_vector& a, const axis_vector& b) {
+        return axis_vector{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const auto normalize = [](axis_vector& axis, float length) {
+        for (auto& value : axis)
+            value /= length;
+    };
+    const auto rank = [](const axis_vector& values) {
+        std::array<std::size_t, 3> order{0, 1, 2};
+        const auto place = [&](std::size_t index) {
+            if (values[order[index]] < values[order[index + 1]])
+                std::swap(order[index], order[index + 1]);
+        };
+        place(0);
+        place(1);
+        place(0);
+        return order;
+    };
+    std::array<axis_vector, 3> basis{};
+    axis_vector scales{};
+    for (std::size_t i = 0; i < basis.size(); ++i) {
+        std::copy_n(transform.rows[i].begin(), basis[i].size(), basis[i].begin());
+        scales[i] = std::sqrt(dot(basis[i], basis[i]));
+    }
+    const auto [a, b, c] = rank(scales);
+    if (scales[a] < epsilon)
+        basis[a] = canonical[a];
+    else
+        normalize(basis[a], scales[a]);
+    if (scales[b] < epsilon) {
+        const auto& best = basis[a];
+        const auto least_aligned = rank({std::abs(best[0]), std::abs(best[1]), std::abs(best[2])}).back();
+        basis[b] = cross(best, canonical[least_aligned]);
+        scales[b] = std::sqrt(dot(basis[b], basis[b]));
+    }
+    normalize(basis[b], scales[b]);
+    if (scales[c] < epsilon) {
+        basis[c] = cross(basis[a], basis[b]);
+        scales[c] = std::sqrt(dot(basis[c], basis[c]));
+    }
+    normalize(basis[c], scales[c]);
+    const auto error = std::abs(dot(basis[0], cross(basis[1], basis[2]))) - 1.0F;
+    return !(error * error > epsilon);
+}
+
 namespace {
 
 /// The one preparation of a chunk, made for the first candidate that asks.
@@ -63,59 +116,6 @@ std::int32_t place_of(std::vector<std::string>& table, name_places& places, std:
     table.emplace_back(value);
     places.emplace(value, place);
     return place;
-}
-
-/// Matrix4x4.Decompose also checks the basis of compact rows, whose rotation is discarded.
-bool decomposable(const tiles::world_matrix& transform) noexcept {
-    using axis_vector = std::array<float, 3>;
-    constexpr float epsilon = 0.0001F;
-    constexpr std::array<axis_vector, 3> canonical{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-    const auto dot = [](const axis_vector& a, const axis_vector& b) {
-        return (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2];
-    };
-    const auto cross = [](const axis_vector& a, const axis_vector& b) {
-        return axis_vector{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-    };
-    const auto normalize = [](axis_vector& axis, float length) {
-        for (auto& value : axis)
-            value /= length;
-    };
-    const auto rank = [](const axis_vector& values) {
-        std::array<std::size_t, 3> order{0, 1, 2};
-        const auto place = [&](std::size_t index) {
-            if (values[order[index]] < values[order[index + 1]])
-                std::swap(order[index], order[index + 1]);
-        };
-        place(0);
-        place(1);
-        place(0);
-        return order;
-    };
-    std::array<axis_vector, 3> basis{};
-    axis_vector scales{};
-    for (std::size_t i = 0; i < basis.size(); ++i) {
-        std::copy_n(transform.rows[i].begin(), basis[i].size(), basis[i].begin());
-        scales[i] = std::sqrt(dot(basis[i], basis[i]));
-    }
-    const auto [a, b, c] = rank(scales);
-    if (scales[a] < epsilon)
-        basis[a] = canonical[a];
-    else
-        normalize(basis[a], scales[a]);
-    if (scales[b] < epsilon) {
-        const auto& best = basis[a];
-        const auto least_aligned = rank({std::abs(best[0]), std::abs(best[1]), std::abs(best[2])}).back();
-        basis[b] = cross(best, canonical[least_aligned]);
-        scales[b] = std::sqrt(dot(basis[b], basis[b]));
-    }
-    normalize(basis[b], scales[b]);
-    if (scales[c] < epsilon) {
-        basis[c] = cross(basis[a], basis[b]);
-        scales[c] = std::sqrt(dot(basis[c], basis[c]));
-    }
-    normalize(basis[c], scales[c]);
-    const auto error = std::abs(dot(basis[0], cross(basis[1], basis[2]))) - 1.0F;
-    return !(error * error > epsilon);
 }
 
 plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
@@ -211,7 +211,7 @@ plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
                                                decision.rank,
                                                0,
                                                decision.model_index});
-            if (!decomposable(transform))
+            if (!plant_basis_decomposes(scope, transform))
                 return refused_batch(plant_status::not_representable);
             const auto support = place_of(batch.supports, support_places, point->owner.value_or(std::string_view{}));
             const auto model = place_of(batch.models, model_places, model_id);

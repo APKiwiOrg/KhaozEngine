@@ -55,6 +55,9 @@ struct plant_instance_options {
     std::optional<plant_rect> clip{};
 };
 
+/// Tests the affine instance basis with the managed Matrix4x4.Decompose acceptance rule.
+[[nodiscard]] bool plant_basis_decomposes(const fp::FpScope& scope, const tiles::world_matrix& transform) noexcept;
+
 /// MapFoliageDistribution.GenerateInstances. `observe` sees every candidate up to a refusal.
 [[nodiscard]] plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& chunk,
                                           const std::function<void(const plant_decision&)>& observe = {},

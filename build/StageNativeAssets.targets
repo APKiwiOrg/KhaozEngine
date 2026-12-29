@@ -3,7 +3,7 @@
     <_KhaozNativeAssetsImported>true</_KhaozNativeAssetsImported>
   </PropertyGroup>
   <Target Name="StageNativeAssetsOnBuild" AfterTargets="CopyFilesToOutputDirectory"
-          Condition="'$(KhaozNativeLibPath)' != '' and ('$(_KhaozStageWorldDataOnly)' != 'true' or '$(_KhaozWorldDataTest)' == 'true')"
+          Condition="'$(KhaozNativeLibPath)' != '' and ('$(_KhaozStageForTestDomains)' != 'true' or '$(_KhaozRequiredTestDomains)' != '')"
           DependsOnTargets="StageNativeAssets" />
 
   <Target Name="ResolveKhaozNativeAsset">

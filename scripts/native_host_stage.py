@@ -140,6 +140,8 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         raise ValueError("The native manifest does not provide the physics domain")
     if args.world_data and "worlddata" not in domains:
         raise ValueError("The native manifest does not provide the worlddata domain")
+    if args.render and not {"gpu", "render"}.issubset(domains):
+        raise ValueError("The native manifest does not provide the gpu and render domains")
     if args.same_run_stage:
         return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True)
     if explicit:
@@ -159,10 +161,16 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         if stage.exists() or stage.is_symlink():
             return shipping_library(stage, rid, domains, source, native)
     allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
-    local_domains = ["physics", "worlddata"] if args.world_data else ["physics"]
-    local = cache / "native-host" / native_inputs / rid
+    local_domains = {"physics"}
+    suffix = rid
     if args.world_data:
-        local = local.with_name(f"{rid}-worlddata")
+        local_domains.add("worlddata")
+        suffix += "-worlddata"
+    if args.render:
+        local_domains.update(("gpu", "render"))
+        suffix += "-render"
+    local_domains = sorted(local_domains)
+    local = cache / "native-host" / native_inputs / suffix
     if (allow_local or ci_build) and local.exists():
         return local_library(local, rid, source, local_domains, native)
     try:

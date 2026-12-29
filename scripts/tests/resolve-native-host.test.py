@@ -803,6 +803,15 @@ sys.exit(main())
         self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
         self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
 
+    def test_render_fallback_cannot_reuse_a_world_data_stage(self):
+        self.toolchain()
+        self.resolve("--allow-local-build", "--world-data", FIXTURE_DOMAINS="physics;worlddata")
+        flags = ("--allow-local-build", "--world-data", "--render")
+        library = self.resolve(*flags, FIXTURE_DOMAINS="gpu;physics;render;worlddata")
+        self.assertEqual(library, self.temp / "cache/khaozengine/native-host" / self.source /
+                         f"{RID}-worlddata-render" / "lib" / RID)
+        self.assertEqual(self.resolve(*flags, FIXTURE_BUILD_REFUSED="1"), library)
+
     def test_ci_world_data_can_qualify_its_host_on_a_retained_stage_miss(self):
         native_host = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))
         rid = native_host["host_rid"]()

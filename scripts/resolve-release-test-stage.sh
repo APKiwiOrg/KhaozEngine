@@ -39,19 +39,23 @@ if [ "${OS:-}" = Windows_NT ]; then
 fi
 world_data=$("$python" -B scripts/world_data_projects.py "$target")
 physics=$("$python" -B scripts/world_data_projects.py --physics "$target")
-if [ -z "$world_data$physics" ]; then exit 0; fi
+render=$("$python" -B scripts/world_data_projects.py --render "$target")
+if [ -z "$world_data$physics$render" ]; then exit 0; fi
 set -- --host
 if [ "${GITHUB_ACTIONS:-}" != true ]; then set -- "$@" --allow-local-build; fi
 if [ -n "$world_data" ]; then
   set -- "$@" --world-data
-  if [ "${GITHUB_ACTIONS:-}" = true ]; then set -- "$@" --allow-ci-build; fi
+fi
+if [ -n "$render" ]; then set -- "$@" --render; fi
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$world_data$render" ]; then
+  set -- "$@" --allow-ci-build
 fi
 if library=$("$python" -B scripts/resolve-native-stage.py "$@") && [ -n "$library" ]; then
   printf 'Staging khaoz_native from %s.\n' "$library" >&2
   printf '%s\n' "$library"
 else
   status=$?
-  printf 'Missing khaoz_native stage for Release tests:\n%s\n%s\nSet KHAOZ_NATIVE_STAGE to a verified stage or install the local native build prerequisites and rerun.\n' "$physics" "$world_data" >&2
+  printf 'Missing khaoz_native stage for Release tests:\n%s\n%s\n%s\nSet KHAOZ_NATIVE_STAGE to a verified stage or install the local native build prerequisites and rerun.\n' "$physics" "$world_data" "$render" >&2
   if [ "$status" -eq 0 ]; then status=1; fi
   exit "$status"
 fi

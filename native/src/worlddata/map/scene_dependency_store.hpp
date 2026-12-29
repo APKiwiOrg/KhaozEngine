@@ -43,7 +43,7 @@ class scene_dependency_store {
   public:
     class payload_capture {
       public:
-        explicit payload_capture(scene_dependency_store& store) noexcept;
+        explicit payload_capture(scene_dependency_store& store);
         payload_capture(const payload_capture&) = delete;
         payload_capture& operator=(const payload_capture&) = delete;
         ~payload_capture();
@@ -101,6 +101,8 @@ class scene_dependency_store {
         std::shared_ptr<const scoped_acquisition> view;
         std::uint64_t bytes = 0;
         stamps files{};
+
+        void clear() noexcept;
     };
     struct resolution_key {
         std::vector<std::string_view> owners;

@@ -3973,6 +3973,8 @@ A scoped water compile admits each native patch and query-limit profile once. Co
 leaves with the same selected owners, declarations and native queries share their resolution.
 The store checks stored payload file stamps before borrowing cached queries or products.
 Required preparation can release the cache while keeping the admitted counters and plan order.
+Node containers can allocate even when empty or moved on MSVC. Keep their construction inside
+the allocation refusal boundary and clear existing storage during noexcept eviction.
 
 Water query and scoped result receipts charge fixed byte sizes per native row. Query preparation
 counts the retained exact rational limbs before allocating one contiguous block at eight bytes

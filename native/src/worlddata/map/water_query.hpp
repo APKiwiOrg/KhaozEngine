@@ -130,7 +130,7 @@ class water_query {
                 scene_acquisition_admission::workspace& preparation);
     water_query(const water_query&) = delete;
     water_query& operator=(const water_query&) = delete;
-    water_query(water_query&&) noexcept = default;
+    water_query(water_query&&) = default;
     [[nodiscard]] std::uint64_t inventory() const noexcept;
     /// The query wrapper, its read digest and the uncharged resolved domains grow with authored bodies.
     [[nodiscard]] std::uint64_t excluded_inventory() const noexcept;
@@ -155,12 +155,17 @@ class water_query {
         std::size_t rank;
     };
 
+    struct spatial_index {
+        std::string_view space;
+        water_query_candidates candidates;
+    };
+
     std::shared_ptr<const scene_acquisition_admission::retention> preparation_;
     const membership_cold_view& view_;
     std::vector<water_query_entry> bodies_;
     std::string digest_;
     std::vector<cover> covers_;
-    std::map<std::string_view, water_query_candidates, ordinal_less> spatial_;
+    std::vector<spatial_index> spatial_;
     water_query_candidates incomplete_;
     bool has_effective_ = false;
 };

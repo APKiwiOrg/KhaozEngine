@@ -144,7 +144,7 @@ void trace_query(const khaoz::fp::FpScope& fp, const membership_cold_view& view,
         CHECK(admission.counts().retained_bytes == query.retained_bytes());
         CHECK(query.retained_bytes() <= number_of<std::uint64_t>(receipt[3]));
         if (receipt[2] == "indexed-first-invalid")
-            CHECK(query.retained_bytes() == 996);
+            CHECK(query.retained_bytes() == 964);
         CHECK(admission.peak_transient_bytes() <= number_of<std::uint64_t>(receipt[4]));
         CHECK(query.inventory() <= query.retained_bytes() + query.excluded_inventory());
         samples(query, rows);

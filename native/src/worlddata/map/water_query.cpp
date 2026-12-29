@@ -168,8 +168,9 @@ water_sample water_query::wet_at(membership_frame_point point, exact_point exact
         found = &body;
         return std::nullopt;
     };
-    if (const auto indexed = spatial_.find(interval.space); indexed != spatial_.end()) {
-        for (const auto rank : indexed->second.containing(xz))
+    if (const auto indexed = std::ranges::lower_bound(spatial_, interval.space, ordinal_less{}, &spatial_index::space);
+        indexed != spatial_.end() && indexed->space == interval.space) {
+        for (const auto rank : indexed->candidates.containing(xz))
             if (auto error = consider(rank); error)
                 return std::move(*error);
     } else {

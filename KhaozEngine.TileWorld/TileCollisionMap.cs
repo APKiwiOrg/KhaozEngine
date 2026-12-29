@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 
 namespace KhaozEngine.TileWorld;
@@ -185,6 +186,37 @@ public sealed class TileCollisionMap
             }
     }
 
+    /// <summary>Puts the ground of a stored region back under one mask of tiles for each row, from row z on.</summary>
+    internal void WriteGround(TileRegion region, int plane, int z, ReadOnlySpan<ulong> rows)
+    {
+        ushort[][] planes = _regions[region.Coord];
+        ushort[] flags = planes[plane];
+        bool writable = false;
+        TilePlaneData ground = region.Plane(plane);
+        TileLayer<ushort>? underlay = ground.Underlay;
+        TileLayer<byte>? settings = ground.Settings;
+        using var materials = underlay is null ? default : underlay.Read();
+        using var authored = settings is null ? default : settings.Read();
+        ReadOnlySpan<ushort> materialValues = materials.Values;
+        ReadOnlySpan<byte> settingValues = authored.Values;
+        for (int row = 0; row < rows.Length; row++)
+            for (ulong tiles = rows[row]; tiles != 0; tiles &= tiles - 1)
+            {
+                int i = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), z + row);
+                bool blocked = underlay is null || materialValues[i] == 0 ||
+                    (settings is not null && (settingValues[i] & (byte)TileSettings.Blocked) != 0);
+                ushort baked = blocked ? (ushort)TileCollisionFlags.Blocked : (ushort)0;
+                if (flags[i] == baked) continue;
+                if (!writable)
+                {
+                    _nativeMirror?.Record(region.Coord);
+                    flags = WritablePlane(region.Coord, planes, plane);
+                    writable = true;
+                }
+                flags[i] = baked;
+            }
+    }
+
     ushort[] WritablePlane(RegionCoord region, ushort[][] planes, int plane)
     {
         if (_source?.Planes(region) is not { } original) return planes[plane];
@@ -193,7 +225,7 @@ public sealed class TileCollisionMap
         return planes[plane];
     }
 
-    void RequirePlane(int plane)
+    internal void RequirePlane(int plane)
     {
         if ((uint)plane >= (uint)PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane));
     }

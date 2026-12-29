@@ -24,11 +24,21 @@ internal static partial class WaterFixtures
     {
         (long X, long Z)[] points = [(0, 0), (8, 0), (24, 16), (16, 16), (4, 4)];
         if (crosses) (points[2], points[3]) = (points[3], points[2]);
+        return RingOnGrid(coordinates, points);
+    }
+
+    internal static MapWaterDomainDoc RingWithBoundaryContact(string coordinates, bool overlap) =>
+        RingOnGrid(coordinates, overlap
+            ? [(0, 0), (8, 0), (24, 16), (28, 24), (20, 12), (12, 4), (3, 3)]
+            : [(0, 0), (8, 0), (24, 16), (16, 16), (12, 4)]);
+
+    static MapWaterDomainDoc RingOnGrid(string coordinates, (long X, long Z)[] points)
+    {
         if (coordinates == "CommonGrid")
             return new(Frame, [], [new(points.Select(p => MapLatticeAddress.Corner(p.X, p.Z)).ToArray())]);
 
         long scale = coordinates == "PerVertex" ? 1L << 40 : 1L << 51;
-        int[] divisors = [49, 53, 59, 61, 64];
+        int[] divisors = [49, 53, 59, 61, 64, 43, 47];
         var corners = points.Select((p, i) =>
         {
             int d = divisors[i];

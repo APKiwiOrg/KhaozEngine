@@ -2,6 +2,7 @@
 
 #include "membership_point_kernel.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -21,7 +22,7 @@ class membership_column_bands {
         parts_ = parts;
         order_ = order;
         bands_.clear();
-        comparisons = 0;
+        comparisons = peak_nodes_ = 0;
     }
 
     [[nodiscard]] std::size_t set(std::size_t root, std::size_t rank, bool present) {
@@ -76,11 +77,16 @@ class membership_column_bands {
     }
 
     std::size_t comparisons = 0;
+    [[nodiscard]] std::size_t peak_nodes() const noexcept { return peak_nodes_; }
+    [[nodiscard]] std::size_t reserved_nodes() const noexcept { return bands_.capacity(); }
+    [[nodiscard]] std::size_t size() const noexcept { return bands_.size(); }
+    void rewind(std::size_t size) { bands_.resize(size); }
 
   private:
     [[nodiscard]] std::size_t append(band row) {
         const auto rank = bands_.size();
         bands_.push_back(row);
+        peak_nodes_ = std::max(peak_nodes_, bands_.size());
         return rank;
     }
 
@@ -95,11 +101,12 @@ class membership_column_bands {
         const auto middle = start + (end - start) / 2;
         auto left = root == no_space ? no_space : bands_[root].left;
         auto right = root == no_space ? no_space : bands_[root].right;
-        if (rank < middle)
-            left = set(left, {start, middle}, rank, present);
-        else
-            right = set(right, {middle, end}, rank, present);
-        return join(left, right);
+        if (rank < middle) {
+            const auto updated = set(left, {start, middle}, rank, present);
+            return updated == left ? root : join(updated, right);
+        }
+        const auto updated = set(right, {middle, end}, rank, present);
+        return updated == right ? root : join(left, updated);
     }
 
     [[nodiscard]] std::size_t join(std::size_t left, std::size_t right) {
@@ -122,6 +129,7 @@ class membership_column_bands {
     std::span<const membership_part> parts_;
     std::span<const std::size_t> order_;
     std::vector<band> bands_;
+    std::size_t peak_nodes_ = 0;
 };
 
 } // namespace khaoz::worlddata::map

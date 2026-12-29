@@ -15,6 +15,7 @@
 #include <memory_resource>
 #include <numbers>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -84,6 +85,41 @@ TEST_SUITE("map_room_doors") {
                 CHECK(column.column.size() == map::max_membership_parts);
             }
         }
+    }
+
+    TEST_CASE("portals charge the column before a later footprint can refuse") {
+        const khaoz::fp::FpScope fp;
+        const auto ask = [&](bool with_portal) {
+            const map_space_tests::grown_scene scene(2, [&](auto& records, auto& at) {
+                auto foot = std::get<map::space_footprint>(at.find(records, "footprint").value);
+                foot.upper = {map::bound_kind::open_top, {}, {}};
+                at.find(records, "footprint").value = foot;
+                if (!with_portal)
+                    std::erase_if(records, [](const auto& row) { return row.id == "portal"; });
+                for (std::size_t i = 1; i < map::max_membership_parts; ++i)
+                    records.push_back({at.name(map_space_tests::numbered("foot-", i)), foot});
+                records.push_back(
+                    {"bad-alias", map::space_record{map::space_kind::cave, {}, at.at("absent-owner"), {}, {}, {}, {}}});
+                foot.space = at.at("bad-alias");
+                records.push_back({"last-footprint", foot});
+            });
+            const auto at = scene.fixture.portal_points[1];
+            const auto frame = map::cold_presentation(fp, scene.view.scope, {at.x, {}, at.z});
+            const map::membership_cold_view cold(scene.view);
+            const auto column = map::query_cold_membership(cold, frame, {}, {}, nullptr, true);
+            REQUIRE(column.observation.reason());
+            const auto& finding = map::filled(column.observation.reason());
+            CHECK(column.column.empty());
+            if (with_portal) {
+                CHECK(column.observation.status() == map::membership_status::capacity_exceeded);
+                check_work(finding, map::membership_parts_budget, map::max_membership_parts);
+            } else {
+                CHECK(column.observation.status() == map::membership_status::missing_geometry);
+                CHECK(finding.detail.record_id().view() == "absent-owner");
+            }
+        };
+        SUBCASE("portal occupies the first part") { ask(true); }
+        SUBCASE("without the portal the later alias is read") { ask(false); }
     }
 
     TEST_CASE("preparation publishes the cell test refusal") {

@@ -20,6 +20,32 @@ public sealed class MapMembershipDoorLimitTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Issue", "2417")]
+    public void ColdRoomRecordVisitsDoNotGrowWithEveryPart(bool column)
+    {
+        var surfaces = MapOccupiedPartitionRefusalTests.Scene(1);
+        var patch = surfaces.Patches.Values.Single();
+        var footprint = patch.Records.OfType<MapSpaceFootprint>().Single();
+        for (int i = 0; i < 48; i++)
+        {
+            patch.Records.Add(new MapSpaceDoc($"ancestor-{i:D2}", MapSpaceKind.Cave,
+                i == 0 ? null : new($"ancestor-{i - 1:D2}", patch.Key), null, [], [], [], []));
+            patch.Records.Add(footprint with { Id = $"floor-{i:D2}" });
+        }
+        int exterior = patch.Records.FindIndex(r => r.Id == "exterior");
+        patch.Records[exterior] = ((MapSpaceDoc)patch.Records[exterior]) with { Parent = new("ancestor-47", patch.Key) };
+        var view = MapOccupiedPartitionRefusalTests.View(surfaces);
+        var at = new MapFramePoint(view.Scope.Frame, new(.5f, .5f, .5f));
+        var cold = new MapSpaceMembership(view);
+        long before = MapSpaceGeometry.ThreadRecordReads;
+        var result = column ? cold.Column(at, out _) : cold.Query(at);
+        Assert.Equal(MapMembershipStatus.Resolved, result.Status);
+        Assert.InRange(MapSpaceGeometry.ThreadRecordReads - before, 1, view.Witness.Records.Count * 6L);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void PointColumnAndPreparedQuestionShareThePartLimit(bool above)
     {
         int roots = above ? 65 : 64;

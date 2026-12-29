@@ -499,6 +499,10 @@ exact aperture columns whose provenance is in the acquisition witness.
 `NotConnectedWithinBound` is never a disconnection claim, and `Occlusion` and `Clearance` stay
 `NotEvaluated`. Membership, support and relation results are factory-only and immutable.
 
+Larger cold room queries reuse successful boundary and record lookups for the life of the query.
+Column carving indexes cuts by ancestry, uses the outermost alias for each owner on a branch, and
+reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
+
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,

@@ -1,14 +1,84 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapMembershipColumnCutTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2417")]
+    public void ColumnReplaysTheFirstBrokenAncestry(bool brokenParent)
+    {
+        var surfaces = MapOccupiedPartitionRefusalTests.Scene(0);
+        var patch = surfaces.Patches.Values.Single();
+        MapRecordRef Reference(string id) => new(id, patch.Key);
+        var target = Space(0, -1, -1);
+        patch.Records.Add(target);
+        foreach (int i in new[] { 1, 2 })
+        {
+            var parent = Space(i, -1, -1);
+            var missing = Reference($"missing-{i}");
+            patch.Records.Add(brokenParent ? parent with { Parent = missing } : parent with { AliasOf = missing });
+            patch.Records.Add(Space(i + 2, -1, -1) with { Parent = Reference(parent.Id) });
+        }
+        var view = MapOccupiedPartitionRefusalTests.View(surfaces);
+        var part = Part(target.Id, target.Id, 0, 0, 4);
+        var first = Part("space-4", "space-4", 1, 2, 3);
+        var second = Part("space-3", "space-3", 2, 1, 2);
+        var tree = MapMembershipSpaceTree.Read(view);
+        var cuts = new MapMembershipColumnCuts(tree, [part, first, second]);
+        var pieces = new List<MapSpaceBoundsPart>();
+        var error = Assert.Throws<MapDocumentException>(() => cuts.Carve(view, part, pieces.Add));
+        Assert.Equal(MapDocumentRefusal.PatchUnavailable, error.Reason);
+        Assert.Equal("missing-2", error.RecordId);
+        Assert.Equal(patch.Key, error.Patch);
+        Assert.Empty(pieces);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2417")]
+    public void ColumnNodesAreBoundedAcrossAliasChains(bool crossed)
+    {
+        const int count = 384;
+        var spaces = new List<MapSpaceDoc>();
+        var raw = new List<MapSpaceBoundsPart>();
+        int owners = crossed ? count : 1;
+        for (int i = 0; i < owners; i++)
+        {
+            var space = Space(spaces.Count, -1, -1);
+            spaces.Add(space);
+            raw.Add(Part(space.Id, space.Id, raw.Count, count - 1, 2 * count));
+        }
+        for (int branch = 0; branch < (crossed ? 2 : 1); branch++)
+        {
+            int parent = -1;
+            for (int i = 0; i < count; i++)
+            {
+                int owner = crossed ? (branch == 0 ? i : count - 1 - i) : 0;
+                int alias = spaces.Count;
+                spaces.Add(Space(alias, parent, owner));
+                var occupied = Space(spaces.Count, alias, -1);
+                spaces.Add(occupied);
+                raw.Add(Part(occupied.Id, occupied.Id, raw.Count, i, 2 * count));
+                parent = alias;
+            }
+        }
+        var (cuts, pieces) = Carve(spaces.ToArray(), raw);
+        Assert.Equal(raw.Skip(owners), pieces);
+        Assert.InRange(cuts.PeakNodes, 1, 4 * raw.Count * (1 + BitOperations.Log2((uint)(raw.Count - 1)) + 1));
+    }
+
     [Fact]
     public void ColumnComparisonsGrowWithPartsAlongAParentChain()
     {

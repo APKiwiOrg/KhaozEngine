@@ -185,6 +185,45 @@ public class MapWaterPolygonTests
         Assert.Equal(representation == "Wide", wideSegmentTests != 0);
     }
 
+    [Theory]
+    [InlineData("PerVertex", false)]
+    [InlineData("PerVertex", true)]
+    [InlineData("Wide", false)]
+    [InlineData("Wide", true)]
+    [Trait("Issue", "2417")]
+    public void RingSimplicityRejectsCornerContactsAndOverlappingEdges(string path, bool overlap)
+    {
+        var domain = WaterFixtures.RingWithBoundaryContact(path, overlap);
+        var corners = domain.Rings[0].Vertices.Select(domain.Frame.WorldXz).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        var points = new MapRingGrid.Point[corners.Length + 1];
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(path), MapRingGrid.Prepare(corners, points));
+        int contact = overlap ? 4 : 3;
+        Assert.True(path == "PerVertex"
+            ? new MapRingRational.Edge(points[1], points[2]).Meets(points[contact], points[contact + 1])
+            : MapWaterPolygons.SegmentsMeet(ring[1], ring[2], ring[contact], ring[contact + 1]));
+        Assert.False(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideTests));
+        Assert.True(budget.Charged > 0);
+        Assert.Equal(path == "Wide", wideTests > 0);
+    }
+
+    [Theory]
+    [InlineData(false, false, "CommonGrid")]
+    [InlineData(false, true, "Wide")]
+    [InlineData(true, false, "PerVertex")]
+    [InlineData(true, true, "Wide")]
+    [Trait("Issue", "2417")]
+    public void RingProjectionChecksTheIntegerRange(bool mixed, bool above, string path)
+    {
+        long limit = mixed ? (1L << 61) - 1 : long.MaxValue / 2;
+        MapExactXz top = new(new(limit + (above ? 1 : 0), 1), new(limit, 1));
+        MapExactXz[] corners = [default, new(top.X, default), top, mixed ? new(new(1, 3), new(1, 3)) : new(default, top.Z)];
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(path), MapRingGrid.Prepare(corners, new MapRingGrid.Point[corners.Length + 1]));
+        Assert.True(MapWaterPolygons.IsSimple(corners, ring, new(), out _));
+    }
+
     [Fact]
     public void Budget_RefusesOncePassed()
     {

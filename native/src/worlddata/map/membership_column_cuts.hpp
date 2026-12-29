@@ -7,28 +7,25 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
 class membership_column_cuts {
-    struct filtered_target {
-        std::size_t owner = no_space;
-        std::size_t root = no_space;
-    };
-
   public:
     void build(std::span<const membership_space> spaces, std::span<const membership_part> parts) {
         tree_.build(spaces);
         parts_ = parts;
         order_.resize(parts.size());
         bands_.reset(parts, order_);
-        targets_.assign(spaces.size(), no_space);
         descendants_.assign(spaces.size(), no_space);
-        filtered_.assign(spaces.size(), {});
-        by_owner_.resize(spaces.size());
-        for (auto& ranks : by_owner_)
-            ranks.clear();
+        first_.assign(spaces.size(), no_space);
+        next_.resize(spaces.size());
+        ends_.assign(spaces.size(), 0);
+        owned_.assign(spaces.size(), no_space);
+        next_owned_.resize(parts.size());
+        active_row_ = active_owner_ = active_target_ = no_space;
         refusals_.reset();
         ordering_ = 0;
         for (std::size_t i = 0; i < order_.size(); ++i)
@@ -52,17 +49,25 @@ class membership_column_cuts {
             }
             if (attached != no_space) {
                 descendants_[attached] = bands_.set(descendants_[attached], rank, true);
-                by_owner_[part.owner].push_back(rank);
+                next_owned_[rank] = std::exchange(owned_[part.owner], rank);
             }
         }
         auto order = tree_.order();
         for (auto next = order.rbegin(); next != order.rend(); ++next) {
             const auto row = *next;
-            const auto owner = spaces[row].owner;
-            targets_[owner] = bands_.merge(targets_[owner], descendants_[row]);
             const auto parent = tree_.cut_parent(row);
             if (parent != no_space)
                 descendants_[parent] = bands_.merge(descendants_[parent], descendants_[row]);
+        }
+        permanent_nodes_ = bands_.size();
+        for (const auto row : order) {
+            const auto owner = spaces[row].owner;
+            // An outer alias contributes the cuts of every nested alias with the same owner.
+            if (tree_[row].first < ends_[owner])
+                continue;
+            ends_[owner] = tree_[row].end;
+            if (descendants_[row] != no_space)
+                next_[row] = std::exchange(first_[owner], row);
         }
         if (refusals_)
             refusals_->finish(tree_);
@@ -75,30 +80,35 @@ class membership_column_cuts {
             if (failed != no_space)
                 static_cast<void>(input.ancestor(part.occupied, parts_[failed].occupied));
         }
-        std::size_t root = no_space;
-        if (part.occupied != no_space) {
-            auto& entry = filtered_[part.occupied];
-            if (entry.owner != part.owner) {
-                entry = {part.owner, targets_[part.occupied]};
-                for (const auto rank : by_owner_[part.owner])
-                    entry.root = bands_.set(entry.root, rank, false);
+        if (part.occupied != active_row_ || part.owner != active_owner_) {
+            bands_.rewind(permanent_nodes_);
+            active_target_ = no_space;
+            if (part.occupied != no_space) {
+                for (auto source = first_[part.occupied]; source != no_space; source = next_[source])
+                    active_target_ = bands_.merge(active_target_, descendants_[source]);
+                if (active_target_ != no_space)
+                    for (auto rank = owned_[part.owner]; rank != no_space; rank = next_owned_[rank])
+                        active_target_ = bands_.set(active_target_, rank, false);
             }
-            root = entry.root;
+            active_row_ = part.occupied;
+            active_owner_ = part.owner;
         }
-        bands_.carve(part, root, emit);
+        bands_.carve(part, active_target_, emit);
     }
 
     [[nodiscard]] std::size_t comparisons() const noexcept { return ordering_ + bands_.comparisons; }
+    [[nodiscard]] std::size_t peak_nodes() const noexcept { return bands_.peak_nodes(); }
+    [[nodiscard]] std::size_t reserved_nodes() const noexcept { return bands_.reserved_nodes(); }
 
   private:
     membership_cut_tree tree_;
     std::span<const membership_part> parts_;
     std::vector<std::size_t> order_;
     membership_column_bands bands_;
-    std::vector<std::size_t> targets_, descendants_;
-    std::vector<std::vector<std::size_t>> by_owner_;
+    std::vector<std::size_t> descendants_, first_, next_, ends_, owned_, next_owned_;
     std::optional<membership_cut_refusals> refusals_;
-    std::vector<filtered_target> filtered_;
+    std::size_t permanent_nodes_ = 0;
+    std::size_t active_row_ = no_space, active_owner_ = no_space, active_target_ = no_space;
     std::size_t ordering_ = 0;
 };
 

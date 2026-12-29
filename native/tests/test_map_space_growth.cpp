@@ -457,7 +457,7 @@ TEST_SUITE("map_space_growth") {
         CHECK(index.choose(map::membership_cut::above, parts[0], all) == &parts[4]);
     }
 
-    TEST_CASE("a point replays the first unmatched broken ancestry") {
+    TEST_CASE("point and column replay the first unmatched broken ancestry") {
         struct refused final : std::exception {
             explicit refused(std::size_t child_space) noexcept : space(child_space) {}
             std::size_t space;
@@ -471,6 +471,8 @@ TEST_SUITE("map_space_growth") {
             [[nodiscard]] auto cut_spaces() const noexcept { return rows; }
             // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Matches the point input's argument order.
             [[nodiscard]] bool ancestor(std::size_t target, std::size_t child) const {
+                if (!rows[child].parent_valid)
+                    throw refused{child};
                 for (auto parent = rows[child].parent; parent != map::no_space; parent = rows[parent].parent) {
                     if (rows[parent].owner == map::no_space)
                         throw refused{child};
@@ -480,7 +482,7 @@ TEST_SUITE("map_space_growth") {
                 return false;
             }
         };
-        const std::array<map::membership_space, 8> spaces{{
+        std::array<map::membership_space, 8> spaces{{
             {nullptr, map::no_space, map::no_space, map::no_space, true},
             {nullptr, 0, map::no_space, 1, true},
             {nullptr, 7, map::no_space, 2, true},
@@ -490,6 +492,13 @@ TEST_SUITE("map_space_growth") {
             {nullptr, 5, map::no_space, 6, true},
             {nullptr, 1, map::no_space, 7, true},
         }};
+        SUBCASE("broken alias") {}
+        SUBCASE("broken parent") {
+            spaces[0].owner = 0;
+            spaces[5].owner = 5;
+            spaces[4].parent_valid = false;
+            spaces[6].parent_valid = false;
+        }
         const auto h = [](std::int64_t value) {
             map::exact_value height{};
             REQUIRE(map::exact_value::make(value, 1, height) == map::exact_status::ok);
@@ -514,8 +523,71 @@ TEST_SUITE("map_space_growth") {
                 failed = error.space;
             }
             CHECK(failed == expected);
+            map::membership_column_cuts column;
+            column.build(spaces, raw);
+            failed = map::no_space;
+            bool emitted = false;
+            try {
+                column.carve(
+                    input, parts[0],
+                    [&](auto, auto, const map::membership_part*, const map::membership_part*) { emitted = true; });
+            } catch (const refused& error) {
+                failed = error.space;
+            }
+            CHECK(failed == expected);
+            CHECK_FALSE(emitted);
             std::swap(parts[2], parts[3]);
         }
+    }
+
+    TEST_CASE("column nodes stay bounded across alias chains") {
+        struct topology {
+            [[nodiscard]] static bool ancestor(std::size_t, std::size_t) { return false; }
+        };
+        const auto ask = [](bool crossed) {
+            constexpr std::size_t count = 384;
+            const auto owners = crossed ? count : std::size_t{1};
+            map::exact_value upper{};
+            REQUIRE(map::exact_value::make(2 * count, 1, upper) == map::exact_status::ok);
+            std::vector<map::membership_space> spaces;
+            std::vector<map::membership_part> parts;
+            const auto occupy = [&](std::size_t row, std::size_t bottom) {
+                map::exact_value lower{};
+                REQUIRE(map::exact_value::make(static_cast<std::int64_t>(bottom), 1, lower) == map::exact_status::ok);
+                parts.push_back({row, row, lower, upper, {}, {}, map::no_space, map::no_space, {}, row, map::no_space});
+            };
+            for (std::size_t i = 0; i < owners; ++i) {
+                spaces.push_back({nullptr, map::no_space, map::no_space, i, true});
+                occupy(i, count - 1);
+            }
+            for (std::size_t branch = 0; branch < (crossed ? 2U : 1U); ++branch) {
+                auto parent = map::no_space;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto owner = crossed ? (branch == 0 ? i : count - 1 - i) : 0;
+                    const auto alias = spaces.size();
+                    spaces.push_back({nullptr, parent, owner, owner, true});
+                    const auto child = spaces.size();
+                    spaces.push_back({nullptr, alias, map::no_space, child, true});
+                    occupy(child, i);
+                    parent = alias;
+                }
+            }
+            map::membership_column_cuts cuts;
+            cuts.build(spaces, parts);
+            std::vector<std::size_t> visible;
+            for (const auto& item : parts)
+                cuts.carve(topology{}, item, [&](auto, auto, const map::membership_part*, const map::membership_part*) {
+                    visible.push_back(item.owner);
+                });
+            REQUIRE(visible.size() == parts.size() - owners);
+            for (std::size_t i = 0; i < visible.size(); ++i)
+                CHECK(visible[i] == parts[owners + i].owner);
+            const auto limit = 4 * parts.size() * (1 + std::bit_width(parts.size() - 1));
+            CHECK(cuts.peak_nodes() <= limit);
+            CHECK(cuts.reserved_nodes() <= 2 * limit);
+        };
+        SUBCASE("nested aliases") { ask(false); }
+        SUBCASE("crossed owners") { ask(true); }
     }
 
     TEST_CASE("column comparisons grow with parts along a parent chain") {

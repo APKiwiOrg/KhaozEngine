@@ -319,7 +319,7 @@ internal static class MapWaterPolygons
     static bool WithinBox(MapWideXz a, MapWideXz b, MapWideXz p) => Bounds.Of(a, b).Contains(p);
 
     /// <summary>True when the closed segments share any point.</summary>
-    static bool SegmentsMeet(MapWideXz a, MapWideXz b, MapWideXz c, MapWideXz d)
+    internal static bool SegmentsMeet(MapWideXz a, MapWideXz b, MapWideXz c, MapWideXz d)
     {
         int d1 = Cross(c, d, a).Sign, d2 = Cross(c, d, b).Sign, d3 = Cross(a, b, c).Sign, d4 = Cross(a, b, d).Sign;
         if (d1 * d2 < 0 && d3 * d4 < 0) return true;

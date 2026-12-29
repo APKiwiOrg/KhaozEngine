@@ -394,13 +394,13 @@ false. **One look for the whole view** below says what a view does with the answ
   turn, so water follows a look that widens in every frame some frames late. A field whose wider proof is refused is
   withdrawn and reported, and no longer holds the others back. New ground whose proof is refused for wider waves than
   the view asks for by then is proven once more for the present ones, and the old ground and its water stay until
-  then. That second answer counts whatever it is, so changing weather cannot hold ground back. Waves that calm only
-  part of the way, to a width that the drawn fields do not cover, leave the wider one asked for. When its proof is
-  refused, that water is off the screen until a proof for the present waves succeeds. With `Draw` alone that takes
-  some frames and has no fixed limit, a `Flush` in between can finish it sooner. The view keeps the last look as the
-  scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings that change too. The view
-  of a scene that cannot state its look hides water whose waves outgrow its proof until the wider proof lands. A look
-  that widens in every frame keeps it hidden until it stops widening.
+  then. That second answer counts whatever it is, so changing weather cannot hold ground back. When waves calm only
+  part of the way, to a width that the drawn fields do not cover, `Draw` still waits for the wider proof that is on
+  its way. When that is refused, that water is off the screen until a proof for the present waves succeeds. With
+  `Draw` alone that takes some frames and has no fixed limit, a `Flush` in between can finish it sooner. The view
+  keeps the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings
+  that change too. The view of a scene that cannot state its look hides water whose waves outgrow its proof until the
+  wider proof lands. A look that widens in every frame keeps it hidden until it stops widening.
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back
@@ -873,11 +873,11 @@ catalog archetype up front, so a region load is placements alone.
   With `Scene3DTileWorldScene`, it is safe to dispose the view after the scene, including after a snapshot capture.
 - The view tries each queued release of a handle once, whatever another one throws. When only releases throw, the call
   completes and then throws the first of these failures. So the region is gone after `UnloadRegion`, the new region is
-  loaded after `LoadRegion`, and `Draw` has submitted the whole frame. A failure of `LoadRegion` itself, and one of
-  the upload of new ground or water in any call, comes out instead. Any other failure can be replaced by the one of a
-  release.
+  loaded after `LoadRegion` unless a scene callback has unloaded it, and `Draw` has submitted the whole frame. A
+  failure of the upload of new ground or water comes out instead, and so does any failure of a `LoadRegion` that no
+  scene callback started. Any other failure can be replaced by the one of a release.
   - A `LoadRegion` that fails while it prepares or uploads the new region leaves it unloaded. One that fails in
-    overlapping work after the swap leaves the new region loaded.
+    overlapping work after the swap does not undo the swap.
   - The merged mesh of a prop cluster that a rebuild replaces is not covered. It is released where the finished build
     is applied, and a throw there ends the call, in `Draw` before any ground is drawn. Do not load a region from a
     release either, because the meshes of that load can be lost. https://github.com/APKiwiOrg/KhaozEngine/issues/2457

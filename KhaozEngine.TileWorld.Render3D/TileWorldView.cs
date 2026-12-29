@@ -396,7 +396,7 @@ public sealed partial class TileWorldView : IDisposable
     /// <summary>Loads or replaces every plane of a region before it returns. With an authored bed it also proves the
     /// region's water and every waiting change that overlaps with it, which may take long. A failure while the new
     /// region is prepared or uploaded leaves it unloaded. One in overlapping work after the swap, or in the release of
-    /// an old handle, leaves the new region loaded.</summary>
+    /// an old handle, does not undo the swap.</summary>
     public void LoadRegion(RegionCoord region)
     {
         RequireOutsidePublication();

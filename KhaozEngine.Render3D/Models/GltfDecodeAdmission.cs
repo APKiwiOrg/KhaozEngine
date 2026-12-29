@@ -235,8 +235,18 @@ public sealed class GltfDecodeAdmission
             document ??= NativeGltfDocument.InspectEmbedded(glb, ownedModel);
             surfaces ??= document.ReadSurfaces();
             uint image = surfaces.StrictImage((uint)materialIndex, nativeChannel);
-            bool measured = imageDemands.TryGetValue((int)image, out var evaluated);
             using var lease = document.Borrow();
+            if (image == KhaozNative.KHAOZ_GLTF_NONE)
+            {
+                // Keep the codec's refusal for a declared image whose bytes exist but have an unsupported format.
+                if (selected.TryGetProperty("source", out var declared))
+                {
+                    ReadOnlySpan<byte> encoded = surfaces.Bytes(declared.GetUInt32());
+                    if (!encoded.IsEmpty) ImageDecodeAdmission.ReadHeader(encoded);
+                }
+                throw Invalid("Referenced material image is unavailable.");
+            }
+            bool measured = imageDemands.TryGetValue((int)image, out var evaluated);
             ReadOnlySpan<byte> content = measured ? default : surfaces.Bytes(image);
             if (!measured && content.IsEmpty) throw Invalid("Referenced material image is unavailable.");
             ImageDecodeHeader imageHeader = measured ? default : ImageDecodeAdmission.ReadHeader(content);

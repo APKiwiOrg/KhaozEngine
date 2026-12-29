@@ -72,8 +72,14 @@ internal static class NativeGltfRefusals
                 throw new MeshIndexStateException(MeshIndexRefusal.RebasedIndexOverflow, message)
                 { Identity = identity, EntryId = entryId };
 
+            case KHAOZ_GLTF_REASON_ARITHMETIC_OVERFLOW when refusal.table == (uint)khaoz_gltf_table.KHAOZ_GLTF_TABLE_NODES:
+                throw new GltfImportDataException(GltfImportRefusal.MalformedModel,
+                    $"glTF asset '{identity}' produced a transformed vertex value that is not finite.",
+                    new InvalidDataException(message)) { Identity = identity };
+
             case KHAOZ_GLTF_REASON_NO_TRIANGLES:
-                throw new GltfImportStateException(GltfImportRefusal.NoTriangles, message) { Identity = identity };
+                throw new GltfImportStateException(GltfImportRefusal.NoTriangles, $"glTF asset '{identity}' has no triangles.")
+                { Identity = identity };
 
             case KHAOZ_GLTF_REASON_NO_SKINNED_MESH:
                 throw new GltfImportStateException(GltfImportRefusal.NoSkinnedMesh, message) { Identity = identity };

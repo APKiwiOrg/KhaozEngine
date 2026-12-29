@@ -6236,9 +6236,12 @@ the source keeps validation metadata and authored subdivision counts.
 Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
 the preparation. Geometry findings still leave the affected seam disconnected.
 Feather outlines cancel opposing runs of matching visible material, including
-bare coverage, and preserve the source edge order. The optional one-metre
-cell index is admitted before its entries are allocated. A point outside the
-indexed coordinate range uses the complete outline.
+bare coverage, and preserve the source edge order. Index preparation tries
+eighth-, quarter- and half-metre cells in that order. Each fine grid must fit
+the workspace and average at most 32 entries per outline edge. The one-metre
+fallback checks workspace alone. Each earlier table uses part of the optional
+workspace allowance. Samples outside the indexed range use the complete
+outline.
 
 The managed outline trace covers nine arrangements over four sizes and four
 first-demand refusals. It compares the returned edge order and seam findings,
@@ -6250,14 +6253,19 @@ sweep the byte allowance for subdivided and invalid seam sources.
 The mesh pass admits each canonical fan triangle's full refinement before
 building any vertex grid. Hard materials emit the original fan triangles.
 Feathered materials use the managed subdivision grid and smoothstep against
-the sheet outline. Every output triangle carries the canonical face key and
+the sheet outline. Before testing distances, each sample charges the candidate
+cell's edge count or the full outline count. One `MaxTerrainFeatherEdgeChecks`
+allowance of 2,097,152 covers all mesh parts in the window. Every output triangle
+carries the canonical face key and
 numeric material IDs. Vertices carry anchor-relative binary32 positions,
 the canonical normal and the feather weight. The indices follow emitted
 winding and point to consecutive vertices.
 
-The mesh trace compares 24 shape and coordinate arrangements and 18 first
-admission refusals. It includes hard coverage, walls, zero material, collapsed
-binary32 positions, reversed winding and feathered polygons.
+The mesh trace checks feather work alongside geometry for 24 shape and coordinate
+arrangements and 18 first admission refusals. It includes hard coverage, walls,
+zero material, collapsed binary32 positions, reversed winding and feathered
+polygons. The feather index trace compares two workspace limits and the first
+edge refusal after the inclusive allowance.
 
 ### Terrain window product
 

@@ -476,7 +476,7 @@ TEST_CASE("feather cells retain all edges that can affect an in-range sample" *
     }
     REQUIRE(std::ranges::any_of(*sample, [](const auto& cell) { return cell.edge == 0; }));
     CHECK(std::ranges::none_of(*sample, [](const auto& cell) { return cell.edge == 4; }));
-    CHECK_FALSE(terrain_feather_index::create(scope, edges, index->bytes() - 1, memory));
+    CHECK_FALSE(terrain_feather_index::create(scope, edges, terrain_feather_index::selection_header_bytes, memory));
     const auto outside = wide_xz::from({exact(static_cast<std::int64_t>(std::uint64_t{1} << 41U)), {}});
     CHECK_FALSE(index->candidates(scope, outside));
 }

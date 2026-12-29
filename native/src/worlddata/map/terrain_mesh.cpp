@@ -106,7 +106,7 @@ double edge_distance(const fp::FpScope& scope, paint::arithmetic& math, const wi
 
 float blend(const fp::FpScope& scope, const wide_xz& point, std::span<const terrain_outline_edge> edges,
             const terrain_feather_index* index, std::pmr::memory_resource& memory,
-            const scene_acquisition_admission::workspace* scene) {
+            const scene_acquisition_admission::workspace* scene, terrain_feather_work& budget) {
     double from_edge = std::numeric_limits<double>::infinity();
     const auto probe = [&](const terrain_outline_edge& edge) {
         if (std::isnan(from_edge))
@@ -116,6 +116,7 @@ float blend(const fp::FpScope& scope, const wide_xz& point, std::span<const terr
         from_edge = std::isnan(distance) ? distance : std::min(from_edge, distance);
     };
     const auto candidates = index == nullptr ? std::nullopt : index->candidates(scope, point);
+    budget.charge(candidates ? candidates->size() : edges.size());
     if (candidates)
         for (const auto candidate : *candidates)
             probe(edges[candidate.edge]);
@@ -180,7 +181,10 @@ terrain_mesh_rows build_terrain_mesh(const fp::FpScope& scope, terrain_mesh_view
                                      const terrain_outlines& outlines,
                                      std::span<const std::optional<terrain_feather_index>> indices,
                                      std::uint64_t triangles, std::pmr::memory_resource& memory,
-                                     const scene_acquisition_admission::workspace* scene) {
+                                     const scene_acquisition_admission::workspace* scene,
+                                     terrain_feather_work* feather_budget) {
+    terrain_feather_work local_budget;
+    auto& budget = feather_budget != nullptr ? *feather_budget : local_budget;
     if (triangles > std::numeric_limits<std::uint32_t>::max() / 3U)
         reject(refusal(reason::work_capacity_exceeded).operation("Terrain.Subdivide"));
     terrain_mesh_rows rows{std::pmr::vector<terrain_vertex>(&memory), std::pmr::vector<std::uint32_t>(&memory),
@@ -188,42 +192,42 @@ terrain_mesh_rows build_terrain_mesh(const fp::FpScope& scope, terrain_mesh_view
     rows.vertices.reserve(static_cast<std::size_t>(triangles * 3U));
     rows.indices.reserve(static_cast<std::size_t>(triangles * 3U));
     rows.triangles.reserve(static_cast<std::size_t>(triangles));
-    visit_fan(scope, inputs, memory, scene,
-              [&](std::size_t, const auto& input, const auto& triangle, std::uint32_t width) {
-                  const auto paint = input.partition.paint;
-                  const bool feather = terrain_needs_feather(paint);
-                  std::span<const terrain_outline_edge> edges;
-                  const terrain_feather_index* index = nullptr;
-                  if (feather) {
-                      const auto key = terrain_feather_key(input.partition);
-                      const auto outline = outlines.find(key);
-                      if (!outline)
-                          reject(refusal(reason::surface_paint_boundary_invalid).operation("Terrain.Feather"));
-                      edges = outlines.edges[*outline];
-                      if (*outline < indices.size() && indices[*outline])
-                          index = &*indices[*outline];
-                  }
-                  const terrain_triangle_row face{input.face->key, terrain_base_material(paint),
-                                                  feather ? paint.overlay : std::uint16_t{0}};
-                  const auto stride = static_cast<std::size_t>(width) + 1;
-                  std::pmr::vector<terrain_vertex> grid(stride * stride, &memory);
-                  for (std::uint32_t y = 0; y <= width; ++y)
-                      for (std::uint32_t x = 0; x <= width - y; ++x) {
-                          paint::arithmetic math(memory, scene);
-                          const auto point = interpolate(math, triangle, x, y, width);
-                          const auto weight = feather ? blend(scope, point.xz(), edges, index, memory, scene) : 0.0F;
-                          const auto position = float3{local(math, point.x, anchor.x), local(math, point.y, anchor.y),
-                                                       local(math, point.z, anchor.z)};
-                          grid[y * stride + x] = {position, input.face->normal, weight};
-                      }
-                  for (std::uint32_t y = 0; y < width; ++y)
-                      for (std::uint32_t x = 0; x < width - y; ++x) {
-                          const auto at = y * stride + x, next = at + stride;
-                          emit(scope, rows, face, grid[at], grid[at + 1], grid[next]);
-                          if (x + y < width - 1)
-                              emit(scope, rows, face, grid[at + 1], grid[next + 1], grid[next]);
-                      }
-              });
+    visit_fan(
+        scope, inputs, memory, scene, [&](std::size_t, const auto& input, const auto& triangle, std::uint32_t width) {
+            const auto paint = input.partition.paint;
+            const bool feather = terrain_needs_feather(paint);
+            std::span<const terrain_outline_edge> edges;
+            const terrain_feather_index* index = nullptr;
+            if (feather) {
+                const auto key = terrain_feather_key(input.partition);
+                const auto outline = outlines.find(key);
+                if (!outline)
+                    reject(refusal(reason::surface_paint_boundary_invalid).operation("Terrain.Feather"));
+                edges = outlines.edges[*outline];
+                if (*outline < indices.size() && indices[*outline])
+                    index = &*indices[*outline];
+            }
+            const terrain_triangle_row face{input.face->key, terrain_base_material(paint),
+                                            feather ? paint.overlay : std::uint16_t{0}};
+            const auto stride = static_cast<std::size_t>(width) + 1;
+            std::pmr::vector<terrain_vertex> grid(stride * stride, &memory);
+            for (std::uint32_t y = 0; y <= width; ++y)
+                for (std::uint32_t x = 0; x <= width - y; ++x) {
+                    paint::arithmetic math(memory, scene);
+                    const auto point = interpolate(math, triangle, x, y, width);
+                    const auto weight = feather ? blend(scope, point.xz(), edges, index, memory, scene, budget) : 0.0F;
+                    const auto position = float3{local(math, point.x, anchor.x), local(math, point.y, anchor.y),
+                                                 local(math, point.z, anchor.z)};
+                    grid[y * stride + x] = {position, input.face->normal, weight};
+                }
+            for (std::uint32_t y = 0; y < width; ++y)
+                for (std::uint32_t x = 0; x < width - y; ++x) {
+                    const auto at = y * stride + x, next = at + stride;
+                    emit(scope, rows, face, grid[at], grid[at + 1], grid[next]);
+                    if (x + y < width - 1)
+                        emit(scope, rows, face, grid[at + 1], grid[next + 1], grid[next]);
+                }
+        });
     return rows;
 }
 

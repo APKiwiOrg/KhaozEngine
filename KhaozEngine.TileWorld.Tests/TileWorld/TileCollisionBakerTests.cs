@@ -19,6 +19,7 @@ public class TileCollisionBakerTests
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(4, 4, 0));
         Assert.Equal(TileCollisionFlags.None, map.Get(5, 5, 0));
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(-1, 0, 0));
+        Assert.Equal(TileCollisionFlags.Blocked, map.Get(5, 5, 1));
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(5, 5, 9));
     }
 

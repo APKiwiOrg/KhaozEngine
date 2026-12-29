@@ -25,6 +25,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
   heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
   the local brush centre to preserve the brush's shape at large coordinates.
+- Questions about a tile world are faster and answer the same. Medians for 36 regions on Apple silicon, before and after:
+  - A ray to the ground 1.67 to 0.69 us, 32 bilinear heights 0.98 to 0.33 us
+  - The water bodies of all regions 4.33 to 1.22 ms, their ground meshes 32.1 to 10.2 ms with a third of the memory
+  - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
+  - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
+    to 0.59 ms
+  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
+    the same, so a navigation bake stays valid
+- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.

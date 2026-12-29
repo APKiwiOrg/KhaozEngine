@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -44,7 +43,7 @@ public static class TileCollisionBaker
     {
         var map = new TileCollisionMap(doc.PlaneCount);
         foreach (TileRegion region in doc.Regions.Values)
-            AddRegionWithGround(map, doc, region.Coord, groundBlocked);
+            AddRegionWithGround(map, doc, region.Coord, groundBlocked, privateMap: true);
         foreach (TileRegion region in doc.Regions.Values)
             foreach (TileObject o in region.Objects) ApplyObject(map, catalogs, o);
         return map;
@@ -63,11 +62,7 @@ public static class TileCollisionBaker
         ArgumentNullException.ThrowIfNull(catalogs);
         if (dirty.IsEmpty) return;
         TileRect clear = dirty.Expand(1);
-        // A region DELETED since the bake still has its storage, and clearing it would leave every one of its
-        // tiles reading walkable: the ground loop below skips a tile whose region the document no longer has,
-        // so nothing would put the Blocked bits back. Dropping the storage restores the map's own rule that an
-        // absent region reads blocked. The span is walked over coordinates rather than through RegionsTouching,
-        // because that only yields regions the document still has, and this is looking for the ones it does not.
+        // RegionsTouching names only what the document still has, so storage it lost is looked for by coordinate.
         RegionCoord lo = RegionCoord.Of(clear.X, clear.Z), hi = RegionCoord.Of(clear.X1 - 1, clear.Z1 - 1);
         for (int rz = lo.Rz; rz <= hi.Rz; rz++)
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
@@ -75,31 +70,39 @@ public static class TileCollisionBaker
                 var c = new RegionCoord(rx, rz);
                 if (map.HasRegion(c) && doc.GetRegion(c) is null) map.RemoveRegion(c);
             }
-        // A region created since the bake has no storage yet, and the map drops writes to a region it does not
-        // hold, so the document's regions get their storage before anything writes into them. This rect and this
-        // plane are the part being RE-derived, not the part being made real, which is why a region that gains
-        // storage here is ground-baked in full rather than only where the rebake happens to look.
+        // The map drops writes to a region without storage, and new storage reads walkable, so it is baked in full.
         foreach (TileRegion region in doc.RegionsTouching(clear))
             if (!map.HasRegion(region.Coord)) AddRegionWithGround(map, doc, region.Coord);
-        map.Clear(clear, plane);
-        for (int z = clear.Z; z < clear.Z1; z++)
-            for (int x = clear.X; x < clear.X1; x++)
-            {
-                if (doc.RegionAt(x, z) is null) continue;
-                if (IsGroundBlocked(doc, x, z, plane)) map.Or(x, z, plane, TileCollisionFlags.Blocked);
-            }
-        // Objects are gathered by their ANCHOR's region, so the gather rect has to reach out by the largest
-        // footprint the catalogs can produce. Reaching out by a fixed two tiles would miss a 4x4 anchored just
-        // over a region border, whose far tiles land inside the cleared rect.
-        int margin = Math.Max(2, catalogs.ArchetypeValues.Select(a => Math.Max(a.SizeX, a.SizeZ)).DefaultIfEmpty(1).Max());
-        foreach (TileRegion region in doc.RegionsTouching(clear.Expand(margin)))
-            foreach (TileObject o in region.Objects)
-            {
-                if (o.Plane != plane) continue;
-                TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
-                if (a is null) continue;
-                if (TileFootprint.Of(a, o.X, o.Z, o.Rotation).Expand(1).Intersects(clear)) ApplyObject(map, catalogs, o);
-            }
+        map.RequirePlane(plane);
+        foreach (TileRegion region in doc.RegionsTouching(clear)) RebakeGround(map, doc, region, clear, plane);
+        // Objects are gathered by their anchor's region, which can be across a seam from their footprint.
+        foreach (TileRegion region in doc.RegionsTouching(clear.Expand(FootprintMargin(catalogs))))
+            ApplyObjects(map, catalogs, region, clear, plane);
+    }
+
+    static void ApplyObjects(TileCollisionMap map, TileWorldCatalogs catalogs, TileRegion region, TileRect clear, int plane)
+    {
+        foreach (TileObject o in region.Objects)
+            if (o.Plane == plane && catalogs.Archetype(o.ArchetypeId) is { } archetype &&
+                TileFootprint.Of(archetype, o.X, o.Z, o.Rotation).Expand(1).Intersects(clear))
+                ApplyObject(map, archetype, o);
+    }
+
+    static void RebakeGround(TileCollisionMap map, TileWorldDocument doc, TileRegion region, TileRect clear, int plane)
+    {
+        doc.RequirePlane(plane);
+        var tiles = TileRowMask.Of(region.Coord, clear);
+        Span<ulong> rows = stackalloc ulong[tiles.FarZ - tiles.Z];
+        rows.Fill(tiles.Columns);
+        map.WriteGround(region, plane, tiles.Z, rows);
+    }
+
+    internal static int FootprintMargin(TileWorldCatalogs catalogs)
+    {
+        int margin = 2;
+        foreach (TileObjectArchetype archetype in catalogs.ArchetypeValues)
+            margin = Math.Max(margin, Math.Max(archetype.SizeX, archetype.SizeZ));
+        return margin;
     }
 
     /// <summary>The wall bit for one cardinal direction: W to WallW, N to WallN, E to WallE, S to WallS.</summary>
@@ -134,12 +137,15 @@ public static class TileCollisionBaker
     // region without its ground would leave every tile the caller did not ask about reading walkable, which
     // is the wrong direction to be wrong in. Every entry point adds regions through here.
     static void AddRegionWithGround(TileCollisionMap map, TileWorldDocument doc, RegionCoord coord,
-        Func<int, int, int, bool>? groundBlocked = null)
+        Func<int, int, int, bool>? groundBlocked = null, bool privateMap = false)
     {
         map.EnsureRegion(coord);
+        TileRect rect = coord.Rect;
+        ushort[][]? baked = privateMap && groundBlocked is null && RegionCoord.Of(rect.X, rect.Z) == coord
+            ? map.Planes(coord) : null;
         for (int p = 0; p < doc.PlaneCount; p++)
-            if (groundBlocked is null) BakeGround(map, doc, coord.Rect, p);
-            else BakeGround(map, coord.Rect, p, groundBlocked);
+            if (groundBlocked is null) BakeGround(map, doc, rect, p, baked?[p]);
+            else BakeGround(map, rect, p, groundBlocked);
     }
 
     // The rule of a game may write a layer that a later call of it reads, so no layer is held across a call.
@@ -150,8 +156,8 @@ public static class TileCollisionBaker
                 if (groundBlocked(x, z, plane)) map.Or(x, z, plane, TileCollisionFlags.Blocked);
     }
 
-    // The tiles of one region that IsGroundBlocked blocks, out of one held read.
-    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane)
+    // The tiles of one region without a material or with the blocked setting, out of one held read.
+    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane, ushort[]? baked)
     {
         int farZ = region.Z1, farX = region.X1;
         TilePlaneData? ground = doc.RegionAt(region.X, region.Z)?.Plane(plane);
@@ -159,20 +165,31 @@ public static class TileCollisionBaker
         TileLayer<byte>? settings = ground?.Settings;
         using var materials = underlay is null ? default : underlay.Read();
         using var flags = settings is null ? default : settings.Read();
+        if (underlay is null && baked is not null)
+        {
+            Array.Fill(baked, (ushort)TileCollisionFlags.Blocked);
+            return;
+        }
+        ReadOnlySpan<ushort> materialValues = materials.Values;
+        ReadOnlySpan<byte> flagValues = flags.Values;
         for (int z = region.Z, i = 0; z < farZ; z++)
             for (int x = region.X; x < farX; x++, i++)
-                if (underlay is null || materials.Values[i] == 0 ||
-                    (settings is not null && (flags.Values[i] & (byte)TileSettings.Blocked) != 0))
-                    map.Or(x, z, plane, TileCollisionFlags.Blocked);
+                if (underlay is null || materialValues[i] == 0 ||
+                    (settings is not null && (flagValues[i] & (byte)TileSettings.Blocked) != 0))
+                {
+                    if (baked is null) map.Or(x, z, plane, TileCollisionFlags.Blocked);
+                    else baked[i] = (ushort)TileCollisionFlags.Blocked;
+                }
     }
-
-    static bool IsGroundBlocked(TileWorldDocument doc, int x, int z, int plane) =>
-        doc.GetUnderlay(x, z, plane) == 0 || (doc.GetSettings(x, z, plane) & TileSettings.Blocked) != 0;
 
     static void ApplyObject(TileCollisionMap map, TileWorldCatalogs catalogs, TileObject o)
     {
-        TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
-        if (a is null || (uint)o.Plane >= (uint)map.PlaneCount) return;
+        if (catalogs.Archetype(o.ArchetypeId) is { } archetype) ApplyObject(map, archetype, o);
+    }
+
+    internal static void ApplyObject(TileCollisionMap map, TileObjectArchetype a, TileObject o)
+    {
+        if ((uint)o.Plane >= (uint)map.PlaneCount) return;
         switch (a.CollisionKind)
         {
             case TileCollisionKind.Solid:

@@ -1,5 +1,8 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_capture_checks.hpp"
+#include "worlddata/map/scene_foliage_capture.hpp"
+#include "worlddata/map/scene_foliage_index.hpp"
 #include "worlddata/map/scene_foliage_window.hpp"
 #include "worlddata/map/surface_scope.hpp"
 
@@ -10,9 +13,12 @@
 #include <array>
 #include <bit>
 #include <fstream>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -129,4 +135,85 @@ TEST_CASE("foliage windows request managed chunks, owners and dependency scopes"
         }
     }
     CHECK(comparisons == 96);
+}
+
+TEST_CASE("a foliage window counts overlapping owner rows and visits each key once per layer" *
+          doctest::test_suite("map_scene_foliage_window_seeds")) {
+    constexpr std::size_t owner_count = 16;
+    std::array<foliage_bounds, owner_count> bounds;
+    bounds.fill({0, 0, 8, 8});
+    scene_foliage_index index;
+    index.build(bounds);
+    std::array<std::uint32_t, owner_count> emitted{};
+    std::size_t candidates = 0;
+    const foliage_query_progress progress{
+        emitted, 1, &candidates, [](void* state, std::size_t steps) { *static_cast<std::size_t*>(state) += steps; }};
+    std::size_t exact = 0, visiting = 0;
+    for (const double offset : {0., 1., 2., 3.}) {
+        const foliage_bounds chunk{offset, 0, offset + 1, 1};
+        exact += index.query(chunk).rows.size();
+        visiting += index.query(chunk, &progress).rows.size();
+    }
+    CHECK(exact == 4 * owner_count);
+    CHECK(visiting == owner_count);
+    CHECK(candidates >= exact);
+
+    const std::array<foliage_bounds, 2> authored_order{{{64, 0, 65, 1}, {-64, 0, -63, 1}}};
+    index.build(authored_order);
+    const std::vector<std::size_t> first_seen{0, 1};
+    CHECK(index.query({-128, -1, 128, 2}).rows == first_seen);
+
+    constexpr std::array<std::string_view, 3> authored{"G", "shore", "whole"};
+    const auto input = capture(authored);
+    const auto scope = scope_for(-4, -4, 12, 0);
+    const auto result = plan_scene_foliage(*input.map, input.generation, scope);
+    const auto* window = std::get_if<scene_foliage_window>(&result);
+    REQUIRE(window != nullptr);
+    REQUIRE(window->owner_candidates > 0);
+    const auto count = static_cast<std::int32_t>(window->owner_candidates);
+    const auto refused = plan_scene_foliage(*input.map, input.generation, scope, {}, count - 1);
+    const auto* failure = std::get_if<scene_foliage_window_failure>(&refused);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->status == scene_status::capacity_exceeded);
+    REQUIRE(failure->detail.has_value());
+    const auto detail = failure->detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
+    CHECK(detail.budget().view() == "MaxFoliageOwnerWork");
+    CHECK(detail.actual_count() == count);
+    CHECK(detail.limit() == count - 1);
+}
+
+TEST_CASE("generation admits rule checks before projecting a placement" *
+          doctest::test_suite("map_scene_foliage_window_seeds")) {
+    constexpr std::array<std::string_view, 3> authored{"G", "shore", "whole"};
+    const auto input = capture(authored);
+    const auto* foliage_data = input.generation->lease().picture().root->foliage();
+    REQUIRE(foliage_data != nullptr);
+    REQUIRE_FALSE(foliage_data->layers.empty());
+    REQUIRE_FALSE(foliage_data->layers.front().rules.empty());
+    const auto& rule = foliage_data->layers.front().rules.front();
+    prefab_placement placed{};
+    placed.id = "probe";
+    placed.asset_id = rule.asset_id;
+    if (rule.placement_tag)
+        placed.tags.push_back(*rule.placement_tag);
+    placed.scale = 1;
+    const prefab_child child{{"Placement", "probe"}, std::move(placed), {}, {}, {}};
+    constexpr effective_transform pose{0, 0, 0, 0, 1};
+    scene_owners output;
+    scene_scan scan;
+    scene_foliage_metadata metadata;
+    scene_foliage_capture bounded(foliage_data, input.generation->assets().graph(), output, scan, metadata, 0);
+    std::optional<refusal> stopped;
+    try {
+        bounded.add_child(child, pose);
+    } catch (const refusal_error& error) {
+        stopped = error.detail;
+    }
+    REQUIRE(stopped.has_value());
+    const auto detail = stopped.value_or(refusal(refusal_reason::prefab_state_unreadable));
+    CHECK(detail.budget().view() == "MaxFoliageRuleChecks");
+    CHECK(detail.actual_count() == 1);
+    CHECK(detail.limit() == 0);
+    scene_foliage_capture control(foliage_data, input.generation->assets().graph(), output, scan, metadata);
+    CHECK_NOTHROW(control.add_child(child, pose));
 }

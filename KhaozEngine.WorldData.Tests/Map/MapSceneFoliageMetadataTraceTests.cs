@@ -50,8 +50,11 @@ public sealed class MapSceneFoliageMetadataTraceTests
 
     static void CaptureWindows(StringBuilder trace, MapFoliageWindowMetadata metadata, MapFoliageLayer layer)
     {
+        using var workspace = new MapSceneAdmission(new()).Workspace();
+        var ownerQueries = new MapFoliageWindowMetadata.OwnerQueries(metadata, workspace, MapFoliageWindowMetadata.OwnerQueries.MaxCandidates);
         for (int seed = 0; seed < 12; seed++)
         {
+            ownerQueries.BeginLayer();
             int x = seed < 4 ? 0 : (seed * 17) % 31 - 15;
             int z = seed < 4 ? 0 : (seed * 11) % 23 - 11;
             int width = new[] { 4, 1, 32, 1024 }[seed % 4];
@@ -59,10 +62,10 @@ public sealed class MapSceneFoliageMetadataTraceTests
             int cz = seed < 8 ? 0 : seed % 4 - 2;
             var chunk = new MapFoliageChunkKey(cx, cz);
             var rect = new MapExactRect(new(x, 1), new(z, 1), new(x + width, 1), new(z + width, 1));
-            var owners = metadata.OwnersFor(layer, rect).ToArray();
+            var owners = ownerQueries.OwnersFor(layer, rect).ToArray();
             var floors = metadata.FloorsFor(layer, chunk);
             var support = MapFoliageSupport.Scope(layer, chunk, floors, metadata.Transforms);
-            var seats = owners.Select(owner => metadata.SeatFor(layer, owner) is { } seat ? Scope(seat) : "-");
+            var seats = owners.Select(owner => ownerQueries.SeatFor(owner) is { } seat ? Scope(seat) : "-");
             Row(trace, "Q", layer.Id, Number(cx), Number(cz), Number(x), Number(z), Number(width),
                 string.Join(',', floors.Select(floor => floor.Id)), Scope(support),
                 string.Join(',', owners.Select(owner => owner.Kind + ":" + owner.Id)), string.Join(';', seats),

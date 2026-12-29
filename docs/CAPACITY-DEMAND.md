@@ -124,6 +124,8 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxFaces` | `MapBoundFaceContext (foliage origin)`, `MapFoliageSupportBuilder` |
 | `MaxFacesPerPatch` | `MapBoundFaceContext`, `MapSpaceMembershipScratch`, `MapSurfaceCompiler` |
 | `MaxFootprintCells` | `MapWaterWorkBudget` |
+| `MaxFoliageOwnerWork` | `MapFoliageWindowMetadata` |
+| `MaxFoliageRuleChecks` | `MapFoliageCaptureRules` |
 | `MaxGeometryElements` | `MapPrefabPreflight` |
 | `MaxImageBufferPixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
 | `MaxImagePixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
@@ -291,6 +293,8 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.2"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageWindowCapture.cs | `"MapFoliageWindowCapture.MaxChunkDescriptors.1"` | `"MaxChunkDescriptors"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageCaptureRules.cs | `"MapFoliageCaptureRules.MaxFoliageRuleChecks.1"` | `"MaxFoliageRuleChecks"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageWindowMetadata.Owners.cs | `"MapFoliageWindowMetadata.MaxFoliageOwnerWork.1"` | `"MaxFoliageOwnerWork"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Bytes"` | `"MaxPreparedBytes"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Faces"` | `"MaxPreparedFaces"` |
 | KhaozEngine.MapDoc/Prefabs/MapPrefabPreflight.cs | `"MapPrefabPreflight.MaxBindings.1"` | `"MaxBindings"` |

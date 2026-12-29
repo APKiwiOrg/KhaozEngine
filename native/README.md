@@ -4656,6 +4656,11 @@ The same decision fixtures also run with both implementations' cell caches disab
 The scene plant trace compares 430 chunks and 140 area results, including twelve painted seeds with surface
 and space bindings. The compact inventory charges shared string references once. In particular, one interned
 string can supply both the layer ID and policy ID while the managed reader holds two separate strings.
+Window planning remembers owner rows by their numeric index and keeps the order of the first sight in each
+layer. Bucket probes and owner rows debit a 262,144-step allowance across the window. A refusal carries
+`MaxFoliageOwnerWork`, the first refused count and the allowance.
+The earlier generation capture admits at most 262,144 rule checks across placements under
+`MaxFoliageRuleChecks`, before it projects any rules for the refused placement.
 
 **Ground shapes and answers**
 

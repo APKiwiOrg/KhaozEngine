@@ -135,8 +135,9 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets) {
 }
 
 scene_foliage_capture::scene_foliage_capture(const foliage::block* block, const asset_graph& assets,
-                                             scene_owners& output, scene_scan& scan, scene_foliage_metadata& metadata)
-    : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata) {
+                                             scene_owners& output, scene_scan& scan, scene_foliage_metadata& metadata,
+                                             std::uint64_t rule_limit)
+    : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata), rule_limit_(rule_limit) {
     if (!block_)
         return;
     layer_bounds_.resize(block_->layers.size());
@@ -217,6 +218,12 @@ void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency
     if (placed && placed->asset_id)
         visit_foliage_rules(clearance_, *placed->asset_id, placed->tags, [&](const auto& matched) {
             for (const auto& [layer, rows] : matched) {
+                if (rows.size() > rule_limit_ - rule_checks_)
+                    reject(refusal(reason::work_capacity_exceeded)
+                               .budget("MaxFoliageRuleChecks")
+                               .actual_count(static_cast<std::int64_t>(rule_limit_ + 1))
+                               .limit(static_cast<std::int64_t>(rule_limit_)));
+                rule_checks_ += rows.size();
                 auto& match_list = matched_rules[layer];
                 match_list.insert(match_list.end(), rows.begin(), rows.end());
             }

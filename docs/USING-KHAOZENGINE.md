@@ -13425,6 +13425,9 @@ Capture a complete immutable context once and reuse it across chunk calls. Compl
 `SnapshotId`, `ClosureHash` and an explicit dependency `Witness`. Its `Generate` and `Query` overloads preserve complete
 generation's exact keys, matrices, ranks, dependencies and atomic refusals within the captured generation window.
 The window includes adjacent generation chunks whose conservative model reach enters the requested bounds.
+Scene capture admits at most 262,144 applicable clearance rule checks across placements under `MaxFoliageRuleChecks`.
+A foliage window admits at most 262,144 bucket probes and owner-row visits under `MaxFoliageOwnerWork`.
+Either allowance can return a capacity refusal with the budget, requested count and limit.
 
 ```csharp
 using KhaozEngine.MapDoc.Foliage;

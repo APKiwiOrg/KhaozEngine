@@ -114,19 +114,30 @@ void scene_foliage_index::build(std::span<const foliage_bounds> bounds) {
     }
 }
 
-foliage_hits scene_foliage_index::query(foliage_bounds bounds) const {
+foliage_hits scene_foliage_index::query(foliage_bounds bounds, const foliage_query_progress* progress) const {
     foliage_hits hits;
     std::set<std::size_t> seen;
     const auto inspect = [&](const bucket& item) {
-        for (const auto row : item.rows)
-            if (seen.insert(row).second && bounds_[row].meets(bounds))
+        for (const auto row : item.rows) {
+            if (progress != nullptr) {
+                progress->visit(progress->state, 1);
+                if (progress->emitted[row] == progress->epoch)
+                    continue;
+            }
+            if (seen.insert(row).second && bounds_[row].meets(bounds)) {
+                if (progress != nullptr)
+                    progress->emitted[row] = progress->epoch;
                 hits.rows.push_back(row);
+            }
+        }
     };
     double size = bucket_unit;
     for (const auto& current_level : levels_) {
         const auto range = bucket_range(bounds, size);
         size *= bucket_growth;
         const bool sparse = range.cells() > static_cast<double>(current_level.used);
+        if (progress != nullptr)
+            progress->visit(progress->state, sparse ? current_level.used : static_cast<std::size_t>(range.cells()));
         std::vector<const bucket*> buckets;
         visit_buckets(current_level, range, [&](const bucket& item) {
             if (sparse)

@@ -6,16 +6,13 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
     public sealed class OutlineNormalBuilderTests
     {
-        static readonly string Corpus = Path.Combine(AppContext.BaseDirectory, "OutlineCorpus");
-
-        [NativeFact]
+        [Fact]
         public void Faceted_box_corners_share_angle_weighted_normals_independent_of_quad_diagonals()
         {
             GltfMesh first = FacetedBox(flipDiagonals: false);
@@ -43,7 +40,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(original, first.Vertices);
         }
 
-        [NativeFact]
+        [Fact]
         public void Opposite_and_degenerate_faces_get_one_deterministic_finite_fallback_per_position()
         {
             var vertices = new[]
@@ -83,7 +80,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(-Vector3.UnitZ, first[9]);
         }
 
-        [NativeFact]
+        [Fact]
         public void Material_parts_share_corner_normals_across_the_whole_prop()
         {
             GltfMesh box = FacetedBox(flipDiagonals: false);
@@ -117,7 +114,7 @@ namespace KhaozEngine.Tests.Render3D
                 }
         }
 
-        [NativeFact]
+        [Fact]
         public void Exact_position_groups_canonicalize_signed_zeros_and_all_NaN_payloads()
         {
             float negativeZero = BitConverter.UInt32BitsToSingle(0x80000000);
@@ -150,11 +147,12 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(Vector3.UnitX, actual[1][2]);
         }
 
-        [NativeTheory]
-        [MemberData(nameof(RepositoryModels))]
+        [Theory]
+        [MemberData(nameof(RepositoryModels), DisableDiscoveryEnumeration = true)]
         public void Repository_model_positions_match_the_portable_reference_bit_for_bit(string path)
         {
-            IReadOnlyList<GltfMeshPart> parts = GltfLoader.LoadMaterialPartGeometry(Path.Combine(Corpus, path));
+            IReadOnlyList<GltfMeshPart> parts = GltfLoader.LoadMaterialPartGeometry(
+                Path.Combine(SourceSweep.RepositoryRoot(), path));
             Assert.NotEmpty(parts);
             Vector3[][] actual = OutlineNormalBuilder.Build(parts);
             Vector3[][] expected = OutlineNormalReference.Build(parts);
@@ -165,17 +163,18 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void The_model_roster_covers_every_shipped_model()
         {
+            string root = SourceSweep.RepositoryRoot();
             string[] assetRoots = ["KhaozEngine.Render3D/assets", "KhaozEngine.Showcase/assets"];
             string[] shipped = assetRoots.SelectMany(directory =>
-                    Directory.EnumerateFiles(Path.Combine(Corpus, directory), "*", SearchOption.AllDirectories))
+                    Directory.EnumerateFiles(Path.Combine(root, directory), "*", SearchOption.AllDirectories))
                 .Where(path => Path.GetExtension(path) is ".glb" or ".gltf")
-                .Select(path => Path.GetRelativePath(Corpus, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+                .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
             Assert.NotEmpty(shipped);
             Assert.Equal(shipped, RepositoryModels().Select(row => (string)row[0]).Order(StringComparer.Ordinal));
         }
 
         public static IEnumerable<object[]> RepositoryModels() =>
-            File.ReadLines(Path.Combine(Corpus, "repository-models.txt"))
+            File.ReadLines(Path.Combine(SourceSweep.RepositoryRoot(), "native", "tests", "fixtures", "gltf", "repository-models.txt"))
                 .Where(line => line.StartsWith("model ", StringComparison.Ordinal))
                 .Select(line => new object[] { line[6..] });
 

@@ -169,7 +169,7 @@ internal static class MapOccupiedPartitions
 
     internal static bool Ancestor(MapScopedSurfaces view, string ancestor, string child)
     {
-        var space = MapSpaceGeometry.Records(view).OfType<MapSpaceDoc>().FirstOrDefault(s => s.Id == child)
+        var space = view.BorrowRecordById(child) as MapSpaceDoc
             ?? throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "missing geometry: occupied space") { SpaceId = child };
         return MapSpaceGeometry.Ancestors(view, space).Skip(1).Any(s => MapSpaceGeometry.Owner(view, s) == ancestor);
     }

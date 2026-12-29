@@ -17,6 +17,37 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapMembershipDoorLimitTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2436")]
+    public void PreparingParentChainsDoesNotScanThePatchAtEachStep(bool strict)
+    {
+        using var fixture = NativeSceneFixtures.Create("empty");
+        long shortChain = Steps(32);
+        long longChain = Steps(64);
+        Assert.InRange(longChain, 1, 5 * shortChain);
+
+        long Steps(int parents)
+        {
+            var surfaces = MapOccupiedPartitionRefusalTests.Scene(1);
+            var patch = surfaces.Patches.Values.Single();
+            for (int i = 0; i < parents; i++)
+            {
+                var parent = i == 0 ? null : new MapRecordRef($"ancestor-{i - 1:D2}", patch.Key);
+                patch.Records.Add(new MapSpaceDoc($"ancestor-{i:D2}", MapSpaceKind.Cave, parent, null, [], [], [], []));
+            }
+            int root = patch.Records.FindIndex(r => r.Id == "exterior");
+            patch.Records[root] = ((MapSpaceDoc)patch.Records[root]) with { Parent = new($"ancestor-{parents - 1:D2}", patch.Key) };
+            var scene = Scene(fixture, MapOccupiedPartitionRefusalTests.View(surfaces));
+            long before = MapAcquiredFacts.ThreadRecordSteps;
+            var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new()), strict);
+            using var owned = result.Buffer?.PreparationOwnership;
+            Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+            return MapAcquiredFacts.ThreadRecordSteps - before;
+        }
+    }
+
     [Fact]
     [Trait("Issue", "2436")]
     public void PreparationPrismOwnerLookupsGrowWithTheWindow()

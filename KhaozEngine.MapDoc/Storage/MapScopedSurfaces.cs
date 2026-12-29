@@ -227,6 +227,7 @@ public sealed class MapScopedSurfaces
         _facts.InjectInvalidSpaceKindForTests(reference, kind);
     internal bool TryRecord(MapRecordRef r, out MapTopologyRecord? record, out MapPatchStatus status, bool borrow) =>
         borrow ? _facts.TryRecord(r, out record, out status) : _facts.CopyRecord(r, out record, out status);
+    internal MapTopologyRecord? BorrowRecordById(string id) => _facts.RecordById(id);
     public IEnumerable<MapTopologyRecord> RecordsIn(MapPatchKey key) => _facts.CopyRecords(key);
     /// <summary>True when the acquisition recorded a read of <paramref name="key"/>, whatever its status.</summary>
     internal bool HasRead(MapPatchKey key) => _facts.HasRead(key);

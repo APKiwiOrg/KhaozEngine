@@ -26,6 +26,7 @@ worlddata.MapWaterWork
 worlddata.MapWaterPolygon
 worlddata.MapWaterDomain
 worlddata.MapWaterFootprints
+worlddata.MapWaterConnectivity
 worlddata.MapPayloads
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations

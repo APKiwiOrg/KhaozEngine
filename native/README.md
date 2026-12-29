@@ -3954,6 +3954,11 @@ cell supplies the rectangle owner, including at a duplicate cell. The lowest rep
 lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
 merge sequences and four scoped reads against C#.
 
+Water containment reads cover records in their authored order. Hydraulic connectivity follows
+alias owners to the canonical apertures and joins only where the exact aperture bottom is below
+the level. Unavailable and invalid apertures preserve their order and read facts.
+`worlddata.MapWaterConnectivity` compares five aperture and six cover cases against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

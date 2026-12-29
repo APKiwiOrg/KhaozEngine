@@ -5951,6 +5951,20 @@ The managed outline trace covers eight arrangements over four sizes and four
 first-demand refusals. It compares the returned edge order and seam findings,
 including duplicate pairs and mismatched heights.
 
+### Terrain mesh rows
+
+The mesh pass admits each canonical fan triangle's full refinement before
+building any vertex grid. Hard materials emit the original fan triangles.
+Feathered materials use the managed subdivision grid and smoothstep against
+the sheet outline. Every output triangle carries the canonical face key and
+numeric material IDs. Vertices carry anchor-relative binary32 positions,
+the canonical normal and the feather weight. The indices follow emitted
+winding and point to consecutive vertices.
+
+The mesh trace compares 24 shape and coordinate arrangements and 18 first
+admission refusals. It includes hard coverage, walls, zero material, collapsed
+binary32 positions, reversed winding and feathered polygons.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic

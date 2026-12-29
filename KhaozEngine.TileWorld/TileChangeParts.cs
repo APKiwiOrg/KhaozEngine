@@ -83,14 +83,17 @@ internal static class TileChangeParts
 
     internal static void AddAreas(TileWorldDocument world, TilePartsChange parts, List<TileChangedArea> areas)
     {
-        if (parts.Before.PlaneCount == parts.After.PlaneCount &&
-            TileValueEquality.SameBits(parts.Before.TileSize, parts.After.TileSize) &&
-            TileValueEquality.SameBits(parts.Before.PlaneHeight, parts.After.PlaneHeight) &&
-            SameFoliage(parts.FoliageBefore, parts.FoliageAfter)) return;
+        if (!AffectsAreas(parts)) return;
         foreach (var region in world.LoadedRegions)
             for (int plane = 0; plane < region.Planes.Length; plane++)
                 areas.Add(new(TileChangeRecorder.RegionArea(region.Coord), plane, false));
     }
+
+    internal static bool AffectsAreas(TilePartsChange parts) =>
+        parts.Before.PlaneCount != parts.After.PlaneCount ||
+        !TileValueEquality.SameBits(parts.Before.TileSize, parts.After.TileSize) ||
+        !TileValueEquality.SameBits(parts.Before.PlaneHeight, parts.After.PlaneHeight) ||
+        !SameFoliage(parts.FoliageBefore, parts.FoliageAfter);
 
     internal sealed class Replay
     {

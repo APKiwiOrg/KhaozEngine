@@ -10,13 +10,15 @@ internal sealed class TileChangeReplay
     private readonly TileWorldChange _change;
     private readonly HashSet<RegionCoord> _remove = [];
     private readonly List<(RegionCoord Key, TileRegion? Instance, TileRegionMark Content)> _add = [];
-    private readonly TileReplayRows<TileObject, TileObjectValues, (int, int, int, long)> _objects = new(
-        static region => region.Objects, static item => item.MarkValues(), TileEditRows.ObjectKey, TileEditRows.Same,
-        TileEditRows.Create, static (key, row) => TileEditConflicts.Object(key, row.Id));
-    private readonly TileReplayRows<TileMarker, TileMarkerValues, (int, int, int, string)> _markers = new(
-        static region => region.Markers, static item => item.MarkValues(), TileEditRows.MarkerKey, TileEditRows.Same,
-        TileEditRows.Create, static (key, row) => TileEditConflicts.Marker(key, row.Name));
+    private readonly TileReplayRows<TileObject, TileObjectValues, long, (int, int, int, long)> _objects = new(
+        static region => region.Objects, static item => item.MarkValues(), static item => item.Slot, static row => row.Id, TileEditRows.ObjectKey, TileEditRows.Same,
+        TileEditRows.Create, TileEditRows.Apply, static (key, row) => TileEditConflicts.Object(key, row.Id));
+    private readonly TileReplayRows<TileMarker, TileMarkerValues, string, (int, int, int, string)> _markers = new(
+        static region => region.Markers, static item => item.MarkValues(), static item => item.Slot, static row => TileFileText.Spelling(row.Name), TileEditRows.MarkerKey, TileEditRows.Same,
+        TileEditRows.Create, TileEditRows.Apply, static (key, row) => TileEditConflicts.Marker(key, row.Name));
     private readonly TileChangeParts.Replay? _parts;
+    private HashSet<long>? _repairIds;
+    private int _incomingObjects;
 
     internal static void Run(TileWorldChange change, TileWorldDocument document, bool forward)
     {
@@ -131,35 +133,59 @@ internal sealed class TileChangeReplay
         if (!_objects.HasChanges && !_markers.HasChanges && _add.Count == 0) return;
         var ids = new TileReplayKeys<long>();
         var names = new TileReplayKeys<string>();
-        _objects.CountIncoming(ids, static row => row.Id);
-        _markers.CountIncoming(names, static row => TileFileText.Spelling(row.Name));
+        if (_change.Objects.Length > 1 && (_forward ? _change.Objects[0].Before is null : _change.Objects[0].After is null))
+            ids.Reserve(_change.Objects.Length);
+        _objects.CountIncoming(ids);
+        _markers.CountIncoming(names);
         foreach (var (key, _, content) in _add)
         {
             foreach (var row in content.Objects.Values) ids.Add(row.Id, key);
             foreach (var row in content.Markers.Values) names.Add(TileFileText.Spelling(row.Name), key);
         }
         if (!ids.Any && !names.Any) return;
-        foreach (var region in _world.LoadedRegions)
+        HashSet<long>? scan = null;
+        foreach (long id in ids.Keys)
         {
-            if (_remove.Contains(region.Coord)) continue;
-            if (ids.Any)
-                foreach (var item in region.Objects.Items)
-                    if (!_objects.Removes(region, item)) ids.Retain(item.Id, region.Coord);
-            if (names.Any)
-                foreach (var marker in region.Markers.Items)
-                    if (!_markers.Removes(region, marker)) names.Retain(TileFileText.Spelling(marker.Name), region.Coord);
+            _incomingObjects++;
+            if (!_world.CanTrustObjectIndex(id))
+            {
+                (scan ??= []).Add(id);
+                continue;
+            }
+            if (_world.IndexedObject(id) is { } entry && !_remove.Contains(entry.Region.Coord) &&
+                !_objects.Removes(entry.Region, entry.Item)) ids.Retain(id, entry.Region.Coord);
         }
+        _repairIds = scan;
+        if (scan is not null || names.Any)
+            foreach (var region in _world.LoadedRegions)
+            {
+                if (_remove.Contains(region.Coord)) continue;
+                if (scan is not null)
+                    foreach (var item in region.Objects.Items)
+                        if (scan.Contains(item.Id) && !_objects.Removes(region, item)) ids.Retain(item.Id, region.Coord);
+                if (names.Any)
+                    foreach (var marker in region.Markers.Items)
+                        if (!_markers.Removes(region, marker)) names.Retain(TileFileText.Spelling(marker.Name), region.Coord);
+            }
         var memory = _world.EditMemory!;
-        ids.Check(memory.Unloaded, memory.Brought, TileEditConflicts.Object);
-        names.Check(memory.Unloaded, memory.Brought, TileEditConflicts.Marker);
+        memory.CountUnloaded(ids, names);
+        ids.Check(memory.Brought, TileEditConflicts.Object);
+        names.Check(memory.Brought, TileEditConflicts.Marker);
     }
 
     private void Apply()
     {
         using var step = TileWorldStep.Begin(_world);
+        using var indexing = _world.IndexingObjects();
+        if (_incomingObjects != 0) _world.ReserveObjectIndex(_incomingObjects);
+        _objects.ForEachClaim(item => DropIndex(item));
         _objects.Remove();
         _markers.Remove();
-        foreach (var region in _remove) _world.DeleteRegion(region);
+        foreach (var region in _remove)
+        {
+            foreach (var item in _world.GetRegion(region)!.Objects.Items) NoteIndexRepair(item.Id);
+            _world.DeleteRegion(region);
+        }
         _parts?.Apply();
         foreach (var (key, instance, content) in _add) PutBackRegion(key, instance, content);
         foreach (var row in _change.Regions)
@@ -168,14 +194,25 @@ internal sealed class TileChangeReplay
             var region = _world.GetRegion(row.Coord)!;
             foreach (var layer in row.Layers) TileLayerReplay.Apply(region, layer, _forward);
         }
-        _objects.Insert(_world);
-        _markers.Insert(_world);
-        if (_objects.HasChanges || _add.Count != 0 || _remove.Count != 0)
-        {
-            _world.RebuildObjectIndex();
-            AdvanceObjectIds();
-        }
+        _objects.Insert(_world.SetObjectIndex, _world.SetObjectIndexRows);
+        _markers.Insert();
+        if (_repairIds is { Count: > 0 } repair)
+            foreach (var region in _world.LoadedRegions)
+                foreach (var item in region.Objects.Items)
+                    if (repair.Contains(item.Id)) _world.SetObjectIndex(region, item);
+        AdvanceObjectIds();
         step.Keep();
+    }
+
+    private void DropIndex(TileObject item)
+    {
+        NoteIndexRepair(item.Id);
+        _world.DropObjectIndex(item.Id);
+    }
+
+    private void NoteIndexRepair(long id)
+    {
+        if (!_world.CanTrustObjectIndex(id)) (_repairIds ??= []).Add(id);
     }
 
     private void PutBackRegion(RegionCoord key, TileRegion? instance, TileRegionMark content)
@@ -188,9 +225,15 @@ internal sealed class TileChangeReplay
             var blocks = content.Planes[p].Blocks;
             for (int l = 0; l < blocks.Length; l++) plane.Install(l, blocks[l]);
         }
+        foreach (var item in region.Objects.Items) DropIndex(item);
         region.Objects.Clear();
         region.Markers.Clear();
-        foreach (var row in content.Objects.Values) region.Objects.Add(TileEditRows.Create(row));
+        foreach (var row in content.Objects.Values)
+        {
+            var item = TileEditRows.Create(row);
+            region.Objects.Add(item);
+            _world.SetObjectIndex(region, item);
+        }
         foreach (var row in content.Markers.Values) region.Markers.Add(TileEditRows.Create(row));
         region.Dirty = true;
     }
@@ -206,7 +249,9 @@ internal sealed class TileChangeReplay
                 if (value.Id >= next) next = value.Id == long.MaxValue ? long.MaxValue : value.Id + 1;
         foreach (var group in _change.ObjectGroups)
         {
-            long id = (_forward ? group.After : group.Before)[0].Id;
+            var rows = _forward ? group.After : group.Before;
+            if (rows.Length == 0) continue;
+            long id = rows[0].Id;
             if (id >= next) next = id == long.MaxValue ? long.MaxValue : id + 1;
         }
         if (next != _world.NextObjectId) _world.NextObjectId = next;

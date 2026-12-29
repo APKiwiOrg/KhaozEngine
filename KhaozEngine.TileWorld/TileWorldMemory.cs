@@ -82,6 +82,16 @@ internal sealed class TileWorldMemory
 
     internal (int Count, RegionCoord Region) Unloaded(long id) => Count(_unloaded, static rows => rows.Ids, id);
     internal (int Count, RegionCoord Region) Unloaded(string name) => Count(_unloaded, static rows => rows.Names, name);
+    internal void CountUnloaded(TileReplayKeys<long> ids, TileReplayKeys<string> names)
+    {
+        foreach (var (region, rows) in _unloaded)
+        {
+            if (ids.Any)
+                foreach (long id in rows.Ids) ids.Remember(id, region);
+            if (names.Any)
+                foreach (string name in rows.Names) names.Remember(name, region);
+        }
+    }
     internal int Brought(long id) => Count(_brought, static rows => rows.Ids, id).Count;
     internal int Brought(string name) => Count(_brought, static rows => rows.Names, name).Count;
 

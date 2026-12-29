@@ -1,89 +1,84 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
-internal sealed class TileReplayRows<TItem, TValue, TWriterKey>(
-    Func<TileRegion, TileList<TItem>> list,
-    Func<TItem, TValue> values,
-    Func<TValue, TWriterKey> key,
-    Func<TValue, TValue, bool> same,
-    Func<TValue, TItem> create,
-    Func<RegionCoord, TValue, TileWorldException> conflict)
-    where TItem : class where TValue : class where TWriterKey : notnull
+internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
+    Func<TileRegion, TileList<TItem>> list, Func<TItem, TValue> values, Func<TItem, int> slot,
+    Func<TValue, TKey> identity, Func<TValue, TWriterKey> key, Func<TValue, TValue, bool> same, Func<TValue, TItem> create,
+    Action<TItem, TValue> assign, Func<RegionCoord, TValue, TileWorldException> conflict)
+    where TItem : class where TValue : class where TKey : notnull where TWriterKey : notnull
 {
-    private readonly record struct Placement(RegionCoord Region, int Index, int Rank, TValue Value);
-    private readonly record struct Group(TileRegion Region, List<TItem> Slots, TValue[] Values);
+    private readonly record struct Placement(TileRegion Region, int Index, TValue Value, TItem? Anchor, int Order, TItem? Item = null);
 
-    private readonly Dictionary<TileRegion, HashSet<TItem>> _remove = [];
+    private readonly Dictionary<TileRegion, HashSet<TItem>> _claims = [];
+    private readonly Dictionary<TileRegion, List<TItem>> _detach = [];
     private readonly List<Placement> _add = [];
-    private List<Group>? _groups;
-    private HashSet<TItem>? _retainedSlots;
-    private Dictionary<TileRegion, Dictionary<TItem, TValue>>? _replace;
-    private Dictionary<TileRegion, ILookup<TWriterKey, TItem>>? _candidates;
     private static readonly EqualityComparer<TWriterKey> KeyComparer = EqualityComparer<TWriterKey>.Default;
 
-    internal bool HasChanges => _remove.Count != 0 || _add.Count != 0;
+    internal bool HasChanges => _claims.Count != 0 || _add.Count != 0;
 
     internal void CheckGroups(TileWorldDocument world, TileItemGroup<TValue>[] groups, bool forward)
     {
         if (groups.Length == 0) return;
-        _groups = new(groups.Length);
-        _retainedSlots = new(ReferenceEqualityComparer.Instance);
         foreach (var group in groups)
         {
             var region = RequireRegion(world, group.Region);
             var expected = forward ? group.Before : group.After;
             var target = forward ? group.After : group.Before;
-            TWriterKey writerKey = key(expected[0]);
+            TValue sample = expected.Length == 0 ? target[0] : expected[0];
+            TWriterKey writerKey = key(sample);
             var places = new List<TItem>(expected.Length);
             foreach (var item in list(region).Items)
             {
                 TValue row = values(item);
                 if (!KeyComparer.Equals(key(row), writerKey)) continue;
                 if (places.Count == expected.Length || !same(row, expected[places.Count]))
-                    throw conflict(region.Coord, expected[0]);
+                    throw conflict(region.Coord, sample);
                 places.Add(item);
             }
-            if (places.Count != expected.Length) throw conflict(region.Coord, expected[0]);
+            if (places.Count != expected.Length) throw conflict(region.Coord, sample);
             var claimed = Claims(region);
-            foreach (var item in places)
+            foreach (var item in places) claimed.Add(item);
+            for (int i = 0; i < target.Length; i++)
             {
-                claimed.Add(item);
-                _retainedSlots.Add(item);
+                var anchor = i < places.Count ? places[i] : null;
+                _add.Add(new(region, anchor is null ? int.MaxValue : slot(anchor), target[i], anchor, _add.Count));
             }
-            _groups.Add(new(region, places, target));
         }
     }
 
     internal void Check(TileWorldDocument world, TileItemChange<TValue>[] changes, bool forward, bool matchesOnly)
     {
+        if (!matchesOnly && changes.Length != 0 && (forward ? changes[0].Before is null : changes[0].After is null))
+            _add.EnsureCapacity(checked(_add.Count + changes.Length));
         foreach (var change in changes)
         {
-            var (expect, oldRegion, index, oldRank) = forward
-                ? (change.Before, change.RegionBefore, change.IndexBefore, change.RankBefore)
-                : (change.After, change.RegionAfter, change.IndexAfter, change.RankAfter);
-            var (target, newRegion, newIndex, rank) = forward
-                ? (change.After, change.RegionAfter, change.IndexAfter, change.RankAfter)
-                : (change.Before, change.RegionBefore, change.IndexBefore, change.RankBefore);
+            var (expect, oldRegion, index) = forward
+                ? (change.Before, change.RegionBefore, change.IndexBefore)
+                : (change.After, change.RegionAfter, change.IndexAfter);
+            var (target, nextRegion, nextIndex) = forward
+                ? (change.After, change.RegionAfter, change.IndexAfter)
+                : (change.Before, change.RegionBefore, change.IndexBefore);
             TItem? matched = null;
+            TileRegion? source = null;
             if (expect is not null)
-                matched = Take(RequireRegion(world, oldRegion!.Value), expect, index, oldRank);
-            else if (matchesOnly && newRegion is { } coord)
             {
-                int count = 0;
-                var region = RequireRegion(world, coord);
-                foreach (var item in list(region).Items)
-                    if (same(values(item), target!)) count++;
-                if (count != change.RemainingCopies) throw conflict(coord, target!);
+                source = RequireRegion(world, oldRegion!.Value);
+                matched = Take(source, expect, index);
             }
-            if (!matchesOnly && target is not null)
+            else if (matchesOnly && nextRegion is { } coord)
             {
-                var region = RequireRegion(world, newRegion!.Value);
-                if (matched is not null && oldRegion == newRegion && KeyComparer.Equals(key(expect!), key(target)))
-                    ReplaceInPlace(region, matched, target);
-                else _add.Add(new(newRegion.Value, newIndex, rank, target));
+                var region = RequireRegion(world, coord);
+                TWriterKey missing = key(target!);
+                foreach (var item in list(region).Items)
+                    if (KeyComparer.Equals(key(values(item)), missing)) throw conflict(coord, target!);
+            }
+            if (matchesOnly) continue;
+            if (target is not null)
+            {
+                var anchor = oldRegion == nextRegion ? matched : null;
+                _add.Add(new(RequireRegion(world, nextRegion!.Value), anchor is null ? nextIndex : slot(anchor), target, anchor, _add.Count));
             }
         }
     }
@@ -91,123 +86,191 @@ internal sealed class TileReplayRows<TItem, TValue, TWriterKey>(
     private static TileRegion RequireRegion(TileWorldDocument world, RegionCoord key) =>
         world.GetRegion(key) ?? throw TileEditConflicts.Region(key);
 
-    private TItem Take(TileRegion region, TValue expected, int index, int rank)
+    private TItem Take(TileRegion region, TValue expected, int index)
     {
         var claimed = Claims(region);
         var candidates = list(region);
         if ((uint)index < (uint)candidates.Count && same(values(candidates[index]), expected) && claimed.Add(candidates[index]))
             return candidates[index];
-        _candidates ??= [];
-        if (!_candidates.TryGetValue(region, out var byKey))
-            _candidates.Add(region, byKey = candidates.ToLookup(item => key(values(item))));
-        TItem? first = null;
-        foreach (var item in byKey[key(expected)])
-        {
-            bool atRank = rank-- == 0;
-            if (claimed.Contains(item) || !same(values(item), expected)) continue;
-            first ??= item;
-            if (atRank)
+        foreach (var item in candidates.Items)
+            if (!claimed.Contains(item) && same(values(item), expected))
             {
                 claimed.Add(item);
                 return item;
             }
-        }
-        if (first is not null)
-        {
-            claimed.Add(first);
-            return first;
-        }
         throw conflict(region.Coord, expected);
-    }
-
-    private void ReplaceInPlace(TileRegion region, TItem item, TValue value)
-    {
-        (_retainedSlots ??= new(ReferenceEqualityComparer.Instance)).Add(item);
-        _replace ??= [];
-        if (!_replace.TryGetValue(region, out var rows)) _replace.Add(region, rows = new(ReferenceEqualityComparer.Instance));
-        rows.Add(item, value);
     }
 
     private HashSet<TItem> Claims(TileRegion region)
     {
-        if (!_remove.TryGetValue(region, out var claimed))
-            _remove.Add(region, claimed = new(ReferenceEqualityComparer.Instance));
+        if (!_claims.TryGetValue(region, out var claimed))
+            _claims.Add(region, claimed = new(ReferenceEqualityComparer.Instance));
         return claimed;
     }
 
-    internal void CountIncoming<TKey>(TileReplayKeys<TKey> keys, Func<TValue, TKey> identity) where TKey : notnull
+    internal void CountIncoming(TileReplayKeys<TKey> keys)
     {
-        foreach (var row in _add) keys.Add(identity(row.Value), row.Region);
-        if (_replace is not null)
-            foreach (var (region, rows) in _replace)
-                foreach (var (_, value) in rows) keys.Add(identity(value), region.Coord);
-        if (_groups is not null)
-            foreach (var group in _groups)
-                foreach (var value in group.Values) keys.Add(identity(value), group.Region.Coord);
+        foreach (var row in _add) keys.Add(identity(row.Value), row.Region.Coord);
     }
 
-    internal bool Removes(TileRegion region, TItem row) => _remove.TryGetValue(region, out var claimed) && claimed.Contains(row);
+    internal bool Removes(TileRegion region, TItem row) => _claims.TryGetValue(region, out var claimed) && claimed.Contains(row);
+
+    internal void ForEachClaim(Action<TItem> action)
+    {
+        foreach (var rows in _claims.Values)
+            foreach (var row in rows) action(row);
+    }
 
     internal void Remove()
     {
-        foreach (var (region, rows) in _remove)
+        PreparePlacements();
+        foreach (var (region, rows) in _detach)
         {
-            if (_retainedSlots is null) list(region).RemoveAll(rows.Contains);
-            else list(region).RemoveAll(item => rows.Contains(item) && !_retainedSlots.Contains(item));
-            region.Dirty = true;
-        }
-    }
-
-    internal void Insert(TileWorldDocument world)
-    {
-        if (_replace is not null)
-            foreach (var (region, rows) in _replace)
-            {
-                var items = list(region);
-                for (int i = 0; i < items.Count; i++)
-                    if (rows.TryGetValue(items[i], out var value)) items[i] = create(value);
-            }
-        if (_groups is not null)
-            foreach (var group in _groups) ReplaceGroup(group);
-
-        foreach (var rows in _add.GroupBy(row => row.Region))
-        {
-            var region = world.GetRegion(rows.Key)!;
             var items = list(region);
-            var present = new HashSet<TWriterKey>();
-            foreach (var item in items.Items) present.Add(key(values(item)));
-            foreach (var row in rows.OrderBy(row => row.Index))
-            {
-                var incoming = key(row.Value);
-                int index = present.Add(incoming) ? Math.Min(row.Index, items.Count) : InsertionIndex(items, incoming, row.Rank);
-                items.Insert(index, create(row.Value));
-            }
+            if (rows.Count == 1) items.RemoveAt(slot(rows[0]));
+            else items.RemoveAll(new HashSet<TItem>(rows, ReferenceEqualityComparer.Instance).Contains);
             region.Dirty = true;
         }
     }
 
-    private int InsertionIndex(TileList<TItem> items, TWriterKey incoming, int rank)
+    internal void Insert(Action<TileRegion,TItem>? indexed = null, Action<TileRegion,TItem[]>? indexedBatch = null)
     {
-        int afterLast = items.Count;
-        for (int i = 0; i < items.Count; i++)
+        if (_claims.Count == 0 && _add.Count > 1 && TryAppend(indexedBatch)) return;
+        foreach (var row in _add)
         {
-            if (!KeyComparer.Equals(key(values(items[i])), incoming)) continue;
-            if (rank-- == 0) return i;
-            afterLast = i + 1;
+            var items = list(row.Region);
+            var item = row.Item ?? create(row.Value);
+            if (row.Item is not null && !same(values(item), row.Value)) assign(item, row.Value);
+            if (row.Anchor is null || !ReferenceEquals(row.Anchor, item))
+                items.Insert(Math.Min(row.Index, items.Count), item);
+            indexed?.Invoke(row.Region, item);
+            row.Region.Dirty = true;
         }
-        return afterLast;
     }
 
-    private void ReplaceGroup(Group group)
+    private bool TryAppend(Action<TileRegion,TItem[]>? indexedBatch)
     {
-        var items = list(group.Region);
-        int common = Math.Min(group.Slots.Count, group.Values.Length);
-        for (int i = 0; i < common; i++)
-            items[items.IndexOf(group.Slots[i])] = create(group.Values[i]);
-        for (int i = common; i < group.Slots.Count; i++)
-            items.Remove(group.Slots[i]);
-        for (int i = common; i < group.Values.Length; i++)
-            items.Add(create(group.Values[i]));
-        group.Region.Dirty = true;
+        var region = _add[0].Region;
+        var items = list(region);
+        for (int i = 0; i < _add.Count; i++)
+        {
+            var row = _add[i];
+            if (row.Region != region || row.Index < items.Count + i) return false;
+        }
+        var added = new TItem[_add.Count];
+        for (int i = 0; i < added.Length; i++) added[i] = create(_add[i].Value);
+        items.AddFreshRows(added);
+        indexedBatch?.Invoke(region, added);
+        region.Dirty = true;
+        return true;
+    }
+
+    private void PreparePlacements()
+    {
+        if (_add.Count == 0)
+        {
+            foreach (var (region, rows) in _claims) _detach.Add(region, [.. rows]);
+            return;
+        }
+        if (_claims.Count == 0)
+        {
+            SortPlacements();
+            return;
+        }
+        if (_claims.Count == 1 && _add.Count <= 1)
+        {
+            foreach (var (region, rows) in _claims)
+            {
+                if (rows.Count != 1) break;
+                foreach (var item in rows)
+                {
+                    if (_add.Count == 1 && EqualityComparer<TKey>.Default.Equals(identity(values(item)), identity(_add[0].Value)))
+                        _add[0] = _add[0] with { Item = item };
+                    if (_add.Count == 0 || !ReferenceEquals(_add[0].Anchor, _add[0].Item) || _add[0].Item is null)
+                        _detach.Add(region, [item]);
+                    return;
+                }
+            }
+        }
+
+        var stock = new Dictionary<TKey, List<TItem?>>();
+        foreach (var rows in _claims.Values)
+        {
+            var ordered = new List<TItem>(rows);
+            ordered.Sort((a, b) => slot(a).CompareTo(slot(b)));
+            foreach (var item in ordered)
+            {
+                TKey id = identity(values(item));
+                if (!stock.TryGetValue(id, out var available)) stock.Add(id, available = []);
+                available.Add(item);
+            }
+        }
+        TakeFromStock(equal: true);
+        TakeFromStock(equal: false);
+
+        var anchors = new HashSet<TItem>(ReferenceEqualityComparer.Instance);
+        var staying = new HashSet<TItem>(ReferenceEqualityComparer.Instance);
+        foreach (var row in _add)
+        {
+            if (row.Anchor is not { } anchor) continue;
+            anchors.Add(anchor);
+            if (ReferenceEquals(anchor, row.Item)) staying.Add(anchor);
+        }
+        foreach (var (region, rows) in _claims)
+        {
+            List<int> dropped = [];
+            foreach (var item in rows)
+            {
+                if (!staying.Contains(item))
+                {
+                    if (!_detach.TryGetValue(region, out var list)) _detach.Add(region, list = []);
+                    list.Add(item);
+                }
+                if (!anchors.Contains(item)) dropped.Add(slot(item));
+            }
+            if (dropped.Count == 0) continue;
+            dropped.Sort();
+            for (int i = 0; i < _add.Count; i++)
+            {
+                var row = _add[i];
+                if (row.Anchor is null || row.Region != region) continue;
+                int preceding = dropped.BinarySearch(row.Index);
+                _add[i] = row with { Index = row.Index - ~preceding };
+            }
+        }
+        SortPlacements();
+
+        void TakeFromStock(bool equal)
+        {
+            for (int i = 0; i < _add.Count; i++)
+            {
+                var row = _add[i];
+                if (row.Item is not null || !stock.TryGetValue(identity(row.Value), out var available)) continue;
+                for (int j = 0; j < available.Count; j++)
+                {
+                    if (available[j] is not { } candidate || (equal && !same(values(candidate), row.Value))) continue;
+                    _add[i] = row with { Item = candidate };
+                    available[j] = null;
+                    break;
+                }
+            }
+        }
+    }
+
+    private void SortPlacements()
+    {
+        for (int i = 1; i < _add.Count; i++)
+            if (ComparePlacements(_add[i - 1], _add[i]) > 0)
+            {
+                _add.Sort(ComparePlacements);
+                return;
+            }
+    }
+
+    private static int ComparePlacements(Placement a, Placement b)
+    {
+        if ((a.Anchor is null) != (b.Anchor is null)) return a.Anchor is null ? 1 : -1;
+        int index = a.Index.CompareTo(b.Index);
+        return index != 0 ? index : a.Order.CompareTo(b.Order);
     }
 }

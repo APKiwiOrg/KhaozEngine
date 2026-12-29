@@ -63,6 +63,8 @@ Engine commands record what they changed. Undo checks the values the step left b
 ones. Redo checks the previous values before restoring the recorded effect, including object ids. A write
 beside the step survives. A write over the step can cause `EditConflict`, and an unloaded region that the
 record needs causes `RegionNotLoaded`. Use the refusal's structured fields to locate the difference.
+When multiple rows share a writer key before or after an edit and their sequence changes, the record
+covers the whole group. A direct change to any member can refuse the entire replay.
 The record remains available for retry. Load the region or resolve the conflict and retry. To abandon the
 history, call `History.Clear()`. It preserves the world and an already current saved position.
 
@@ -150,6 +152,8 @@ replay the record. An engine group nested in a game command also replays its rec
 In a merged game command, redo runs the group's parts again using their previous ids.
 For many placements, use one engine-only composite or place the objects through the document inside
 one snapshot action. Calling individual placement commands in a loop opens a step for each apply.
+Rotation in a populated region, individual placement, drag undo and bulk redo cost more than in the
+previous editor. Bulk undo of 10,000 placements is faster. See the [release measurements](../CHANGELOG.md#2500).
 
 ## Refusals
 

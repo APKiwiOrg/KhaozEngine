@@ -44,7 +44,7 @@ public sealed partial class TileWorldDocument
             Now, AuthoredAt, DirtyWrites, RegionMembershipVersion, NextObjectId, starts,
             _regions.Capture(), UnloadedRegionHashes.Capture(), Source?.CaptureIndex(),
             (ulong[])_partChangedAt.Clone(), new(Id, DisplayName, TileSize, PlaneCount, PlaneHeight, CatalogPaths.ToArray()),
-            _foliageLayers.ToArray(), Clearance, memory.Capture());
+            _foliageLayers.ToArray(), Clearance, memory.Capture(), _unindexedObjects);
         EditMemory = memory;
         return _lastStepStart = mark;
     }
@@ -57,6 +57,7 @@ public sealed partial class TileWorldDocument
         UnloadedRegionHashes.PutBack(start.Known);
         if (start.Source is { } index) Source!.PutBackIndex(index);
         EditMemory!.PutBack(start.Memory);
+        _unindexedObjects = start.UnindexedObjects;
 
         _puttingBackStep = true;
         (Id, DisplayName, TileSize, PlaneCount, PlaneHeight) =
@@ -79,4 +80,5 @@ public sealed partial class TileWorldDocument
 internal sealed record TileWorldStart(
     ulong At, ulong AuthoredAt, ulong DirtyWrites, ulong RegionMembership, long NextObjectId,
     TileRegionStart[] Starts, TileRegionTable.Mark Table, TileKnownState Known, TileSourceIndex? Source,
-    ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory);
+    ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory,
+    bool UnindexedObjects);

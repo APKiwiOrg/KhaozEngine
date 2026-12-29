@@ -48,7 +48,7 @@ public sealed class TileReplayRepairTests
     }
 
     [Fact]
-    public void UndoOfATiedRowValueEditKeepsAnInterveningReorder()
+    public void UndoOfATiedRowValueEditRefusesAnInterveningReorder()
     {
         var world = new TileWorldDocument();
         var region = world.GetOrCreateRegion(default);
@@ -57,14 +57,188 @@ public sealed class TileReplayRepairTests
         region.Markers.Add(Marker("b"));
         var change = Record(world, () => first.Tags![0] = "A");
         region.Markers.Reverse();
+        var refusal = Assert.Throws<TileWorldException>(() => change.Undo(world));
+        Assert.Equal((TileWorldRefusal.EditConflict, "gate"), (refusal.Reason, refusal.MarkerName));
+        Assert.Equal(new[] { "b", "A" }, region.Markers.Select(row => row.Tags![0]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndoReturnsTiedObjectsToTheirOrderWhenAnEditMakesTwoRowsEqual(bool reverseFirst)
+    {
+        var world = new TileWorldDocument();
+        var region = world.GetOrCreateRegion(default);
+        region.Objects.Add(new() { Id = 1, ArchetypeId = "tree", X = 3, Z = 3, Tags = ["east"] });
+        region.Objects.Add(new() { Id = 1, ArchetypeId = "tree", X = 3, Z = 3, Tags = ["west"] });
+        if (reverseFirst)
+            region.Objects.Add(new() { Id = 1, ArchetypeId = "tree", X = 3, Z = 3, Tags = ["south"] });
+        var reversal = reverseFirst ? Record(world, region.Objects.Reverse) : null;
+        var change = Record(world, () => region.Objects[0].Tags = ["west"]);
         change.Undo(world);
-        Assert.Equal(new[] { "b", "a" }, region.Markers.Select(row => row.Tags![0]));
+        reversal?.Undo(world);
+        Assert.Equal(reverseFirst ? new[] { "east", "west", "south" } : new[] { "east", "west" },
+            region.Objects.Select(row => row.Tags![0]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndoRestoresTheOriginalTiedOrderAfterAnExchangeOrReplacement(bool replace)
+    {
+        var world = new TileWorldDocument();
+        var region = world.GetOrCreateRegion(default);
+        region.Markers.Add(Marker("east"));
+        region.Markers.Add(Marker("west"));
+        var change = Record(world, () =>
+        {
+            if (replace)
+            {
+                region.Markers.RemoveAt(0);
+                region.Markers.Add(Marker("new"));
+            }
+            else
+            {
+                region.Markers[0].Tags = ["west"];
+                region.Markers[1].Tags = ["east"];
+            }
+        });
+        Assert.True(change.HasChanges);
+        change.Undo(world);
+        Assert.Equal(new[] { "east", "west" }, region.Markers.Select(row => row.Tags![0]));
+    }
+
+    [Fact]
+    public void UndoOfAValueEditKeepsTheObjectHeldByTheCaller()
+    {
+        var world = new TileWorldDocument();
+        world.GetOrCreateRegion(default);
+        var item = world.AddObject("tree", 1, 1, 0, 0);
+        var change = Record(world, () => item.Rotation = 1);
+        change.Undo(world);
+        Assert.Equal(0, item.Rotation);
+        item.Rotation = 3;
+        Assert.Equal(3, world.FindObject(item.Id)!.Rotation);
     }
 
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TiedRowsKeepTheirRankAfterTheRegionFileSortsRows(bool remove)
+    public void MetadataReplayIncludesRegionsLoadedSinceTheEdit(bool foliage)
+    {
+        using var files = new TempDir();
+        string path = files.Sub("metadata-areas");
+        RegionCoord west = default, east = new(1, 0);
+        var original = new TileWorldDocument { Id = "metadata-areas", PlaneCount = 2 };
+        original.GetOrCreateRegion(west);
+        original.GetOrCreateRegion(east);
+        TileWorldFile.Save(original, path);
+        var source = TileWorldSource.Open(path);
+        var world = source.Document;
+        source.EnsureLoaded(west);
+        var change = Record(world, () =>
+        {
+            if (foliage) world.SetFoliageLayer(Foliage("grass", 7));
+            else world.PlaneHeight++;
+        });
+        source.EnsureLoaded(east);
+        Assert.Contains(new TileChangedArea(new(east.OriginX, east.OriginZ, TileRegion.Size, TileRegion.Size), 1, false),
+            change.Areas(world));
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReplayKeepsBothMarkerInstancesWhenATwinCrossesRegions(bool fail)
+    {
+        var world = new TileWorldDocument();
+        var home = world.GetOrCreateRegion(default);
+        var other = world.GetOrCreateRegion(new(1, 0));
+        var moved = Marker("moved");
+        var stayed = Marker("stayed");
+        home.Markers.Add(moved);
+        home.Markers.Add(stayed);
+        world.SetUnderlay(0, 0, 0, 1);
+        var change = Record(world, () =>
+        {
+            home.Markers.Remove(moved);
+            moved.X = other.Coord.OriginX + 1;
+            other.Markers.Add(moved);
+            world.SetUnderlay(0, 0, 0, 2);
+        });
+        if (fail)
+        {
+            TileNativeBlock.FailCreationAfterForTests(0);
+            try { Assert.Throws<OutOfMemoryException>(() => change.Undo(world)); }
+            finally { TileNativeBlock.FailNextCreationForTests(false); }
+            Assert.Same(moved, Assert.Single(other.Markers));
+            Assert.Same(stayed, Assert.Single(home.Markers));
+            Assert.Equal((ushort)2, world.GetUnderlay(0, 0, 0));
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            change.Undo(world);
+            Assert.Equal(new[] { moved, stayed }, home.Markers);
+            Assert.Empty(other.Markers);
+            change.Redo(world);
+            Assert.Same(moved, Assert.Single(other.Markers));
+            Assert.Same(stayed, Assert.Single(home.Markers));
+        }
+    }
+
+    [Fact]
+    public void ARecordedRemovalOfBothTwinsRestoresBothInOrder()
+    {
+        var world = new TileWorldDocument();
+        var rows = world.GetOrCreateRegion(default).Markers;
+        rows.Add(Marker("first"));
+        rows.Add(Marker("second"));
+        var deletion = Record(world, rows.Clear);
+        deletion.Undo(world);
+        Assert.Equal(new[] { "first", "second" }, rows.Select(row => row.Tags![0]));
+        deletion.Redo(world);
+        Assert.Empty(rows);
+    }
+
+    [Fact]
+    public void AnAddedTwinRecordsTheExistingRowToo()
+    {
+        var world = new TileWorldDocument();
+        var rows = world.GetOrCreateRegion(default).Markers;
+        rows.Add(Marker("old"));
+        var addition = Record(world, () => rows.Add(Marker("added")));
+        rows[0].Tags = ["direct"];
+        Assert.Throws<TileWorldException>(() => addition.Undo(world));
+        Assert.Equal(new[] { "direct", "added" }, rows.Select(row => row.Tags![0]));
+    }
+
+    [Fact]
+    public void RedoOfGroupedPlacementsDoesNotReadDetachedObjects()
+    {
+        var world = new TileWorldDocument();
+        var region = world.GetOrCreateRegion(default);
+        TileObject[] placed = new TileObject[3];
+        var change = Record(world, () =>
+        {
+            for (int i = 0; i < placed.Length; i++)
+                placed[i] = world.AddObject("tree", i, 1, 0, 0, ["placed"]);
+        });
+        change.Undo(world);
+        foreach (var item in placed) item.Tags![0] = "detached";
+        change.Redo(world);
+        Assert.Equal(placed.Select(item => item.Id), region.Objects.Select(item => item.Id));
+        Assert.All(placed, item =>
+        {
+            var restored = world.FindObject(item.Id)!;
+            Assert.NotSame(item, restored);
+            Assert.Equal("placed", Assert.Single(restored.Tags!));
+        });
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TiedRowsKeepTheirOrderAfterTheRegionFileSortsRows(bool remove)
     {
         using var files = new TempDir();
         string path = files.Sub("tied-row-rank");

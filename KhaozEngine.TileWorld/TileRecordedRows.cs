@@ -4,147 +4,164 @@ using System.Collections.Generic;
 namespace KhaozEngine.TileWorld;
 
 internal sealed class TileRecordedRows<TItem, TValue, TKey, TWriterKey>(
-    Func<TValue, TKey> key, Func<TValue, TWriterKey> writerKey, Func<TValue, TValue, bool> same, Func<TItem, TValue> values)
+    Func<TValue, TKey> identity, Func<TValue, TWriterKey> key, Func<TValue, TValue, bool> same)
     where TItem : class where TValue : class where TKey : notnull where TWriterKey : notnull
 {
-    private readonly record struct Row(TItem Item, TValue Value, RegionCoord Region, int Index, int Rank);
+    private readonly record struct Row(TItem Item, TValue Value, RegionCoord Region, int Index);
+
+    private sealed class Sides
+    {
+        internal readonly List<Row> Before = [];
+        internal readonly List<Row> After = [];
+    }
 
     private readonly List<Row> _before = [];
-    private readonly List<(RegionCoord Region, TileList<TItem> Items, HashSet<TItem>? Skip)> _after = [];
-    private int _afterCount;
+    private readonly List<Row> _after = [];
+    private readonly List<TileItemChange<TValue>> _changes = [];
+    private readonly List<TileItemGroup<TValue>> _groups = [];
 
-    internal void Add(RegionCoord region, TileListMark<TItem, TValue> before, TileList<TItem> after,
-        HashSet<TItem>? skipBefore, HashSet<TItem>? skipAfter)
+    internal TileItemGroup<TValue>[] Groups() => _groups.ToArray();
+
+    internal void Add(RegionCoord region, TileListMark<TItem, TValue> before, TileListMark<TItem, TValue> after,
+        Func<TKey, bool>? unique = null)
     {
-        Dictionary<TWriterKey, int>? ranks = before.Items.Length > 1 ? new(before.Items.Length) : null;
-        for (int i = 0; i < before.Items.Length; i++)
-            if (skipBefore?.Contains(before.Items[i]) != true)
-                _before.Add(new(before.Items[i], before.Values[i], region, i, NextRank(ranks, before.Values[i])));
-        if (after.Count == 0) return;
-        _after.Add((region, after, skipAfter));
-        _afterCount += after.Count - (skipAfter?.Count ?? 0);
+        var (first, beforeEnd, afterEnd) = before.Difference(after);
+        if (first == beforeEnd && first == afterEnd) return;
+        if (unique is not null && beforeEnd - first <= 1 && afterEnd - first <= 1 &&
+            (first == beforeEnd || unique(identity(before[first].Value))) &&
+            (first == afterEnd || unique(identity(after[first].Value))))
+        {
+            if (first < beforeEnd && first < afterEnd &&
+                EqualityComparer<TWriterKey>.Default.Equals(key(before[first].Value), key(after[first].Value)))
+            {
+                var old = Read(before, first);
+                var next = Read(after, first);
+                if (!same(old.Value, next.Value)) _changes.Add(Change(old, next));
+            }
+            else
+            {
+                if (first < beforeEnd) _before.Add(Read(before, first));
+                if (first < afterEnd) _after.Add(Read(after, first));
+            }
+            return;
+        }
+        var affected = new Dictionary<TWriterKey, Sides>();
+        var identities = new HashSet<TKey>();
+        for (int i = first; i < beforeEnd; i++) Note(before[i].Value);
+        for (int i = first; i < afterEnd; i++) Note(after[i].Value);
+        Collect(before, before: true);
+        Collect(after, before: false);
+
+        foreach (var sides in affected.Values)
+        {
+            if (sides.Before.Count > 1 || sides.After.Count > 1)
+            {
+                if (!SameOrder(sides)) _groups.Add(new(region, Values(sides.Before), Values(sides.After)));
+            }
+            else if (sides.Before.Count == 1 && sides.After.Count == 1)
+            {
+                var old = sides.Before[0];
+                var next = sides.After[0];
+                if (!same(old.Value, next.Value)) _changes.Add(Change(old, next));
+            }
+            else if (sides.Before.Count == 1) _before.Add(sides.Before[0]);
+            else _after.Add(sides.After[0]);
+        }
+
+        void Note(TValue value)
+        {
+            TWriterKey position = key(value);
+            if (!affected.ContainsKey(position)) affected.Add(position, new());
+            identities.Add(identity(value));
+        }
+
+        Row Read(TileListMark<TItem, TValue> rows, int index) =>
+            new(rows[index].Item, rows[index].Value, region, index);
+
+        void Collect(TileListMark<TItem, TValue> rows, bool before)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ref readonly var row = ref rows[i];
+                if (!identities.Contains(identity(row.Value)) || !affected.TryGetValue(key(row.Value), out var sides)) continue;
+                (before ? sides.Before : sides.After).Add(new(row.Item, row.Value, region, i));
+            }
+        }
+    }
+
+    private static TValue[] Values(List<Row> rows)
+    {
+        var values = new TValue[rows.Count];
+        for (int i = 0; i < values.Length; i++) values[i] = rows[i].Value;
+        return values;
+    }
+
+    private bool SameOrder(Sides sides)
+    {
+        if (sides.Before.Count != sides.After.Count) return false;
+        for (int i = 0; i < sides.Before.Count; i++)
+            if (!same(sides.Before[i].Value, sides.After[i].Value)) return false;
+        return true;
     }
 
     internal TileItemChange<TValue>[] Finish()
     {
-        if (_before.Count == 0)
+        if (_before.Count <= 1 && _after.Count <= 1)
         {
-            if (_afterCount == 0) return [];
-            var created = new TileItemChange<TValue>[_afterCount];
-            int next = 0;
-            foreach (var row in AfterRows()) created[next++] = Change(null, row);
-            return created;
+            if (_before.Count == 1 && _after.Count == 1 && Matches(_before[0], _after[0]))
+                _changes.Add(Change(_before[0], _after[0]));
+            else AddUnpaired();
         }
+        else if (_before.Count == 0 || _after.Count == 0) AddUnpaired();
+        else PairMoves();
+        return _changes.ToArray();
+    }
 
-        var after = new List<Row>(AfterRows());
-        var byInstance = new Dictionary<TItem, int>(after.Count, ReferenceEqualityComparer.Instance);
-        var byPlace = new Dictionary<(RegionCoord, TWriterKey), List<int>>(after.Count);
-        for (int i = 0; i < after.Count; i++)
-        {
-            var row = after[i];
-            byInstance.Add(row.Item, i);
-            var place = (row.Region, writerKey(row.Value));
-            if (!byPlace.TryGetValue(place, out var choices)) byPlace.Add(place, choices = []);
-            choices.Add(i);
-        }
-        var used = new bool[after.Count];
-        List<Row> changed = [];
-        foreach (var before in _before)
-        {
-            if (!byPlace.TryGetValue((before.Region, writerKey(before.Value)), out var choices) ||
-                !TakeEqual(before.Value, choices, after, used)) changed.Add(before);
-        }
+    private void AddUnpaired()
+    {
+        foreach (var row in _before) _changes.Add(Change(row, null));
+        foreach (var row in _after) _changes.Add(Change(null, row));
+    }
 
+    private void PairMoves()
+    {
+        var byInstance = new Dictionary<TItem, int>(_after.Count, ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < _after.Count; i++) byInstance.Add(_after[i].Item, i);
+        var used = new bool[_after.Count];
         List<Row> unmatched = [];
-        List<TileItemChange<TValue>> result = [];
-        foreach (var before in changed)
+        foreach (var row in _before)
         {
-            if (!byInstance.TryGetValue(before.Item, out int index) || used[index])
+            if (!byInstance.TryGetValue(row.Item, out int index)) unmatched.Add(row);
+            else
             {
-                unmatched.Add(before);
-                continue;
+                used[index] = true;
+                _changes.Add(Change(row, _after[index]));
             }
-            used[index] = true;
-            AddPair(before, after[index], result);
         }
-
-        var byKey = new Dictionary<TKey, Queue<int>>();
-        for (int i = 0; i < after.Count; i++)
+        var byIdentity = new Dictionary<TKey, Queue<int>>();
+        for (int i = 0; i < _after.Count; i++)
         {
             if (used[i]) continue;
-            var id = key(after[i].Value);
-            if (!byKey.TryGetValue(id, out var found)) byKey.Add(id, found = new());
+            TKey id = identity(_after[i].Value);
+            if (!byIdentity.TryGetValue(id, out var found)) byIdentity.Add(id, found = new());
             found.Enqueue(i);
         }
-        foreach (var before in unmatched)
+        foreach (var row in unmatched)
         {
-            if (!byKey.TryGetValue(key(before.Value), out var found) || !found.TryDequeue(out int index))
+            if (byIdentity.TryGetValue(identity(row.Value), out var found) && found.TryDequeue(out int index))
             {
-                result.Add(Change(before, null) with { RemainingCopies = CountRemaining(before) });
-                continue;
+                used[index] = true;
+                _changes.Add(Change(row, _after[index]));
             }
-            used[index] = true;
-            AddPair(before, after[index], result);
+            else _changes.Add(Change(row, null));
         }
-        for (int i = 0; i < after.Count; i++)
-            if (!used[i]) result.Add(Change(null, after[i]));
-        return result.ToArray();
+        for (int i = 0; i < _after.Count; i++)
+            if (!used[i]) _changes.Add(Change(null, _after[i]));
     }
 
-    private bool TakeEqual(TValue expected, List<int> choices, List<Row> rows, bool[] used)
-    {
-        foreach (int index in choices)
-        {
-            if (used[index] || !same(expected, rows[index].Value)) continue;
-            used[index] = true;
-            return true;
-        }
-        return false;
-    }
-
-    private IEnumerable<Row> AfterRows()
-    {
-        foreach (var (region, items, skip) in _after)
-        {
-            Dictionary<TWriterKey, int>? ranks = items.Count > 1 ? new(items.Count) : null;
-            for (int i = 0; i < items.Count; i++)
-            {
-                var item = items[i];
-                if (skip?.Contains(item) == true) continue;
-                var value = values(item);
-                yield return new(item, value, region, i, NextRank(ranks, value));
-            }
-        }
-    }
-
-    private int NextRank(Dictionary<TWriterKey, int>? ranks, TValue value)
-    {
-        if (ranks is null) return 0;
-        var position = writerKey(value);
-        int rank = ranks.GetValueOrDefault(position);
-        ranks[position] = rank + 1;
-        return rank;
-    }
-
-    private void AddPair(Row before, Row after, List<TileItemChange<TValue>> rows)
-    {
-        if (before.Region != after.Region || !same(before.Value, after.Value)) rows.Add(Change(before, after));
-    }
-
-    private int CountRemaining(Row before)
-    {
-        foreach (var (region, items, _) in _after)
-        {
-            if (region != before.Region) continue;
-            int count = 0;
-            foreach (var item in items.Items)
-                if (same(values(item), before.Value)) count++;
-            return count;
-        }
-        return 0;
-    }
+    private bool Matches(Row before, Row after) => ReferenceEquals(before.Item, after.Item) ||
+        EqualityComparer<TKey>.Default.Equals(identity(before.Value), identity(after.Value));
 
     private static TileItemChange<TValue> Change(Row? before, Row? after) =>
-        new(before?.Value, before?.Region, before?.Index ?? -1, after?.Value, after?.Region, after?.Index ?? -1)
-        { RankBefore = before?.Rank ?? 0, RankAfter = after?.Rank ?? 0 };
+        new(before?.Value, before?.Region, before?.Index ?? -1, after?.Value, after?.Region, after?.Index ?? -1);
 }

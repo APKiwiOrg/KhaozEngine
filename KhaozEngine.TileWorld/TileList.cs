@@ -44,7 +44,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             Keeper?.Take(new ReadOnlySpan<T>(in value));
             _items[index] = value;
             Keeper?.Release(old);
-            Commit();
+            Commit(index, index + 1);
         }
     }
 
@@ -58,15 +58,21 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         AddItems(Collect(items));
     }
 
-    internal void AddItems(ReadOnlySpan<T> added)
+    internal void AddItems(ReadOnlySpan<T> added) => Append(added, fresh: false);
+
+    internal void AddFreshRows(ReadOnlySpan<T> added) => Append(added, fresh: true);
+
+    private void Append(ReadOnlySpan<T> added, bool fresh)
     {
         if (added.Length == 0) return;
         ThrowIfCalling();
         MakeRoom(added.Length);
-        Keeper?.Take(added);
+        if (fresh) Keeper?.TakeFresh(added);
+        else Keeper?.Take(added);
         added.CopyTo(_items.AsSpan(_count));
+        int first = _count;
         _count += added.Length;
-        Commit();
+        Commit(first, _count);
     }
 
     /// <summary>Puts one item before the one at the index.</summary>
@@ -79,7 +85,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         Array.Copy(_items, index, _items, index + 1, _count - index);
         _items[index] = item;
         _count++;
-        Commit();
+        Commit(index, _count);
     }
 
     /// <summary>Removes the first item that equals this one. False when there is none.</summary>
@@ -101,7 +107,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         Array.Copy(_items, index + 1, _items, index, _count - index);
         _items[_count] = null!;
         Keeper?.Release(old);
-        Commit();
+        Commit(index, _count);
     }
 
     /// <summary>Removes every item that matches, after the last one was asked. Gives their number.</summary>
@@ -135,7 +141,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         Array.Clear(_items, kept, _count - kept);
         _count = kept;
         foreach (T old in gone) Keeper?.Release(old);
-        Commit();
+        Commit(hits[0], _count);
         return gone.Length;
     }
 
@@ -154,7 +160,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             _items[i] = null!;
             Keeper?.Release(old);
         }
-        Commit();
+        Commit(0, 0);
     }
 
     /// <summary>Whether an item equals this one.</summary>
@@ -329,13 +335,13 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (first == order.Length) return;
         ThrowIfCalling();
         order.CopyTo(_items, 0);
-        Commit();
+        Commit(first, _count);
     }
 
-    private void Commit()
+    private void Commit(int first, int end)
     {
         _version++;
-        Keeper?.Changed();
+        Keeper?.Changed(first, end);
     }
 
     private void ThrowIfCalling()
@@ -416,6 +422,8 @@ internal interface ITileListKeeper<T> where T : class
     /// <summary>Gives these items their place here, all of them or none. It refuses a null and one that has a place already.</summary>
     void Take(ReadOnlySpan<T> items) { }
 
+    void TakeFresh(ReadOnlySpan<T> items) => Take(items);
+
     /// <summary>Reserves what a running step needs before an item can leave.</summary>
     void BeforeRelease(T item) { }
 
@@ -424,4 +432,6 @@ internal interface ITileListKeeper<T> where T : class
 
     /// <summary>The list has other items or another order now. Never fails.</summary>
     void Changed();
+
+    void Changed(int first, int end) => Changed();
 }

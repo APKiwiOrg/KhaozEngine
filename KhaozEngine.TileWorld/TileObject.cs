@@ -4,10 +4,11 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileObject : ITileListKeeper<string>
 {
     internal TileObjectRows? Place { get; set; }
+    internal int Slot { get; set; }
     private TileObjectValues? _values;
 
     /// <summary>Document-unique id, allocated once and never reused.</summary>
-    public long Id { get; set { field = value; Changed(); } }
+    public long Id { get; set { if (field != value) Place?.Region.World?.ObjectIndexMayBeStale(); field = value; Changed(); } }
     /// <summary>Catalog archetype this instance is placed from.</summary>
     public string ArchetypeId { get; set { field = value; Changed(); } } = "";
     /// <summary>World x of the footprint's SW tile.</summary>
@@ -54,7 +55,7 @@ public sealed class TileObject : ITileListKeeper<string>
     private void Changed()
     {
         _values = null;
-        Place?.Changed();
+        Place?.ChangedAt(Slot);
     }
 
     void ITileListKeeper<string>.Changed() => Changed();
@@ -64,6 +65,7 @@ public sealed class TileObject : ITileListKeeper<string>
 public sealed class TileMarker : ITileListKeeper<string>
 {
     internal TileMarkerRows? Place { get; set; }
+    internal int Slot { get; set; }
     private TileMarkerValues? _values;
 
     /// <summary>Document-unique name.</summary>
@@ -108,7 +110,7 @@ public sealed class TileMarker : ITileListKeeper<string>
     private void Changed()
     {
         _values = null;
-        Place?.Changed();
+        Place?.ChangedAt(Slot);
     }
 
     void ITileListKeeper<string>.Changed() => Changed();

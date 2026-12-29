@@ -24,6 +24,13 @@ internal sealed class TileWorldChange
     internal IReadOnlyList<TileChangedArea> Areas(TileWorldDocument document)
     {
         List<TileChangedArea>? areas = null;
+        if (Parts is { } parts && TileChangeParts.AffectsAreas(parts))
+            foreach (var loaded in document.LoadedRegions)
+                for (int plane = 0; plane < loaded.Planes.Length; plane++)
+                {
+                    var area = new TileChangedArea(TileChangeRecorder.RegionArea(loaded.Coord), plane, false);
+                    if (!HasRecordedArea(area)) (areas ??= new(RecordedAreas)).Add(area);
+                }
         foreach (var region in Regions)
         {
             var current = document.GetRegion(region.Coord);
@@ -98,12 +105,7 @@ internal sealed record TileLayerChange(int Plane, int Layer, ushort[] Tiles, ush
 
 /// <summary>One object or marker in regions that stay, with the region whose list it stood in and stands in. Without <c>Before</c> it came, without <c>After</c> it went.</summary>
 internal sealed record TileItemChange<TValues>(TValues? Before, RegionCoord? RegionBefore, int IndexBefore, TValues? After, RegionCoord? RegionAfter,
-    int IndexAfter) where TValues : class
-{
-    internal int RemainingCopies { get; init; }
-    internal int RankBefore { get; init; }
-    internal int RankAfter { get; init; }
-}
+    int IndexAfter) where TValues : class;
 
 internal sealed record TileItemGroup<TValue>(RegionCoord Region, TValue[] Before, TValue[] After) where TValue : class;
 

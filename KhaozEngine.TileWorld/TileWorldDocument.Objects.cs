@@ -61,8 +61,8 @@ public sealed partial class TileWorldDocument
         region.Objects.ReserveForAdd();
         _objectIndex.Reserve(1);
         if (id >= NextObjectId) NextObjectId = IdAfter(id);
-        region.Objects.Add(o);
-        _objectIndex.Set(id, region);
+        using (IndexingObjects()) region.Objects.Add(o);
+        _objectIndex.Set(o, region, added: true);
         region.Dirty = true;
         return o;
     }
@@ -78,9 +78,14 @@ public sealed partial class TileWorldDocument
 
     internal void RequireFreeReplayObjectId(long id)
     {
-        foreach (var region in LoadedRegions)
-            foreach (var item in region.Objects.Items)
-                if (item.Id == id) throw TileEditConflicts.Object(region.Coord, id);
+        if (CanTrustObjectIndex(id))
+        {
+            if (_objectIndex.Find(id) is { } entry) throw TileEditConflicts.Object(entry.Region.Coord, id);
+        }
+        else
+            foreach (var region in LoadedRegions)
+                foreach (var item in region.Objects.Items)
+                    if (item.Id == id) throw TileEditConflicts.Object(region.Coord, id);
         if (EditMemory?.Unloaded(id) is { Count: > 0 } unloaded)
             throw TileEditConflicts.Object(unloaded.Region, id);
     }
@@ -88,7 +93,9 @@ public sealed partial class TileWorldDocument
     /// <summary>The object with this id, or null when no such object is indexed.</summary>
     public TileObject? FindObject(long id)
     {
-        if (_objectIndex.Find(id) is not { } r) return null;
+        if (_objectIndex.Find(id) is not { } entry) return null;
+        var r = entry.Region;
+        if (CanTrustObjectIndex(id)) return entry.Item;
         // No predicate, which would allocate: the tile netcode asks this for each command and each replay.
         foreach (var item in r.Objects.Items)
             if (item.Id == id) return item;
@@ -98,9 +105,10 @@ public sealed partial class TileWorldDocument
     /// <summary>Deletes the object. False when no such object is indexed.</summary>
     public bool RemoveObject(long id)
     {
-        if (_objectIndex.Find(id) is not { } r) return false;
+        if (_objectIndex.Find(id) is not { } entry) return false;
+        var r = entry.Region;
         _objectIndex.ReserveNotes(1);
-        r.Objects.RemoveAll(o => o.Id == id);
+        using (IndexingObjects()) r.Objects.RemoveAll(o => o.Id == id);
         _objectIndex.Remove(id);
         r.Dirty = true;
         return true;
@@ -114,10 +122,11 @@ public sealed partial class TileWorldDocument
     public void MoveObject(long id, int x, int z, int plane)
     {
         RequirePlane(plane);
-        if (_objectIndex.Find(id) is not { } from)
+        if (_objectIndex.Find(id) is not { } entry)
             throw new TileWorldException(TileWorldRefusal.ObjectMissing, $"object {id} does not exist") { ObjectId = id };
+        var from = entry.Region;
         TileRegion to = RequireRegion(x, z);
-        TileObject o = from.Objects.Find(candidate => candidate.Id == id)
+        TileObject o = (CanTrustObjectIndex(id) ? entry.Item : from.Objects.Find(candidate => candidate.Id == id))
             ?? throw new TileWorldException(TileWorldRefusal.ObjectIndexStale,
                 $"object {id} is indexed to region {from.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
             { ObjectId = id, Region = from.Coord };
@@ -126,16 +135,16 @@ public sealed partial class TileWorldDocument
         {
             to.Objects.ReserveForAdd();
             _objectIndex.ReserveNotes(1);
-            from.Objects.Remove(o);
+            using (IndexingObjects()) from.Objects.RemoveAt(o.Slot);
         }
         o.X = x;
         o.Z = z;
         o.Plane = plane;
         if (movedRegion)
         {
-            to.Objects.Add(o);
+            using (IndexingObjects()) to.Objects.Add(o);
             to.Dirty = true;
-            _objectIndex.Set(id, to);
+            _objectIndex.Set(o, to, added: false);
         }
         from.Dirty = true;
     }
@@ -217,5 +226,49 @@ public sealed partial class TileWorldDocument
     public IEnumerable<TileMarker> AllMarkers() => _regions.Values.SelectMany(r => r.Markers);
 
     /// <summary>Recomputes the id index from the regions (after a bulk load or an external edit of the lists).</summary>
-    public void RebuildObjectIndex() => _objectIndex.Rebuild(LoadedRegions);
+    public void RebuildObjectIndex()
+    {
+        _objectIndex.Rebuild(LoadedRegions);
+        _unindexedObjects = false;
+    }
+
+    private bool _unindexedObjects;
+    private int _indexingObjects;
+
+    internal void ObjectIndexMayBeStale()
+    {
+        if (_indexingObjects == 0) _unindexedObjects = true;
+    }
+
+    internal bool CanTrustObjectIndex(long id) => !_unindexedObjects && !_objectIndex.MayHaveCopies(id);
+    internal TileObjectIndex.Entry? IndexedObject(long id) => _objectIndex.Find(id);
+    internal void ReserveObjectIndex(int count) => _objectIndex.Reserve(count);
+    internal void DropObjectIndex(long id)
+    {
+        _objectIndex.ReserveNotes(1);
+        _objectIndex.Remove(id);
+    }
+
+    internal void SetObjectIndex(TileRegion region, TileObject item)
+    {
+        _objectIndex.ReserveNotes(1);
+        _objectIndex.Set(item, region, added: true);
+    }
+
+    internal void SetObjectIndexRows(TileRegion region, TileObject[] items)
+    {
+        _objectIndex.ReserveNotes(items.Length);
+        foreach (var item in items) _objectIndex.Set(item, region, added: true);
+    }
+
+    internal ObjectIndexScope IndexingObjects()
+    {
+        _indexingObjects++;
+        return new(this);
+    }
+
+    internal readonly struct ObjectIndexScope(TileWorldDocument world) : IDisposable
+    {
+        public void Dispose() => world._indexingObjects--;
+    }
 }

@@ -286,7 +286,8 @@ and the object id allocator keeps advancing. Save and publication entry points r
 Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
 UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the
 same writer key, the sequence of values for that key is one group. Replay checks and restores the
-whole group when the sequence changed. Replay checks incoming ids and names against
+whole group when the sequence changed. A direct edit to any member of a recorded group can refuse
+replay of that group with `EditConflict`. Replay checks incoming ids and names against
 loaded regions and regions the editor saw before they were unloaded. It can restore duplicates
 already present in loaded files up to the count those files supplied.
 

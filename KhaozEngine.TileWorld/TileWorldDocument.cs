@@ -131,7 +131,7 @@ public sealed partial class TileWorldDocument
         region.SetWorld(this, arrival);
         UnloadedRegionHashes.Arrived(region.Coord);
         EditMemory?.Arrived(region.Coord, memory);
-        foreach (TileObject o in region.Objects) _objectIndex.Set(o.Id, region);
+        foreach (TileObject o in region.Objects) _objectIndex.Set(o, region, added: true);
     }
 
     /// <summary>Drops the region and its objects from the index. False when it was not there.

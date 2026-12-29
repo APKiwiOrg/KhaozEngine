@@ -409,7 +409,6 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
-    "${PROJECT_SOURCE_DIR}/tests/test_map_room_bytes.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_resource_pose.cpp"

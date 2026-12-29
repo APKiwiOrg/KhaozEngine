@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using System.IO;
 
 namespace KhaozEngine.TileWorld;
@@ -10,31 +12,32 @@ namespace KhaozEngine.TileWorld;
 /// it. The streaming client's entry point. <see cref="TileWorldFile.Load"/> is this plus load-everything.</summary>
 public sealed class TileWorldSource
 {
-    Dictionary<RegionCoord, string> _known;
+    TileSourceTable<RegionCoord, string> _known;
     string _absoluteDirectory;
     // The manifest's marker index, read once at Open. Keyed by name, which is document-unique, and holding the
     // manifest's own copy rather than a region's, because none of the regions is materialised yet.
-    Dictionary<string, TileMarker> _markers;
+    TileSourceTable<string, TileMarker> _markers;
+    ImmutableDictionary<RegionCoord, ImmutableHashSet<string>> _markersByRegion;
     bool _indexShared;
 
     internal TileSourceIndex CaptureIndex()
     {
         _indexShared = true;
-        return new(_known, _markers, UsedStagedRegion);
+        return new(_known, _markers, _markersByRegion, UsedStagedRegion);
     }
 
     internal void PutBackIndex(TileSourceIndex mark)
     {
-        (_known, _markers, UsedStagedRegion) = (mark.Known, mark.Markers, mark.UsedStagedRegion);
+        (_known, _markers, _markersByRegion, UsedStagedRegion) = (mark.Known, mark.Markers, mark.MarkersByRegion, mark.UsedStagedRegion);
         _indexShared = true;
     }
 
-    private void MakeIndexWritable()
+    private TileSourceIndex WritableIndex() => new(_indexShared ? _known.Fork() : _known,
+        _indexShared ? _markers.Fork() : _markers, _markersByRegion, UsedStagedRegion);
+
+    private void Apply(TileSourceIndex index)
     {
-        if (!_indexShared) return;
-        var known = new Dictionary<RegionCoord, string>(_known);
-        var markers = new Dictionary<string, TileMarker>(_markers, _markers.Comparer);
-        (_known, _markers) = (known, markers);
+        (_known, _markers, _markersByRegion) = (index.Known, index.Markers, index.MarkersByRegion);
         _indexShared = false;
     }
 
@@ -54,7 +57,12 @@ public sealed class TileWorldSource
     TileWorldSource(string directory, string absoluteDirectory, TileWorldDocument document, Dictionary<RegionCoord, string> known,
         Dictionary<string, TileMarker> markers)
     {
-        Directory = directory; _absoluteDirectory = absoluteDirectory; Document = document; _known = known; _markers = markers;
+        Directory = directory;
+        _absoluteDirectory = absoluteDirectory;
+        Document = document;
+        _known = TileSourceTable<RegionCoord, string>.From(known);
+        _markers = TileSourceTable<string, TileMarker>.From(markers);
+        _markersByRegion = GroupMarkers(markers);
         KnownRegions = new KeyView<RegionCoord, string>(() => _known);
         Markers = new KeyView<string, TileMarker>(() => _markers);
         // The back link the document needs to see the regions it does not hold, for the marker-name check in
@@ -63,16 +71,24 @@ public sealed class TileWorldSource
         if (_markers.Count != 0) document.Touch(TileWorldPart.Index);
     }
 
-    internal Dictionary<string, TileMarker>.ValueCollection MarkerEntries => _markers.Values;
+    internal IEnumerable<TileMarker> MarkerEntries => _markers.Values;
 
-    private sealed class KeyView<TKey, TValue>(Func<Dictionary<TKey, TValue>> entries) :
+    private sealed class KeyView<TKey, TValue>(Func<TileSourceTable<TKey, TValue>> entries) :
         IReadOnlyCollection<TKey>, ICollection<TKey>
         where TKey : notnull
     {
         public int Count => entries().Count;
         public bool IsReadOnly => true;
         public bool Contains(TKey item) => entries().ContainsKey(item);
-        public void CopyTo(TKey[] array, int arrayIndex) => entries().Keys.CopyTo(array, arrayIndex);
+        public void CopyTo(TKey[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            ArgumentOutOfRangeException.ThrowIfNegative(arrayIndex);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(arrayIndex, array.Length);
+            var table = entries();
+            if (array.Length - arrayIndex < table.Count) throw new ArgumentException("The array has insufficient room.", nameof(array));
+            foreach (var key in table.Keys) array[arrayIndex++] = key;
+        }
         void ICollection<TKey>.Add(TKey item) => throw new NotSupportedException();
         bool ICollection<TKey>.Remove(TKey item) => throw new NotSupportedException();
         void ICollection<TKey>.Clear() => throw new NotSupportedException();
@@ -80,24 +96,23 @@ public sealed class TileWorldSource
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    internal sealed record PreparedIndex(string Directory, string AbsoluteDirectory, Dictionary<RegionCoord, string> Regions,
-        Dictionary<string, TileMarker> Markers, bool MarkersChanged);
+    internal sealed record PreparedIndex(string Directory, string AbsoluteDirectory, TileSourceIndex State, bool MarkersChanged);
 
     internal PreparedIndex PrepareIndex(string directory, string absoluteDirectory, TileWorldManifest manifest)
     {
         var regions = new Dictionary<RegionCoord, string>(manifest.Regions.Count);
         foreach (var row in manifest.Regions) regions.Add(new(row.Rx, row.Rz), row.Hash);
         var markers = MarkerIndex(manifest.Markers);
-        return new(directory, absoluteDirectory, regions, markers, !SameIndexRows(_markers.Keys, markers));
+        var state = new TileSourceIndex(TileSourceTable<RegionCoord, string>.From(regions),
+            TileSourceTable<string, TileMarker>.From(markers), GroupMarkers(markers), UsedStagedRegion);
+        return new(directory, absoluteDirectory, state, !SameIndexRows(Markers, markers));
     }
 
     internal void Install(PreparedIndex index)
     {
         Directory = index.Directory;
         _absoluteDirectory = index.AbsoluteDirectory;
-        _known = index.Regions;
-        _markers = index.Markers;
-        _indexShared = false;
+        Apply(index.State);
         if (index.MarkersChanged) Document.Touch(TileWorldPart.Index);
     }
 
@@ -203,7 +218,7 @@ public sealed class TileWorldSource
     /// <summary>True when the manifest lists this region, loaded or not.</summary>
     public bool IsKnown(RegionCoord c) => _known.ContainsKey(c);
 
-    internal string? AcknowledgedHash(RegionCoord c) => _known.GetValueOrDefault(c);
+    internal string? AcknowledgedHash(RegionCoord c) => _known.TryGetValue(c, out var hash) ? hash : null;
 
     /// <summary>True when this region is materialised in memory right now.</summary>
     public bool IsLoaded(RegionCoord c) => Document.GetRegion(c) is not null;
@@ -236,18 +251,12 @@ public sealed class TileWorldSource
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
         bool indexChanged = !SameIndexRows(stale, refreshed);
-        MakeIndexWritable();
-        if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
-        // Growing for a region that is listed would end the walk of a caller who unloads each of KnownRegions.
-        if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
+        var index = WritableIndex();
+        index = index with { Known = index.Known.Set(c, savedHash) };
+        if (indexChanged) index = WithMarkers(index, stale, refreshed);
         Document.DetachRegion(c, savedHash: savedHash);
-        _known[c] = savedHash;
-        if (indexChanged)
-        {
-            foreach (string name in stale) _markers.Remove(name);
-            foreach (var (name, marker) in refreshed) _markers[name] = marker;
-            Document.Touch(TileWorldPart.Index);
-        }
+        Apply(index);
+        if (indexChanged) Document.Touch(TileWorldPart.Index);
         return true;
     }
 
@@ -258,21 +267,56 @@ public sealed class TileWorldSource
         if (!Document.Regions.ContainsKey(c) && !Document.UnloadedRegionHashes.ContainsKey(c) && !_known.ContainsKey(c))
             return false;
         var stale = IndexedMarkerNames(c);
-        MakeIndexWritable();
+        var index = WritableIndex();
+        index = WithMarkers(index with { Known = index.Known.Remove(c) }, stale, []);
         bool loaded = Document.DetachRegion(c, deleted: true);
         if (!loaded) Document.DeleteUnloadedRegion(c);
-        _known.Remove(c);
-        foreach (string name in stale) _markers.Remove(name);
+        Apply(index);
         if (stale.Count != 0) Document.Touch(TileWorldPart.Index);
         return true;
     }
 
     private List<string> IndexedMarkerNames(RegionCoord c)
     {
-        var stale = new List<string>();
-        foreach (KeyValuePair<string, TileMarker> entry in _markers)
-            if (RegionCoord.Of(entry.Value.X, entry.Value.Z) == c) stale.Add(entry.Key);
-        return stale;
+        if (!_markersByRegion.TryGetValue(c, out var names)) return [];
+        return names.OrderBy(_markers.Position).ToList();
+    }
+
+    private static ImmutableDictionary<RegionCoord, ImmutableHashSet<string>> GroupMarkers(Dictionary<string, TileMarker> markers)
+    {
+        var byRegion = ImmutableDictionary.CreateBuilder<RegionCoord, ImmutableHashSet<string>>();
+        foreach (var (name, marker) in markers)
+        {
+            var key = RegionCoord.Of(marker.X, marker.Z);
+            byRegion[key] = (byRegion.TryGetValue(key, out var names) ? names : ImmutableHashSet<string>.Empty).Add(name);
+        }
+        return byRegion.ToImmutable();
+    }
+
+    private static TileSourceIndex WithMarkers(TileSourceIndex index, List<string> stale, Dictionary<string, TileMarker> refreshed)
+    {
+        var markers = index.Markers;
+        var byRegion = index.MarkersByRegion;
+        foreach (string name in stale)
+        {
+            DropName(name, markers[name]);
+            markers = markers.Remove(name);
+        }
+        foreach (var (name, marker) in refreshed)
+        {
+            if (markers.TryGetValue(name, out var previous)) DropName(name, previous);
+            var key = RegionCoord.Of(marker.X, marker.Z);
+            byRegion = byRegion.SetItem(key, byRegion.GetValueOrDefault(key, ImmutableHashSet<string>.Empty).Add(name));
+            markers = markers.Set(name, marker);
+        }
+        return index with { Markers = markers, MarkersByRegion = byRegion };
+
+        void DropName(string name, TileMarker marker)
+        {
+            var key = RegionCoord.Of(marker.X, marker.Z);
+            var names = byRegion[key].Remove(name);
+            byRegion = names.IsEmpty ? byRegion.Remove(key) : byRegion.SetItem(key, names);
+        }
     }
 
     private bool SameIndexRows(IReadOnlyCollection<string> oldNames, Dictionary<string, TileMarker> refreshed)

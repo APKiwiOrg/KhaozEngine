@@ -1,6 +1,7 @@
-using System.Collections.Generic;
+using System.Collections.Immutable;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>What a source knows of its files. While a step runs the first change replaces the whole, so the step keeps the one from its start.</summary>
-internal readonly record struct TileSourceIndex(Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers, bool UsedStagedRegion);
+/// <summary>The source's file and marker indexes and the staging state kept by a step.</summary>
+internal readonly record struct TileSourceIndex(TileSourceTable<RegionCoord, string> Known, TileSourceTable<string, TileMarker> Markers,
+    ImmutableDictionary<RegionCoord, ImmutableHashSet<string>> MarkersByRegion, bool UsedStagedRegion);

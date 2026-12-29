@@ -6,13 +6,14 @@ namespace KhaozEngine.TileWorld;
 internal static class TileEditRows
 {
     internal static bool Same(TileObjectValues a, TileObjectValues b) =>
-        ReferenceEquals(a, b) || (a.Id == b.Id && a.ArchetypeId == b.ArchetypeId &&
+        ReferenceEquals(a, b) || (a.Id == b.Id && TileFileText.Same(a.ArchetypeId, b.ArchetypeId) &&
             a.X == b.X && a.Z == b.Z && a.Plane == b.Plane && (a.Rotation & 3) == (b.Rotation & 3) && Same(a.Tags, b.Tags));
 
     internal static bool Same(TileMarkerValues a, TileMarkerValues b) =>
-        ReferenceEquals(a, b) || (a.Name == b.Name && a.X == b.X && a.Z == b.Z && a.Plane == b.Plane && Same(a.Tags, b.Tags));
+        ReferenceEquals(a, b) || (TileFileText.Same(a.Name, b.Name) && a.X == b.X && a.Z == b.Z && a.Plane == b.Plane && Same(a.Tags, b.Tags));
 
-    private static bool Same(TileTagValues? a, TileTagValues? b) => a?.Items.AsSpan().SequenceEqual(b?.Items) ?? (b?.Items.Length ?? 0) == 0;
+    private static bool Same(TileTagValues? a, TileTagValues? b) =>
+        TileFileText.SameSequence(a?.Items ?? [], b?.Items ?? []);
 
     internal static TileObject Create(TileObjectValues values) => new()
     {
@@ -29,7 +30,8 @@ internal static class TileEditRows
     internal static (int Plane, int Z, int X, long Id) ObjectKey(TileObjectValues row) => (row.Plane, row.Z, row.X, row.Id);
     internal static (int Plane, int Z, int X) MarkerPosition(TileMarker row) => (row.Plane, row.Z, row.X);
     internal static (int Plane, int Z, int X) MarkerPosition(TileMarkerValues row) => (row.Plane, row.Z, row.X);
-    internal static (int Plane, int Z, int X, string Name) MarkerKey(TileMarkerValues row) => (row.Plane, row.Z, row.X, row.Name);
+    internal static (int Plane, int Z, int X, string Name) MarkerKey(TileMarkerValues row) =>
+        (row.Plane, row.Z, row.X, TileFileText.Spelling(row.Name));
 
     internal static TileWorldException? CompareRegion(RegionCoord key, TileRegionMark expected, TileRegionMark actual)
     {
@@ -57,8 +59,8 @@ internal static class TileEditRows
             if (i == newObjects.Length || !Same(oldObjects[i], newObjects[i])) return TileEditConflicts.Object(key, oldObjects[i].Id);
         }
 
-        var oldMarkers = expected.Markers.Values.OrderBy(MarkerPosition).ThenBy(row => row.Name, StringComparer.Ordinal).ToArray();
-        var newMarkers = actual.Markers.Values.OrderBy(MarkerPosition).ThenBy(row => row.Name, StringComparer.Ordinal).ToArray();
+        var oldMarkers = InReplayOrder(expected.Markers.Values);
+        var newMarkers = InReplayOrder(actual.Markers.Values);
         for (int i = 0; i < Math.Max(oldMarkers.Length, newMarkers.Length); i++)
         {
             if (i == oldMarkers.Length) return TileEditConflicts.Marker(key, newMarkers[i].Name);
@@ -66,4 +68,7 @@ internal static class TileEditRows
         }
         return null;
     }
+
+    private static TileMarkerValues[] InReplayOrder(TileMarkerValues[] rows) => rows.OrderBy(MarkerPosition)
+        .ThenBy(row => MarkerKey(row).Name, StringComparer.Ordinal).ThenBy(row => row.Name, StringComparer.Ordinal).ToArray();
 }

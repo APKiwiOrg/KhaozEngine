@@ -14,7 +14,7 @@ internal sealed class TileWorldMemory
             long[] ids = region.Objects.Count == 0 ? [] : new long[region.Objects.Count];
             string[] names = region.Markers.Count == 0 ? [] : new string[region.Markers.Count];
             for (int i = 0; i < ids.Length; i++) ids[i] = region.Objects[i].Id;
-            for (int i = 0; i < names.Length; i++) names[i] = region.Markers[i].Name;
+            for (int i = 0; i < names.Length; i++) names[i] = TileFileText.Spelling(region.Markers[i].Name);
             return new(ids, names);
         }
     }

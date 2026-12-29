@@ -320,6 +320,8 @@ their versions readable through an abandon, a later publication or an owner clos
   bilinear height in metres at a world position.
 - Objects and markers: `AddObject`, `FindObject`, `MoveObject`, `RemoveObject`, `ObjectsIn`, `AllObjects`,
   `SetMarker`, `FindMarker`, `RemoveMarker`, `AllMarkers`, `AllocateObjectId`, `RebuildObjectIndex`.
+  A marker name with a lone UTF-16 surrogate is written with U+FFFD in its place, so saving that region again
+  after a reload can change its marker order.
 - Cosmetic foliage: immutable `TileFoliageLayer` values through `FoliageLayers`, `GetFoliageLayer`,
   `SetFoliageLayer` and `RemoveFoliageLayer`. A layer carries a world-metre density raster, weighted archetypes,
   deterministic placement settings and material, indoor, solid, door and edge rules. Density is row major.

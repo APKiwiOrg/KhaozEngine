@@ -431,8 +431,9 @@ destination with the fully loaded document. Load every region before saving to a
 A partly loaded copy can carry an unloaded region only when the target already has its matching payload.
 
 The writer finds authored changes even when `Dirty` is clear. `force: true` rewrites all loaded regions and
-still checks the destination revision. Saving preserves the instances and values of live layers, and
-omits all-default layers from the files. `TileWorldHash.OfRegion` and `OfWorld` still trim their input regions.
+still checks the destination revision. Saving and unloading preserve layer instances and values on a held
+region. The files omit all-default layers. Call `TileRegion.Trim()` to drop those layers in memory.
+`TileWorldHash.OfRegion` and `OfWorld` also trim their input regions.
 
 A failed save reports `TileWorldException.SaveOutcome`. `Refused` leaves the previous revision selected.
 `Uncertain` leaves the document dirty and keeps both candidate revisions. Retry the same save to settle

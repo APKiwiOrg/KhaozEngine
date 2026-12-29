@@ -1,0 +1,62 @@
+using System;
+using System.Collections.Generic;
+
+namespace KhaozEngine.TileWorld;
+
+/// <summary>What one step changed, each thing as it was and as the step left it. It works in both directions and never changes.</summary>
+internal sealed class TileWorldChange
+{
+    internal required TileWorldDocument Document { get; init; }
+    internal required TileRegionChange[] Regions { get; init; }
+    /// <summary>Objects and markers of the whole world. One that moved to another region is one row.</summary>
+    internal TileItemChange<TileObjectValues>[] Objects { get; init; } = [];
+    internal TileItemChange<TileMarkerValues>[] Markers { get; init; } = [];
+    /// <summary>Null when the step left everything beside the regions alone.</summary>
+    internal TilePartsChange? Parts { get; init; }
+    /// <summary>Where collision and drawing can have changed. An object counts with its whole region, because only a catalog knows its size.</summary>
+    internal required IReadOnlyList<TileChangedArea> Areas { get; init; }
+
+    /// <summary>Checks that each thing stands as the step left it, and then puts each back as it was before. Runs inside a step.</summary>
+    /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.RegionNotLoaded"/> or <see cref="TileWorldRefusalAdded.EditConflict"/>.</exception>
+    internal void Undo(TileWorldDocument document) => throw null!;
+
+    /// <summary>The same the other way: from before the step to what it left, with the same ids.</summary>
+    internal void Redo(TileWorldDocument document) => throw null!;
+}
+
+/// <summary>One changed area. With <c>Objects</c> the reader adds the largest footprint of its catalogs on every side.</summary>
+internal readonly record struct TileChangedArea(TileRect Rect, int Plane, bool Objects);
+
+/// <summary>One region. One that came or went is held as a whole, one that changed by its tiles.</summary>
+internal sealed class TileRegionChange
+{
+    internal required RegionCoord Coord { get; init; }
+    /// <summary>The whole region before a step that deleted it, and the instance, which comes back itself.</summary>
+    internal (TileRegion Region, TileRegionMark Content)? Gone { get; init; }
+    /// <summary>The whole region after a step that made it.</summary>
+    internal TileRegionMark? Made { get; init; }
+    internal TileLayerChange[] Layers { get; init; } = [];
+}
+
+/// <summary>The tiles of one layer whose value changed. A layer that is absent counts with what the world reads there.</summary>
+internal sealed record TileLayerChange(int Plane, int Layer, ushort[] Tiles, ushort[] Before, ushort[] After)
+{
+    /// <summary>For heights above the ground: whether the floor was fixed before the step and after it. It has to stand so when the row is replayed.</summary>
+    internal (bool Before, bool After) Fixed { get; init; }
+    /// <summary>The whole layer after a step that made it. While the layer has these values, only this step stands in it.</summary>
+    internal TileNativeBlock? Made { get; init; }
+    /// <summary>For heights above the ground: the whole layer before a step that removed it. A fixed floor that follows the ground again
+    /// changed at every corner.</summary>
+    internal TileNativeBlock? Removed { get; init; }
+}
+
+/// <summary>One object or marker in regions that stay, with the region whose list it stood in and stands in. Without <c>Before</c> it came, without <c>After</c> it went.</summary>
+internal sealed record TileItemChange<TValues>(TValues? Before, RegionCoord? RegionBefore, int IndexBefore, TValues? After, RegionCoord? RegionAfter,
+    int IndexAfter) where TValues : class;
+
+/// <summary>The header, the foliage layers and the clearance, each as before and as the step left it.</summary>
+internal sealed record TilePartsChange(TileHeaderValues Before, TileHeaderValues After, TileFoliageLayer[] FoliageBefore, TileFoliageLayer[] FoliageAfter,
+    TileClearanceSettings? ClearanceBefore, TileClearanceSettings? ClearanceAfter);
+
+/// <summary>The header without the next object id, which never goes back.</summary>
+internal sealed record TileHeaderValues(string Id, string DisplayName, float TileSize, int PlaneCount, float PlaneHeight, string[] CatalogPaths);

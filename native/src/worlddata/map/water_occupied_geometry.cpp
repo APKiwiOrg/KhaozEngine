@@ -40,8 +40,10 @@ void reserve_slot(std::vector<Row>& rows, std::size_t& slots, scene_acquisition_
 
 class occupied_geometry {
   public:
-    explicit occupied_geometry(scene_acquisition_admission::workspace* work)
-        : memory_(*std::pmr::new_delete_resource()), math_(memory_, work), heights_(memory_, work), work_(work) {}
+    occupied_geometry(scene_acquisition_admission::workspace* work = nullptr,
+                      prism_coverage::occupied_clip_work* clips = nullptr)
+        : memory_(*std::pmr::new_delete_resource()), math_(memory_, work), heights_(memory_, work), work_(work),
+          clips_(clips) {}
 
     wide_rational at(const water_part_boundary& boundary, const wide_xz& point) {
         if (const auto& height = boundary.height; height) {
@@ -81,7 +83,11 @@ class occupied_geometry {
     polygon intersect(std::span<const wide_xz> parent, std::span<const wide_xz> child) {
         std::array<std::optional<paint::arithmetic>, 2> stages;
         polygon current(&memory_);
+        const bool counted =
+            clips_ && prism_coverage::occupied_clip_work::tracks(std::max(parent.size(), child.size()));
         for (std::size_t edge = 0; edge < child.size() && !parent.empty(); ++edge) {
+            if (counted)
+                clips_->half_plane(parent.size());
             auto& stage = stages[edge % 2].emplace(memory_, work_);
             current = paint::half_plane(stage, parent, child[edge], child[(edge + 1) % child.size()], 1, memory_, true);
             parent = current;
@@ -112,7 +118,11 @@ class occupied_geometry {
         const auto removed = difference.clip;
         std::array<std::optional<paint::arithmetic>, 2> stages;
         polygon remaining(&memory_);
+        const bool counted =
+            clips_ && prism_coverage::occupied_clip_work::tracks(std::max(inside.size(), removed.size()));
         for (std::size_t i = 0; i < removed.size() && !inside.empty(); ++i) {
+            if (counted)
+                clips_->half_plane(inside.size());
             const auto& a = removed[i];
             const auto& b = removed[(i + 1) % removed.size()];
             {
@@ -121,6 +131,8 @@ class occupied_geometry {
                 if (positive(out))
                     emit(std::move(out));
             }
+            if (counted)
+                clips_->half_plane(inside.size());
             auto& stage = stages[i % 2].emplace(memory_, work_);
             remaining = paint::half_plane(stage, inside, a, b, 1, memory_, true);
             inside = remaining;
@@ -139,6 +151,7 @@ class occupied_geometry {
     paint::arithmetic math_;
     water_exact_storage heights_;
     scene_acquisition_admission::workspace* work_;
+    prism_coverage::occupied_clip_work* clips_;
 };
 
 } // namespace
@@ -202,7 +215,7 @@ std::vector<water_occupied_part> water_occupied_collector::take(scene_acquisitio
 void carve_water_part(water_occupied_collector& target, const water_occupied_part& parent,
                       const water_occupied_part& child, water_pair_budget& budget) {
     budget.charge(1);
-    occupied_geometry geometry(target.workspace());
+    occupied_geometry geometry(target.workspace(), target.clips());
     auto inside = geometry.intersect(parent.polygon, child.polygon);
     const auto keep_parent = [&] {
         target.append({parent.space, parent.lower, parent.upper, {}, parent.path, parent.parent}, parent.polygon);
@@ -245,7 +258,7 @@ void carve_water_part(water_occupied_collector& target, const water_occupied_par
 void intersect_water_room(water_occupied_collector& target, const water_occupied_part& parent,
                           const water_room_volume& room, water_pair_budget& budget) {
     budget.charge(1);
-    occupied_geometry geometry(target.workspace());
+    occupied_geometry geometry(target.workspace(), target.clips());
     const auto intersection = geometry.intersect(parent.polygon, room.polygon);
     if (!geometry.positive(intersection))
         return;

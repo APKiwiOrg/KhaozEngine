@@ -1,6 +1,7 @@
 #include "prism_coverage_geometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <numeric>
 
 namespace khaoz::worlddata::map::prism_coverage {
@@ -151,10 +152,34 @@ std::optional<exact_value> covered_floor(arithmetic& math, const bounds& room, c
     return (*triangle)[0].y;
 }
 
-bool overlaps_height(const occupied_piece& a, const occupied_piece& b) {
+polygon intersect(arithmetic& math, paint::intersection input, std::pmr::memory_resource& storage,
+                  occupied_clip_work* work) {
+    if (!work || !occupied_clip_work::tracks(std::max(input.source.size(), input.clip.size())))
+        return paint::intersect(math, input, storage);
+
+    struct stage {
+        std::pmr::monotonic_buffer_resource memory;
+        arithmetic operations{memory};
+        polygon points{&memory};
+    };
+
+    std::array<std::optional<stage>, 2> stages;
+    auto current = input.source;
+    for (std::size_t i = 0; i < input.clip.size() && !current.empty(); ++i) {
+        work->half_plane(current.size());
+        auto& next = stages[i % 2].emplace();
+        next.points = paint::half_plane(next.operations, current, input.clip[i],
+                                        input.clip[(i + 1) % input.clip.size()], 1, next.memory, true);
+        current = next.points;
+        stages[(i + 1) % 2].reset();
+    }
+    return copy_polygon(current, storage);
+}
+
+bool overlaps_height(const occupied_piece& a, const occupied_piece& b, occupied_clip_work* work) {
     std::pmr::monotonic_buffer_resource scratch;
     arithmetic math(scratch);
-    auto overlap = paint::intersect(math, {a.points, b.points}, scratch);
+    auto overlap = prism_coverage::intersect(math, {a.points, b.points}, scratch, work);
     if (paint::area_sign(math, overlap) == 0)
         return false;
     if (a.vertical.upper)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "prism_coverage_work.hpp"
+
 #include "membership_occupied.hpp"
 #include "water_refinement.hpp"
 
@@ -41,8 +43,9 @@ struct water_room_volume {
 class water_occupied_collector {
   public:
     water_occupied_collector(water_exact_storage& storage, const space_refinement_limits& limits,
-                             scene_acquisition_admission::workspace* work = nullptr)
-        : storage_(storage), limits_(limits) {
+                             scene_acquisition_admission::workspace* work = nullptr,
+                             prism_coverage::occupied_clip_work* clips = nullptr)
+        : storage_(storage), limits_(limits), clips_(clips) {
         if (work) {
             work_.emplace(work->subscope());
             work_->reserve(space_index_bytes);
@@ -55,11 +58,13 @@ class water_occupied_collector {
     }
     [[nodiscard]] std::span<const std::size_t> for_space(std::string_view space) const noexcept;
     [[nodiscard]] std::vector<water_occupied_part> take(scene_acquisition_admission::workspace* keep = nullptr) &&;
+    [[nodiscard]] prism_coverage::occupied_clip_work* clips() const noexcept { return clips_; }
     [[nodiscard]] scene_acquisition_admission::workspace* workspace() noexcept { return work_ ? &*work_ : nullptr; }
 
   private:
     water_exact_storage& storage_;
     const space_refinement_limits& limits_;
+    prism_coverage::occupied_clip_work* clips_;
     struct space_rows {
         std::vector<std::size_t> ranks;
         std::size_t slots = 0;

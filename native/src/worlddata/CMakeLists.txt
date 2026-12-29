@@ -729,7 +729,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/prism-fragment-work.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/prism-fragment-work.tsv" COPYONLY)
-    khaoz_add_doctest(worlddata.MapRoofs 15 --test-suite=map_roofs)
+    foreach(fixture prism-intersection-work.tsv prism-difference-work.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+    khaoz_add_doctest(worlddata.MapRoofs 16 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)

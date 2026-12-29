@@ -25,7 +25,8 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes);
 class partition {
   public:
     partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-              workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces);
+              workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces,
+              occupied_clip_work& clips);
 
     void build(const source_rooms& input);
     [[nodiscard]] std::span<const occupied_piece> pieces() const noexcept { return pieces_; }
@@ -57,6 +58,7 @@ class partition {
     const map_effective_view& view_;
     const membership_space_index& spaces_;
     workspace& bytes_;
+    occupied_clip_work& clips_;
     roof_preparation_counts& counts_;
     membership_face_allowance& face_allowance_;
     space_refinement_limits limits_;

@@ -105,8 +105,9 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes) {
 }
 
 partition::partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-                     workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces)
-    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts), face_allowance_(faces),
+                     workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces,
+                     occupied_clip_work& clips)
+    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), clips_(clips), counts_(counts), face_allowance_(faces),
       limits_(view.scope.limits.refinement.value_or(space_refinement_limits{})), retained_(bytes),
       owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
 
@@ -277,7 +278,7 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
                 }
                 std::pmr::monotonic_buffer_resource scratch;
                 arithmetic math(scratch);
-                const auto points = paint::intersect(math, {parent.points, convex.points()}, scratch);
+                const auto points = prism_coverage::intersect(math, {parent.points, convex.points()}, scratch, &clips_);
                 if (paint::area_sign(math, points) != 0)
                     add_room({room, vertical, parent_vertical, points}, math, scratch);
             }

@@ -184,7 +184,13 @@ class body_compile {
                 if (auto& domain = result_.domain; domain)
                     build_regions(*domain);
         } catch (const occupied_failure& failed) {
-            fail(status_of(failed.gap.status), label() + ": " + failed.gap.detail, failed.gap.finding);
+            const auto& detail = failed.gap.finding.detail;
+            if (detail.budget().view() == prism_coverage::occupied_clip_budget) {
+                result_.requested_capacity = uint128::from(static_cast<std::uint64_t>(detail.actual_count()));
+                fail(water_body_status::capacity_exceeded, failed.gap.detail, failed.gap.finding);
+            } else {
+                fail(status_of(failed.gap.status), label() + ": " + failed.gap.detail, failed.gap.finding);
+            }
         } catch (const water_work_refusal& failed) {
             space_refusal finding(failed.finding.reason);
             finding.detail = failed.finding;

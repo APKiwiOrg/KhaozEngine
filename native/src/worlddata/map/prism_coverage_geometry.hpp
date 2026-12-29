@@ -1,6 +1,7 @@
 #pragma once
 
 #include "paint_clip.hpp"
+#include "prism_coverage_work.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -36,7 +37,10 @@ struct occupied_piece {
 [[nodiscard]] std::optional<exact_value> covered_floor(arithmetic& math, const bounds& room,
                                                        const occupied_piece& parent);
 
-[[nodiscard]] bool overlaps_height(const occupied_piece& first, const occupied_piece& second);
+[[nodiscard]] bool overlaps_height(const occupied_piece& first, const occupied_piece& second,
+                                   occupied_clip_work* work = nullptr);
+[[nodiscard]] polygon intersect(arithmetic& math, paint::intersection input, std::pmr::memory_resource& storage,
+                                occupied_clip_work* work);
 
 [[nodiscard]] wide_rational at(arithmetic& math, const height& plane, wide_xz point);
 [[nodiscard]] wide_rational twice_area(arithmetic& math, polygon_view points);

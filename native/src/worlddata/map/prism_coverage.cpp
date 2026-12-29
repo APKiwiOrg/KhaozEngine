@@ -169,9 +169,9 @@ std::vector<std::uint32_t> query(const bounds_index& index, const bounds& extent
 class coverage_checks {
   public:
     coverage_checks(workspace& bytes, roof_preparation_counts& counts, const space_refinement_limits& limits,
-                    partition& geometry, findings& errors, workspace::charge& retained)
+                    partition& geometry, findings& errors, workspace::charge& retained, occupied_clip_work& clips)
         : bytes_(bytes), counts_(counts), work_(limits.pair_checks), geometry_(geometry), errors_(errors),
-          retained_(retained) {}
+          retained_(retained), clips_(clips) {}
 
     void parents(const fp::FpScope& fp, const map_effective_view& view, std::span<const room_domain> rooms);
     void peers(const membership_space_index& spaces);
@@ -185,6 +185,7 @@ class coverage_checks {
     partition& geometry_;
     findings& errors_;
     workspace::charge& retained_;
+    occupied_clip_work& clips_;
 };
 
 void coverage_checks::parents(const fp::FpScope& fp, const map_effective_view& view,
@@ -231,7 +232,7 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
         } else {
             std::pmr::monotonic_buffer_resource scratch;
             arithmetic clip(scratch);
-            const auto common = paint::intersect(clip, {part.points(), parent.points}, scratch);
+            const auto common = prism_coverage::intersect(clip, {part.points(), parent.points}, scratch, &clips_);
             if (paint::area_sign(clip, common) == 0)
                 continue;
             separated = std::ranges::all_of(common, [&](const auto& point) {
@@ -292,7 +293,7 @@ void coverage_checks::peers(const membership_space_index& spaces) {
             work_.charge();
             workspace::charge clipping(bytes_);
             clipping.kernel(a.points.size() + b.points.size());
-            if (!overlaps_height(a, b))
+            if (!overlaps_height(a, b, &clips_))
                 continue;
             const auto left = spaces[a.owner].record->id, right = spaces[b.owner].record->id;
             retained_.reserve(128 + 2 * (utf16_length(left) + utf16_length(right) + 32));
@@ -365,13 +366,15 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
         membership_rect extent;
         if (auto failure = build_domains(fp, view, preparation.spaces(), input, admitted, retained, storage, extent))
             return failure;
-        partition geometry(fp, view, preparation.spaces(), admitted, counts, faces);
+        std::size_t occupied_clip_checks = 0;
+        occupied_clip_work clips(occupied_clip_checks);
+        partition geometry(fp, view, preparation.spaces(), admitted, counts, faces, clips);
         if (auto failure = build_partition(geometry, {input.footprints, input.rooms, extent}))
             return failure;
         retained.reserve(512 + 256 * geometry.pieces().size());
         findings checked;
         const auto limits = view.scope.limits.refinement.value_or(space_refinement_limits{});
-        coverage_checks checks(admitted, counts, limits, geometry, checked, retained);
+        coverage_checks checks(admitted, counts, limits, geometry, checked, retained, clips);
         try {
             checks.parents(fp, view, input.rooms);
             for (const auto& room : input.rooms) {

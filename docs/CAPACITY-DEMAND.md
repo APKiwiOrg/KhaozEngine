@@ -119,7 +119,8 @@ piece checks. An optional refinement cache lives only through the footprint pass
 half-plane pass of a polygon intersection or difference. The charge applies when either starting
 polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
 Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
-has its own `MaxPrismFragmentWork` charge.
+has its own `MaxPrismFragmentWork` charge. Native strict roof and occupied water
+return the same typed clip-budget refusal as the managed paths.
 
 | Limit | Evaluated sites |
 | --- | --- |

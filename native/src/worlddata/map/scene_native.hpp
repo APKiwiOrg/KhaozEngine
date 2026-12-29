@@ -13,6 +13,8 @@
 
 namespace khaoz::worlddata::map {
 
+class scene_dependency_store;
+
 struct scene_native_limits {
     space_query_limits query;
     std::int32_t patch_scopes = 256;
@@ -20,6 +22,7 @@ struct scene_native_limits {
 
 struct scene_native_work {
     std::int32_t patch_scopes = 0;
+    std::uint64_t queries_opened = 0;
 };
 
 enum class scene_native_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, not_representable };
@@ -45,9 +48,10 @@ struct scene_native_input {
 using scene_native_result = std::variant<scene_native_input, scene_native_failure, refusal>;
 
 /// Loads the selected native patch closure and borrows its immutable payloads.
-[[nodiscard]] scene_native_result
-acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed, const scene_native_limits& limits,
-                     scene_native_work& work, scene_acquisition_admission* shared = nullptr,
-                     scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
+[[nodiscard]] scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed,
+                                                       const scene_native_limits& limits, scene_native_work& work,
+                                                       scene_acquisition_admission* shared = nullptr,
+                                                       scene_acquisition_admission::workspace* workspace = nullptr,
+                                                       scene_dependency_store* dependencies = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

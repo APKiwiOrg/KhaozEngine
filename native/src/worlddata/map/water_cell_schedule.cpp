@@ -2,6 +2,8 @@
 
 #include "paint_clip.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <cmath>
 #include <memory_resource>
 #include <utility>
@@ -64,9 +66,10 @@ water_cell_source water_cell_schedule::source(std::span<const water_convex_part*
     return {*body, effective.level, effective.transform_digest, candidates};
 }
 
-void select_water_cell_schedule(const fp::FpScope& fp, water_cell_schedule& schedule, const scene_scope& scope,
-                                water_cell_grid grid, water_pair_budget& pairs, std::int64_t& candidates,
+void select_water_cell_schedule(water_cell_schedule& schedule, const scene_scope& scope, water_cell_grid grid,
+                                water_pair_budget& pairs, std::int64_t& candidates,
                                 scene_acquisition_admission::workspace* scene) {
+    const fp::FpScope fp;
     auto& memory = *std::pmr::new_delete_resource();
     water_exact_storage storage(memory);
     const auto draw = scene_discovery_bounds(scope);

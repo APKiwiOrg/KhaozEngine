@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -30,7 +31,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 var limits = new MapWaterCompileLimits();
                 try
                 {
-                    using var result = MapWaterScopedCompiler.Compile(parent, 2, limits, reuseDependencies: false);
+                    using var result = MapWaterScopedCompiler.Compile(parent, 2, limits);
                     Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
                     Assert.NotEmpty(result.AcquiredCells);
                     var water = Assert.IsType<MapWaterSet>(parent.Water);
@@ -42,7 +43,14 @@ public sealed partial class MapSceneAcquisitionTraceTests
                         .DistinctBy(c => (c.Key.StorageOwner, c.Key.X, c.Key.Z)).ToArray();
                     Row(trace, "plan", storage, padding, result.CandidateCells, leaves.Length);
                     var admission = new MapSceneAdmission(map.Data.Limits);
+                    var diagnostics = admission.ObserveAcquisition();
+                    int resolutions = 0;
+                    diagnostics.Boundary = b =>
+                    {
+                        if (b is { Stage: MapAcquisitionStage.ResolverGeometry, Entering: true }) resolutions++;
+                    };
                     using (admission.Enter())
+                    using (var dependencies = MapWaterDependencyStore.Begin(map.Data.Surfaces, admission))
                     foreach (var leaf in leaves)
                     {
                         var box = leaf.CellBounds;
@@ -56,7 +64,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
                             DrawBounds = new(box.MinX, -float.MaxValue, box.MinZ, box.MaxX, float.MaxValue, box.MaxZ),
                             Channels = MapSceneChannels.Water,
                         };
-                        var dependency = Assert.IsType<MapScopedScene>(parent.AcquireDependencies(request).Scene);
+                        var dependency = Assert.IsType<MapScopedScene>(parent.AcquireDependencies(request, dependencies).Scene);
                         try
                         {
                             var compiled = MapWaterCompiler.CompileCell(dependency.SurfaceView, water, body,
@@ -69,11 +77,11 @@ public sealed partial class MapSceneAcquisitionTraceTests
                         }
                         finally { dependency.PreparationOwnership?.Dispose(); }
                     }
-                    Row(trace, "admission", admission.PatchScopes, admission.PreparedFaces, admission.AdmittedResources.Count);
+                    Row(trace, "admission", admission.PatchScopes, admission.PreparedFaces, admission.AdmittedResources.Count,
+                        diagnostics.Callers.GetValueOrDefault(MapAcquisitionCaller.NativeKey)?.Scopes ?? 0, resolutions);
                     if (padding == 0)
                     {
-                        using var capped = MapWaterScopedCompiler.Compile(parent, 2, new(MaxPairChecks: 1),
-                            reuseDependencies: false);
+                        using var capped = MapWaterScopedCompiler.Compile(parent, 2, new(MaxPairChecks: 1));
                         Assert.Equal(MapSceneStatus.CapacityExceeded, capped.Status);
                         Assert.Empty(capped.AcquiredCells);
                         var capacity = Assert.IsType<MapSceneCapacity>(capped.Capacity);
@@ -86,4 +94,51 @@ public sealed partial class MapSceneAcquisitionTraceTests
         }
         Compare("water-cell-leaves.tsv", trace);
     }
+
+    [Fact]
+    public void Production_water_reuse_spends_the_default_scope_limit_in_plan_order()
+    {
+        string folder = Path.Combine(MapScenesStorage.Fixtures, "river");
+        var document = MapDocumentFile.Load(Path.Combine(folder, "whole.json"));
+        using var world = Open(folder, document, "whole");
+        var source = Assert.IsType<MapSceneSource>(
+            MapSceneSource.Capture(world, MapScenesStorage.ReadAssets(folder, document)).Source);
+        var scene = Assert.IsType<MapScopedScene>(source.Acquire(Scope(-3.75f, -3.75f, 3.75f, 3.75f)).Scene);
+        var trace = new StringBuilder();
+        try
+        {
+            foreach (float size in new[] { 0.625f, 0.25f })
+            {
+                var admission = new MapSceneAdmission(new());
+                var diagnostics = admission.ObserveAcquisition();
+                int resolutions = 0;
+                diagnostics.Boundary = b =>
+                {
+                    if (b is { Stage: MapAcquisitionStage.ResolverGeometry, Entering: true }) resolutions++;
+                };
+                using var entered = admission.Enter();
+                using var result = MapWaterScopedCompiler.Compile(scene, size);
+                if (size == 0.625f)
+                {
+                    Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+                    Assert.True(result.CandidateCells > 128);
+                    using var direct = new MapSceneAdmission(new()).Enter();
+                    using var control = MapWaterScopedCompiler.Compile(scene, size, null, reuseDependencies: false);
+                    Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), control.Capacity?.LimitName);
+                }
+                else
+                {
+                    Assert.True(result.CandidateCells > 256);
+                    Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+                    Assert.Equal(new MapSceneCapacity(nameof(MapSceneLimits.MaxPatchScopes), 257, 256), result.Capacity);
+                }
+                Row(trace, size, result.Status, result.CandidateCells, result.AcquiredCells.Count,
+                    admission.PatchScopes, diagnostics.Callers.GetValueOrDefault(MapAcquisitionCaller.NativeKey)?.Scopes ?? 0,
+                    resolutions, result.Capacity?.Requested ?? 0);
+            }
+        }
+        finally { scene.PreparationOwnership?.Dispose(); }
+        Compare("water-dependency-public.tsv", trace);
+    }
+
 }

@@ -77,7 +77,8 @@ surface_session::surface_session(generation_files files, const space_scope& scop
                                  const surface_session_options& options)
     : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
       local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget),
-      charge_skipped_rows_(options.charge_skipped_rows), scene_admission_(options.scene_admission) {
+      charge_skipped_rows_(options.charge_skipped_rows), scene_admission_(options.scene_admission),
+      payloads_(options.payloads) {
     if (options.discovery_rows)
         discovery_rows_.emplace(options.discovery_rows->begin(), options.discovery_rows->end());
     scope_.roles = roles_;
@@ -108,6 +109,7 @@ surface_session_result surface_session::open(map_lease lease, const space_scope&
 }
 
 page_answer<directory_content> surface_session::directory(const directory_page_ref& page) {
+    payloads_.record(surface_file_kind::directory, page.sha256);
     page_account account{&budget(), 0};
     auto answer = files_.directory(static_cast<std::size_t>(&page - files_.index().directory().data()), account);
     pages_read_ += account.read;
@@ -116,6 +118,7 @@ page_answer<directory_content> surface_session::directory(const directory_page_r
 
 page_answer<index_content> surface_session::index(std::string_view surface, const directory_content& pages,
                                                   std::size_t row) {
+    payloads_.record(surface_file_kind::index, pages.pages.rows()[row].sha256);
     page_account account{&budget(), 0};
     auto answer = files_.page(surface, pages, row, account);
     pages_read_ += account.read;
@@ -163,6 +166,7 @@ void surface_session::reserve(patch_key_view key) {
 patch_answer surface_session::payload(const candidate& found) {
     const auto& entry = *found.entry;
     served_[entry.key] = std::span(entry.incident_records);
+    payloads_.record(surface_file_kind::patch, entry.payload_sha256);
     auto read = files_.patch(entry, *found.cell);
     patch_answer result{entry.key, surface_patch_status::present, {}, entry.semantic_sha256, {}};
     if (auto* failure = std::get_if<surface_storage_failure>(&read)) {

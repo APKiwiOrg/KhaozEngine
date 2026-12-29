@@ -2,6 +2,8 @@
 
 #include "paint_clip.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -74,6 +76,7 @@ std::string water_cell_geometry_policy(water_cell_grid grid) {
 
 water_geometry::bounds water_cell_extent(water_exact_storage& storage, water_cell_grid grid,
                                          water_cell_address address) {
+    const fp::FpScope scope;
     const auto x = coordinate(address.x, grid.cell_size);
     const auto z = coordinate(address.z, grid.cell_size);
     const auto tile_x = coordinate(address.owner_x, grid.tile_size);

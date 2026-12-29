@@ -54,7 +54,9 @@ water_cell_schedule::water_cell_schedule(const fp::FpScope& fp, const water_body
 
 std::vector<const water_convex_part*> water_cell_schedule::overlapping(const water_geometry::bounds& extent,
                                                                        water_pair_budget& pairs) const {
-    const auto ranks = index.value().overlapping(extent, &pairs);
+    if (!index)
+        return {};
+    const auto ranks = index->overlapping(extent, &pairs);
     std::vector<const water_convex_part*> result;
     result.reserve(ranks.size());
     for (const auto rank : ranks)

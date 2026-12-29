@@ -73,7 +73,7 @@ bound_source_result read_water_bound_plan(const membership_bound_context& contex
     for (const auto& request : plan.cells) {
         if (const auto& opening = request.opening; opening) {
             if (!append_opening(output, context, *opening, request.cell))
-                return context_failure(unprepared_membership(context.view(), request.cell, "Opening", *opening));
+                return context_failure(unprepared_membership(context.view(), request.cell, "Opening", opening));
         } else if (const auto* patch = context.physical(request.cell)) {
             append_physical(output, *patch, context.view().reads[request.cell.read].key, request.cell.slot);
         } else {

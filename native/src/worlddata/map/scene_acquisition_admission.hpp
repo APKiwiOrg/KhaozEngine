@@ -53,6 +53,7 @@ class scene_acquisition_admission {
         retention(const retention&) = delete;
         retention& operator=(const retention&) = delete;
         ~retention();
+        [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
 
       private:
         friend class workspace;
@@ -96,6 +97,7 @@ class scene_acquisition_admission {
     void before_patch(patch_key_view key);
     [[nodiscard]] workspace begin() const;
     [[nodiscard]] scene_admission_counts counts() const;
+    [[nodiscard]] std::uint64_t peak_transient_bytes() const;
     [[nodiscard]] bool can_reserve(std::uint64_t bytes) const;
     [[nodiscard]] const scene_acquisition_limits& limits() const noexcept;
 

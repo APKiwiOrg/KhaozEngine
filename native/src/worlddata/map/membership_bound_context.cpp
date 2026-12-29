@@ -329,7 +329,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         if (limits.compiled_faces != nullptr)
             *limits.compiled_faces += per_patch[i];
         if (const auto& preparation = limits.preparation; preparation)
-            preparation.compile(preparation.workspace, per_patch[i], 512U * per_patch[i]);
+            preparation.compile(preparation.workspace, {per_patch[i], 512U * per_patch[i]});
         auto shape = compile_ground(*result.validated_.find(i), {patch.mask});
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
@@ -367,7 +367,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             std::size_t cells = 0;
             for (const auto mask : request.selected.rows)
                 cells += static_cast<std::size_t>(std::popcount(mask));
-            preparation.compile(preparation.workspace, 4U * cells, 144U * request.faces);
+            preparation.compile(preparation.workspace, {4U * cells, 144U * request.faces});
         }
         const auto pose = pose_for(indexed.surface(view.reads[request.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < request.selected.rows.size(); ++row) {

@@ -173,9 +173,11 @@ water_containment_report check_water_containment(const fp::FpScope& scope, const
         }
         const auto& footprint = geometry.footprints(space);
         complete_footprints &= footprint.complete;
-        for (const auto& rectangle : footprint.rectangles)
-            if ((meets = meets_rectangle(scope, rectangle, shape, pairs, memory)))
+        for (const auto& rectangle : footprint.rectangles) {
+            meets = meets_rectangle(scope, rectangle, shape, pairs, memory);
+            if (meets)
                 break;
+        }
         if (meets)
             break;
     }

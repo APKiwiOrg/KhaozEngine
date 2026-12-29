@@ -58,8 +58,7 @@ void water_region_builder::read_facts(const water_bound_read& read) {
         geometry_.unresolved = read.gap;
 }
 
-std::optional<water_bound_gap> water_region_builder::add(std::string_view space, std::string_view footprint_id,
-                                                         const water_footprint_rect& rect) {
+std::optional<water_bound_gap> water_region_builder::add(std::string_view space, const water_footprint_rect& rect) {
     const auto& domain = domain_.extent;
     const membership_rect window{
         {std::max(rect.world.minimum.x, domain.minimum.x), std::max(rect.world.minimum.z, domain.minimum.z)},
@@ -69,16 +68,16 @@ std::optional<water_bound_gap> water_region_builder::add(std::string_view space,
         return std::nullopt;
 
     const auto& footprint = *rect.first;
-    const auto lower_read =
-        read_water_bound(scope_, view_, {footprint_id, footprint, footprint.lower, window}, limits_, meter_, false);
+    const auto lower_read = read_water_bound(scope_, view_, {rect.footprint_id, footprint, footprint.lower, window},
+                                             limits_, meter_, false);
     read_facts(lower_read);
     if (!usable(lower_read))
         return lower_read.gap;
 
     std::optional<water_bound_read> upper_read;
     if (footprint.upper.kind != bound_kind::open_top) {
-        upper_read =
-            read_water_bound(scope_, view_, {footprint_id, footprint, footprint.upper, window}, limits_, meter_, true);
+        upper_read = read_water_bound(scope_, view_, {rect.footprint_id, footprint, footprint.upper, window}, limits_,
+                                      meter_, true);
         read_facts(*upper_read);
         if (!usable(*upper_read))
             return upper_read->gap;

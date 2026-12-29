@@ -49,9 +49,14 @@ struct observed_schedule {
     std::vector<observed_leaf> leaves;
 };
 
-enum class cache_pressure { none, between_slices, change_stamps };
+enum class cache_pressure : std::uint8_t { none, between_slices, change_stamps };
 
-observed_schedule observe(std::string_view form, double padding, std::size_t cut,
+struct schedule_slice {
+    double padding;
+    std::size_t cut;
+};
+
+observed_schedule observe(std::string_view form, schedule_slice slice,
                           std::int32_t pair_limit = water_work_limits{}.pair_checks,
                           khaoz::worlddata::map::refusal* refused = nullptr,
                           cache_pressure pressure = cache_pressure::none) {
@@ -67,11 +72,14 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
     const scene_scope scope{{{}, {-1.75F, -1.75F}, {1.75F, 1.75F}, {}, {}, roles, {}, {}},
                             {-1.75, -128, -1.75, 1.75, 128, 1.75},
                             scene_channels::all,
-                            padding};
+                            slice.padding};
     const auto parent = acquire_scene(*map, capture_river(*map), scope);
     REQUIRE(parent.scene);
     const auto& water = parent.scene->product().annotations().water;
-    REQUIRE(water);
+    if (!water) {
+        FAIL("the river acquisition has no water");
+        return {};
+    }
     REQUIRE(water->bodies.size() == 1);
     const auto& body = water->bodies.front();
     const water_body_input input{body, water->media};
@@ -99,7 +107,10 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
     const std::span ordered(addresses);
     const auto visit = [&](water_cell_address address, water_cell_leaf leaf) {
         REQUIRE(leaf.dependency.scene);
-        REQUIRE(leaf.compiled);
+        if (!leaf.compiled) {
+            FAIL("the leaf did not compile");
+            return false;
+        }
         result.peak_limb_bytes = std::max(result.peak_limb_bytes, leaf.limbs->peak());
         const auto* cell = std::get_if<water_body_geometry>(&*leaf.compiled);
         REQUIRE(cell);
@@ -108,8 +119,8 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
                                  cell->work.bound_reads, cell->work.triangles, cell->regions.regions.size()});
         return true;
     };
-    REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.first(cut), limits, pairs, admission,
-                                  visit, &dependencies));
+    REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.first(slice.cut), limits, pairs,
+                                  admission, visit, &dependencies));
     if (pressure == cache_pressure::between_slices) {
         const auto counts = admission.counts();
         auto required = admission.begin();
@@ -122,7 +133,7 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
             if (entry.is_regular_file())
                 map_trace::fs::last_write_time(entry.path(), entry.last_write_time() - 24h);
     }
-    REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.subspan(cut), limits, pairs,
+    REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.subspan(slice.cut), limits, pairs,
                                   admission, visit, &dependencies));
     result.pair_checks = pairs.charged();
     const auto counts = admission.counts();
@@ -146,7 +157,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
         if (rows[next].starts_with("refusal\t")) {
             const auto row = columns<7>(rows[next++], '\t');
             khaoz::worlddata::map::refusal refused(refusal_reason::value_outside_range);
-            const auto capped = observe(row[1], 0, 0, number_of<std::int32_t>(row[4]), &refused);
+            const auto capped = observe(row[1], {0, 0}, number_of<std::int32_t>(row[4]), &refused);
             CHECK(refused.reason == refusal_reason::work_capacity_exceeded);
             CHECK(refused.budget().view() == row[2]);
             CHECK(refused.actual_count() == number_of<std::int64_t>(row[3]));
@@ -159,7 +170,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
         const auto plan = columns<5>(rows[next++], '\t');
         REQUIRE(plan[0] == "plan");
         const double padding = plan[2] == "0" ? 0.0 : 0.5;
-        const auto serial = observe(plan[1], padding, 0);
+        const auto serial = observe(plan[1], {padding, 0});
         const auto count = number_of<std::size_t>(plan[4]);
         CAPTURE(plan[1]);
         CAPTURE(padding);
@@ -191,7 +202,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
         if (plans == 0)
             for (std::size_t n = 1; n < serial.leaves.size(); ++n) {
                 CAPTURE(n);
-                const auto split = observe(plan[1], padding, n);
+                const auto split = observe(plan[1], {padding, n});
                 CHECK(split.candidates == serial.candidates);
                 CHECK(split.pair_checks == serial.pair_checks);
                 CHECK(split.peak_limb_bytes == serial.peak_limb_bytes);
@@ -203,8 +214,8 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
                 CHECK(split.leaves == serial.leaves);
             }
         if (plans == 0) {
-            const auto pressured =
-                observe(plan[1], padding, 1, water_work_limits{}.pair_checks, nullptr, cache_pressure::between_slices);
+            const auto pressured = observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr,
+                                           cache_pressure::between_slices);
             CHECK(pressured.leaves == serial.leaves);
             CHECK(pressured.scopes == serial.scopes);
             CHECK(pressured.faces == serial.faces);
@@ -214,7 +225,7 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
         }
         if (plan[1] == "tiled" && padding == 0) {
             const auto changed =
-                observe(plan[1], padding, 1, water_work_limits{}.pair_checks, nullptr, cache_pressure::change_stamps);
+                observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr, cache_pressure::change_stamps);
             CHECK(changed.leaves == serial.leaves);
             CHECK(changed.scopes == serial.scopes);
             CHECK(changed.faces == serial.faces);

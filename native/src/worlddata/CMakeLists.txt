@@ -213,6 +213,17 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_cell_plan.cpp
     map/water_cell_leaf.cpp
     map/water_cell_schedule.cpp
+    map/water_cell_union.cpp
+    map/water_cell_storage.cpp
+    map/water_cell_publish.cpp
+    map/water_resource_cell.cpp
+    map/water_scope_witness.cpp
+    map/water_scoped.cpp
+    map/water_query.cpp
+    map/water_query_index.cpp
+    map/water_query_inventory.cpp
+    map/water_column.cpp
+    map/water_query_prepare.cpp
     map/water_connectivity.cpp
     map/water_containment.cpp
     map/water_domain.cpp
@@ -538,7 +549,7 @@ target_compile_definitions(khaoz_native_worlddata_objects PRIVATE
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_hacl)
 target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 
-set_property(SOURCE map/water_cell_plan.cpp map/water_cell_leaf.cpp map/water_cell_schedule.cpp
+set_property(SOURCE map/water_cell_plan.cpp map/water_cell_leaf.cpp map/water_cell_schedule.cpp map/water_scoped.cpp map/water_query.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
@@ -796,6 +807,37 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterDependencySeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_water_dependency_seeds)
     set_tests_properties(worlddata.MapWaterDependencySeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    foreach(fixture water-cell-union.tsv water-scoped-cells.tsv water-scoped-generated.tsv water-scoped-files.json water-query.tsv water-query-shaped.tsv water-query-receipts.tsv water-query-shaped-receipts.tsv water-scoped-receipts.tsv water-scoped-generated-receipts.tsv water-scoped-missing-dependency.json)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_refusals.cpp")
+    khaoz_add_doctest(worlddata.MapWaterScopedRefusals 1 --test-suite=map_water_scoped_refusals)
+    set_tests_properties(worlddata.MapWaterScopedRefusals PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterScopedOwnership 1 --test-suite=map_water_scoped_ownership)
+    set_tests_properties(worlddata.MapWaterScopedOwnership PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterScopedSeeds 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_water_scoped_seeds)
+    set_tests_properties(worlddata.MapWaterScopedSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_query.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_query.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapWaterQueryFindings 1 --test-suite=map_water_query_findings)
+    set_tests_properties(worlddata.MapWaterQueryFindings PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterQueryAdmissionSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_water_query_admission_seeds)
+    set_tests_properties(worlddata.MapWaterQueryAdmissionSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterQuerySeeds 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_water_query_seeds)
+    set_tests_properties(worlddata.MapWaterQuerySeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterCellUnion 1 --test-suite=map_water_cell_union)
+    set_tests_properties(worlddata.MapWaterCellUnion PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapWaterCellLeaves 1 --test-suite=map_water_cell_leaves)
     set_tests_properties(worlddata.MapWaterCellLeaves PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_body.cpp"
@@ -1119,6 +1161,13 @@ if(BUILD_TESTING)
         --test-suite=map_prefab_allocations)
     khaoz_add_doctest(worlddata.MapAssetAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_asset_allocations)
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_allocations.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_allocations.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapWaterScopedAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_water_scoped_allocations)
+    set_tests_properties(worlddata.MapWaterScopedAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapWaterAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests

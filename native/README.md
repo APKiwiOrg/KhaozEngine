@@ -3919,6 +3919,12 @@ leaves with the same selected owners, declarations and native queries share thei
 The store checks stored payload file stamps before borrowing cached queries or products.
 Required preparation can release the cache while keeping the admitted counters and plan order.
 
+Water query and scoped result receipts charge fixed byte sizes per native row. Query preparation
+counts the retained exact rational limbs before allocating one contiguous block at eight bytes
+per limb. During compilation the query charges temporary 512-word blocks, using the requested
+word count for a larger block, and releases those charges with the temporary geometry. The query
+inventory names its separate descriptor, diagnostic text, digest and legacy domain costs.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys

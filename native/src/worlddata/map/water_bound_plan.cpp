@@ -290,7 +290,7 @@ water_plan_result water_bound_planner::opening(const fp::FpScope& scope, const w
                 .slot_cell(slot);
             return failure;
         }
-        planned.cells.push_back({{read_index, slot}, *reference});
+        planned.cells.push_back({{read_index, slot}, reference});
     }
     return planned;
 }

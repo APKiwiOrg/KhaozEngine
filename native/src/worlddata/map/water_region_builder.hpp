@@ -63,8 +63,7 @@ class water_region_builder {
                          exact_value level, const space_refinement_limits& limits, water_work_meter& meter,
                          water_exact_storage& storage);
 
-    [[nodiscard]] std::optional<water_bound_gap> add(std::string_view space, std::string_view footprint_id,
-                                                     const water_footprint_rect& rect);
+    [[nodiscard]] std::optional<water_bound_gap> add(std::string_view space, const water_footprint_rect& rect);
     void add(const water_occupied_part& part);
     [[nodiscard]] std::span<const patch_key_view> patch_reads() const noexcept { return geometry_.patches; }
     [[nodiscard]] std::span<const std::string_view> surface_reads() const noexcept { return geometry_.surfaces; }

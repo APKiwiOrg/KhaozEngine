@@ -354,6 +354,12 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+The native scoped compiler works from a pinned scene and a shared immutable witness. A result keeps its witness
+after the caller releases the scene. It acquires complete
+canonical cells in body and storage order, then selects visible cells against the draw window. A caller
+may split the leaf sequence while preserving its dependency store, cumulative limits and witness order.
+A complete result owns its cell payloads and their preparation receipt. A refusal carries the witness
+for the work already admitted.
 During one compile, neighboring cells can reuse complete native patch queries against the same captured
 scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
 write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
@@ -702,6 +708,11 @@ ties closed. Each body reports its deepest bed, bounds, status, `MapWaterWork` a
 medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices, footprint cells, bound faces, pair
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
+The native point and column kernel borrows the immutable scene view and water records that it prepares.
+It indexes bodies by covered space and inclusive XZ bounds, then applies the exact domain rule in authored
+order. It preserves occupied fragment identity and bound provenance in the sample. Failed samples
+carry the originating typed finding and its identifiers. The query uses the scene's admission for
+compiled geometry and indexes, and releases its receipt with the query.
 A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
 A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.

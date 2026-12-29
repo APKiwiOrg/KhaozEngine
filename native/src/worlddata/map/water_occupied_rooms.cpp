@@ -310,15 +310,15 @@ membership_boundary_identity water_occupied_boundary(water_occupied_storage& sto
     return {owner, role, saved->second};
 }
 
-bool water_space_ancestor(const map_effective_view& view, std::string_view owner, std::string_view child) {
+bool water_space_ancestor(const map_effective_view& view, water_space_relation relation) {
     for (const auto& entry : view.records) {
-        if (entry.reference.id != child)
+        if (entry.reference.id != relation.child)
             continue;
         const auto found = view.record(entry.reference);
         if (found.record != nullptr && std::holds_alternative<space_record>(found.record->value))
-            return ancestor(view, *found.record, owner);
+            return ancestor(view, *found.record, relation.ancestor);
     }
-    reject(refusal(reason::reference_missing).space_id(child));
+    reject(refusal(reason::reference_missing).space_id(relation.child));
 }
 
 water_domain_shape prepare_water_prism_domain(const fp::FpScope& scope, const map_effective_view& view,

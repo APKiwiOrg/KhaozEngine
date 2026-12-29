@@ -131,7 +131,7 @@ bool uses_occupied(const fp::FpScope& scope, const map_effective_view& view, con
             return true;
         const auto relevant =
             covers.contains(prism.parent.id) || std::ranges::any_of(covers, [&](std::string_view cover) {
-                return water_space_ancestor(view, cover, prism.space.id);
+                return water_space_ancestor(view, {cover, prism.space.id});
             });
         if (!relevant)
             continue;
@@ -167,16 +167,17 @@ water_body_status status_of(space_refinement_status status) noexcept {
 class body_compile {
   public:
     body_compile(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
-                 const water_work_limits& limits)
+                 const water_work_limits& limits, const water_body* published)
         : scope_(scope), view_(view), input_(input), limits_(limits), meter_(limits, input.scene), result_{} {
-        result_.body = &input.authored;
+        result_.body = published ? published : &input.authored;
         result_.level = input.authored.surface_y;
     }
 
     water_body_geometry run(std::optional<water_effective_domain> cell) {
         try {
             if (build_domain(std::move(cell)))
-                build_regions();
+                if (auto& domain = result_.domain; domain)
+                    build_regions(*domain);
         } catch (const occupied_failure& failed) {
             fail(status_of(failed.gap.status), label() + ": " + failed.gap.detail, failed.gap.finding);
         } catch (const water_work_refusal& failed) {
@@ -312,7 +313,7 @@ class body_compile {
         return true;
     }
 
-    void build_regions();
+    void build_regions(water_domain_shape& shape);
 
     void canonicalize_reads() {
         const auto patch_order = [](patch_key_view first, patch_key_view second) {
@@ -341,8 +342,7 @@ class body_compile {
     std::string transform_;
 };
 
-void body_compile::build_regions() {
-    auto& shape = *result_.domain;
+void body_compile::build_regions(water_domain_shape& shape) {
     std::set<std::string_view, ordinal_less> covers;
     for (const auto& cover : input_.authored.covers)
         covers.insert(cover.id);
@@ -366,7 +366,7 @@ void body_compile::build_regions() {
     std::map<std::string_view, std::vector<water_occupied_outline>, ordinal_less> outlines;
     const auto exact_storage = [&]() -> water_exact_storage& {
         if (!result_.limb_storage)
-            result_.limb_storage = std::make_unique<water_exact_storage>(*input_.limbs);
+            result_.limb_storage = std::make_unique<water_exact_storage>(*input_.limbs, input_.limb_work);
         return *result_.limb_storage;
     };
     const auto fetch_occupied = [&] {
@@ -451,7 +451,7 @@ void body_compile::build_regions() {
     } else {
         for (const auto space : covers) {
             for (const auto& rect : result_.footprints.at(space).rectangles) {
-                if (auto failed = builder.add(space, rect.footprint_id, rect); failed) {
+                if (auto failed = builder.add(space, rect); failed) {
                     record(builder.take_evidence());
                     fail(status_of(failed->status), label() + ": " + failed->detail, std::move(failed->finding));
                     return;
@@ -475,6 +475,13 @@ void body_compile::build_regions() {
 }
 
 } // namespace
+
+bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
+                         water_domain_shape& shape) {
+    return uses_occupied(scope, view, input, shape);
+}
+
+std::string water_domain_issue_text(const refusal& problem) { return domain_detail(problem); }
 
 std::string_view water_body_status_name(water_body_status status) noexcept {
     switch (status) {
@@ -506,10 +513,16 @@ std::string_view water_region_kind_name(water_region_kind kind) noexcept {
 
 water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
                                      const water_body_input& input, const water_work_limits& limits,
-                                     std::optional<water_effective_domain> cell) try {
+                                     std::optional<water_effective_domain> cell) {
+    return compile_water_body(scope, view, input, limits, std::move(cell), nullptr);
+}
+
+water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
+                                     const water_body_input& input, const water_work_limits& limits,
+                                     std::optional<water_effective_domain> cell, const water_body* published) try {
     if (const auto invalid = invalid_water_work_limit(limits); !invalid.empty())
         return refusal(reason::value_outside_range).field_path(invalid).minimum_integer(0);
-    return body_compile(scope, view, input, limits).run(std::move(cell));
+    return body_compile(scope, view, input, limits, published).run(std::move(cell));
 } catch (const std::bad_alloc&) {
     return refusal(reason::out_of_memory);
 }

@@ -51,7 +51,10 @@ sequence_result observe(const open_map& map, const scoped_scene& captured, const
     if (reuse)
         dependencies.emplace(captured.generation(), admission);
     const auto& water = captured.product().annotations().water;
-    REQUIRE(water);
+    if (!water) {
+        FAIL("the acquisition has no water");
+        return {};
+    }
     std::vector<const water_body*> ordered;
     for (const auto& body : water->bodies)
         ordered.push_back(&body);
@@ -74,7 +77,10 @@ sequence_result observe(const open_map& map, const scoped_scene& captured, const
                 result.refusal = leaf.dependency.capacity;
                 return false;
             }
-            REQUIRE(leaf.compiled);
+            if (!leaf.compiled) {
+                FAIL("the leaf did not compile");
+                return false;
+            }
             const auto* compiled = std::get_if<water_body_geometry>(&*leaf.compiled);
             REQUIRE(compiled);
             CHECK(compiled->status == water_body_status::complete);

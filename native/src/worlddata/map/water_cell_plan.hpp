@@ -4,6 +4,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <exception>
 #include <set>
 #include <span>
 #include <string>
@@ -30,7 +31,26 @@ struct water_cell_selection {
     std::set<water_cell_address> keys;
 };
 
-enum class water_cell_capacity { candidates, storage_owners, vertices };
+enum class water_cell_limit : std::uint8_t { candidates, storage_owners, vertices };
+
+struct water_cell_capacity final : std::exception {
+    explicit water_cell_capacity(water_cell_limit exhausted) noexcept : limit(exhausted) {}
+
+    [[nodiscard]] const char* what() const noexcept override {
+        switch (limit) {
+        case water_cell_limit::candidates:
+            return "water candidate cells";
+        case water_cell_limit::storage_owners:
+            return "water storage cells";
+        case water_cell_limit::vertices:
+            return "water emitted vertices";
+        }
+        return "water cell capacity";
+    }
+
+    water_cell_limit limit;
+    refusal finding{refusal_reason::work_capacity_exceeded};
+};
 
 [[nodiscard]] std::string water_cell_geometry_policy(water_cell_grid grid);
 

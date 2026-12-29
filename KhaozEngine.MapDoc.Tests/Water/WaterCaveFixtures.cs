@@ -116,6 +116,37 @@ internal static partial class WaterFixtures
         }
     }
 
+    internal static MapDocument SideBySidePortalOpenings()
+    {
+        var document = SeaConnectedCave(-5);
+        var set = document.Surfaces;
+        var anchor = set.Patches[Slot0("grotto-floor")];
+        var portal = anchor.Records.OfType<MapCavePortal>().Single();
+        anchor.Records.Remove(portal);
+        MapBoundaryRef[] mouths = [Mouth("a", 0, 2), Mouth("z", 2, 4)];
+        UpdateSpace(set, anchor.Key, "grotto", space => space with { Portals = mouths });
+        UpdateSpace(set, Slot0("sea-floor"), "sea", space => space with
+        { Portals = mouths.Select(mouth => mouth with { Side = MapSide.Back }).ToArray() });
+        return document;
+
+        MapBoundaryRef Mouth(string id, int first, int last)
+        {
+            var lower = Authored("mouth-" + id + "-lower", "grotto-floor", 8, first, 8, last, -500);
+            var upper = Authored("mouth-" + id + "-upper", "grotto-floor", 8, first, 8, last, 300);
+            anchor.Records.Add(lower);
+            anchor.Records.Add(upper);
+            var opening = portal with
+            {
+                Id = "mouth-" + id,
+                Interval = portal.Interval.Skip(first).Take(last - first + 1).ToArray(),
+                BandBottom = new(lower.Id, anchor.Key),
+                BandTop = new(upper.Id, anchor.Key),
+            };
+            anchor.Records.Add(opening);
+            return new(new(opening.Id, anchor.Key), MapSide.Front);
+        }
+    }
+
     internal static MapFramePoint GrottoPoint(float y) => Point(10, y, -2);
 
     /// <summary>A 2 by 2 cave on a lattice of 1 m cells and height unit 1/2,000,000,000 m, floor exactly -1 m and a

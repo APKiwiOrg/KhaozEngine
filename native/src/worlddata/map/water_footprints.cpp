@@ -150,7 +150,7 @@ lattice_result<water_footprint_result> water_footprints::of(std::string_view spa
         auto& rectangles = std::get<std::vector<water_footprint_rect>>(merged);
         for (auto& rectangle : rectangles) {
             rectangle.footprint_id = ids_.at(rectangle.first);
-            result.rectangles.push_back(std::move(rectangle));
+            result.rectangles.push_back(rectangle);
         }
     }
     return result;

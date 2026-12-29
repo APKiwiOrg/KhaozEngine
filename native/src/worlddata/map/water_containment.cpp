@@ -102,9 +102,12 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
             } else if (!unavailable) {
                 auto finding = cover_failure(reason::patch_unavailable, body, cover);
                 finding.patch_status = match.status;
-                unavailable.emplace(water_relation_failure{
-                    std::move(finding), "cover '" + std::string(cover.id) + "' " + water_patch_name(cover.anchor) +
-                                            " is " + std::string(water_patch_status(match.status))});
+                auto detail = "cover '" + std::string(cover.id) + "'";
+                if (effective)
+                    detail += " " + water_patch_name(cover.anchor);
+                detail += " is ";
+                detail += water_patch_status(match.status);
+                unavailable.emplace(water_relation_failure{std::move(finding), std::move(detail)});
             }
             continue;
         }

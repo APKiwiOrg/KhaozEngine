@@ -28,6 +28,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # A test host can start slowly on a busy runner, and the runner's 90 seconds turned a green run red.
+  VSTEST_CONNECTION_TIMEOUT: 900
+
 jobs:
   test-secrets:
     if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'

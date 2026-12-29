@@ -338,6 +338,8 @@ permissions:
 # GpuDiskCache resolves a blank value to the platform default path.
 env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
+  # A test host can start slowly beside the graphics tests, and the runner's 90 seconds turned a green leg red.
+  VSTEST_CONNECTION_TIMEOUT: 900
 
 jobs:
   vulkan-window-system-probe:

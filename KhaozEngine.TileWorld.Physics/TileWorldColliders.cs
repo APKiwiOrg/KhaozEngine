@@ -202,8 +202,6 @@ public sealed partial class TileWorldColliders
 
     static byte[] HashOf(TileCollider[] colliders)
     {
-        // KECL v1 kind values used by the tile builders.
-        const byte keclMesh = 2, keclBox = 4;
         const int headerBytes = 7;
         const int vectorBytes = 3 * sizeof(float);
         const int poseBytes = 7 * sizeof(float);
@@ -220,7 +218,7 @@ public sealed partial class TileWorldColliders
             WritePose(pose, collider.Pose);
             if (collider.Shape is BoxShape box)
             {
-                record[6] = keclBox;
+                record[6] = PropCollisionFormat.KindBox;
                 BinaryPrimitives.WriteSingleLittleEndian(record[7..], box.HalfExtents.X);
                 BinaryPrimitives.WriteSingleLittleEndian(record[11..], box.HalfExtents.Y);
                 BinaryPrimitives.WriteSingleLittleEndian(record[15..], box.HalfExtents.Z);
@@ -230,7 +228,7 @@ public sealed partial class TileWorldColliders
 
             if (packedMesh && collider.Shape is TriangleMeshShape mesh)
             {
-                record[6] = keclMesh;
+                record[6] = PropCollisionFormat.KindTriangleMesh;
                 Span<byte> count = record.Slice(headerBytes, sizeof(int));
                 BinaryPrimitives.WriteInt32LittleEndian(count, mesh.Vertices.Length);
                 sha.AppendData(record[..(headerBytes + sizeof(int))]);

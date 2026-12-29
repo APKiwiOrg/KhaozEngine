@@ -22,7 +22,7 @@ internal sealed class CapturedTileGround
     internal CapturedTileGround(TileWorldDocument document, RegionCoord[] regions)
     {
         TileSize = document.TileSize;
-        var sources = new List<(int X, int Z, TilePlaneData Plane)>(regions.Length);
+        List<(int X, int Z, TilePlaneData Plane)>? sources = null;
         int capacity = 0;
         foreach (RegionCoord region in regions)
         {
@@ -37,12 +37,13 @@ internal sealed class CapturedTileGround
             for (int i = 0; i < ground.Values.Length; i++)
                 if (IsDrawable(ground.Values[i], settings.Values, i)) drawable++;
             if (drawable == 0) continue;
-            sources.Add((x, z, plane));
+            (sources ??= new(regions.Length)).Add((x, z, plane));
             capacity += drawable;
         }
         _cells = new(capacity);
-        foreach (var (x, z, plane) in sources)
-            CaptureRegion(document, x, z, plane);
+        if (sources is not null)
+            foreach (var (x, z, plane) in sources)
+                CaptureRegion(document, x, z, plane);
         _sampler = new(document, regions, this);
         Fingerprint = ComputeFingerprint(regions);
     }
@@ -111,8 +112,15 @@ internal sealed class CapturedTileGround
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes($"drawn-ground-v1/{BitConverter.SingleToInt32Bits(TileSize):X8}\n"));
-        foreach (RegionCoord region in regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx))
-            hash.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"region/{region.Rx}/{region.Rz}\n")));
+        if (regions.Length != 0)
+            foreach (RegionCoord region in regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx))
+                hash.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"region/{region.Rx}/{region.Rz}\n")));
+        if (_cells.Count != 0) AppendTriangles(hash);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    void AppendTriangles(IncrementalHash hash)
+    {
         Span<byte> buffer = stackalloc byte[8192];
         int length = 0;
         foreach (var row in _cells.OrderBy(c => c.Key.Z).ThenBy(c => c.Key.X))
@@ -133,7 +141,6 @@ internal sealed class CapturedTileGround
                 WriteDecimal(buffer, ref length, BitConverter.SingleToInt32Bits(t.C.Y), (byte)'\n');
             }
         hash.AppendData(buffer[..length]);
-        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     static void WriteDecimal(Span<byte> buffer, ref int length, int value, byte separator)

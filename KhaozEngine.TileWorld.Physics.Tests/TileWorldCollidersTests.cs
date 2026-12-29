@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
 using KhaozEngine.Physics;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
@@ -416,13 +417,45 @@ public class TileWorldCollidersTests
     // literal is EveryKindWorld's digest, every collider on a quarter turn so it is exact on every architecture. A
     // deliberate change to the colliders or their encoding updates this literal and says so in the CHANGELOG.
     [Fact]
-    public void TheHashAndMovementFingerprintOfEveryKindWorldArePinned()
+    public void TheHashOfEveryKindWorldMatchesItsPinAndTheCanonicalWriter()
     {
-        TileWorldDocument document = EveryKindWorld();
+        TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
+        byte[] actual = colliders.Hash;
         Assert.Equal("6aa23030d83786938861832e5f220a95614c896da011eb21c14ef31a5e651851",
-            Convert.ToHexStringLower(TileWorldColliders.Build(document, Catalogs()).Hash));
+            Convert.ToHexStringLower(actual));
+
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        foreach (TileCollider collider in colliders.Colliders)
+        {
+            writer.Write((byte)collider.Kind);
+            PropCollisionFormat.Write(collider.Shape, bytes);
+            Pose pose = collider.Pose;
+            writer.Write(pose.Position.X);
+            writer.Write(pose.Position.Y);
+            writer.Write(pose.Position.Z);
+            writer.Write(pose.Orientation.X);
+            writer.Write(pose.Orientation.Y);
+            writer.Write(pose.Orientation.Z);
+            writer.Write(pose.Orientation.W);
+        }
+        bytes.Position = 0;
+        Assert.Equal(SHA256.HashData(bytes), actual);
+    }
+
+    [Theory]
+    [InlineData(false, "7CDC9759E305BEDEAC4038453B9CF8343D1E50DF30211618A25BCF06FA5E5B53")]
+    [InlineData(true, "9AEC9F1AD4497D42C943D88AA58F4B2EF85440673A80458A0752C58AF831ACB3")]
+    public void TheMovementGroundFingerprintIsPinned(bool roughGround, string expected)
+    {
+        TileWorldDocument document = roughGround ? RoughWorld(new RegionCoord(-1, -1), new RegionCoord(0, -1)) : EveryKindWorld();
+        if (roughGround)
+        {
+            document.SetUnderlay(-2, -1, 0, 0);
+            document.SetSettings(-4, -2, 0, TileSettings.NoDraw);
+        }
         var captured = new CapturedTileGround(document, document.Regions.Keys.ToArray());
-        Assert.Equal("7CDC9759E305BEDEAC4038453B9CF8343D1E50DF30211618A25BCF06FA5E5B53", captured.Fingerprint);
+        Assert.Equal(expected, captured.Fingerprint);
     }
 
     [Fact]

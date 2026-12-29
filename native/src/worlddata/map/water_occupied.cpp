@@ -103,8 +103,6 @@ std::string partition_refusal_text(const refusal& failure) {
         return "invalid prism parent cycle";
     if (failure.reason == reason::space_prism_separation_invalid)
         return "invalid prism separation";
-    if (failure.reason == reason::space_prism_parent_footprint_missing)
-        return "missing geometry: prism parent footprint";
     if (failure.reason == reason::space_parent_cycle)
         return "invalid space parent cycle";
     if (failure.reason == reason::space_alias_cycle)

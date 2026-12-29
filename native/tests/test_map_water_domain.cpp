@@ -253,6 +253,7 @@ TEST_CASE("footprint lookups keep the managed visit order and shared pair allowa
         water_pair_budget limited(3, water_budget_mode::compile);
         compare(overlap, "outside", outside, limited);
         compare(overlap, "gap-at-limit", gap, limited);
+        CHECK(scene.counts().transient_bytes == 16 * 8 + 3 * 64);
         try {
             static_cast<void>(overlap.meets(fp, gap, limited, memory));
             FAIL("the next indexed rectangle exceeds the shared pair allowance");

@@ -38,6 +38,7 @@ struct prefab_asset {
 
 /// Checks the canonical collection budgets after semantic admission.
 struct prefab_reuse;
-void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse = nullptr);
+void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse = nullptr,
+                               const prefab_wire::limits& limits = {});
 
 } // namespace khaoz::worlddata::map

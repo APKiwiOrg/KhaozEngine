@@ -140,7 +140,9 @@ payload_result<prefab_asset> read_prefab_asset_for_validation(payload_source sou
 
 namespace {
 
-bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse) try {
+bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse, const prefab_wire::limits& limits) try {
+    if (limits.payload_bytes < 0)
+        return false;
     const fp::FpScope scope;
     const prefab_asset shell{asset.payload_version,          asset.id,          {}, asset.roofs,
                              asset.materialized_attachments, asset.versioned_id};
@@ -153,7 +155,7 @@ bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse) try 
     auto usage = prefab_wire::measure_collections(json_value::document(text));
     usage.add_children(static_cast<std::int64_t>(asset.children.size()));
     std::size_t bytes = text.size() + (asset.children.empty() ? 0U : asset.children.size() - 1U);
-    constexpr auto limit = static_cast<std::size_t>(prefab_wire::max_prefab_payload_bytes);
+    const auto limit = static_cast<std::uint64_t>(limits.payload_bytes);
     for (const auto& child : asset.children) {
         const auto* fact = reuse.find(child.key);
         std::optional<prefab_child_fact> measured;
@@ -169,7 +171,7 @@ bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse) try 
         bytes += value.bytes;
         usage.add(value.collections);
     }
-    return bytes <= limit && usage.fits();
+    return bytes <= limit && usage.fits(limits);
 } catch (const refusal_error&) {
     // The complete validation preserves the first refusal and its indexed path when a bound is exceeded.
     return false;
@@ -177,8 +179,9 @@ bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse) try 
 
 } // namespace
 
-void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse) {
-    if (reuse && fits_cached_form(asset, *reuse))
+void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse,
+                               const prefab_wire::limits& limits) {
+    if (reuse && fits_cached_form(asset, *reuse, limits))
         return;
     const fp::FpScope scope;
     std::size_t measured = 0;
@@ -186,13 +189,13 @@ void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* re
     form_writer counter(scope, text, measured);
     prefab_wire::write_dto(counter, asset);
     counter.flush();
-    require_payload_file_size(measured, payload_budget::prefab, prefab_wire::max_prefab_payload_bytes);
+    require_payload_file_size(measured, payload_budget::prefab, limits.payload_bytes);
     text.reserve(measured);
     form_writer writer(scope, text, member_order::written);
     prefab_wire::write_dto(writer, asset);
-    require_payload_file_size(text.size(), payload_budget::prefab, prefab_wire::max_prefab_payload_bytes);
+    require_payload_file_size(text.size(), payload_budget::prefab, limits.payload_bytes);
     const payload_reading input(text);
-    prefab_wire::preflight_collections(input.root);
+    prefab_wire::preflight_collections(input.root, limits);
 }
 
 } // namespace khaoz::worlddata::map

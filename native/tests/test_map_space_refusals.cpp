@@ -191,13 +191,13 @@ TEST_SUITE("map_spaces") {
         for (const auto field : std::string_view(fields) | std::views::split('|'))
             sorted_fields.emplace_back(field.begin(), field.end());
         std::ranges::sort(sorted_fields);
-        std::string row;
+        std::string strict_row;
         for (const auto field : sorted_fields) {
-            if (!row.empty())
-                row.push_back('|');
-            row.append(field);
+            if (!strict_row.empty())
+                strict_row.push_back('|');
+            strict_row.append(field);
         }
-        rows.emplace("coverage-invalid-payload", std::move(row));
+        rows.emplace("coverage-invalid-payload", std::move(strict_row));
 
         const auto read_of = [](const map::map_effective_view& view, std::string_view surface) {
             auto read = view.reads.size();

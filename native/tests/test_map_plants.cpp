@@ -804,6 +804,44 @@ TEST_SUITE("map_plants") {
         CHECK(evaluate(true, 2) == cold);
     }
 
+    TEST_CASE("door targets with different upward reaches resolve separately") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        auto layer = *fixture.view.layer;
+        layer.rules.clear();
+        layer.door_clearance = 0.75F;
+        const map::foliage::rect footprint{-1, -1, 1, 1};
+        layer.masks = {{"below",
+                        {},
+                        {map::foliage::support_kind::space, "outside", 0, 0, 0},
+                        map::foliage::clearance_kind::door,
+                        footprint},
+                       {"reaches",
+                        {},
+                        {map::foliage::support_kind::space, "outside", 0, 0, 2},
+                        map::foliage::clearance_kind::door,
+                        footprint}};
+        const map::plant_owner owner{{4.25, 0, 4.25, 0, 1}, "floor"};
+        const std::array<std::optional<map::plant_owner>, 2> owners{owner, owner};
+        fixture.view.layer = &layer;
+        fixture.view.mask_owners = owners;
+        fixture.view.masks_inspected = 2;
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto sample = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(sample.reason == map::plant_reason::accepted);
+        for (const bool keep : {false, true}) {
+            CAPTURE(keep);
+            const auto doors = map::plant_clearance::prepare(scope, ground, {.cache_answers = keep});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(doors));
+            const auto answer = std::get<map::plant_clearance>(doors).evaluate(scope, sample, 4.25F, 4.25F, worker);
+            CHECK(answer.status == map::plant_status::complete);
+            CHECK(answer.reason == map::plant_reason::door);
+        }
+    }
+
     TEST_CASE("a door target can refuse outside its radius before a nearer rule door") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("plain");

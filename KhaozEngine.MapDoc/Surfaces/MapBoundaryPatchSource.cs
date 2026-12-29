@@ -13,15 +13,13 @@ internal interface IMapBoundarySource
 /// <summary>Queries checked boundary geometry through just the cells at an address or along a segment.</summary>
 internal sealed class MapBoundaryPatchSource : IMapBoundarySource
 {
-    readonly MapBoundaryCellCache _cells;
     readonly MapExactValue _cellUnit;
     readonly bool _negativeZ;
 
-    internal MapBoundaryPatchSource(MapSurfaceRef surface, MapSurfacePatch patch, MapBoundaryCellCache cells)
+    internal MapBoundaryPatchSource(MapSurfaceRef surface, MapSurfacePatch patch)
     {
         Geometry = new(new MapValidatedSurfacePatch(surface, patch));
         _ = new MapBoundarySurface(Geometry);
-        _cells = cells;
         _cellUnit = surface.Frame.CellUnitMetres.Exact();
         _negativeZ = surface.Frame.RowDirection == MapRowDirection.NegativeZ;
     }
@@ -64,25 +62,26 @@ internal sealed class MapBoundaryPatchSource : IMapBoundarySource
 
     internal IEnumerable<KeyValuePair<MapLatticeAddress, MapExactPoint>> Along(MapExactXz first, MapExactXz last)
     {
+        if (first == last) yield break;
         var (x0, z0) = Coordinates(first);
         var (x1, z1) = Coordinates(last);
         if (z0.CompareTo(z1) > 0) (x0, z0, x1, z1) = (x1, z1, x0, z0);
         var patch = Geometry.Patch;
         int firstRow = FirstCell(z0, patch.Depth), lastRow = LastCell(z1, patch.Depth);
         if (firstRow > lastRow) yield break;
+        var line = new MapBoundaryLineClip(x0, z0, x1, z1);
+        var parents = new MapLatticeTriangle[4];
         bool sameRow = z0.Equals(z1);
-        MapWideRational slope = sameRow ? default : x1.Subtract(x0).Divide(z1.Subtract(z0));
         for (int row = firstRow; row <= lastRow; row++)
         {
-            MapWideRational a = sameRow ? x0 : At(MapWideRational.Max(z0, MapWideRational.From(row)));
-            MapWideRational b = sameRow ? x1 : At(MapWideRational.Min(z1, MapWideRational.From(row + 1)));
+            MapWideRational a = sameRow ? x0 : line.AtRow(MapWideRational.Max(z0, MapWideRational.From(row)));
+            MapWideRational b = sameRow ? x1 : line.AtRow(MapWideRational.Min(z1, MapWideRational.From(row + 1)));
             int firstColumn = FirstCell(MapWideRational.Min(a, b), patch.Width);
             int lastColumn = LastCell(MapWideRational.Max(a, b), patch.Width);
             for (int column = firstColumn; column <= lastColumn; column++)
-                foreach (var vertex in _cells.Read(Geometry, column, row)) yield return vertex;
+                foreach (var vertex in Geometry.VerticesOnLine(column, row, line.InCell(column, row), parents))
+                    yield return new(vertex.Address, vertex.Exact);
         }
-
-        MapWideRational At(MapWideRational z) => x0.Add(z.Subtract(z0).Multiply(slope));
     }
 
     (MapWideRational X, MapWideRational Z) Coordinates(MapExactXz point)

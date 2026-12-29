@@ -439,8 +439,10 @@ Refinement capacity findings name `MaxSourceFacesPerBound`, `MaxPairChecks`, `Ma
 `ActualCount` and the inclusive `Limit`. Source-face findings identify the failed `lower` or `upper` input.
 An unrepresentable measured count leaves `ActualCount` null rather than substituting a truncated value.
 Declared seam and strip vertex sequences stay strict. Refinement never waives a matching subdivision.
-Terrain preparation, support bounds and complete coverage validation read each boundary source patch
-once per operation. Chain and seam queries reuse the stored corners and a bounded cache of cell boundaries.
+Terrain preparation, terrain physics, support bounds and complete coverage validation check each boundary
+source patch once per operation. A chain reads its named vertices directly and shares its result across
+strips and portals. Coverage and seam checks visit the cells a segment crosses and calculate only the
+vertices on that segment.
 Segment checks read the cells touched by the segment. A later reference to an invalid source reports the
 same geometry refusal at its own point in the operation.
 

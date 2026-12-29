@@ -166,7 +166,7 @@ internal static class MapSpaceBoundaryCoverage
             {
                 t_chainSegmentChecks++;
                 MapExactXz a = MapSpaceGeometry.Xz(resolved.Points[i]), b = MapSpaceGeometry.Xz(resolved.Points[i + 1]);
-                if (source.Along(a, b).Select(vertex => MapSpaceGeometry.Xz(vertex.Value)).Any(p => p != a && p != b && MapSpaceGeometry.OnSegment(p, a, b)))
+                if (source.Along(a, b).Select(vertex => MapSpaceGeometry.Xz(vertex.Value)).Any(p => p != a && p != b))
                     throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid, "vertex sequence: chain omits a source edge vertex")
                     { RecordId = chain.Id, Patch = key, FieldPath = "Vertices", Index = i };
             }

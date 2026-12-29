@@ -213,8 +213,7 @@ public static class MapSeamValidator
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamEdgeInvalid, "seam position: edge must be a nonzero lattice edge")
             { RecordId = seamId, Patch = edge.Patch, SurfaceId = source.Surface.Id, FieldPath = side };
         var vertices = new Dictionary<MapLatticeAddress, MapExactPoint>();
-        foreach (var vertex in source.Along(from, to))
-            if (OnEdge(vertex.Value, from, to)) vertices[vertex.Key] = vertex.Value;
+        foreach (var vertex in source.Along(from, to)) vertices[vertex.Key] = vertex.Value;
         bool missingFrom = !vertices.ContainsKey(edge.From.Address);
         if (missingFrom || !vertices.ContainsKey(edge.To.Address))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: edge endpoints must be declared surface vertices")
@@ -227,12 +226,4 @@ public static class MapSeamValidator
             };
         return vertices;
     }
-
-    static bool OnEdge(MapExactPoint point, MapExactXz from, MapExactXz to) =>
-        from.X == to.X ? point.X == from.X && Between(point.Z, from.Z, to.Z)
-            : point.Z == from.Z && Between(point.X, from.X, to.X);
-
-    static bool Between(MapExactValue value, MapExactValue first, MapExactValue last) =>
-        first.CompareTo(last) <= 0 ? value.CompareTo(first) >= 0 && value.CompareTo(last) <= 0
-            : value.CompareTo(last) >= 0 && value.CompareTo(first) <= 0;
 }

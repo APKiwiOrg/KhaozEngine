@@ -10,13 +10,11 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
 {
     readonly record struct Entry(MapBoundaryPatchSource? Source, string? MissingDetail, ExceptionDispatchInfo? Error);
 
-    readonly MapBoundaryCellCache _cells = new();
     Dictionary<MapPatchKey, Entry>? _entries;
     Dictionary<MapPatchKey, int>? _remaining;
     Dictionary<(MapPatchKey Anchor, string Id), MapPatchKey>? _chainSources;
     MapBoundaryChainResults? _chains;
 
-    internal int RetainedVerticesForTests => _cells.RetainedVertices;
     internal long RetainedChainPointBytes => 48L * (_chains?.RetainedPoints ?? 0);
 
     internal void Plan<T>() where T : MapTopologyRecord
@@ -42,7 +40,6 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
 
     internal void Clear()
     {
-        _cells.Clear();
         _entries?.Clear();
         _remaining?.Clear();
         _chainSources?.Clear();
@@ -112,8 +109,7 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
             else
             {
                 remaining.Remove(key);
-                if (_entries?.Remove(key, out Entry entry) == true && entry.Source is { } source)
-                    _cells.Forget(source.Geometry);
+                _entries?.Remove(key);
             }
         }
     }
@@ -131,7 +127,7 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
             try
             {
                 var patch = MapBoundaryGeometry.ReadPatch(key, view, out var surface, out string? missingDetail);
-                var source = patch is null ? null : new MapBoundaryPatchSource(surface!, patch, _cells);
+                var source = patch is null ? null : new MapBoundaryPatchSource(surface!, patch);
                 entry = new(source, missingDetail, null);
             }
             catch (Exception error) when (error is MapDocumentException or MapExactOverflowException or OverflowException)

@@ -12,25 +12,6 @@ namespace KhaozEngine.Tests.MapDoc;
 public sealed class BoundarySourceMemoryTests
 {
     [Fact]
-    public void OverlappingSourceLifetimesKeepOnlyLocalCellVertices()
-    {
-        var set = Patches(6);
-        var chains = set.Patches.Values.Select(patch =>
-        {
-            var chain = (MapBoundaryChain)patch.Records.Single();
-            return (Reference: new MapRecordRef(chain.Id, patch.Key), Chain: chain);
-        }).ToArray();
-        var sources = new MapBoundarySources(MapScopedSurfaces.CompleteView(set));
-        foreach (var (reference, chain) in chains)
-            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(reference, chain).Status);
-
-        Assert.Equal(0, sources.RetainedVerticesForTests);
-
-        foreach (var (reference, chain) in chains.Reverse())
-            Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(reference, chain).Status);
-    }
-
-    [Fact]
     public void AShortDiagonalReadsOnlyItsIncidentCells()
     {
         var set = Patches(1);
@@ -42,10 +23,9 @@ public sealed class BoundarySourceMemoryTests
 
         var candidates = source.Along(first, last).ToArray();
 
-        Assert.InRange(candidates.Length, 2, 80);
+        Assert.All(candidates, row => Assert.True(MapSpaceGeometry.OnSegment(MapSpaceGeometry.Xz(row.Value), first, last)));
         Assert.Equal(new[] { MapLatticeAddress.Corner(10, 10), MapLatticeAddress.Corner(11, 11) },
-            candidates.Where(row => MapSpaceGeometry.OnSegment(MapSpaceGeometry.Xz(row.Value), first, last))
-                .Select(row => row.Key).Distinct().Order());
+            candidates.Select(row => row.Key).Distinct().Order());
     }
 
     [Fact]

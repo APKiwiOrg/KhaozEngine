@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KhaozEngine.MapDoc.Surfaces;
 
@@ -32,7 +33,7 @@ internal sealed class MapBoundaryPatchGeometry
     {
         point = default;
         if (!Patch.IsPresent(x, z)) return false;
-        int segments = _subdivisions?[4 * (z * Patch.Width + x) + (int)edge] ?? 0;
+        int segments = Segments(x, z, edge);
         int scaled = numerator * segments;
         bool divided = segments > 0 && scaled % denominator == 0;
         bool midpoint = 2 * numerator == denominator;
@@ -64,6 +65,41 @@ internal sealed class MapBoundaryPatchGeometry
         }
         return false;
     }
+
+    int Segments(int x, int z, MapCellEdge edge) => _subdivisions?[4 * (z * Patch.Width + x) + (int)edge] ?? 0;
+
+    internal IEnumerable<MapSurfaceVertex> VerticesOnLine(int x, int z, MapBoundaryCellLine line, MapLatticeTriangle[] parents)
+    {
+        for (var corner = MapLatticePoint.Sw; corner <= MapLatticePoint.Ne; corner++)
+            if (line.Includes(corner)) yield return _builder.Point(x, z, corner);
+        if (!Patch.IsPresent(x, z)) yield break;
+
+        int count = MapSurfaceCompiler.Describe(Patch, x, z, parents);
+        for (int p = 0; p < count; p++)
+        {
+            MapLatticeTriangle parent = parents[p];
+            for (int i = 0; i < 3; i++)
+            {
+                MapLatticePoint from = ParentPoint(parent, i), to = ParentPoint(parent, (i + 1) % 3);
+                if (line.Includes(from)) yield return _builder.Point(x, z, from);
+                if (!MapSubdividedTriangle.Edge(from, to, out var edge, out int start, out int end)) continue;
+                int segments = Segments(x, z, edge);
+                var (first, last) = line.Edge(edge).InteriorSteps(segments);
+                if (first > last) continue;
+                int afterStart = Math.Min(start, end) * segments / 2 + 1;
+                int beforeEnd = (Math.Max(start, end) * segments - 1) / 2;
+                first = Math.Max(first, afterStart);
+                last = Math.Min(last, beforeEnd);
+                if (first > last) continue;
+                MapSurfaceVertex a = _builder.Point(x, z, from), b = _builder.Point(x, z, to);
+                int direction = start < end ? 1 : -1;
+                for (int iStep = direction > 0 ? first : last; iStep >= first && iStep <= last; iStep += direction)
+                    yield return _builder.Insert(x, z, edge, iStep, segments, a, b, start, end);
+            }
+        }
+    }
+
+    static MapLatticePoint ParentPoint(MapLatticeTriangle parent, int i) => i == 0 ? parent.A : i == 1 ? parent.B : parent.C;
 
     internal void VisitCell(int x, int z, Action<MapSurfaceVertex> visit)
     {

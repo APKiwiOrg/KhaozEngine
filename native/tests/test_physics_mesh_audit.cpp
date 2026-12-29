@@ -20,7 +20,7 @@ constexpr khaoz_pose identity{{0, 0, 0}, {0, 0, 0, 1}};
 class SolverWorld {
   public:
     SolverWorld() {
-        const khaoz_world_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, {0, 0, 0}, 4, 16, 16,
+        const khaoz_world_desc desc{sizeof(desc), khaoz_native_abi_version(), {0, 0, 0}, 4, 16, 16,
                                     1024 * 1024,  KHAOZ_WORKER_SINGLE};
         REQUIRE(khaoz_physics_world_create(&desc, &token) == KHAOZ_OK);
     }

@@ -25,7 +25,7 @@ TEST_CASE("A migrated world keeps the original capture and revision after the fi
     fixture.capture(capture);
     fixture.write_manifest(R"({"formatVersion":1,"id":"other","planeCount":3})");
     const void* text = migrated.data();
-    const khaoz_tiles_byte_view input{static_cast<uint32_t>(sizeof(input)), KHAOZ_NATIVE_ABI_VERSION,
+    const khaoz_tiles_byte_view input{static_cast<uint32_t>(sizeof(input)), khaoz_native_abi_version(),
                                       static_cast<const uint8_t*>(text), static_cast<uint32_t>(migrated.size()), 0};
     khaoz_tiles_file_world_info info{};
     REQUIRE(khaoz_tiles_open_world(capture.token, &input, &world.token, &info, &fixture.refusal) == KHAOZ_OK);
@@ -188,7 +188,7 @@ TEST_CASE("Manifest values in original and migrated text count toward the same i
         REQUIRE(capture.token != 0);
         REQUIRE(fixture.refusal.present == 0);
         const void* text = dense.data();
-        const khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), KHAOZ_NATIVE_ABI_VERSION,
+        const khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), khaoz_native_abi_version(),
                                           static_cast<const uint8_t*>(text), static_cast<uint32_t>(dense.size()), 0};
         khaoz_tiles_file_world_info info{};
         REQUIRE(khaoz_tiles_open_world(capture.token, migrated ? &input : nullptr, &world.token, &info,
@@ -219,7 +219,7 @@ TEST_CASE("The world plane limit applies to original and migrated manifests" *
     fixture.write_manifest(migrated ? std::string_view(R"({"formatVersion":0,"id":"old"})") : json);
     fixture.capture(capture);
     const void* text = json.data();
-    const khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), KHAOZ_NATIVE_ABI_VERSION,
+    const khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), khaoz_native_abi_version(),
                                       static_cast<const uint8_t*>(text), static_cast<uint32_t>(json.size()), 0};
     khaoz_tiles_file_world_info info{};
     REQUIRE(khaoz_tiles_open_world(capture.token, migrated ? &input : nullptr, &world.token, &info, &fixture.refusal) ==
@@ -242,7 +242,7 @@ TEST_CASE("The migrated byte limit precedes JSON decoding only above the limit" 
     fixture.capture(capture);
     const std::string invalid(file_limits::manifest_bytes + 1, '!');
     const void* text = invalid.data();
-    khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), KHAOZ_NATIVE_ABI_VERSION,
+    khaoz_tiles_byte_view input{sizeof(khaoz_tiles_byte_view), khaoz_native_abi_version(),
                                 static_cast<const uint8_t*>(text), static_cast<uint32_t>(invalid.size() - 1), 0};
     khaoz_tiles_file_world_info info{};
     REQUIRE(khaoz_tiles_open_world(capture.token, &input, &world.token, &info, &fixture.refusal) == KHAOZ_OK);

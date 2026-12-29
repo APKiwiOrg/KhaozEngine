@@ -3,7 +3,7 @@ using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Flags borrowed from a region block until the view is disposed.</summary>
+/// <summary>Keep this view alive until every span borrowed from it is no longer in use.</summary>
 internal readonly unsafe ref struct TileCollisionFlagsView(TileNativeBlock? block)
 {
     internal Span<ushort> Values => block is null ? default : new(block.Data, block.Slots);

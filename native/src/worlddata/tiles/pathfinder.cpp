@@ -13,6 +13,7 @@ namespace khaoz::worlddata::tiles {
 namespace {
 
 constexpr std::int32_t outside = -1, unvisited = -1;
+constexpr std::size_t dense_reset_divisor = 10, dense_nearest_numerator = 2, dense_nearest_denominator = 5;
 
 std::uint64_t next_search() noexcept {
     static search_ids ids;
@@ -73,7 +74,16 @@ class flag_plane_memo {
     explicit flag_plane_memo(const live_flag_plane& plane) noexcept : plane_(plane) {}
 
     std::uint16_t operator()(std::int32_t x, std::int32_t z) noexcept {
-        const auto key = flag_region(x, z);
+        return live_flag_plane::at(region(flag_region(x, z)), flag_index(x, z));
+    }
+
+    const std::uint16_t* neighbourhood(std::int32_t x, std::int32_t z) noexcept {
+        const auto inside = [](std::int32_t tile) { return ((static_cast<std::uint32_t>(tile) - 1U) & 63U) < 62U; };
+        return inside(x) && inside(z) ? region(flag_region(x, z)) : nullptr;
+    }
+
+  private:
+    const std::uint16_t* region(region_coord key) noexcept {
         const auto rx = static_cast<std::uint32_t>(key.rx), rz = static_cast<std::uint32_t>(key.rz);
         const auto slot = ((rz & 3U) << 2U) | (rx & 3U);
         const auto bit = 1U << slot;
@@ -82,10 +92,9 @@ class flag_plane_memo {
             entry_at = {key, plane_.region(key)};
             known_ |= bit;
         }
-        return live_flag_plane::at(entry_at.rows, flag_index(x, z));
+        return entry_at.rows;
     }
 
-  private:
     const live_flag_plane& plane_;
     std::array<entry, 16> slots_;
     std::uint32_t known_ = 0;
@@ -138,53 +147,90 @@ flood_end flood(auto& flags, const path_request& request, const path_record& win
             const auto x = window.origin.x + local_x, z = window.origin.z + local_z;
             const auto distance = scratch.distances[at(local_z * side + local_x)] + 1;
             ++end.expanded;
-            for (std::uint8_t direction = 0; direction < direction_count; ++direction) {
-                const auto& way = crossings[direction];
-                const auto nx = local_x + way.dx, nz = local_z + way.dz;
-                if (static_cast<std::uint32_t>(nx) >= static_cast<std::uint32_t>(side) ||
-                    static_cast<std::uint32_t>(nz) >= static_cast<std::uint32_t>(side))
-                    continue;
-                const auto next = nz * side + nx;
-                if (scratch.distances[at(next)] != unvisited ||
-                    !step_with(flags, {x, z, window.plane}, way, request.agent_size))
-                    continue;
-                scratch.distances[at(next)] = distance;
-                scratch.parents[at(next)] = direction;
-                if (next == single) {
-                    if constexpr (Packed)
-                        scratch.queue[end.visited++] = pack_local(nx, nz);
-                    end.cell = next;
-                    end.goal = 0;
-                    return end;
+            const auto expand = [&](auto&& can_step) {
+                for (std::uint8_t direction = 0; direction < direction_count; ++direction) {
+                    const auto& way = crossings[direction];
+                    const auto nx = local_x + way.dx, nz = local_z + way.dz;
+                    if (static_cast<std::uint32_t>(nx) >= static_cast<std::uint32_t>(side) ||
+                        static_cast<std::uint32_t>(nz) >= static_cast<std::uint32_t>(side))
+                        continue;
+                    const auto next = nz * side + nx;
+                    if (scratch.distances[at(next)] != unvisited || !can_step(way))
+                        continue;
+                    scratch.distances[at(next)] = distance;
+                    scratch.parents[at(next)] = direction;
+                    if (next == single) {
+                        if constexpr (Packed)
+                            scratch.queue[end.visited++] = pack_local(nx, nz);
+                        end.cell = next;
+                        end.goal = 0;
+                        return true;
+                    }
+                    scratch.queue[end.visited++] = Packed ? pack_local(nx, nz) : next;
                 }
-                scratch.queue[end.visited++] = Packed ? pack_local(nx, nz) : next;
+                return false;
+            };
+            if constexpr (Packed) {
+                const auto* rows = request.agent_size == 1 ? flags.neighbourhood(x, z) : nullptr;
+                if (rows) {
+                    auto nearby = [rows](auto tx, auto tz) { return read_live_flag(rows[flag_index(tx, tz)]); };
+                    if (expand([&](const crossing& way) { return step_one(nearby, x, z, way); }))
+                        return end;
+                    continue;
+                }
             }
+            if (expand([&](const crossing& way) {
+                    return step_with(flags, {x, z, window.plane}, way, request.agent_size);
+                }))
+                return end;
         }
     }
     return end;
 }
 
+struct nearest_tile {
+    std::int32_t cell = outside;
+    wide65 square;
+    std::int32_t distance = unvisited;
+
+    void consider(std::int32_t candidate, std::int32_t steps, wide65 separation) noexcept {
+        if (cell == outside || separation < square ||
+            (separation == square && (steps < distance || (steps == distance && candidate < cell)))) {
+            cell = candidate;
+            square = separation;
+            distance = steps;
+        }
+    }
+};
+
 /// Breaks ties on walk length and then on the row-major index (lowest Z, then X).
 template <bool Packed>
 std::int32_t nearest_reached(const path_record& window, const path_workspace& scratch, std::size_t visited,
                              const tile_coord& goal) noexcept {
-    std::int32_t best = outside;
-    wide65 least;
+    nearest_tile best;
+    if constexpr (Packed) {
+        if (visited > scratch.distances.size() * dense_nearest_numerator / dense_nearest_denominator) {
+            std::int32_t cell = 0;
+            for (std::int32_t z = 0; z < window.side; ++z) {
+                const auto dz = std::int64_t{window.origin.z} + z - goal.z;
+                for (std::int32_t x = 0; x < window.side; ++x, ++cell) {
+                    const auto distance = scratch.distances[at(cell)];
+                    if (distance != unvisited)
+                        best.consider(cell, distance, square_sum(std::int64_t{window.origin.x} + x - goal.x, dz));
+                }
+            }
+            return best.cell;
+        }
+    }
     for (const auto packed : scratch.queue.first(visited)) {
         const auto cell = Packed ? packed_cell(packed, window) : packed;
         const auto local = unpack_local(packed);
         const auto [x, z] =
             Packed ? plane_tile{window.origin.x + local.x, window.origin.z + local.z} : tile_of(window, cell);
         const auto square = square_sum(std::int64_t{x} - goal.x, std::int64_t{z} - goal.z);
-        const auto distance = scratch.distances[at(cell)];
-        if (best == outside || square < least ||
-            (square == least &&
-             (distance < scratch.distances[at(best)] || (distance == scratch.distances[at(best)] && cell < best)))) {
-            best = cell;
-            least = square;
-        }
+        best.consider(cell, scratch.distances[at(cell)], square);
     }
-    return best;
+    return best.cell;
 }
 
 template <bool Packed>
@@ -399,8 +445,11 @@ path_result find_live_path(const live_map::reading& map, const live_path_plan& p
             cell -= way.dz * path.side + way.dx;
         }
     }
-    for (const auto packed : work.queue.first(visited))
-        work.distances[at(packed_cell(packed, path))] = unvisited;
+    if (visited > work.distances.size() / dense_reset_divisor)
+        std::ranges::fill(work.distances, unvisited);
+    else
+        for (const auto packed : work.queue.first(visited))
+            work.distances[at(packed_cell(packed, path))] = unvisited;
     return found;
 }
 

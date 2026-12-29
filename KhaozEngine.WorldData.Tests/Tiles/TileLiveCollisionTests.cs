@@ -5,6 +5,7 @@ using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
+using static KhaozEngine.Native.Interop.khaoz_tiles_move_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_path_mode;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -35,6 +36,60 @@ public sealed class TileLiveCollisionTests
             Assert.Equal((ushort)TileCollisionFlags.WallE, TileCollisionFlagsView.Read(block, TileRegion.TileCount));
             return (new(map), new(map.Live), block);
         }
+    }
+
+    [NativeFact]
+    public void A_map_returned_by_a_finalizer_keeps_its_native_share_until_it_dies()
+    {
+        var baseline = TileLayerTests.Settle();
+        UseReturnedMap();
+        Assert.Equal(baseline, TileLayerTests.Settle());
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void UseReturnedMap()
+        {
+            var returned = new ReturnedMap();
+            LeaveMapForFinalization(returned);
+            TileLayerTests.Settle();
+            var map = Assert.IsType<TileCollisionMap>(returned.Map);
+
+            // Exercise the token before the borrowed address so a stale owner fails without reading freed memory.
+            map.EnsureRegion(new(1, 0));
+            var start = new TileCoord(63, 4, 0);
+            var goal = new TileCoord(64, 4, 0);
+            Assert.True(map.Live.CanMove(start, 1, (byte)KHAOZ_TILES_MOVE_STEP, TileDirection.E));
+
+            var scratch = new TileLivePathScratch();
+            scratch.Reserve(9, 0);
+            var question = new khaoz_tiles_path_question
+            {
+                start = TileMapRead.Coord(start), agent_size = 1, radius = 1, goal_count = 1,
+                mode = (byte)KHAOZ_TILES_PATH_SINGLE,
+            };
+            Span<khaoz_tiles_path_answer> answers = stackalloc khaoz_tiles_path_answer[1];
+            Span<khaoz_tiles_tile_coord> steps = stackalloc khaoz_tiles_tile_coord[1];
+            Assert.Equal((int)KHAOZ_OK, scratch.FindPaths(map, [question], [TileMapRead.Coord(goal)], answers, steps, out _));
+            Assert.Equal(((byte)1, 1U), (answers[0].reached, answers[0].step_count));
+            Assert.Equal(goal, new TileCoord(steps[0].x, steps[0].z, steps[0].plane));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LeaveMapForFinalization(ReturnedMap result)
+    {
+        var map = new TileCollisionMap(1);
+        map.EnsureRegion(default);
+        _ = new ReturnMap(map, result);
+    }
+
+    private sealed class ReturnedMap
+    {
+        internal TileCollisionMap? Map;
+    }
+
+    private sealed class ReturnMap(TileCollisionMap map, ReturnedMap result)
+    {
+        ~ReturnMap() => result.Map = map;
     }
 
     [NativeFact]
@@ -100,6 +155,11 @@ public sealed class TileLiveCollisionTests
             for (int rx = -1; rx <= 2; rx++)
                 open.EnsureRegion(new(rx, rz));
         Verify(open, 0, new(-1, -1, 2), new(0, 0, 3), [new(1, 0, 7), new(0, 0, 8)], 129, 2);
+
+        open.Or(1, 0, 0, TileCollisionFlags.Blocked);
+        open.Or(2, 0, 0, TileCollisionFlags.Blocked);
+        Verify(open, 0, new(0, 0, 0), new(2, 0, 0), [new(2, 0, 0)], 1, 20);
+        Verify(open, 0, new(0, 0, 0), new(-1, 0, 0), [new(-1, 0, 0)], 1, 20);
 
         void Verify(TileCollisionMap map, int plane, TileCoord start, TileCoord goal, TileCoord[] goals, int size, int radius)
         {

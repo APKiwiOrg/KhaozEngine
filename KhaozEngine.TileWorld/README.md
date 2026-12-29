@@ -8,8 +8,9 @@ height lattice, ground and overlay materials, tile-anchored objects and named ma
 directory. GPU-free and render-free, so client, server, editor and authoring tool read one document through one
 path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Server`.
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
-You can create a world in memory without the library. Opening a world file or creating the first tile layer
-requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+You can create a layer-free world in memory without the library. Opening a world file or creating the first tile
+layer requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+Creating a collision region, baking collision for loaded regions and opening those worlds in the editor require the native worlddata library.
 A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
@@ -408,8 +409,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
-- **A missing library shows at the first layer or file operation.** You can construct a layer-free document in memory.
-  Creating a layer, loading a world or saving a world requires the native worlddata library.
+- **The first layer requires the native worlddata library.** You can construct a layer-free document in memory.
 - **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
   and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
   the same call can be tried again.

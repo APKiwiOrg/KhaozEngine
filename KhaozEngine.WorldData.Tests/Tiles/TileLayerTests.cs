@@ -603,25 +603,26 @@ public sealed class TileLayerTests
         Assert.Equal(new[] { "entry" }, Assert.Single(doc.AllMarkers()).Tags);
     }
 
-    // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.
     private static void CheckEditsWithoutLibrary()
     {
         var document = new TileWorldDocument { Id = "edits", PlaneCount = 2 };
-        document.GetOrCreateRegion(default);
-        var editing = new TileEditingDocument(document, TileWorldCatalogs.Greybox());
-        SnapshotRectCommand Edit(Action<TileWorldDocument> change) => new("edit", new TileRect(1, 1, 2, 2), [0, 1], change);
+        var region = document.GetOrCreateRegion(default);
+        var tree = document.AddObject("tree", 1, 1, 0, 0);
+        var before = (tree.Id, tree.ArchetypeId, tree.X, tree.Z, tree.Plane, tree.Rotation);
+        region.Dirty = false;
+        ulong at = document.Now;
+        var catalogs = TileWorldCatalogs.Greybox();
 
-        Assert.Throws<NativeLibraryUnavailableException>(() => editing.Execute(Edit(doc =>
-        {
-            doc.AddObject("tree", 1, 1, 0, 0);
-            doc.SetUnderlay(1, 1, 0, 3);
-        })));
-        Assert.Empty(document.AllObjects());
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(
+            () => new TileEditingDocument(document, catalogs)).Reason);
+        var remaining = Assert.Single(document.AllObjects());
+        Assert.Equal(before, (remaining.Id, remaining.ArchetypeId, remaining.X, remaining.Z, remaining.Plane, remaining.Rotation));
+        Assert.False(region.Dirty);
+        Assert.Equal(at, document.Now);
 
-        editing.Execute(Edit(doc => doc.AddObject("tree", 1, 1, 0, 0)));
-        Assert.Single(document.AllObjects());
-        Assert.True(editing.Undo());
-        Assert.Empty(document.AllObjects());
-        Assert.Equal((0, 1), (editing.History.UndoDepth, editing.History.RedoDepth));
+        var collision = new TileCollisionMap(document.PlaneCount);
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(
+            () => collision.EnsureRegion(region.Coord)).Reason);
+        Assert.Empty(collision.Regions);
     }
 }

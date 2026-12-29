@@ -25,6 +25,6 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
     -DevCmdArguments "-arch=$MsvcArch -host_arch=$MsvcArch -vcvars_ver=$MsvcToolset"
 $env:CC = 'cl'
 $env:CXX = 'cl'
-$libraryOnly = if ($Scope -eq 'library') { @('--library-only') } else { @() }
+$libraryOnly = @(if ($Scope -eq 'library') { '--library-only' })
 & $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache @libraryOnly
 exit $LASTEXITCODE

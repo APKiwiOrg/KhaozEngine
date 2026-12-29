@@ -5,7 +5,7 @@
 namespace khaoz::worlddata::nav {
 
 enum class incoming_edge : uint8_t { walk, stair, hop, drop };
-using parent_index = uint16_t;
+using parent_index = uint32_t;
 inline constexpr parent_index no_parent = std::numeric_limits<parent_index>::max();
 
 struct raw_waypoint {

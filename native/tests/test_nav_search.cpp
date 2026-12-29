@@ -51,8 +51,33 @@ TEST_SUITE("nav_search") {
             CHECK(result.expanded == limit);
             CHECK(work[static_cast<std::size_t>(search_phase::pop)] == 4u * limit);
         }
-        request.cell_limit = static_cast<uint32_t>(no_parent) + 1;
-        CHECK(nav_test::run(search, map, request).state == search_state::invalid_limit);
+    }
+
+    TEST_CASE("the largest limit follows a corridor longer than a short index can count") {
+        constexpr int width = 512, height = 140;
+        search_map input(width, height);
+        const auto at = [](int step) {
+            const int z = step / width, x = step % width;
+            return node{0, z % 2 == 0 ? x : width - 1 - x, z};
+        };
+        for (int step = 0; step < width * height; ++step) {
+            const auto cell = at(step);
+            const bool turns = step % width == width - 1;
+            input.exits[0][input.index(cell.x, cell.z)] = turns ? 4 : cell.z % 2 == 0 ? 1 : 2;
+        }
+        const auto last = at(width * height - 1);
+        input.exits[0][input.index(last.x, last.z)] = 0;
+        const auto map = input.make();
+        search_workspace workspace;
+        ground_search search(workspace);
+        const auto result =
+            nav_test::run(search, map, nav_test::question(map, at(0), last, std::numeric_limits<uint32_t>::max()));
+        CHECK(result.status == search_status::complete);
+        CHECK(result.expanded == width * height);
+        CHECK(result.price == width * height - 1);
+        REQUIRE(result.route.size() == width * height - 1);
+        CHECK(std::ranges::all_of(
+            result.route, [&, step = 0](const raw_waypoint& point) mutable { return point.cell == at(++step); }));
     }
 
     TEST_CASE("cheap links constrain the shared-frame bound and join weak components") {

@@ -2964,9 +2964,9 @@ weak components from every admitted exit and link once. Excluding areas leaves t
 because it only removes edges. Components above 32,768 cells omit the member list.
 
 Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
-the blocks reached by the request. The expansion limit is at most 65,535 cells, so parent indices
-fit in 16 bits. The open queue orders by estimated price and then by insertion. Each search returns
-an answer backed by workspace storage, valid until the next request on that workspace.
+the blocks reached by the request. The open queue orders by estimated price and then by insertion.
+Each search returns an answer backed by workspace storage, valid until the next request on that
+workspace.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 

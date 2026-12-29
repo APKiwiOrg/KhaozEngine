@@ -28,7 +28,7 @@ enum class search_phase : uint8_t {
 };
 
 enum class search_status : uint8_t { complete, partial, unreachable };
-enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_limit, invalid_start };
+enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_start };
 
 struct search_request {
     khaoz_nav_vector start;

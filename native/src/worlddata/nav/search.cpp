@@ -207,7 +207,7 @@ void ground_search::pop() {
         return;
     }
     state = search_workspace::cell_phase::closed;
-    current_parent_ = static_cast<parent_index>(answer_.expanded);
+    current_parent_ = answer_.expanded;
     ++answer_.expanded;
     workspace_.expanded_.push_back(current_);
     current_node_ = workspace_.position(current_);

@@ -23,10 +23,6 @@ void ground_search::begin(const view& selected, const search_request& request) {
     request_ = request;
     answer_ = {};
     phase_ = search_phase::done;
-    if (request.cell_limit > no_parent) {
-        answer_.state = search_state::invalid_limit;
-        return;
-    }
     if (!view_.owner->topology->shared_frame()) {
         answer_.state = search_state::unsupported_frame;
         return;

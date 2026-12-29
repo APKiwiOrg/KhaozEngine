@@ -176,7 +176,7 @@ public sealed class TileRegionResidency
     /// <summary>Fills the whole ring around the observer in one call, ignoring the per-update budget, drops what
     /// the move left behind, and settles every border the streaming just dirtied. The loading-moment form: a
     /// teleport, a zone change or a camera jump runs this before the next draw, so nothing renders a hole while
-    /// the budget catches up.
+    /// the budget catches up. With an authored bed it proves the water of what it settles first, which may take long.
     /// <para>The closing settle is <see cref="TileWorldView.Flush(int)"/> with no budget, and it is the half that
     /// is easy to leave out. Loading the ring alone leaves the view's rebuild queue full: the regions loaded early
     /// were meshed while their later neighbours were still absent, so their borders carry edge-extended heights

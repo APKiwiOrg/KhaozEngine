@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Surfaces;
@@ -11,8 +12,26 @@ internal static class MapMembershipRingPreflight
 {
     internal static MapSceneStatus Check(MapWaterDomainDoc domain, MapEffectiveTransform? pose, int piece, int count)
     {
-        Span<MapExactXz> points = stackalloc MapExactXz[count];
-        Span<Bounds> boxes = stackalloc Bounds[count];
+        if (count <= 64)
+            return Check(domain, pose, piece, stackalloc MapExactXz[count], stackalloc Bounds[count]);
+
+        var points = ArrayPool<MapExactXz>.Shared.Rent(count);
+        try
+        {
+            var boxes = ArrayPool<Bounds>.Shared.Rent(count);
+            try
+            {
+                return Check(domain, pose, piece, points.AsSpan(0, count), boxes.AsSpan(0, count));
+            }
+            finally { ArrayPool<Bounds>.Shared.Return(boxes); }
+        }
+        finally { ArrayPool<MapExactXz>.Shared.Return(points); }
+    }
+
+    static MapSceneStatus Check(MapWaterDomainDoc domain, MapEffectiveTransform? pose, int piece,
+        Span<MapExactXz> points, Span<Bounds> boxes)
+    {
+        int count = points.Length;
         if (!Read(domain, pose, piece, 0, out points[0]) || !Read(domain, pose, piece, 1, out points[1]) ||
             !Read(domain, pose, piece, 2, out points[2])) return MapSceneStatus.NotRepresentable;
 

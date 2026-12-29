@@ -104,15 +104,13 @@ def takeover(args):
     for rid in TAKEOVER_RIDS:
         with tempfile.TemporaryDirectory(dir=args.destination) as temp:
             try:
-                candidates = [run for run in RESOLVER["successful_runs"]() if run["headSha"] == source["commit"]]
+                # The package job refuses parts of another commit, and a pull request run tests a merge commit.
+                candidates = [run for run in RESOLVER["successful_runs"]()
+                              if run["headSha"] == source["commit"] and run["event"] != "pull_request"]
                 stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
                                              candidates)
             except (StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
                 summarize(f"`{rid}`: no library from nothing of this commit to take over, so it is built. {error}")
-                continue
-            # The package job refuses parts of another commit, even with the same native inputs.
-            if record["producer_source"] != source:
-                summarize(f"`{rid}`: the newest library from nothing is of another commit, so it is built.")
                 continue
             shutil.move(stage, args.destination / rid)
             producer = record["producer"]

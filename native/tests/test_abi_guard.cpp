@@ -43,7 +43,7 @@ TEST_CASE("guard records the message from std::runtime_error") {
     std::array<char, 64> message{};
     const auto length = khaoz_last_error_message(message.data(), static_cast<uint32_t>(message.size()));
     REQUIRE(length < message.size());
-    CHECK(std::string_view(message.data(), length) == error.what());
+    CHECK(std::string_view(message.data(), length) == std::string_view(error.what()));
 }
 
 TEST_CASE("std::exception catches an allocation failure from the standard library") {

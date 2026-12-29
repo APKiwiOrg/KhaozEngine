@@ -168,20 +168,14 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "linux-x64", linux_entries("-ffp-model=precise", "-ffp-contract=off", "-funsafe-math-optimizations"),
             )
 
-    def test_sanitized_jolt_consumers_require_only_the_vptr_exception(self):
+    def test_sanitized_jolt_targets_keep_vptr_checks(self):
         entries = linux_entries("-ffp-contract=off", "-fsanitize=address,undefined")
-        with self.assertRaises(ValueError):
-            AUDIT["audit_release_fp"]("linux-x64", entries)
-        entries[1]["arguments"].append("-fno-sanitize=vptr")
-        entries.append({
-            "file": "ordinary.cpp",
-            "output": "CMakeFiles/khaoz_native_objects.dir/ordinary.cpp.o",
-            "arguments": ["clang++", "-fsanitize=address,undefined", "-c", "ordinary.cpp"],
-        })
         AUDIT["audit_release_fp"]("linux-x64", entries)
-        entries[-1]["arguments"].append("-fno-sanitize=vptr")
-        with self.assertRaises(ValueError):
-            AUDIT["audit_release_fp"]("linux-x64", entries)
+        for index, entry in enumerate(entries):
+            with self.subTest(target=entry["output"]), self.assertRaises(ValueError):
+                excluded = entries.copy()
+                excluded[index] = dict(entry, arguments=[*entry["arguments"], "-fno-sanitize=vptr"])
+                AUDIT["audit_release_fp"]("linux-x64", excluded)
 
     def test_refuses_broad_undefined_sanitizer_exclusion_on_jolt_consumer(self):
         entries = linux_entries("-ffp-contract=off", "-fsanitize=address,undefined")
@@ -191,7 +185,6 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
 
     def test_refuses_comma_list_vptr_exclusion_on_unrelated_target(self):
         entries = linux_entries("-ffp-contract=off", "-fsanitize=address,undefined")
-        entries[1]["arguments"].append("-fno-sanitize=vptr")
         entries.append({
             "file": "ordinary.cpp",
             "output": "CMakeFiles/khaoz_native_objects.dir/ordinary.cpp.o",

@@ -112,27 +112,11 @@ def verify_release_options(rid, source, options, definitions, clang_cl=False):
             raise ValueError(f"{source}: expected extensive libc++ hardening")
 
 
-def verify_vptr_scope(source, options, target, includes_jolt):
-    consumer = includes_jolt and target != "Jolt.dir" and TARGET_DOMAIN.get(target) == "physics"
-    sanitizer_enabled = False
-    vptr_enabled = False
-    vptr_excluded = False
+def verify_vptr_scope(source, options):
     for option in options:
         flag, _, kinds = option.partition("=")
-        kinds = set(kinds.split(","))
-        if flag == "-fsanitize":
-            sanitizer_enabled = True
-            if {"undefined", "vptr"} & kinds:
-                vptr_enabled = True
-        elif flag == "-fno-sanitize" and {"all", "undefined", "vptr"} & kinds:
-            if not consumer or option != "-fno-sanitize=vptr":
-                raise ValueError(f"{source}: only Jolt consumers may use the vptr-only sanitizer exception")
-            vptr_enabled = False
-            vptr_excluded = True
-    if consumer and vptr_enabled:
-        raise ValueError(f"{source}: Jolt consumers require -fno-sanitize=vptr")
-    if vptr_excluded and not sanitizer_enabled:
-        raise ValueError(f"{source}: the Jolt vptr exception requires a sanitizer build")
+        if flag == "-fno-sanitize" and {"all", "undefined", "vptr"}.intersection(kinds.split(",")):
+            raise ValueError(f"{source}: vptr sanitizer checks must remain enabled")
 
 
 def verify_shared_fp_scope(rid, entry, target, options, definitions):
@@ -172,7 +156,7 @@ def audit_release_fp(rid, entries, domains=None):
             raise ValueError(f"{source}: missing CMake target in compile output")
         includes_jolt = DETERMINISM in definitions
         clang_cl = sub_build_compiler(rid, entry)
-        verify_vptr_scope(source, options, name, includes_jolt)
+        verify_vptr_scope(source, options)
         if file := pose_pass(source):
             verify_release_options(rid, source, options, definitions, clang_cl)
             counts[name] += 1

@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- On macOS, the native ABI reports the C++ standard-library exception message through
+  `khaoz_last_error_message` when a call fails with an internal error.
+
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
 

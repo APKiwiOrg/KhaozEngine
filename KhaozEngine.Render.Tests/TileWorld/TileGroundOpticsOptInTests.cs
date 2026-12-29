@@ -74,8 +74,13 @@ public sealed class TileGroundOpticsOptInTests
         TileGroundCpuBuild wrong = TileGroundCpuBuild.Build(doc, TileRenderTestData.Catalogs, Origin, 0,
             TileGroundLod.Full, new TileGroundMesherOptions(), captureOpticalSurface: !opticalView);
         var water = new TileWaterPreparation([], new TileWaterSourceStamp(doc, [], null), 0, null);
-        Assert.Null(view.StageGround(Origin, 0, wrong, water));
-        Assert.Empty(scene.GroundMeshes);
+        view.LoadRegion(Origin);
+        int uploads = scene.MeshLoads.Count;
+        TileGroundSurfaceSnapshot? accepted = view.AcceptedGroundSurface(Origin, 0);
+        view.PublishGround(Origin, 0, wrong, water);
+        Assert.Equal(uploads, scene.MeshLoads.Count);
+        Assert.Same(accepted, view.AcceptedGroundSurface(Origin, 0));
+        Assert.Equal(1, view.PendingRebuilds);
     }
 
     [Fact]

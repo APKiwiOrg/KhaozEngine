@@ -10,25 +10,17 @@ public sealed partial class TileWorldView
     readonly TileWaterDepthMode _waterDepthMode;
     readonly ITileWorldWaterTriangleOpticsScene? _opticsScene;
     readonly TileWaterPublication _publication;
-    readonly Func<RegionCoord, int, TileGroundSurfaceSnapshot?> _acceptedSurface;
+    readonly TileWaterDrawnLook _look;
     readonly Dictionary<RegionCoord, HashSet<RegionCoord>> _waterSourceRefusals = new();
+    // Refused proofs whose present field stayed. The same attempt is not repeated until one of its inputs changes.
     readonly Dictionary<(RegionCoord Region, int Plane), WaterAttempt> _waterAttempts = new();
     // Profile requests own their preparation stamps until the queue stops tracking that generation.
-    readonly Dictionary<TileWorldBuildKey, (long Generation, TileWaterPreparation Water)> _pendingWater = new();
+    readonly Dictionary<TileWorldBuildKey, (long Generation, TileWaterPreparation Water, bool Marked)> _pendingWater = new();
     readonly List<TileWorldBuildKey> _pendingRetired = new();
-    readonly List<(RegionCoord Region, int Plane)> _waterRefresh = new();
-    readonly List<(RegionCoord Region, int Plane)> _waterInvalidations = new();
+    readonly List<(RegionCoord Region, int Plane)> _waterReview = new();
     float _waterTileSize, _waterPlaneHeight;
-    // The effective displacement, resolved once per flush. A refused look has zero padding and is uncertified.
-    float _waterPadding;
-    bool _waterCertified = true;
-    // The scene's reason for an uncertified look, reported as the refusal of every uncertified water body.
-    WaterOpticsSurfaceFailure _waterRefusal;
-    readonly record struct WaterAttempt(long Revision, float TileSize, float PlaneHeight, float Padding, bool Certified)
-    {
-        // An uncertified latch waits only for a certifiable look. Edits elsewhere do not rebuild its terrain.
-        internal bool IsStale(WaterAttempt current) => Certified ? this != current : current.Certified;
-    }
+
+    readonly record struct WaterAttempt(long Revision, float TileSize, float PlaneHeight, float Padding);
 
     /// <summary>Bounded refusal diagnostics for resident region-planes. The read-only snapshot changes
     /// only when a preparation refusal changes or is resolved.</summary>
@@ -45,7 +37,7 @@ public sealed partial class TileWorldView
                 foreach (TileGroundSurfaceSnapshot? surface in handles.Surfaces)
                     resident = checked(resident + (surface?.RetainedBytes ?? 0));
             return new TileWaterOpticsSourceBytes(resident,
-                checked(_profileBuilds.ReadyBytes(PendingSurfaceBytes) + PendingCertificationSurfaceBytes()));
+                checked(_profileBuilds.ReadyBytes(PendingSurfaceBytes) + WaitingSurfaceBytes()));
         }
     }
 
@@ -55,33 +47,21 @@ public sealed partial class TileWorldView
     internal TileWaterDependencyRegistry WaterRegistry => _publication.Registry;
     internal int WaterRefusalCount => _publication.Refused.Count;
     internal int WaterSourceRefusalCount => _waterSourceRefusals.Count;
-    internal int PendingWaterCount => _pendingWater.Count + _waterCertifications.Count;
+    internal int PendingWaterCount => _pendingWater.Count + _changes.Count;
 
     /// <summary>The surface identities a resident field consumed, empty when none is resident.</summary>
     internal TileGroundSurfaceId[] WaterSourcesOf(RegionCoord region, int plane) =>
-        _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation) && !generation.BindingWithdrawn
-            ? generation.Sources : [];
+        _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation) ? generation.Sources : [];
 
     TileWaterSourceContext WaterSources => new(_doc, _catalogs, _mesher,
-        _waterDepthMode == TileWaterDepthMode.AuthoredBed ? _publication.Registry : null);
+        GroundSurfaceRequested ? _publication.Registry : null, Waits: Waits);
 
-    WaterAttempt CurrentWaterAttempt() =>
-        new(_publication.Registry.Revision, _doc.TileSize, _doc.PlaneHeight, _waterPadding, _waterCertified);
+    WaterAttempt AttemptAt(float padding) =>
+        new(_publication.Registry.Revision, _doc.TileSize, _doc.PlaneHeight, padding);
 
-    // The single authority for displacement. Non-throwing, so an uncertified look never blocks terrain.
-    void ResolveWaterDisplacement()
-    {
-        if (_opticsScene is null)
-        {
-            _waterPadding = 0f;
-            _waterCertified = true;
-            return;
-        }
-        _waterCertified = _opticsScene.TryGetWaterOpticsPadding(_options.WaterLook, out float padding,
-            out WaterOpticsSurfaceFailure reason);
-        _waterPadding = _waterCertified ? padding : 0f;
-        _waterRefusal = _waterCertified ? default : reason;
-    }
+    TileWaterOpticsFailure? LatchedRefusal((RegionCoord Region, int Plane) key) =>
+        _waterAttempts.TryGetValue(key, out WaterAttempt attempt) && attempt == AttemptAt(_look.Padding)
+            ? _publication.FailureOf(key) : null;
 
     // The scene's padding refusal, mapped to its TileWorld kind. A reason without one reports
     // UncertifiedDisplacement.
@@ -94,20 +74,14 @@ public sealed partial class TileWorldView
         _ => TileWaterOpticsFailureKind.UncertifiedDisplacement,
     };
 
-    bool DisplacementCurrent(TileWaterPreparation water) =>
-        water.Padding == _waterPadding && water.Uncertified != _waterCertified &&
-        (!water.Uncertified || water.Refusal is not { } refusal || refusal.Kind == UncertifiedKind(_waterRefusal));
-
     // All disk materialization happens here, before terrain capture and body/rim collection. Mesh audits still
     // perform strict corner reads and refuse genuinely absent coverage. The neighbours are optics-only sources,
     // so an uncertified look reads none of them and a failed read never costs terrain: it is memoised, the
     // dependency stays known-unloaded, and the strict reads refuse any water that needs it, naming it.
     void EnsureWaterSources(RegionCoord region)
     {
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed || !_waterCertified || _doc.Source is not { } source)
-            return;
-        float padding = _waterPadding;
-        double margin = Math.Ceiling((double)padding / _doc.TileSize) + 1;
+        if (!GroundSurfaceRequested || !_look.Certified || _doc.Source is not { } source) return;
+        double margin = Math.Ceiling((double)_look.Padding / _doc.TileSize) + 1;
         if (!double.IsFinite(margin) || margin < 1 ||
             TileRegion.Size + 1 + 2 * margin > WaterOpticsTriangleField.MaxDimension)
             return;
@@ -149,49 +123,36 @@ public sealed partial class TileWorldView
     TileWaterPreparation CaptureWater(RegionCoord region, int plane)
     {
         // Scene-depth water collects lazily at draw, per mesh, so its builds read no water at all.
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed)
+        if (!GroundSurfaceRequested)
             return new TileWaterPreparation([], new TileWaterSourceStamp(_doc, [], null), 0f, _options.WaterLook);
-        float padding = _waterPadding;
-        var key = (region, plane);
-        WaterAttempt attempt = CurrentWaterAttempt();
-        if (!_waterCertified) return CaptureUncertifiedWater(key, attempt);
-        // A latch suppresses only the field attempt. Ground still builds and carries the kept refusal, so a
-        // residency promotion changes the LOD while the unchanged field stays refused.
-        if (_waterAttempts.TryGetValue(key, out WaterAttempt latched) && latched == attempt &&
-            _publication.FailureOf(key) is { } kept)
-            return CollectWater(key, padding, kept);
-        // Latch the attempt. A recorded failure suppresses retries until an announced source or settings change. A throw
-        // that records no failure retries on the next queued rebuild.
-        _waterAttempts[key] = attempt;
         EnsureWaterSources(region);
-        TileWaterPreparation prepared = CollectWater(key, padding, null);
-        _waterAttempts.Remove(key);
-        return prepared;
-    }
-
-    TileWaterPreparation CollectWater((RegionCoord Region, int Plane) key, float padding, TileWaterOpticsFailure? refusal)
-    {
         WaterCollections++;
-        IReadOnlyList<WaterPlane> collected = TileWaterPlanes.Collect(_doc, _catalogs, key.Region, key.Plane,
-            _options.WaterLook);
+        IReadOnlyList<WaterPlane> collected = TileWaterPlanes.Collect(_doc, _catalogs, region, plane, _look.Drawn);
         var planes = new WaterPlane[collected.Count];
         for (int i = 0; i < planes.Length; i++) planes[i] = collected[i];
-        return new TileWaterPreparation(planes, new TileWaterSourceStamp(_doc,
-            WaterDependencies(key.Region, key.Plane, planes), _publication.Registry), padding, _options.WaterLook,
-            Refusal: refusal);
+        return AtPresentLook((region, plane), new TileWaterPreparation(planes, new TileWaterSourceStamp(_doc,
+            WaterDependencies(region, plane, planes), _publication.Registry), _look.Padding, _look.Drawn));
     }
 
-    // Terrain only. No source materialization and no field. Water bodies latch on the refused state and become
-    // refusals of the scene's reason when the group commits.
-    TileWaterPreparation CaptureUncertifiedWater((RegionCoord Region, int Plane) key, WaterAttempt attempt)
+    // A kept refusal suppresses only the field. The ground it belongs to still publishes.
+    TileWaterPreparation AtPresentLook((RegionCoord Region, int Plane) key, TileWaterPreparation water)
     {
-        TileWaterPreparation collected = CollectWater(key, 0f, null);
-        WaterPlane[] planes = collected.Planes;
-        if (planes.Length > 0) _waterAttempts[key] = attempt;
-        else _waterAttempts.Remove(key);
-        TileWaterOpticsFailure? refusal = planes.Length == 0 ? null
-            : new TileWaterOpticsFailure(key.Region, key.Plane, planes[0].SurfaceY, UncertifiedKind(_waterRefusal));
-        return collected with { Uncertified = true, Refusal = refusal };
+        if (water.Planes.Length == 0) return water;
+        if (!_look.Certified)
+            return water with
+            {
+                Padding = 0f,
+                Uncertified = true,
+                Refusal = new TileWaterOpticsFailure(key.Region, key.Plane, water.Planes[0].SurfaceY, UncertifiedKind(_look.Refusal)),
+            };
+        if (water.Uncertified || water.Padding != _look.Padding) EnsureWaterSources(key.Region);
+        return water with { Padding = _look.Padding, Uncertified = false, Refusal = LatchedRefusal(key) };
+    }
+
+    TileWaterPreparation PrepareDependent((RegionCoord Region, int Plane) key)
+    {
+        TileWaterPreparation water = _publication.PreparationOf(key)!;
+        return water.Stamp.IsCurrent(_doc, _publication.Registry) ? AtPresentLook(key, water) : CaptureWater(key.Region, key.Plane);
     }
 
     // Body and rim inputs. Bed sources are tracked by surface identity and witness instead. A body touching a
@@ -222,219 +183,112 @@ public sealed partial class TileWorldView
             }
     }
 
-    bool WaterInputsCurrent(TileWaterPreparation water) =>
-        water.Stamp.IsCurrent(_doc, _waterDepthMode == TileWaterDepthMode.AuthoredBed ? _publication.Registry : null) &&
-        DisplacementCurrent(water);
-
-    bool GroundStampCurrent(TileGroundSurfaceSnapshot? surface, TileWaterPreparation water) =>
-        WaterInputsCurrent(water) && (surface is not null) == GroundSurfaceRequested;
-
-    bool GroundInputsCurrent(TileGroundSurfaceSnapshot? surface, TileWaterPreparation water) =>
-        GroundStampCurrent(surface, water) &&
-        (surface is null || surface.SourceWitness.IsCurrent(_doc, _catalogs, _mesher));
-
-    // Stage one source replacement with every dependent optical field. No GPU ownership escapes until all of the
-    // group's uploads succeed and the source remains current.
-    internal TileWaterPublication.Group? StageGround(RegionCoord region, int plane, TileGroundCpuBuild ground,
-        TileWaterPreparation water)
-    {
-        if (!GroundInputsCurrent(ground.Surface, water)) return null;
-        TileWaterPublication.Group group = _publication.Stage(region, plane, changesSource: true, ground.Surface, water,
-            _acceptedSurface, WaterSources);
-        group.Ground = ground;
-        try
-        {
-            group.Mesh = ground.Mesh is null ? null : _scene.LoadMesh(ground.Mesh, _material);
-            foreach (TileWaterPublication.Member member in group.Members) member.Staged?.SetLook(_options.WaterLook);
-            if (GroundInputsCurrent(ground.Surface, water)) return group;
-        }
-        catch
-        {
-            DiscardGround(group);
-            throw;
-        }
-        DiscardGround(group);
-        return null;
-    }
-
-    internal void DiscardGround(TileWaterPublication.Group group)
-    {
-        if (group.Mesh is { } mesh) _scene.UnloadMesh(mesh);
-        group.Mesh = null;
-        _publication.Discard(group);
-    }
-
-    // Validate again immediately before the swap, after every upload of the transaction.
-    bool SealGround(TileWaterPublication.Group group)
-    {
-        TileWaterPublication.Member own = group.Members[0];
-        if (!GroundInputsCurrent(group.Ground!.Surface, own.Preparation)) return false;
-        _publication.Revalidate(group, WaterInputsCurrent, WaterSources);
-        return true;
-    }
-
-    void CommitGround(RegionHandles handles, TileWaterPublication.Group group)
-    {
-        int plane = group.Plane;
-        MeshHandle? oldMesh = handles.Meshes[plane];
-        handles.Meshes[plane] = group.Mesh;
-        handles.Surfaces[plane] = group.Ground!.Surface;
-        _publication.Commit(group, Queue);
-        if (oldMesh is { } old) _scene.UnloadMesh(old);
-    }
-
-    bool PublishGround(RegionCoord region, int plane, RegionHandles handles, TileGroundCpuBuild ground,
-        TileWaterPreparation water, bool inDraw = false)
-    {
-        using var publication = EnterPublication();
-        TileWaterPublication.Group? group = StageGround(region, plane, ground, water);
-        if (group is not null && !SealGround(group))
-        {
-            DiscardGround(group);
-            group = null;
-        }
-        if (group is null)
-        {
-            Queue(region, plane);
-            _waterSettle?.Reject(new TileWorldBuildKey(region, plane, TileWorldBuildKind.FullGround));
-            return false;
-        }
-        CommitGround(handles, group);
-        AdvanceAfterSynchronousGround([group], allowSettlement: !inDraw);
-        return true;
-    }
-
-    void WithdrawWater(RegionCoord region, int plane)
-    {
-        _publication.Withdraw((region, plane));
-        if (_loaded.ContainsKey(region)) Queue(region, plane);
-    }
-
     void WaterHeightChanged(RegionCoord region, int plane)
     {
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed) return;
+        if (!GroundSurfaceRequested) return;
         _publication.Registry.Changed(new TileWaterOpticsDependency(region, plane));
-        InvalidateWaterSources();
+        QueueStaleWater();
     }
 
     void WaterAvailabilityChanged(RegionCoord region)
     {
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed) return;
+        if (!GroundSurfaceRequested) return;
         _publication.Registry.Changed(new TileWaterOpticsDependency(region, null));
         _waterSourceRefusals.Remove(region);
-        InvalidateWaterSources();
+        QueueStaleWater();
     }
 
-    void InvalidateWaterSources()
+    // Water whose document inputs changed asks for its region. What is on the screen stays until that lands.
+    void QueueStaleWater()
     {
-        _waterInvalidations.Clear();
         TileWaterDependencyRegistry registry = _publication.Registry;
-        foreach (var entry in _publication.Resident)
-            if (!entry.Value.Preparation.Stamp.IsCurrent(_doc, registry) ||
-                entry.Value.Availability?.IsCurrent(_doc, registry) == false) _waterInvalidations.Add(entry.Key);
-        foreach (var entry in _publication.Refused)
-            if (!entry.Value.Preparation.Stamp.IsCurrent(_doc, registry) ||
-                entry.Value.Availability?.IsCurrent(_doc, registry) == false) _waterInvalidations.Add(entry.Key);
-        foreach (var key in _waterInvalidations) WithdrawWater(key.Region, key.Plane);
+        foreach (var (key, generation) in _publication.Resident)
+            if (generation.QueuedAt != registry.Revision && IsStale(generation.Preparation, generation.Availability) &&
+                QueueStale(key)) generation.QueuedAt = registry.Revision;
+        foreach (var (key, refusal) in _publication.Refused)
+            if (refusal.QueuedAt != registry.Revision && IsStale(refusal.Preparation, refusal.Availability) &&
+                QueueStale(key)) refusal.QueuedAt = registry.Revision;
+
+        bool IsStale(TileWaterPreparation water, TileWaterSourceStamp? availability) =>
+            !water.Stamp.IsCurrent(_doc, registry) || availability?.IsCurrent(_doc, registry) == false;
     }
 
-    // Run even on an otherwise empty flush. Mutable effective scene/look displacement and document
-    // scale changes are preparation inputs. Colour-only changes reuse the existing field bytes.
-    void RefreshWaterPreparation()
+    // Ground that is already on its way with the present inputs answers the change by itself.
+    bool QueueStale((RegionCoord Region, int Plane) key)
     {
-        ResolveWaterDisplacement();
-        float padding = _waterPadding;
-        if (_waterDepthMode == TileWaterDepthMode.AuthoredBed)
-        {
-            if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight)
-            {
-                _waterTileSize = _doc.TileSize;
-                _waterPlaneHeight = _doc.PlaneHeight;
-                _publication.Registry.SettingsChanged();
-                foreach (var entry in _loaded)
-                    for (int plane = 0; plane < _planes; plane++) Queue(entry.Key, plane);
-            }
-            InvalidateWaterSources();
-        }
-        _waterRefresh.Clear();
-        foreach (var entry in _publication.Resident)
-        {
-            if (entry.Value.BindingWithdrawn || !DisplacementCurrent(entry.Value.Preparation)) _waterRefresh.Add(entry.Key);
-            else entry.Value.SetLook(_options.WaterLook);
-        }
-        foreach (var entry in _publication.Refused)
-        {
-            if (DisplacementCurrent(entry.Value.Preparation)) continue;
-            // An uncertified refusal republishes with its terrain, through its latched attempt.
-            if (entry.Value.Preparation.Uncertified) Queue(entry.Key.Region, entry.Key.Plane);
-            else _waterRefresh.Add(entry.Key);
-        }
-        foreach (var key in _waterRefresh) RefreshWater(key, padding);
-        WaterAttempt current = CurrentWaterAttempt();
-        foreach (var entry in _waterAttempts)
-            if (entry.Value.IsStale(current) && !_publication.IsFollowingSource(entry.Key)) Queue(entry.Key.Region, entry.Key.Plane);
-        SupersedeObsoleteDisplacementCertifications();
+        if (!_loaded.ContainsKey(key.Region) || GroundOnItsWay(key.Region, key.Plane, (water, _) => water.Stamp.IsCurrent(_doc, _publication.Registry))) return false;
+        Queue(key.Region, key.Plane);
+        return true;
     }
 
-    // A padding change rebuilds against unchanged accepted sources. A refused wider preparation may keep its old
-    // generation only when that generation's certificates still contain the new displacement. Withdrawn water asks
-    // for a ground rebuild only when no replacement or refusal was committed here.
-    void RefreshWater((RegionCoord Region, int Plane) key, float padding)
+    // Runs at the start of every flush, because the look, the scene and the document scale change unannounced.
+    void ReviewWater()
     {
-        using var publication = EnterPublication();
-        _publication.Resident.TryGetValue(key, out TileWaterGeneration? old);
-        bool withdrawn = old is not null && (!_waterCertified || !old.Covers(padding));
-        bool groundPending = HasPendingProfileGround(key.Region, key.Plane);
-        TileWaterPreparation? previous = old?.Preparation ?? _publication.Refused.GetValueOrDefault(key)?.Preparation;
-        if (!groundPending && previous is not null && FindPendingRefreshSource(key, previous.Planes, padding) is { } source)
-        {
-            // Keep the reverse dependency so the pending source can replace this field.
-            if (withdrawn) old!.WithdrawBinding();
-            _publication.FollowSource(key, (source, key.Plane));
-            return;
-        }
-        _publication.StopFollowingSource(key);
-        if (withdrawn)
-        {
-            _publication.Withdraw(key);
-            old = null;
-        }
-        if (groundPending)
-        {
-            if (!HasPendingProfileGround(key.Region, key.Plane, currentDisplacement: true)) Queue(key.Region, key.Plane);
-            return;
-        }
-        bool committed = false;
-        try
-        {
-            TileWaterPreparation prepared = CaptureWater(key.Region, key.Plane);
-            TileWaterPublication.Group group = _publication.Stage(key.Region, key.Plane, changesSource: false, null,
-                prepared, _acceptedSurface, WaterSources);
-            TileWaterPublication.Member member = group.Members[0];
-            member.Staged?.SetLook(_options.WaterLook);
-            _publication.Revalidate(group, WaterInputsCurrent, WaterSources);
-            if (member.Dropped || (member.Outcome.Failure is not null && old is not null))
+        if (!GroundSurfaceRequested) return;
+        if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight) RescaleWater();
+        QueueStaleWater();
+        _look.Update(_options.WaterLook);
+        if (_look.Certified) AskForProofs();
+        else RefuseAllWater();
+        foreach (TileWaterGeneration generation in _publication.Resident.Values) generation.SetLook(_look.Drawn);
+    }
+
+    // The drawn ground moves with the scale, so nothing that was proven over it can stay.
+    void RescaleWater()
+    {
+        _waterTileSize = _doc.TileSize;
+        _waterPlaneHeight = _doc.PlaneHeight;
+        _publication.Registry.SettingsChanged();
+        foreach (RegionCoord region in _loaded.Keys)
+            for (int plane = 0; plane < _planes; plane++)
             {
-                _publication.Discard(group);
-                if (member.Outcome.Failure is { } kept) _publication.RecordFailure(key, kept);
-                // A kept refusal latches: only an announced source or settings change retries its field. A dropped
-                // member is stale instead, so it stays unlatched and its queued rebuild attempts the field again.
-                if (member.Dropped) Queue(key.Region, key.Plane);
-                else _waterAttempts[key] = CurrentWaterAttempt();
-                return;
+                CancelChange(region, plane);
+                _publication.Withdraw((region, plane));
+                Queue(region, plane);
             }
-            _publication.Commit(group, Queue);
-            committed = true;
-        }
-        finally
+    }
+
+    void RefuseAllWater()
+    {
+        _waterReview.Clear();
+        foreach (var (key, generation) in _publication.Resident)
+            if (generation.Planes.Length > 0) _waterReview.Add(key);
+        TileWaterOpticsFailureKind kind = UncertifiedKind(_look.Refusal);
+        foreach (var (key, refusal) in _publication.Refused)
+            if (!refusal.Preparation.Uncertified || refusal.Failure.Kind != kind) _waterReview.Add(key);
+        foreach (var key in _waterReview) _publication.Refuse(key, AtPresentLook(key, _publication.PreparationOf(key)!));
+    }
+
+    // Every field and refusal that was not proven for the asked wave width gets its own change over the drawn ground.
+    void AskForProofs()
+    {
+        _waterReview.Clear();
+        foreach (var key in _publication.Resident.Keys)
+            if (AsksForProof(key)) _waterReview.Add(key);
+        foreach (var key in _publication.Refused.Keys)
+            if (AsksForProof(key)) _waterReview.Add(key);
+        if (_proof is not null)
         {
-            if (withdrawn && !committed && _loaded.ContainsKey(key.Region)) Queue(key.Region, key.Plane);
+            FinishReview();
+            return;
         }
+        foreach (var key in _waterReview)
+            if (!Waits(key.Region, key.Plane) && !_changes.ContainsKey(key)) _changes[key] = NewChange(key, null, _publication.PreparationOf(key)!);
+    }
+
+    bool AsksForProof((RegionCoord Region, int Plane) key)
+    {
+        if (!_look.Certified) return false;
+        if (_publication.Resident.TryGetValue(key, out TileWaterGeneration? generation))
+            return generation.Planes.Length > 0 && generation.Preparation.Padding != _look.Padding && LatchedRefusal(key) is null;
+        return _publication.Refused.TryGetValue(key, out TileWaterRefusal? refusal) &&
+            (refusal.Preparation.Uncertified || refusal.Preparation.Padding != _look.Padding ||
+                (refusal.Preparation.Refusal is not null && LatchedRefusal(key) is null));
     }
 
     void SweepWaterMetadata()
     {
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed) return;
+        if (!GroundSurfaceRequested) return;
         _pendingRetired.Clear();
         foreach (var entry in _pendingWater)
             if (!_profileBuilds.IsTracked(entry.Key, entry.Value.Generation)) _pendingRetired.Add(entry.Key);
@@ -448,13 +302,21 @@ public sealed partial class TileWorldView
     IEnumerable<TileWaterSourceStamp> PendingStamps()
     {
         foreach (var entry in _pendingWater) yield return entry.Value.Water.Stamp;
-        foreach (TileWaterSourceStamp stamp in PendingCertificationStamps()) yield return stamp;
+        foreach (TileWaterChange change in _changes.Values)
+        {
+            yield return change.Water.Stamp;
+            foreach (TileWaterChange.Member member in change.Members)
+            {
+                yield return member.Preparation.Stamp;
+                foreach (TileWaterSourceStamp stamp in member.Captured.Stamps()) yield return stamp;
+            }
+        }
     }
 
-    void TrackPendingWater(TileWorldBuildKey key, long generation, TileWaterPreparation water)
+    void TrackPendingWater(TileWorldBuildKey key, long generation, TileWaterPreparation water, bool marked)
     {
-        if (_waterDepthMode != TileWaterDepthMode.AuthoredBed) return;
-        _pendingWater[key] = (generation, water);
+        if (!GroundSurfaceRequested) return;
+        _pendingWater[key] = (generation, water, marked);
         _publication.SweepDue = true;
     }
 }

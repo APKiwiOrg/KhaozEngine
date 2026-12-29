@@ -15,7 +15,6 @@ internal enum TileWorldBuildKind
     Cover,
     InteriorCut,
     WaterCertification,
-    CoarseWaterCertification,
 }
 
 internal readonly record struct TileWorldBuildKey(
@@ -164,20 +163,14 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             _options.MaxInteriorCutAppliesPerPump, eligible);
     }
 
-    public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions, bool includeCertifications = true)
+    public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions)
     {
         ArgumentNullException.ThrowIfNull(regions);
-        Prime(focus, key => (key.Kind == TileWorldBuildKind.FullGround ||
-            (includeCertifications && key.Kind == TileWorldBuildKind.WaterCertification)) &&
-            regions.Contains(key.Region));
+        Prime(focus, key => key.Kind == TileWorldBuildKind.FullGround && regions.Contains(key.Region));
     }
 
-    public void PrimeForCapture(RegionCoord focus, bool includeCertifications = true) =>
-        Prime(focus, key => key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.CoarseGround or
-            TileWorldBuildKind.Cover or TileWorldBuildKind.InteriorCut ||
-            (includeCertifications && key.Kind is TileWorldBuildKind.WaterCertification or TileWorldBuildKind.CoarseWaterCertification));
-
-    internal void PrimeCertification(TileWorldBuildKey key) => FinishAndApply(key.Region, candidate => candidate == key);
+    public void PrimeForCapture(RegionCoord focus) =>
+        Prime(focus, key => key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.CoarseGround or TileWorldBuildKind.Cover or TileWorldBuildKind.InteriorCut);
 
     internal void PrimeHlod(RegionCoord focus) =>
         Prime(focus, key => key.Kind == TileWorldBuildKind.Hlod);
@@ -185,21 +178,6 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     void Prime(RegionCoord focus, Func<TileWorldBuildKey, bool> selected)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        FinishAndApply(focus, selected);
-        bool CertificationSelected(TileWorldBuildKey key) =>
-            (key.Kind is TileWorldBuildKind.WaterCertification or TileWorldBuildKind.CoarseWaterCertification) && selected(key);
-        while (HasSelectedCertification(CertificationSelected)) FinishAndApply(focus, CertificationSelected);
-    }
-
-    bool HasSelectedCertification(Func<TileWorldBuildKey, bool> selected)
-    {
-        foreach (TileWorldBuildKey key in _tracked.Keys)
-            if (selected(key)) return true;
-        return false;
-    }
-
-    void FinishAndApply(RegionCoord focus, Func<TileWorldBuildKey, bool> selected)
-    {
         FinishScheduled(selected);
         RunPendingInline(selected);
         CollectCompletedCore(reportFailures: true);
@@ -256,7 +234,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     static ref int Budget(TileWorldBuildKind kind, ref int full, ref int coarse, ref int hlod, ref int cover, ref int interior)
     {
         if (kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.WaterCertification) return ref full;
-        if (kind is TileWorldBuildKind.CoarseGround or TileWorldBuildKind.CoarseWaterCertification) return ref coarse;
+        if (kind == TileWorldBuildKind.CoarseGround) return ref coarse;
         if (kind == TileWorldBuildKind.Cover) return ref cover;
         if (kind == TileWorldBuildKind.Hlod) return ref hlod;
         if (kind == TileWorldBuildKind.InteriorCut) return ref interior;

@@ -20,8 +20,9 @@ internal static partial class TileWaterTrianglePreparation
         TileWaterOpticsFailure Fail(TileWaterOpticsFailureKind kind, int columns = 0, int rows = 0) =>
             new(region, plane, reference, kind, null, Domain, columns, rows);
 
-        internal LevelResult Certify()
+        internal LevelResult Certify(TileWaterProof proof)
         {
+            proof.Begin();
             var vertices = new List<Vertex>();
             var continuation = new TileWaterManifestContinuation(tileSize, Domain, absentRegions);
             double minX = double.PositiveInfinity, minZ = double.PositiveInfinity;

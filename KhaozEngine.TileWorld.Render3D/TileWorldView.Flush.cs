@@ -4,9 +4,9 @@ using KhaozEngine.Render3D;
 
 namespace KhaozEngine.TileWorld;
 
-// The dirty-queue drain. A legacy region rebuilds here on the calling thread. A profile-managed region submits
-// detached ground and cover requests to the shared queue instead, and only an explicit prime or capture waits
-// for any of them.
+// The dirty-queue drain. A profile-managed region submits detached ground and cover requests to the shared queue,
+// and only an explicit prime or capture waits for them. A directly loaded region rebuilds here, except that a frame
+// submits it too when its rebuild needs a water proof.
 public sealed partial class TileWorldView
 {
     // Regions whose cover this drain already requested, so one region's planes share one cover build.
@@ -18,39 +18,26 @@ public sealed partial class TileWorldView
     readonly HashSet<RegionCoord> _primeSettle = new();
 
     /// <summary>Rebuilds queued region-planes oldest first, up to
-    /// <see cref="TileWorldViewOptions.MaxRebuildsPerFlush"/> of them, and refreshes the roof rule's indoor flag.
-    /// Called at the start of <see cref="Draw"/>, so an explicit call is only needed to pay the cost off the draw
-    /// path. Whatever the budget did not reach stays queued and is counted by
-    /// <see cref="PendingRebuilds"/>.</summary>
+    /// <see cref="TileWorldViewOptions.MaxRebuildsPerFlush"/> of them. With an authored bed this proves the water it
+    /// touches before it returns, which may take long.</summary>
     public void Flush() => Flush(_options.MaxRebuildsPerFlush);
 
-    /// <summary>The same drain against an explicit budget, which overrides
-    /// <see cref="TileWorldViewOptions.MaxRebuildsPerFlush"/> for this one call. <see cref="int.MaxValue"/> is the
-    /// settle-now form a loading moment wants, and is what a legacy residency prime finishes with, so a teleport
-    /// does not spend frames drawing borders meshed against a neighbour that had not arrived yet.
-    /// <para>A rebuild that produces NO mesh (the region-plane has no drawable tile) does not spend budget. It
-    /// uploads nothing and frees nothing, and a four-plane document where one plane is authored would otherwise
-    /// burn three quarters of every flush on region-planes that mesh to null.</para>
-    /// <para>A rebuild that THROWS is dropped along with everything already completed ahead of it: the exception
-    /// propagates, the queue keeps only what this call had not reached, and that region-plane keeps its previous
-    /// mesh rather than being retried on every frame from here on.</para>
-    /// <para>A region kept by a residency profile is never rebuilt here. Each of its marks submits detached ground
-    /// to the background queue, spending one unit of budget. A gameplay region also requests its cover once per
-    /// region per drain, while a decor region submits coarse ground only. Its previous mesh and cover keep drawing
-    /// until the replacements are applied.</para></summary>
+    /// <summary>The same drain against a budget of its own, where <see cref="int.MaxValue"/> settles every mark now.
+    /// With an authored bed it proves the water it touches and every waiting change that overlaps with it before it
+    /// returns, which may take long. A region of a residency profile is only submitted to the background queue.</summary>
     /// <param name="maxRebuilds">Mesh-producing rebuilds this call may perform, treated as 1 when below 1.</param>
     public void Flush(int maxRebuilds)
     {
         RequireOutsidePublication();
-        WaterSettle? previous = _waterSettle;
-        _waterSettle ??= new WaterSettle(regions: null, selectedPrime: false);
-        try { DrainDirty(maxRebuilds, inDraw: false); }
-        finally { _waterSettle = previous; }
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var call = EnterExplicitCall();
+        RecallDirectRebuilds();
+        DrainDirty(maxRebuilds);
+        FinishOverlapping();
     }
 
-    void DrainDirty(int maxRebuilds, bool inDraw)
+    void DrainDirty(int maxRebuilds)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         // One settings lookup a frame, which is what it costs to stay right when the tile UNDER a stationary
         // observer is edited: the setter alone only sees the observer moving. A flip refills the interior, and
         // so does any MarkDirty, which is the only edit channel there is (the document raises no events).
@@ -59,28 +46,28 @@ public sealed partial class TileWorldView
         ObserverIndoors = indoors;
         EnsureInterior();
         _interiorInputsDirty |= _dirtyOrder.Count > 0;
-        RefreshWaterPreparation();
+        ReviewWater();
         if (_dirtyOrder.Count == 0)
         {
             SweepWaterMetadata();
             return;
         }
 
+        // A frame of an authored view hands over what needs a proof, and leaves a mark queued while the ground of the
+        // last one is still on its way, so a stroke shows in steps instead of starting over in every frame.
+        bool handsOver = GroundSurfaceRequested && _proof is null;
         int budget = Math.Max(1, maxRebuilds);
-        int taken = 0;
-        int scanned = 0;
-        int limit = inDraw ? _dirtyOrder.Count : int.MaxValue;
-        List<(RegionCoord Region, int Plane)>? deferred = null;
+        int taken = 0, kept = 0, next = 0;
+        int end = handsOver ? _dirtyOrder.Count : int.MaxValue;
         try
         {
-            while (scanned < limit && scanned < _dirtyOrder.Count && taken < budget)
+            while (next < _dirtyOrder.Count && next < end && taken < budget)
             {
-                (RegionCoord region, int plane) = _dirtyOrder[scanned];
-                scanned++;
-                if (inDraw && _loaded.TryGetValue(region, out RegionHandles? legacy) &&
-                    !legacy.ProfileManaged && WouldOvertakeInDraw(region, plane))
+                RequireSettling(_dirtyOrder[next]);
+                (RegionCoord region, int plane) = _dirtyOrder[next++];
+                if (handsOver && MarkedGroundOnItsWay(region, plane))
                 {
-                    (deferred ??= new()).Add((region, plane));
+                    _dirtyOrder[kept++] = (region, plane);
                     continue;
                 }
                 _dirty.Remove((region, plane));
@@ -89,19 +76,26 @@ public sealed partial class TileWorldView
                 if (!_loaded.TryGetValue(region, out RegionHandles? handles)) continue;
                 if (handles.ProfileManaged)
                 {
-                    SubmitProfileRebuild(region, handles, plane);
+                    SubmitRebuild(region, handles, plane);
+                    taken++;
+                    continue;
+                }
+                TileWaterPreparation water = CaptureWater(region, plane);
+                if (handsOver && NeedsWaterProof(region, plane, water))
+                {
+                    SubmitRebuild(region, handles, plane);
                     taken++;
                     continue;
                 }
                 // Build BEFORE freeing. A mesher that throws must leave the old handle live and drawable rather
                 // than a freed one in the slot, which would be a use-after-free on the next frame.
                 InvalidateGround(region, handles, plane);
-                TileWaterPreparation water = CaptureWater(region, plane);
                 TileGroundCpuBuild rebuilt = BuildGroundCpu(region, plane);
-                if (!PublishGround(region, plane, handles, rebuilt, water, inDraw)) continue;
+                PublishGround(region, plane, rebuilt, water);
                 handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
                 _propClusters.Request(handles.Props[plane]);
                 ReleaseAnimatedFoliage(handles, plane);
+                CancelCover(region);
                 RebuildCover(region, handles);
                 // Only a mesh that was actually built counts. The budget exists to bound uploads and handle
                 // churn, and an empty region-plane produces neither.
@@ -112,8 +106,7 @@ public sealed partial class TileWorldView
         {
             // In a finally so a throwing mesher cannot leave the set and the list disagreeing, which would let a
             // later MarkDirty push a duplicate of an entry the list still holds.
-            _dirtyOrder.RemoveRange(0, scanned);
-            if (deferred is not null) _dirtyOrder.InsertRange(0, deferred);
+            _dirtyOrder.RemoveRange(kept, next - kept);
             _flushCover.Clear();
             _flushSnapshots.Clear();
             _flushMaterials = null;
@@ -121,10 +114,10 @@ public sealed partial class TileWorldView
         }
     }
 
-    // Stream dependency marks rebuild ground against arriving or departing neighbours. A decor region only
+    // Hands one region-plane to the background queue. A decor region only
     // refreshes its coarse ground. A gameplay region also refreshes the props snapshot it draws and requests
     // its cover once for this drain.
-    void SubmitProfileRebuild(RegionCoord region, RegionHandles handles, int plane)
+    void SubmitRebuild(RegionCoord region, RegionHandles handles, int plane)
     {
         if (!_flushSnapshots.TryGetValue(region, out TileWorldDocument? snapshot))
         {
@@ -134,10 +127,10 @@ public sealed partial class TileWorldView
         _flushMaterials ??= CaptureMaterials();
         if (handles.Residency == TileRegionResidencyState.Decor)
         {
-            RequestGroundPlane(region, handles, plane, TileGroundLod.Coarse4, snapshot, _flushMaterials);
+            RequestGroundPlane(region, handles, plane, TileGroundLod.Coarse4, snapshot, _flushMaterials, marked: true);
             return;
         }
-        RequestGroundPlane(region, handles, plane, TileGroundLod.Full, snapshot, _flushMaterials);
+        RequestGroundPlane(region, handles, plane, TileGroundLod.Full, snapshot, _flushMaterials, marked: true);
         handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
         _propClusters.Request(handles.Props[plane]);
         ReleaseAnimatedFoliage(handles, plane);
@@ -160,6 +153,7 @@ public sealed partial class TileWorldView
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(arrivals);
         ArgumentNullException.ThrowIfNull(promotions);
+        using var call = EnterExplicitCall();
         _primeSettle.Clear();
         foreach (RegionCoord arrival in arrivals)
         {

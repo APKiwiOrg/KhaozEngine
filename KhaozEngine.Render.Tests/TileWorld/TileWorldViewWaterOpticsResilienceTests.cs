@@ -144,12 +144,12 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         Assert.Contains(view.WaterOpticsFailures, f => f.Kind == TileWaterOpticsFailureKind.UncertifiedDisplacement);
     }
 
-    // A refused padding refresh keeps the covering old generation and latches its field attempt. The latch must
+    // A refused proof for smaller waves keeps the covering old generation and latches its field attempt. The latch must
     // not also hold back the ground: a promotion still replaces the coarse ground with full ground.
     [Fact]
     public void LatchedRegionIsPromotedFromCoarseToFullTerrain()
     {
-        var scene = new RecordingTileWorldScene();
+        var scene = new RecordingTileWorldScene { OpticalPadding = .5f };
         var dispatcher = new ManualTileBuildDispatcher();
         var builds = new List<TileWorldBuildKey>();
         using var view = View(scene, TileWorldViewWaterOpticsTests.World(), Authored(), dispatcher, builds);
@@ -161,7 +161,7 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         view.Draw(Focus);
         WaterOpticsHandle coarse = Assert.Single(scene.TriangleFields).Key;
 
-        scene.OpticalPadding = .00005f;
+        scene.OpticalPadding = .25f;
         scene.RefuseSurfaceOnOpticalLoad = scene.TriangleLoads.Count + 1;
         view.Flush();
         TileWaterOpticsFailure kept = Assert.Single(view.WaterOpticsFailures);

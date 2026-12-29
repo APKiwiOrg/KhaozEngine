@@ -38,61 +38,67 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     [InlineData("own")]
     [InlineData("registered")]
     [InlineData("new reach")]
-    public void DrawDefersWiderPaddingProofWhileAnAcceptedCoarseRegionIsPromoting(string path)
+    [InlineData("dirty neighbour")]
+    public void WiderWavesDuringAPromotionAreProvenByTheWorker(string path)
     {
         var scene = new RecordingTileWorldScene { OpticalPadding = .25f };
         var dispatcher = new ManualTileBuildDispatcher();
         bool dependent = path != "own";
-        using var view = View(scene, path switch { "registered" => Border(), "new reach" => InteriorBesideEast(), _ => Interior() },
-            dispatcher: dispatcher);
+        TileWorldDocument doc = path switch
+        {
+            "registered" => Border(),
+            "new reach" => InteriorBesideEast(),
+            "dirty neighbour" => Corner(),
+            _ => Interior(),
+        };
+        using var view = View(scene, doc, dispatcher: dispatcher);
         RegionCoord promoted = dependent ? East : Origin;
+        if (path == "dirty neighbour")
+        {
+            view.LoadRegion(South);
+            view.LoadRegion(Diagonal);
+        }
         view.LoadRegion(promoted, TileRegionResidencyState.Decor);
         view.SettleForCapture(Origin);
         if (dependent) view.LoadRegion(Origin);
         TileGroundSurfaceSnapshot coarse = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(promoted, 0));
-        Assert.Single(scene.TriangleFields);
+        WaterOpticsHandle drawn = Assert.Single(scene.TriangleFields).Key;
         BeginPromotion(view, dispatcher, promoted);
-
         if (path == "new reach") Assert.DoesNotContain(coarse.Id, view.WaterSourcesOf(Origin, 0));
-        scene.OpticalPadding = 2f;
-        bool worker = false, proved = false;
-        view.OnWaterProof = () =>
-        {
-            Assert.True(worker);
-            proved = true;
-        };
-        view.Draw(Focus);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
 
-        Assert.False(proved);
-        Assert.Same(coarse, view.AcceptedGroundSurface(promoted, 0));
-        Assert.Empty(scene.TriangleFields);
-        for (int turn = 0; turn < 5; turn++)
-        {
-            worker = true;
-            dispatcher.RunAll();
-            worker = false;
-            view.Draw(Focus);
-        }
-        Assert.True(proved);
+        scene.OpticalPadding = 2f;
+        if (path == "dirty neighbour") Edit(view, doc, 62, 65, 30);
+        frames.Draw();
+        Assert.Equal(drawn, Assert.Single(scene.TriangleFields).Key);
+        // Ground that no drawn field reads needs no proof, so only its first reader waits for one.
+        if (path != "new reach") Assert.Same(coarse, view.AcceptedGroundSurface(promoted, 0));
+
+        Assert.NotEmpty(frames.Settle());
+        Assert.True(frames.Proofs > 0);
         var full = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(promoted, 0));
         Assert.Equal(TileGroundLod.Full, full.Lod);
         Assert.Contains(full.Id, view.WaterSourcesOf(Origin, 0));
+        if (path == "dirty neighbour")
+        {
+            TileGroundSurfaceSnapshot south = view.AcceptedGroundSurface(South, 0)!;
+            Assert.Equal(.3d, TileWaterBedOracle.Height([south], 62d, -65d), 4);
+            Assert.Contains(south.Id, view.WaterSourcesOf(Origin, 0));
+        }
         Assert.Single(scene.TriangleFields);
+        Assert.Empty(view.WaterOpticsFailures);
     }
 
     [Fact]
     [Trait("Issue", "2423")]
     public void ThreeOverlappingPromotionsSettleBehindTheOldestGroup()
     {
-        var diagonal = new RegionCoord(1, 1);
-        TileWorldDocument doc = Doc(Origin, East, South, diagonal);
-        Fill(doc, TileRenderTestData.Grass, 54, 54, 74, 74);
-        Fill(doc, TileRenderTestData.Water, 60, 60, 64, 64);
+        TileWorldDocument doc = Corner();
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
         var dispatcher = new ManualTileBuildDispatcher();
         var witness = new ProfileBuildWitness();
         using var view = View(scene, doc, dispatcher: dispatcher, witness: witness);
-        RegionCoord[] neighbours = [East, South, diagonal];
+        RegionCoord[] neighbours = [East, South, Diagonal];
         foreach (RegionCoord region in neighbours) view.LoadRegion(region, TileRegionResidencyState.Decor);
         view.SettleForCapture(Origin);
         view.LoadRegion(Origin);
@@ -162,42 +168,13 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(view.WaterOpticsFailures);
     }
 
-    [Theory]
-    [Trait("Issue", "2423")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ThirdSynchronousNeighbourReplacementWaitsOnlyInDraw(bool inDraw)
+    // Water of Origin at the corner of four regions.
+    static TileWorldDocument Corner()
     {
-        TileWorldDocument doc = InteriorBesideEast();
-        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
-        var dispatcher = new ManualTileBuildDispatcher();
-        using var view = View(scene, doc, dispatcher: dispatcher);
-        view.LoadRegion(East);
-        BeginPromotion(view, dispatcher, Origin);
-        Assert.Null(view.AcceptedGroundSurface(Origin, 0));
-
-        bool proved = false;
-        view.OnWaterProof = () => proved = true;
-        for (int change = 1; change <= 3; change++)
-        {
-            TileGroundSurfaceSnapshot? previous = view.AcceptedGroundSurface(East, 0);
-            doc.SetCornerHeightCm(68, 10, 0, (short)(10 * change));
-            view.MarkDirty(East, 0);
-            if (inDraw)
-            {
-                view.Draw(Focus);
-                Assert.False(proved);
-                if (change == 3) Assert.Same(previous, view.AcceptedGroundSurface(East, 0));
-            }
-            else view.Flush();
-            if (inDraw || change < 3) Assert.Null(view.AcceptedGroundSurface(Origin, 0));
-        }
-        if (inDraw) Settle(view, dispatcher);
-
-        Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(Origin, 0)?.Lod);
-        Assert.Contains(view.AcceptedGroundSurface(East, 0)!.Id, view.WaterSourcesOf(Origin, 0));
-        Assert.Single(scene.TriangleFields);
-        Assert.Empty(view.WaterOpticsFailures);
+        TileWorldDocument doc = Doc(Origin, East, South, Diagonal);
+        Fill(doc, TileRenderTestData.Grass, 54, 54, 74, 74);
+        Fill(doc, TileRenderTestData.Water, 60, 60, 64, 64);
+        return doc;
     }
 
     static TileWorldDocument InteriorBesideEast()

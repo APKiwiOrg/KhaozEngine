@@ -202,8 +202,8 @@ public sealed partial class TileWorldView : IDisposable
         if (_waterDepthMode == TileWaterDepthMode.AuthoredBed && _opticsScene is null)
             throw new NotSupportedException("Authored bed water requires triangle optical field preparation.");
         _publication = new TileWaterPublication(_opticsScene);
-        ResolveWaterDisplacement();
-        _acceptedSurface = AcceptedGroundSurface;
+        _look = new TileWaterDrawnLook(_opticsScene);
+        _look.Update(_options.WaterLook);
         _waterTileSize = doc.TileSize;
         _waterPlaneHeight = doc.PlaneHeight;
         _interiorMeshes = _options.InteriorMeshes;
@@ -388,13 +388,20 @@ public sealed partial class TileWorldView : IDisposable
         return false;
     }
 
-    /// <summary>Synchronously loads or replaces every plane of a region before settling overtaken water work.</summary>
+    /// <summary>Loads or replaces every plane of a region before it returns, or nothing when it throws before the
+    /// swap. With an authored bed it also proves the region's water and every waiting change that overlaps with it,
+    /// which may take long.</summary>
     public void LoadRegion(RegionCoord region)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (GroundSurfaceRequested) RequireOutsidePublication();
+        using var call = EnterExplicitCall();
         UnloadRegion(region);
-
-        try { LoadGameplayRegion(region, props: null); }
+        try
+        {
+            LoadGameplayRegion(region);
+            FinishOverlapping();
+        }
         finally { SweepWaterMetadata(); }
     }
 
@@ -502,9 +509,10 @@ public sealed partial class TileWorldView : IDisposable
     {
         RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var frame = EnterFrame();
         ValidateAnimatedFoliageStyles();
         RefreshInteriorLayers();
-        DrainDirty(_options.MaxRebuildsPerFlush, inDraw: true);
+        DrainDirty(_options.MaxRebuildsPerFlush);
         PumpInteriorCut(focus);
         PumpProfileBuilds(focus);
         _propClusters.Pump(focus);
@@ -657,6 +665,7 @@ public sealed partial class TileWorldView : IDisposable
     void Queue(RegionCoord region, int plane)
     {
         if (_dirty.Add((region, plane))) _dirtyOrder.Add((region, plane));
+        CountMark((region, plane));
     }
 
     // Frees every archetype's parts exactly once. The placeholder set is shared by every unresolved archetype, so

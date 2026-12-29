@@ -13,10 +13,11 @@ namespace KhaozEngine.TileWorld;
 internal sealed record TileWaterTriangleBuild(WaterOpticsTriangleField Field, Vector3 Origin, TileRect Domain,
     float Level, double ConversionErrorBoundMetres);
 
-/// <summary>Document inputs that witness validation reads. Never captured by a worker. The registry owns the
-/// availability epochs of every region a consumed strict read inspected.</summary>
+/// <summary>Scene-thread inputs of a capture and its validation. A source that waits for its own next change is
+/// judged by its drawn ground alone, never by the newer document.</summary>
 internal readonly record struct TileWaterSourceContext(TileWorldDocument Document, TileWorldCatalogs Catalogs,
-    TileGroundMesherOptions Options, TileWaterDependencyRegistry? Registry, TileGroundReadValidation? Reads = null);
+    TileGroundMesherOptions Options, TileWaterDependencyRegistry? Registry, TileGroundReadValidation? Reads = null,
+    Func<RegionCoord, int, bool>? Waits = null);
 
 /// <summary>Every reference level of one region-plane prepared against one candidate source table. A refusal
 /// carries every source key of its certified domain, so any of those sources publishing retries it. Availability
@@ -24,34 +25,27 @@ internal readonly record struct TileWaterSourceContext(TileWorldDocument Documen
 /// even when no corner height changed.</summary>
 internal sealed class TileWaterTriangleOutcome
 {
-    internal static readonly TileWaterTriangleOutcome Empty = new([], [], [], [], null, null);
-
-    /// <summary>A consumed range of one source snapshot. Staging only, it is never retained after the swap.</summary>
-    internal readonly record struct Support(TileGroundSurfaceSnapshot Snapshot, int Range);
-
-    readonly Support[] _support;
+    internal static readonly TileWaterTriangleOutcome Empty = new([], [], [], null, null);
 
     internal TileWaterTriangleOutcome(TileWaterTriangleBuild[] fields, TileGroundSurfaceId[] sources,
-        (RegionCoord Region, int Plane)[] sourceKeys, Support[] support, TileWaterOpticsFailure? failure,
+        (RegionCoord Region, int Plane)[] sourceKeys, TileWaterOpticsFailure? failure,
         TileWaterSourceStamp? availability)
     {
         Availability = availability;
         Fields = fields;
         Sources = sources;
         SourceKeys = sourceKeys;
-        _support = support;
         Failure = failure;
     }
 
     internal TileWaterTriangleBuild[] Fields { get; }
     internal TileGroundSurfaceId[] Sources { get; }
     internal (RegionCoord Region, int Plane)[] SourceKeys { get; }
-    internal ReadOnlySpan<Support> Supporting => _support;
     internal TileWaterOpticsFailure? Failure { get; }
     internal TileWaterSourceStamp? Availability { get; }
 
     internal TileWaterTriangleOutcome Refused(TileWaterOpticsFailure failure) =>
-        new([], [], SourceKeys, [], failure, Availability);
+        new([], [], SourceKeys, failure, Availability);
 }
 
 /// <summary>Builds immutable triangle fields from actual completed mesh snapshots. Source positions are converted
@@ -81,7 +75,7 @@ internal static partial class TileWaterTrianglePreparation
 
     internal static TileWaterTriangleOutcome Prepare(TileWaterPreparation water, RegionCoord region, int plane,
         Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
-        Capture(water, region, plane, sources, context).Certify();
+        Capture(water, region, plane, sources, context).Certify(new TileWaterProof.Gate().Permit());
 
     static TileWaterSourceStamp? Stamp(HashSet<TileWaterOpticsDependency> inspected, in TileWaterSourceContext context) =>
         context.Registry is null ? null : new TileWaterSourceStamp(context.Document, inspected, context.Registry);

@@ -51,19 +51,23 @@ public sealed partial class TileWorldView
             }
             return;
         }
-        foreach (var entry in _publication.Resident)
+        foreach (TileWaterGeneration generation in _publication.Resident.Values)
         {
-            WaterPlane[] planes = entry.Value.Planes;
+            if (!IsDrawn(generation)) continue;
+            WaterPlane[] planes = generation.Planes;
             for (int i = 0; i < planes.Length; i++) _scene.DrawWater(planes[i]);
         }
     }
+
+    // A field that was proven for calmer waves stays resident and hidden until its wider proof lands.
+    bool IsDrawn(TileWaterGeneration generation) => generation.Preparation.Padding >= _look.Padding;
 
     IReadOnlyList<WaterPlane> PreparedWaterOf(RegionCoord region, int plane)
     {
         if (_waterDepthMode != TileWaterDepthMode.AuthoredBed)
             return _loaded.TryGetValue(region, out RegionHandles? handles)
                 ? WaterOf(region, plane, handles.Meshes[plane]) : Array.Empty<WaterPlane>();
-        return _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation)
+        return _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation) && IsDrawn(generation)
             ? generation.Planes : Array.Empty<WaterPlane>();
     }
 
@@ -91,7 +95,7 @@ public sealed partial class TileWorldView
 
     void ReleaseWater(RegionCoord region, int plane)
     {
-        CancelWaterCertifications(region, plane);
+        CancelChange(region, plane);
         _water.Remove((region, plane));
         _publication.Release((region, plane));
         _waterAttempts.Remove((region, plane));
@@ -104,6 +108,6 @@ public sealed partial class TileWorldView
         _waterAttempts.Clear();
         _waterSourceRefusals.Clear();
         _pendingWater.Clear();
-        _waterCertifications.Clear();
+        _changes.Clear();
     }
 }

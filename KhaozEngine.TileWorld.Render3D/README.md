@@ -385,21 +385,28 @@ return withdraws the water, as an FFT look does.
   neighbour source is read while the look is uncertified. Terrain keeps building and publishing, and nothing
   throws. When the look becomes certifiable again the
   water is prepared and republished. A colour-only look change reuses the uploaded optical bytes.
-- **Publication.** A source replacement rebuilds every dependent field against one candidate surface table,
-  uploads them all, validates again and swaps the mesh and the fields together. An upload failure rolls the whole
+- **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
+  together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
-  The scene thread captures a queued profile replacement and checks its live bed sources once after upload.
-  The build worker certifies the beds. Overlapping groups take turns by age, and capture and swap use separate
-  draws. An explicit source change can turn a pending group away twice before the third change settles it in
-  the same call. During `Draw`, a legacy rebuild that would cause a third rejection stays queued until the
-  pending group ends. A new arrival has no previous picture until it first publishes.
-  When displacement changes during profile work, dependent fields refresh with the pending source group.
-  Old water stays visible while its binding covers the displacement. A binding that no longer covers it is
-  withdrawn immediately until its replacement lands.
+- **`Draw` never proves a bed.** Whatever it finds changed goes to the build worker, for a region of a residency
+  profile and for one loaded through `LoadRegion` alike: the ground, its own water and every field that reads it.
+  The old ground and its water stay on the screen until the proven ones replace both, so an edit shows some frames
+  later, and a stroke that marks its region in every frame shows in steps. A first arrival has no earlier picture
+  and shows nothing until it lands. A frame does at most one capture or one swap, and changes that read ground from
+  one another take turns by age. Water whose waves outgrow its proof is hidden until the wider proof lands. A
+  `SceneDepth` view, and a change of a directly loaded region that no authored
+  water reads, still rebuild inside `Draw`.
+- **Calls that prove in place.** `LoadRegion(region)`, `Flush`, `TileRegionResidency.PrimeAround` and
+  `SettleForCapture` prove on the calling thread and also finish every waiting change that overlaps with what they
+  changed, so with an authored bed each of them may take long. Call `Flush` after an edit of a directly loaded
+  region to have it at once. A region of a residency profile that `Flush` rebuilds still lands through the worker.
+  Called from a scene callback while a publication is applied, each of them and `Draw` throw
+  `InvalidOperationException` before they change anything. A call whose own uploads keep changing its sources ends
+  with an `InvalidOperationException` that names the region and plane.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
-  Pending)`, the owned snapshot bytes of loaded regions and of ground results awaiting water certification or publication, and
+  Pending)`, the owned snapshot bytes of loaded regions and of ground results awaiting their water proof or publication, and
   is zero under `SceneDepth`. The fields themselves are counted by the scene's `WaterOpticsStats`.
 
 ## Objects (`TileObjectProps`, `ITileMeshResolver`, `GreyboxMeshResolver`, `GltfMeshResolver`)
@@ -922,14 +929,14 @@ collision, navigation, simulation, replication or hashes.
 - **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
-  marks no neighbour for remeshing. With `AuthoredBed`, the worker certifies the promoted ground and dependent
-  beds before they switch together. Old water stays visible while its binding covers the displacement. A
-  binding that no longer covers it is withdrawn immediately until its replacement lands. A synchronous load,
-  a settled prime arrival and an offline capture finish certification before returning.
+  marks no neighbour for remeshing. With `AuthoredBed`, the worker proves the promoted ground's water and the
+  beds that read it before they switch together, and a demotion keeps the full ground and its water until the
+  coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
+  proofs before returning.
 - Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
-  applied on the scene thread, with ready certifications before distance and nearest region first within each
-  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water certification shares the
-  apply budget of its ground LOD. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
+  applied on the scene thread, with ready water proofs before distance and nearest region first within each
+  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
+  of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.
 - With `WaterDepthMode.AuthoredBed`, ground CPU results pair the uploaded mesh with an internal immutable

@@ -33,8 +33,11 @@ internal static partial class TileWaterTrianglePreparation
         return new Request(captured.ToArray(), Distinct(observed), null);
     }
 
+    /// <summary>A consumed range of one source snapshot.</summary>
+    internal readonly record struct Support(TileGroundSurfaceSnapshot Snapshot, int Range);
+
     internal sealed record CapturedLevel(LevelGeometry? Geometry, TileGroundSurfaceId[] Ids,
-        TileWaterTriangleOutcome.Support[] Support, (RegionCoord Region, int Plane)[] SourceKeys,
+        Support[] Support, (RegionCoord Region, int Plane)[] SourceKeys,
         TileWaterSourceStamp? Availability, TileWaterOpticsFailure? Failure);
 
     internal sealed class Request(CapturedLevel[] levels,
@@ -44,7 +47,7 @@ internal static partial class TileWaterTrianglePreparation
 
         internal static Request Refused(TileWaterOpticsFailure refusal) => new([], [], refusal);
 
-        internal bool NeedsWorker => levels.Length > 0 && levels[0].Geometry is not null;
+        internal bool NeedsProof => levels.Length > 0 && levels[0].Geometry is not null;
 
         internal IEnumerable<TileWaterSourceStamp> Stamps()
         {
@@ -55,28 +58,26 @@ internal static partial class TileWaterTrianglePreparation
         internal ReadOnlySpan<CapturedLevel> Levels => levels;
         internal ReadOnlySpan<(RegionCoord Region, TileGroundSurfaceSnapshot? Snapshot)> Observed => observed;
 
-        internal TileWaterTriangleOutcome Certify(Action? onProof = null)
+        /// <summary>Proves every captured level. Only a request that needs no proof runs without a permission.</summary>
+        internal TileWaterTriangleOutcome Certify(TileWaterProof? proof)
         {
             if (refusal is { } refused) return TileWaterTriangleOutcome.Empty.Refused(refused);
             if (levels.Length == 0) return TileWaterTriangleOutcome.Empty;
             using var fp = DeterministicFpScope.Enter();
             var fields = new TileWaterTriangleBuild[levels.Length];
             var ids = new List<TileGroundSurfaceId>();
-            var support = new List<TileWaterTriangleOutcome.Support>();
             for (int i = 0; i < levels.Length; i++)
             {
                 CapturedLevel level = levels[i];
-                if (level.Geometry is not null) onProof?.Invoke();
-                LevelResult result = level.Geometry?.Certify() ?? new(null, level.Failure);
+                LevelResult result = level.Geometry?.Certify(proof ?? throw new ArgumentNullException(nameof(proof)))
+                    ?? new(null, level.Failure);
                 if (result.Failure is { } failure)
-                    return new TileWaterTriangleOutcome([], [], level.SourceKeys, [], failure, level.Availability);
+                    return new TileWaterTriangleOutcome([], [], level.SourceKeys, failure, level.Availability);
                 fields[i] = result.Build!;
                 ids.AddRange(level.Ids);
-                support.AddRange(level.Support);
             }
             CapturedLevel last = levels[^1];
-            return new TileWaterTriangleOutcome(fields, Distinct(ids), last.SourceKeys, support.ToArray(), null,
-                last.Availability);
+            return new TileWaterTriangleOutcome(fields, Distinct(ids), last.SourceKeys, null, last.Availability);
         }
     }
 
@@ -90,7 +91,7 @@ internal static partial class TileWaterTrianglePreparation
         double budget = PositionBudget(tileSize);
         TileRect domain = default;
         var selected = new List<SelectedSurface>();
-        var support = new List<TileWaterTriangleOutcome.Support>();
+        var support = new List<Support>();
         CapturedLevel Stop(TileWaterOpticsFailureKind kind, RegionCoord? missing = null) =>
             new(null, [], support.ToArray(), Distinct(keys), Stamp(inspected, context),
                 new TileWaterOpticsFailure(region, plane, reference, kind, missing, domain));
@@ -148,6 +149,7 @@ internal static partial class TileWaterTrianglePreparation
                     continue;
                 }
                 TileGroundSurfaceAudit audit = snapshot.SourceWitness;
+                bool waits = context.Waits?.Invoke(source, plane) == true;
                 int words = audit.ValidationWordCount;
                 Span<uint> visited = context.Reads is not null ? context.Reads.Visited(audit)
                     : words <= validation.Length ? validation[..words] : new uint[words];
@@ -164,13 +166,13 @@ internal static partial class TileWaterTrianglePreparation
                         inspected.Add(new TileWaterOpticsDependency(unavailable, null));
                         return Stop(TileWaterOpticsFailureKind.MissingHeightData, unavailable);
                     }
-                    if (!audit.IsRangeCurrent(k, document, context.Catalogs, context.Options, visited, context.Reads))
+                    if (!waits && !audit.IsRangeCurrent(k, document, context.Catalogs, context.Options, visited, context.Reads))
                     {
                         missingSurface ??= source;
                         break;
                     }
                     ranges.Add(k);
-                    support.Add(new TileWaterTriangleOutcome.Support(snapshot, k));
+                    support.Add(new Support(snapshot, k));
                     foreach (int height in audit.HeightIndices(k))
                         foreach (RegionCoord candidate in audit.HeightReads[height].InspectedRegions)
                             inspected.Add(new TileWaterOpticsDependency(candidate, null));
@@ -195,28 +197,6 @@ internal static partial class TileWaterTrianglePreparation
     // World Z is minus tile Z, so the tile-space Z interval is reversed.
     static Bounds TileBounds(Bounds world, float size) =>
         new(world.MinX / size, -world.MaxZ / size, world.MaxX / size, -world.MinZ / size);
-
-    internal static RegionCoord? FindSourceInReach(WaterPlane[] planes, float padding, float tileSize,
-        Func<RegionCoord, bool> match)
-    {
-        using var fp = DeterministicFpScope.Enter();
-        foreach (WaterPlane plane in planes)
-        {
-            Bounds tiles = TileBounds(WorldBounds(plane, (double)padding + PositionBudget(tileSize)), tileSize);
-            double x0 = Math.Ceiling(tiles.MinX) - 1, z0 = Math.Ceiling(tiles.MinZ) - 1;
-            double x1 = Math.Floor(tiles.MaxX), z1 = Math.Floor(tiles.MaxZ);
-            if (!(x0 >= int.MinValue && z0 >= int.MinValue && x1 <= int.MaxValue && z1 <= int.MaxValue &&
-                x1 - x0 < WaterOpticsTriangleField.MaxDimension && z1 - z0 < WaterOpticsTriangleField.MaxDimension)) continue;
-            RegionCoord min = RegionCoord.Of((int)x0, (int)z0), max = RegionCoord.Of((int)x1, (int)z1);
-            for (int z = min.Rz; z <= max.Rz; z++)
-                for (int x = min.Rx; x <= max.Rx; x++)
-                {
-                    var region = new RegionCoord(x, z);
-                    if (match(region)) return region;
-                }
-        }
-        return null;
-    }
 
     // Closed support: a block touching a certificate boundary participates.
     static bool Touches(double x0, double z0, double x1, double z1, Bounds[] tiles)

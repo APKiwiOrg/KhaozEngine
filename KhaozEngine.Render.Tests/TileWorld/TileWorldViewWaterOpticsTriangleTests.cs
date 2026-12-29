@@ -344,7 +344,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
 
         doc.SetOverlayRotation(10, 10, 0, 1);
         view.MarkDirty(Origin, 0);
-        Assert.Empty(Water(view, scene));
+        Assert.Equal(first.Optics.Field, Assert.Single(Water(view, scene)).Optics.Field);
         view.Flush();
         WaterPlane next = Assert.Single(Water(view, scene));
         float after = FieldDepth(scene, next, 10.5f, -10.5f);
@@ -355,7 +355,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     }
 
     [Fact]
-    public void StaleSurfaceNeverBecomesHaloSource()
+    public void AFieldStaysOverTheDrawnBedUntilItsEditedSourceLands()
     {
         TileWorldDocument doc = Border();
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
@@ -370,14 +370,11 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         doc.SetCornerHeightCm(65, 13, 0, 100);
         view.MarkDirty(East, 0);
         view.Flush();
-        // East's replacement is still pending. Its accepted surface no longer matches the source it supports.
         Assert.Same(stale, view.AcceptedGroundSurface(East, 0));
-        TileWaterOpticsFailure failure = Assert.Single(view.WaterOpticsFailures);
-        Assert.Equal(TileWaterOpticsFailureKind.MissingSurfaceData, failure.Kind);
-        Assert.Equal(East, failure.MissingRegion);
-        Assert.Empty(Water(view, scene));
-        Assert.Empty(scene.TriangleFields);
-        Assert.NotNull(view.AcceptedGroundSurface(Origin, 0));
+        Assert.Empty(view.WaterOpticsFailures);
+        Assert.Contains(stale.Id, view.WaterSourcesOf(Origin, 0));
+        WaterPlane kept = Assert.Single(Water(view, scene));
+        Assert.Equal(OracleDepth(view, kept, 65f, -13f, Origin, East), FieldDepth(scene, kept, 65f, -13f), 4);
 
         dispatcher.RunAll();
         view.Draw(Focus);

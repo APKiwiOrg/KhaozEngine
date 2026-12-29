@@ -14,9 +14,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 
 - Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
-  bound and refusal order. TileWorld residency changes certify authored water beds on the build worker.
-  The scene thread captures the inputs, uploads the result and compares the live sources before swapping
-  the ground and dependent water fields together.
+  bound and refusal order.
+- `TileWorldView.Draw` never proves an authored water bed. The build worker does, for residency changes, for edits of
+  directly loaded regions and for wider waves, and the scene thread swaps the ground and every field that reads it in
+  one frame.
+  - With `TileWaterDepthMode.AuthoredBed`, an edit of a directly loaded region shows some frames later. Until then the
+    old ground and its water stay on the screen. Call `Flush` after the edit to have it at once.
+  - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
+    overlaps with theirs and may take long. From a scene callback during a publication they throw
+    `InvalidOperationException`.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that

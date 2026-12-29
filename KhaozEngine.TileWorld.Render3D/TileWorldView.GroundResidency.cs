@@ -42,13 +42,13 @@ public sealed partial class TileWorldView
         RequestCover(region, handles, snapshot, materials);
     }
 
+    // The full ground keeps its water until the coarse ground replaces both.
     void DemoteToDecor(RegionCoord region, RegionHandles handles)
     {
         handles.ProfileManaged = true;
         CancelCover(region);
         ReplaceCover(handles, Array.Empty<GroundCoverInstance>());
         ReleaseAnimatedFoliage(handles);
-        for (int plane = 0; plane < _planes; plane++) ReleaseWater(region, plane);
         handles.Residency = TileRegionResidencyState.Decor;
         RequestGround(region, handles, TileGroundLod.Coarse4);
     }
@@ -66,10 +66,10 @@ public sealed partial class TileWorldView
     // A full request leaves a pending coarse build alone, so a promoted region keeps a fallback until full
     // ground lands. A coarse request replaces the full representation outright.
     void RequestGroundPlane(RegionCoord region, RegionHandles handles, int plane, TileGroundLod lod,
-                            TileWorldDocument snapshot, TileWorldCatalogs materials)
+                            TileWorldDocument snapshot, TileWorldCatalogs materials, bool marked = false)
     {
         TileWorldBuildKey key = GroundKey(region, plane, KindOf(lod));
-        CancelWaterCertification(CertificationKey(key));
+        if (!IsCoarseFallback(region, plane, lod)) CancelChange(region, plane);
         TileWaterPreparation water = CaptureWater(region, plane);
         long generation = NextProfileGeneration();
         if (lod == TileGroundLod.Full)
@@ -80,14 +80,17 @@ public sealed partial class TileWorldView
         {
             TileWorldBuildKey fullKey = GroundKey(region, plane, TileWorldBuildKind.FullGround);
             _profileBuilds.Cancel(fullKey);
-            CancelWaterCertification(CertificationKey(fullKey));
             handles.FullGroundGenerations[plane] = 0;
             handles.CoarseGroundGenerations[plane] = generation;
         }
         _profileBuilds.Request(new TileWorldBuildRequest<TileProfileBuildInput>(key, generation,
             new TileGroundBuildInput(snapshot, materials, region, plane, lod, _mesher, water, GroundSurfaceRequested)));
-        TrackPendingWater(key, generation, water);
+        TrackPendingWater(key, generation, water, marked);
     }
+
+    // Coarse ground that waits for its proof stays while the full ground that replaces it is being built.
+    bool IsCoarseFallback(RegionCoord region, int plane, TileGroundLod requested) => requested == TileGroundLod.Full &&
+        _changes.TryGetValue((region, plane), out TileWaterChange? change) && change.Ground?.Surface?.Lod == TileGroundLod.Coarse4;
 
     static TileWorldBuildKey GroundKey(RegionCoord region, int plane, TileWorldBuildKind kind) =>
         new(region, plane, kind);
@@ -110,7 +113,6 @@ public sealed partial class TileWorldView
                 return;
             TileWorldBuildKey coarseKey = GroundKey(key.Region, plane, TileWorldBuildKind.CoarseGround);
             _profileBuilds.Cancel(coarseKey);
-            CancelWaterCertification(CertificationKey(coarseKey));
             handles.CoarseGroundGenerations[plane] = 0;
         }
         else if (handles.CoarseGroundGenerations[plane] != generation)
@@ -118,15 +120,29 @@ public sealed partial class TileWorldView
             return;
         }
 
-        if (GroundSurfaceRequested)
-            StartWaterCertification(CertificationKey(key), generation, ground, water);
-        else
-            PublishGround(key.Region, plane, handles, ground, water);
+        if (!GroundSurfaceRequested)
+        {
+            PublishGround(key.Region, plane, ground, water);
+            return;
+        }
+        CancelChange(key.Region, plane);
+        if (!GroundAdmitted(ground, water))
+        {
+            Queue(key.Region, plane);
+            return;
+        }
+        TileWaterChange change = new(key.Region, plane, NextProfileGeneration(), ground, water)
+        {
+            Marked = _pendingWater.TryGetValue(key, out var pending) && pending.Generation == generation && pending.Marked,
+        };
+        _changes[change.Key] = change;
+        _publication.SweepDue = true;
+        if (_proof is not null) Finish([change]);
     }
 
     void CancelGround(RegionCoord region, int plane)
     {
-        CancelWaterCertifications(region, plane);
+        CancelChange(region, plane);
         _profileBuilds.Cancel(GroundKey(region, plane, TileWorldBuildKind.FullGround));
         _profileBuilds.Cancel(GroundKey(region, plane, TileWorldBuildKind.CoarseGround));
     }

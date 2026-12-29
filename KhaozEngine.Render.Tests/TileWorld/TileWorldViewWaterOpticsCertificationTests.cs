@@ -30,6 +30,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(2, previousFields.Count);
         var previousMeshes = scene.MeshLoads.ToHashSet();
 
+        witness.Clear();
         BeginPromotion(view, dispatcher, East);
         scene.ClearFrame();
         view.Draw(Focus);
@@ -225,24 +226,27 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     [Trait("Issue", "2423")]
     [InlineData(false)]
     [InlineData(true)]
-    public void ChangedDisplacementSupersedesTheCertificationBeforeItCompletes(bool uncertified)
+    public void ALookChangedDuringAProofNeverShowsAFieldThatDoesNotCoverIt(bool uncertified)
     {
-        var scene = new RecordingTileWorldScene();
+        var scene = new RecordingTileWorldScene { Water = new WaterSettings { SwellAmplitude = 0f } };
         var dispatcher = new ManualTileBuildDispatcher();
         var options = Authored();
         using var view = View(scene, Interior(), options, dispatcher);
         BeginPromotion(view, dispatcher, Origin);
         Assert.Null(view.AcceptedGroundSurface(Origin, 0));
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
 
-        if (uncertified) options.WaterLook = new WaterLook { WaveSource = WaterWaveSource.FftOcean };
-        else scene.OpticalPadding = 1f;
-        view.Flush();
-        dispatcher.RunAt(0);
-        view.Draw(Focus);
-        Assert.Null(view.AcceptedGroundSurface(Origin, 0));
-        Assert.Empty(scene.TriangleFields);
+        options.WaterLook = uncertified ? new WaterLook { WaveSource = WaterWaveSource.FftOcean } : Swell(1f);
+        WaterPlane[] drawn = frames.Draw();
+        for (int turn = 0; turn < 4; turn++)
+        {
+            // The scene refuses a plane whose field is too narrow for its look.
+            if (uncertified) Assert.Empty(drawn);
+            frames.Work();
+            drawn = frames.Draw();
+        }
 
-        Settle(view, dispatcher);
+        frames.Settle();
         Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(Origin, 0)!.Lod);
         if (uncertified)
         {
@@ -254,8 +258,8 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
             WaterPlane plane = Assert.Single(Water(view, scene));
             WaterOpticsTriangleField field = Assert.Single(scene.TriangleFields).Value;
             Assert.Contains(field.CertifiedRectangles.ToArray(), certificate =>
-                certificate.Minimum.X + plane.Optics.Origin.X <= plane.CenterX - plane.HalfExtentX - scene.OpticalPadding &&
-                certificate.Maximum.X + plane.Optics.Origin.X >= plane.CenterX + plane.HalfExtentX + scene.OpticalPadding);
+                certificate.Minimum.X + plane.Optics.Origin.X <= plane.CenterX - plane.HalfExtentX - 1f &&
+                certificate.Maximum.X + plane.Optics.Origin.X >= plane.CenterX + plane.HalfExtentX + 1f);
         }
     }
 

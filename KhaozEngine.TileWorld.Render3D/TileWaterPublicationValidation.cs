@@ -1,81 +1,67 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Determinism;
+using KhaozEngine.TileWorld.Render3D;
 
 namespace KhaozEngine.TileWorld;
 
-internal sealed class TileWaterPublicationValidation(TileWaterPublication publication)
+/// <summary>Decides whether a captured change still fits what is on the screen.</summary>
+internal sealed class TileWaterPublicationValidation(TileWaterDependencyRegistry registry)
 {
     readonly List<(RegionCoord Region, int Plane)> _dependents = new();
 
-    internal bool IsMemberCurrent(TileWaterPublication.Group group, TileWaterPublication.Member member,
-        Func<TileWaterPreparation, bool> inputsCurrent, in TileWaterSourceContext context) =>
-        inputsCurrent(member.Preparation) &&
-        (member.Own || ReferenceEquals(publication.Previous(member.Key), member.Previous)) &&
-        (member.Outcome.Failure is not null || SourcesCurrent(member.Outcome, group.Table, context));
-
-    internal bool IsGroupCurrent(TileWaterPublication.Group group, Func<TileWaterPreparation, bool> inputsCurrent,
+    /// <summary>True while the dependents, the drawn ground and the regions a change was captured over are the
+    /// present ones. The live values of a source are compared only when asked for, and only when it does not wait.</summary>
+    internal bool IsCurrent(TileWaterChange change, Func<RegionCoord, TileGroundSurfaceSnapshot?> sources,
         in TileWaterSourceContext context, bool compareValues)
     {
-        var key = (group.Region, group.Plane);
-        _dependents.Clear();
-        publication.CollectDependents(key, _dependents);
-        int memberIndex = 1;
-        foreach (var dependent in _dependents)
-        {
-            if (dependent == key) continue;
-            if (memberIndex == group.Members.Count || group.Members[memberIndex++].Key != dependent) return false;
-        }
-        if (memberIndex != group.Members.Count) return false;
-        foreach (TileWaterPublication.Member member in group.Members)
-            if (!ReferenceEquals(publication.Previous(member.Key), member.Previous) ||
-                !inputsCurrent(member.Preparation) ||
-                !SourcesCurrent(member.Request, group.Table, context, compareValues))
-                return false;
+        if (change.Ground is not null && change.Members.Count > 0 && !DependentsCurrent(change)) return false;
+        foreach (TileWaterChange.Member member in change.Members)
+            if (!SourcesCurrent(member.Captured, sources, context, compareValues)) return false;
         return true;
     }
 
-    static bool SourcesCurrent(TileWaterTrianglePreparation.Request request,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context,
-        bool compareValues)
+    bool DependentsCurrent(TileWaterChange change)
+    {
+        _dependents.Clear();
+        registry.CollectDependents(change.Key, _dependents);
+        int member = 1;
+        foreach (var dependent in _dependents)
+        {
+            if (dependent == change.Key) continue;
+            if (member == change.Members.Count || change.Members[member++].Key != dependent) return false;
+        }
+        return member == change.Members.Count;
+    }
+
+    internal static bool SourcesCurrent(TileWaterTrianglePreparation.Request request,
+        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context, bool compareValues)
     {
         foreach (var source in request.Observed)
             if (!ReferenceEquals(source.Snapshot, sources(source.Region))) return false;
         foreach (TileWaterTrianglePreparation.CapturedLevel level in request.Levels)
-            if (!SourcesCurrent(level.Availability, level.Support, sources, context, compareValues))
-                return false;
+        {
+            if (level.Availability?.IsCurrent(context.Document, context.Registry) == false) return false;
+            if (compareValues && level.Failure is null && !ValuesCurrent(level, context)) return false;
+        }
         return true;
     }
 
-    /// <summary>Checks the availability and live source data behind a synchronous field.</summary>
-    internal static bool SourcesCurrent(TileWaterTriangleOutcome outcome,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
-        SourcesCurrent(outcome.Availability, outcome.Supporting, sources, context);
-
-    static bool SourcesCurrent(TileWaterSourceStamp? availability, ReadOnlySpan<TileWaterTriangleOutcome.Support> support,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context,
-        bool compareValues = true)
+    static bool ValuesCurrent(TileWaterTrianglePreparation.CapturedLevel level, in TileWaterSourceContext context)
     {
-        if (availability?.IsCurrent(context.Document, context.Registry) == false) return false;
-        if (!compareValues) return true;
         using var fp = DeterministicFpScope.Enter();
-        Span<uint> validation = stackalloc uint[TileGroundSurfaceAudit.StackValidationWords];
-        scoped Span<uint> visited = default;
-        TileGroundSurfaceSnapshot? previous = null;
-        foreach (TileWaterTriangleOutcome.Support consumed in support)
+        TileGroundReadValidation reads = context.Reads ?? new();
+        TileGroundSurfaceSnapshot? source = null;
+        bool waits = false;
+        foreach (TileWaterTrianglePreparation.Support consumed in level.Support)
         {
-            TileGroundSurfaceSnapshot snapshot = consumed.Snapshot;
-            if (!ReferenceEquals(snapshot, previous))
+            if (!ReferenceEquals(source, consumed.Snapshot))
             {
-                if (!ReferenceEquals(sources(snapshot.Id.Region), snapshot)) return false;
-                previous = snapshot;
-                int words = snapshot.SourceWitness.ValidationWordCount;
-                visited = context.Reads is not null ? context.Reads.Visited(snapshot.SourceWitness)
-                    : words <= validation.Length ? validation[..words] : new uint[words];
-                if (context.Reads is null) visited.Clear();
+                source = consumed.Snapshot;
+                waits = context.Waits?.Invoke(source.Id.Region, source.Id.Plane) == true;
             }
-            if (!snapshot.SourceWitness.IsRangeCurrent(consumed.Range, context.Document, context.Catalogs,
-                context.Options, visited, context.Reads)) return false;
+            if (!waits && !source.SourceWitness.IsRangeCurrent(consumed.Range, context.Document, context.Catalogs,
+                context.Options, reads.Visited(source.SourceWitness), reads)) return false;
         }
         return true;
     }

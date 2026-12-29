@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Tests.TileWorld;
 
@@ -50,12 +52,29 @@ public sealed partial class RecordingTileWorldScene
     /// <see cref="WaterOpticsSurfaceFailure.UncertifiedDisplacement"/>.</summary>
     public WaterOpticsSurfaceFailure PaddingRefusal { get; set; } = WaterOpticsSurfaceFailure.UncertifiedDisplacement;
 
-    /// <summary>Refuses an FFT look like the shipped scene. This fake has no scene default, so only the look counts.</summary>
+    /// <summary>The scene's own water settings. Once set, the padding and the refusal of a plane whose field is
+    /// too narrow come from them and the plane's look, as in the shipped scene.</summary>
+    public WaterSettings? Water { get; set; }
+
+    WaterSettings Effective(WaterLook? look) => look?.ResolveInto(new WaterSettings(), Water ?? new WaterSettings()) ?? Water ?? new WaterSettings();
+
+    /// <summary>Refuses an FFT look like the shipped scene. Without <see cref="Water"/> only the look counts.</summary>
     public bool TryGetWaterOpticsPadding(WaterLook? look, out float padding, out WaterOpticsSurfaceFailure reason)
     {
-        bool certified = look?.WaveSource != WaterWaveSource.FftOcean;
-        padding = certified ? OpticalPadding : 0f;
+        bool certified;
+        if (Water is null)
+        {
+            certified = look?.WaveSource != WaterWaveSource.FftOcean;
+            padding = certified ? OpticalPadding : 0f;
+        }
+        else certified = WaterOpticsCoverage.TryPadding(Effective(look), out padding);
         reason = certified ? default : PaddingRefusal;
         return certified;
+    }
+
+    void RequireCoverage(in WaterPlane plane)
+    {
+        if (Water is not null && plane.Optics.IsBound)
+            WaterOpticsCoverage.Validate(plane, Effective(plane.Look), new WaterOpticsPayload(TriangleFields[plane.Optics.Field]));
     }
 }

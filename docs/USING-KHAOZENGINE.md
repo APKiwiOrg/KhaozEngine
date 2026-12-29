@@ -6533,7 +6533,8 @@ the native renderer, which allocates while it records. GPU allocation failures a
     returns that displacement for preflight. It throws `NotSupportedException` for FFT and `ArgumentException` for a
     swell whose inputs or reach are not finite. The non-throwing `scene.TryGetWaterOpticsPadding(look, out float
     padding, out WaterOpticsSurfaceFailure reason)` returns false with zero padding and `UncertifiedDisplacement` in
-    both cases, and `reason` is meaningful only on false. Bound FFT water throws `NotSupportedException` at
+    both cases, and `reason` is meaningful only on false.
+    Bound FFT water throws `NotSupportedException` at
     `DrawWater` because FFT has no certified displacement envelope. A stale, foreign or released handle throws. No
     opted-in pixel falls back to scene depth, zero or deep water. With an active render origin the scene subtracts
     the frame origin from the binding origin in the same way as it does from the plane, so rebasing changes the
@@ -6554,7 +6555,10 @@ the native renderer, which allocates while it records. GPU allocation failures a
     TileWorld opts in per view with `TileWorldViewOptions.WaterDepthMode = TileWaterDepthMode.AuthoredBed` and
     builds triangle fields from its actual ground meshes. Its scene must implement
     `ITileWorldWaterTriangleOpticsScene`, whose `LoadWaterOpticsTriangles`, `UnloadWaterOpticsField` and
-    `TryGetWaterOpticsPadding` have no default bodies. An uncertified look such as FFT does not throw there. It
+    `TryGetWaterOpticsPadding` have no default bodies. `TileWorldView.Draw` never proves a bed. An edit, a load or a wider swell goes to the
+    build worker, and the old ground and water stay on the screen until the proven ones replace them, so an
+    edit shows some frames later. Call `Flush` to have it at once. `LoadRegion`, `Flush`, `PrimeAround` and
+    `SettleForCapture` prove in place and may take long. An uncertified look such as FFT does not throw there. It
     withdraws the opted-in water, records one diagnostic per region-plane with water, of the kind mapped from the
     scene's `reason` (`UncertifiedDisplacement` for FFT), keeps terrain building without reading neighbour sources, and
     republishes the water once the look is certifiable. Any refusal withdraws the whole region-plane request, at every
@@ -15917,13 +15921,12 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready certifications first,
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
 then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
-certifies the promoted ground's water and dependent beds. The scene thread captures the inputs, uploads the
-result and compares the live sources once before the swap. Old water stays visible while its binding covers the
-displacement. A binding that no longer covers it is withdrawn immediately until its replacement lands.
+proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
+ground and old water stay on the screen until then.
 `PrimeAround` settles synchronously the regions it loaded from `Unloaded` straight into
 gameplay and the already gameplay ground borders its arrivals dirty, including their authored beds. Promotions, coarse ground, HLOD and all cover
 stay budgeted, so arrival cover lands a few frames after its ground. Missing LOD1 retains LOD0. Flattened HLOD

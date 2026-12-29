@@ -5,7 +5,8 @@ namespace KhaozEngine.TileWorld;
 public sealed partial class TileWorldView
 {
     /// <summary>Blocks the calling scene thread until queued ground, ground cover, selected prop layers and
-    /// HLOD meshes, and the opted-in interior cut are built and applied for an offline or headless capture.</summary>
+    /// HLOD meshes, and the opted-in interior cut are built and applied for an offline or headless capture. With an
+    /// authored bed it proves all water first, which may take long.</summary>
     /// <remarks>Ignores windowed apply budgets. Call before the first capture frame and after region loads,
     /// unloads or announced edits. Does not change residency, the camera or <see cref="Observer"/>. Repeating
     /// an unchanged settle retains applied meshes and cover. Never call from a windowed frame loop.
@@ -16,6 +17,7 @@ public sealed partial class TileWorldView
     public void SettleForCapture(RegionCoord focus, Vector3? interiorFocus = null)
     {
         RequireOutsidePublication();
+        using var call = EnterExplicitCall();
         Flush(int.MaxValue);
         PrimeProfileGround(focus, regions: null);
         _propClusters.PrimeForCapture(focus);

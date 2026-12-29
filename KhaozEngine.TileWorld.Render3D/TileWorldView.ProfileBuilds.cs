@@ -36,7 +36,7 @@ public sealed partial class TileWorldView
     long _profileGeneration;
 
     /// <summary>Profile builds still queued, running or awaiting their frame apply.</summary>
-    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount + WaitingWaterCertificationCount();
+    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount + IdleChangeCount();
 
     /// <summary>Ground ring and material captures taken on the frame thread for profile builds.</summary>
     internal int GroundCaptures { get; private set; }
@@ -70,7 +70,7 @@ public sealed partial class TileWorldView
                 ground.Document, ground.Catalogs, ground.Region, ground.Plane, ground.Lod, ground.Options,
                 ground.CaptureOpticalSurface), ground.Water),
             TileCoverBuildInput cover => new TileCoverBuildOutput(cover.Build()),
-            TileWaterCertificationInput certification => certification.Build(),
+            TileWaterCertificationInput certification => certification.Build(_proofs.Permit()),
             _ => throw new InvalidOperationException($"Unknown profile build input {request.Input.GetType().Name}."),
         };
     }
@@ -86,7 +86,7 @@ public sealed partial class TileWorldView
                 ApplyCover(result.Key.Region, result.Generation, cover.Cover);
                 break;
             case TileWaterCertificationOutput certification:
-                ApplyWaterCertification(result.Key, result.Generation, certification);
+                ApplyProof(result.Key, result.Generation, certification);
                 break;
         }
     }
@@ -95,12 +95,12 @@ public sealed partial class TileWorldView
     {
         int x = (int)MathF.Floor(TileWorldSpace.TileX(focus.X, _doc.TileSize));
         int z = (int)MathF.Floor(TileWorldSpace.TileZ(focus.Z, _doc.TileSize));
-        _usedWaterPublicationStep = false;
+        _usedWaterStep = false;
         try
         {
             _profileBuilds.Pump(RegionCoord.Of(x, z), CanApplyProfileBuild);
-            if (!_usedWaterPublicationStep) AdvanceWaterCertification();
+            if (!_usedWaterStep) CaptureNextChange();
         }
-        finally { RetireWaterCertifications(); }
+        finally { DropFailedProofs(); }
     }
 }

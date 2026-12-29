@@ -319,9 +319,10 @@ In this repository:
 - Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
   above).
-- A test that no job of a landing runs turns `CI passed` red. Let a job run it, or put it into
-  `scripts/tests-without-a-run.json` with the reason and where it runs instead. A job that runs tests uploads its
-  result files in a step named `Keep test results: ARCHIVE`. See
+- A test that no job of a landing runs turns `CI passed` red. A full pull request run also checks for gaps
+  against the last full landing. Let a job run the test, or put it into `scripts/tests-without-a-run.json`
+  with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
+  `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
 
 Mark headless physics conformance cases that must run on every shipping native RID with

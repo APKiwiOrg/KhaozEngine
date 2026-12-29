@@ -32,6 +32,8 @@ class writer {
     writer(const writer&) = delete;
     writer& operator=(const writer&) = delete;
 
+    /// The bytes written so far.
+    [[nodiscard]] std::size_t bytes_written() const noexcept { return emitted_bytes_ + text_.size(); }
     void begin_object();
     void end_object();
     void begin_array();
@@ -77,6 +79,7 @@ class writer {
     std::string text_;
     std::vector<scope> scopes_;
     const std::function<void(std::string_view)>* sink_ = nullptr;
+    std::size_t emitted_bytes_ = 0;
     bool has_root_ = false;
 };
 

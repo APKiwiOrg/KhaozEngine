@@ -1,0 +1,69 @@
+#pragma once
+
+#include "surface_patch.hpp"
+
+#include <set>
+#include <type_traits>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+
+class patch_storage_budget final : public std::pmr::memory_resource {
+  public:
+    patch_storage_budget(std::pmr::memory_resource& upstream, std::size_t input_size) noexcept
+        : upstream_(upstream), limit_(128 * input_size + 8192) {}
+
+  private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        if (bytes > limit_ - live_)
+            throw std::bad_alloc{};
+        auto* allocated = upstream_.allocate(bytes, alignment);
+        live_ += bytes;
+        return allocated;
+    }
+
+    void do_deallocate(void* allocated, std::size_t bytes, std::size_t alignment) override {
+        upstream_.deallocate(allocated, bytes, alignment);
+        live_ -= bytes;
+    }
+
+    bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
+
+    std::pmr::memory_resource& upstream_;
+    std::size_t limit_;
+    std::size_t live_ = 0;
+};
+
+class patch_storage {
+    patch_storage_budget budget_;
+
+  public:
+    patch_storage(std::pmr::memory_resource& upstream, std::size_t input_size)
+        : budget_(upstream, input_size), area(1024, &budget_), records(&area) {}
+
+    [[nodiscard]] static surface_patch finish(std::unique_ptr<patch_storage> storage) noexcept {
+        storage->view.records = storage->records;
+        return surface_patch(std::move(storage));
+    }
+
+    [[nodiscard]] std::string_view intern(std::string_view text) {
+        const auto at = strings.lower_bound(text);
+        if (at != strings.end() && *at == text)
+            return *at;
+        return *strings.emplace_hint(at, text);
+    }
+
+    template <typename T> [[nodiscard]] T* allocate(std::size_t count) {
+        static_assert(std::is_trivially_destructible_v<T>);
+        return count == 0 ? nullptr : std::pmr::polymorphic_allocator<T>(&area).allocate(count);
+    }
+
+    std::pmr::monotonic_buffer_resource area;
+    std::pmr::vector<topology_record> records;
+    surface_patch_view view{};
+
+  private:
+    std::pmr::set<std::pmr::string, std::less<>> strings{&area};
+};
+
+} // namespace khaoz::worlddata::map

@@ -78,6 +78,14 @@ class wait_control {
         REQUIRE(complete() == 0);
     }
 
+    void complete_first_submission() const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto complete = reinterpret_cast<VkResult (*)()>(dlsym(module_, "gpu_fixture_complete_first_submission"));
+        REQUIRE(complete != nullptr);
+        REQUIRE(complete() == VK_SUCCESS);
+    }
+
     gpu_fixture_upload_state upload_state() const {
         return observe<gpu_fixture_upload_state>("gpu_fixture_upload_state_read");
     }

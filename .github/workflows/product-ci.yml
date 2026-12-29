@@ -312,81 +312,12 @@ jobs:
           sh scripts/check-scratch.sh --tree
           sh scripts/check-fp-control-tests.sh --tree
           python3 -B scripts/check-managed-renderer-tests.py
+          python3 -B scripts/check-vulkan-skips.py
           bash scripts/check-doc-versions.sh
-      - name: Check out the scope matcher for its fixture
-        if: ${{ needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling') }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: APKiwiOrg/ci-workflows
-          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
-          path: obj/ci-workflows
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions/ci-scope
-            .github/actions/_shared
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        if: needs.scope.outputs.build == 'true' || needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling')
+        if: needs.scope.outputs.build == 'true'
         with:
           dotnet-version: '10.0.x'
-      - name: 'Test: tooling'
-        if: ${{ needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling') }}
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          sh scripts/tests/check-home-paths.test.sh
-          sh scripts/tests/check-scratch.test.sh
-          sh scripts/tests/tree-guards.test.sh
-          sh scripts/tests/check-doc-versions.test.sh
-          sh scripts/tests/check-test-health.test.sh
-          sh scripts/tests/check-fp-control-tests.test.sh
-          python3 -B scripts/tests/check-managed-renderer-tests.test.py
-          sh scripts/tests/check-agent-instructions.test.sh
-          sh scripts/tests/ci-prior-gate.test.sh
-          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
-          sh scripts/tests/build-release-tests.test.sh
-          python3 scripts/tests/renderer-tooling-selection.test.py
-          python3 scripts/tests/outside-solution-projects.test.py
-          sh scripts/tests/gpu-test-shards.test.sh
-          sh scripts/tests/hooks-file-change-guard.test.sh
-          sh scripts/tests/hooks-filesize-guard.test.sh
-          sh scripts/tests/ledger.test.sh
-          sh scripts/tests/pack-local-feed.test.sh
-          python3 -B scripts/tests/packed-gpu-cell.test.py
-          python3 -B scripts/tests/packed-gpu-window.test.py
-          python3 -B scripts/tests/packed-gpu-stock-window.test.py
-          python3 -B scripts/tests/packed-gpu-goldens.test.py
-          python3 -B scripts/tests/packed-gpu-showcase.test.py
-          python3 -B scripts/tests/packed-gpu-sizes.test.py
-          python3 -B scripts/tests/packed-gpu-gate-roster.test.py
-          python3 -B scripts/tests/workflow-permissions.test.py
-          python3 -B scripts/tests/dump-uploads.test.py
-          python3 -B scripts/tests/windows-page-heap-records.test.py
-          pwsh -NoProfile -File scripts/tests/windows-page-heap.test.ps1
-          python3 -B scripts/tests/packed-gpu-gate.test.py
-          python3 -B scripts/tests/vulkan-hardware.test.py
-          python3 -B scripts/tests/vulkan-crash-stack.test.py
-          CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
-          CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
-          python3 -B scripts/tests/native-break-csharp.test.py
-          python3 -B scripts/tests/native-break-csharp-changes.test.py
-          python3 -B scripts/tests/native-break-csharp-refusals.test.py
-          sh scripts/tests/pack-packages.test.sh
-          sh scripts/tests/release-lock.test.sh
-          sh scripts/tests/tag-collision-guard.test.sh
-          sh scripts/tests/version-push-guard.test.sh
-          python3 -B scripts/tests/resolve-native-host.test.py
-          python3 -B scripts/tests/native-gate.test.py
-          python3 -B scripts/tests/native-gate-verdicts.test.py
-          python3 -B scripts/tests/native-gate-failures.test.py
-          python3 -B scripts/tests/native-gate-selection.test.py
-          python3 -B scripts/tests/native-gate-receipts.test.py
-          python3 -B scripts/tests/native-gate-builds.test.py
-          python3 -B scripts/tests/native-gate-driver.test.py
-          python3 -B scripts/tests/native-gate-final.test.py
-          python3 -B scripts/tests/native-gate-managed.test.py
-          python3 -B scripts/tests/ci-product-trx.test.py
-          python3 -B scripts/tests/tests-without-a-run.test.py
-          python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
       - name: Install spirv-val
         if: needs.scope.outputs.build == 'true'
         run: |
@@ -437,20 +368,6 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
-      - name: Archive native GPU test output
-        if: needs.scope.outputs.candidate == 'true'
-        run: |
-          tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
-          tar -C KhaozEngine.Render.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-render.tar" .
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: needs.scope.outputs.candidate == 'true'
-        with:
-          name: native-gpu-managed
-          path: |
-            ${{ runner.temp }}/gpu-managed.tar
-            ${{ runner.temp }}/gpu-render.tar
-          if-no-files-found: error
-          retention-days: 1
       - name: 'Test: native physics canary'
         if: needs.scope.outputs.physics == 'true'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
@@ -463,16 +380,6 @@ jobs:
       - name: 'Test: floating-point-determinism'
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.plan.outputs.FloatingPoint == 'true' }}
         run: bash scripts/ci-product-test.sh determinism KhaozEngine.FloatingPoint.Tests
-      - name: 'Test: water-kernel'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.scope.outputs.water == 'true' }}
-        run: bash scripts/ci-product-test.sh water-kernel
-      - name: 'Test: water-census'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.scope.outputs.water == 'true' }}
-        run: |
-          python3 -B scripts/tests/water-prism-census-build.test.py --artifact-proof \
-            --prebuilt-normal-since obj/ci-product/build-start
-          python3 -B scripts/tests/regenerate-water-prism-census.test.py
-          python3 -B scripts/tests/check-water-kernel-trx.test.py
       - name: Start disposable SQL Server
         id: sql
         if: >-
@@ -503,6 +410,213 @@ jobs:
         timeout-minutes: 5
         with:
           name: product-ci-linux-x64
+          path: ${{ runner.temp }}/product-ci-results
+          if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  tooling:
+    name: 'Test: tooling'
+    # It reads no build output, so it does not wait for the native builds.
+    needs: scope
+    if: >-
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' &&
+          (needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check out the scope matcher for its fixture
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: APKiwiOrg/ci-workflows
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
+          path: obj/ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ci-scope
+            .github/actions/_shared
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: 'Test: tooling'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          sh scripts/tests/check-home-paths.test.sh
+          sh scripts/tests/check-scratch.test.sh
+          sh scripts/tests/tree-guards.test.sh
+          sh scripts/tests/check-doc-versions.test.sh
+          sh scripts/tests/check-test-health.test.sh
+          sh scripts/tests/check-fp-control-tests.test.sh
+          python3 -B scripts/tests/check-managed-renderer-tests.test.py
+          python3 -B scripts/tests/check-vulkan-skips.test.py
+          sh scripts/tests/check-agent-instructions.test.sh
+          sh scripts/tests/ci-prior-gate.test.sh
+          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
+          sh scripts/tests/build-release-tests.test.sh
+          python3 scripts/tests/renderer-tooling-selection.test.py
+          python3 scripts/tests/outside-solution-projects.test.py
+          sh scripts/tests/gpu-test-shards.test.sh
+          sh scripts/tests/hooks-file-change-guard.test.sh
+          sh scripts/tests/hooks-filesize-guard.test.sh
+          sh scripts/tests/ledger.test.sh
+          sh scripts/tests/pack-local-feed.test.sh
+          python3 -B scripts/tests/packed-gpu-cell.test.py
+          python3 -B scripts/tests/packed-gpu-window.test.py
+          python3 -B scripts/tests/packed-gpu-stock-window.test.py
+          python3 -B scripts/tests/packed-gpu-goldens.test.py
+          python3 -B scripts/tests/packed-gpu-showcase.test.py
+          python3 -B scripts/tests/packed-gpu-sizes.test.py
+          python3 -B scripts/tests/packed-gpu-gate-roster.test.py
+          python3 -B scripts/tests/workflow-permissions.test.py
+          python3 -B scripts/tests/dump-uploads.test.py
+          python3 -B scripts/tests/windows-page-heap-records.test.py
+          pwsh -NoProfile -File scripts/tests/windows-page-heap.test.ps1
+          python3 -B scripts/tests/packed-gpu-gate.test.py
+          python3 -B scripts/tests/vulkan-hardware.test.py
+          python3 -B scripts/tests/vulkan-crash-stack.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
+          python3 -B scripts/tests/native-break-csharp.test.py
+          python3 -B scripts/tests/native-break-csharp-changes.test.py
+          python3 -B scripts/tests/native-break-csharp-refusals.test.py
+          sh scripts/tests/pack-packages.test.sh
+          sh scripts/tests/release-lock.test.sh
+          sh scripts/tests/tag-collision-guard.test.sh
+          sh scripts/tests/version-push-guard.test.sh
+          python3 -B scripts/tests/resolve-native-host.test.py
+          python3 -B scripts/tests/native-gate.test.py
+          python3 -B scripts/tests/native-gate-verdicts.test.py
+          python3 -B scripts/tests/native-gate-failures.test.py
+          python3 -B scripts/tests/native-gate-selection.test.py
+          python3 -B scripts/tests/native-gate-receipts.test.py
+          python3 -B scripts/tests/native-gate-builds.test.py
+          python3 -B scripts/tests/native-gate-driver.test.py
+          python3 -B scripts/tests/native-gate-final.test.py
+          python3 -B scripts/tests/native-gate-managed.test.py
+          python3 -B scripts/tests/ci-product-trx.test.py
+          python3 -B scripts/tests/tests-without-a-run.test.py
+          python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
+
+  gpu-test-output:
+    name: 'Build: GPU test output'
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.candidate == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+      # The GPU jobs draw with these shaders, so a missing spirv-val fails the build instead of skipping validation.
+      KHAOZ_REQUIRE_SPIRV_VAL: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install spirv-val
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-tools
+      - uses: ./.github/actions/slangc-cache
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Stage khaoz_native for the test output
+        uses: ./.github/actions/physics-test-stage
+        with:
+          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          rid: linux-x64
+          world-data: 'true'
+      - name: Build
+        run: |
+          mkdir -p local-feed
+          for project in KhaozEngine.Gpu.Vulkan.Tests KhaozEngine.Render.Tests; do
+            dotnet build "$project/$project.csproj" -c Release
+          done
+      - name: Archive native GPU test output
+        run: |
+          tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
+          tar -C KhaozEngine.Render.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-render.tar" .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-gpu-managed
+          path: |
+            ${{ runner.temp }}/gpu-managed.tar
+            ${{ runner.temp }}/gpu-render.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  water-x64:
+    name: Linux x64 water
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.water == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Stage khaoz_native for x64 tests
+        uses: ./.github/actions/physics-test-stage
+        with:
+          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          rid: linux-x64
+          world-data: 'true'
+      - name: Build
+        id: build
+        env:
+          FULL: ${{ needs.scope.outputs.full }}
+          SEGMENTS: ${{ needs.scope.outputs.segments }}
+        run: |
+          test "$RUNNER_ARCH" = X64
+          mkdir -p local-feed
+          python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
+            --solutions obj/ci-product > /dev/null
+          touch obj/ci-product/build-start
+          dotnet restore obj/ci-product/water.slnx
+          dotnet build obj/ci-product/water.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
+          debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
+          if [[ -n "$debug_outputs" ]]; then
+            printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
+            exit 1
+          fi
+      - name: 'Test: water-kernel'
+        run: bash scripts/ci-product-test.sh water-kernel
+      - name: 'Test: water-census'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 -B scripts/tests/water-prism-census-build.test.py --artifact-proof \
+            --prebuilt-normal-since obj/ci-product/build-start
+          python3 -B scripts/tests/regenerate-water-prism-census.test.py
+          python3 -B scripts/tests/check-water-kernel-trx.test.py
+      - name: 'Keep test results: product-ci-water-linux-x64'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 5
+        with:
+          name: product-ci-water-linux-x64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}
@@ -569,7 +683,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
@@ -1142,9 +1256,9 @@ jobs:
 
   native-gpu-linux-x64:
     name: 'Test: native-gpu-linux-x64'
-    needs: [scope, linux, native-build]
+    needs: [scope, gpu-test-output, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: ubuntu-24.04
@@ -1313,9 +1427,9 @@ jobs:
 
   native-gpu-faults-linux-x64:
     name: 'Test: native-gpu-faults-linux-x64 (${{ matrix.part }})'
-    needs: [scope, linux, native-build]
+    needs: [scope, gpu-test-output, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
           needs.scope.outputs.native == 'true' && needs.native-build.result == 'success' }}
     strategy:
@@ -1406,9 +1520,9 @@ jobs:
 
   native-gpu-sanitized-linux-x64:
     name: 'Test: native-gpu-sanitized-linux-x64'
-    needs: [scope, linux, native-build]
+    needs: [scope, gpu-test-output, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
           needs.scope.outputs.native == 'true' && needs.native-build.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -1530,9 +1644,9 @@ jobs:
 
   native-gpu-osx-arm64:
     name: 'Test: native-gpu-osx-arm64'
-    needs: [scope, linux, native-build]
+    needs: [scope, gpu-test-output, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
@@ -1677,6 +1791,7 @@ jobs:
           python3 -B scripts/test_physics_trace_hashes.py
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
+          python3 -B scripts/test_native_pose_object.py
           python3 -B scripts/test_stage_qualification.py
           python3 -B scripts/test_native_dev_sources.py
           python3 -B scripts/test_native_ci.py
@@ -1725,7 +1840,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -1807,16 +1922,17 @@ jobs:
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-faults-linux-x64 native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
-                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.full != 'true' && !contains(fromJSON(needs.scope.outputs.segments), 'tooling')) && 'tooling' || '') || '' }}
           allow-skipped-always: >-
             ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}

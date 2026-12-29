@@ -46,6 +46,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, 48, renderer);
+            rig.ResetsUploadPool = true;
             var scene = rig.Scene;
             bool native = renderer == RendererKind.Native;
             scene.UseGpuSkinning = !cpuSkinning;

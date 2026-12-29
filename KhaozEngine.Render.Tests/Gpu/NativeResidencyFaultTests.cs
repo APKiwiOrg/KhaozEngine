@@ -48,6 +48,8 @@ public sealed unsafe partial class NativeResidencyFaultTests
 
         uint Count(string export) => ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, export))();
 
+        internal void ResetUploadBlocks() => UploadBlocks.Reset(Device);
+
         internal (uint Images, uint Buffers, uint Sets, uint Samplers) Live()
         {
             LiveObjects live = default;

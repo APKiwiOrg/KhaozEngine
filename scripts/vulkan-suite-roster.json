@@ -145,6 +145,14 @@
       ]
     ]
   },
+  "candidate_required": {
+    "render-9": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
+      ]
+    ]
+  },
   "required_theory_rows": {
     "render-8": [
       {
@@ -155,6 +163,16 @@
           "(gpuSkinning: False, resolve: True)",
           "(gpuSkinning: True, resolve: False)",
           "(gpuSkinning: True, resolve: True)"
+        ]
+      }
+    ],
+    "render-9": [
+      {
+        "assembly": "KhaozEngine.Render.Tests",
+        "method": "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget",
+        "suffixes": [
+          "(gpuSkinning: False, maxBuffers: 1)",
+          "(gpuSkinning: True, maxBuffers: 0)"
         ]
       }
     ]
@@ -438,6 +456,14 @@
       "reason": "The running backend is vulkan-native, so this Direct3D 11 timestamp guarantee does not apply.",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "provider": "control",
+      "reason": "Requires the C++ Metal or C++ Vulkan provider.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     },
     {
@@ -871,6 +897,20 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.TileEdit.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.TileEdit.ArchetypeHeightProcessTests.MeasuresTexturedArchetypeWithoutDecodingItsDamagedTexture"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.TileEdit.Tests",
+      "reason": "This check requires POSIX directory permissions.",
+      "methods": [
+        "KhaozEngine.Tests.TileEdit.ArchetypeHeightToolsTests.AFailedWriteKeepsTheFilesThatLandedBeforeIt"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.TileWorld.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
@@ -878,6 +918,7 @@
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
         "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+        "KhaozEngine.Tests.TileWorld.TileWorldCatalogsTests.ASharedCatalogReadFailureKeepsTheWindowsErrorCode",
         "KhaozEngine.Tests.TileWorld.TileWorldWriteClockTests.AWriteIsCollectedFromThePreviousVersion"
       ]
     },
@@ -923,6 +964,20 @@
         "KhaozEngine.Tests.WorldData.TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
         "KhaozEngine.Tests.WorldData.TileBoxParityTests.RaisedBoxSkipsGroundLowering",
         "KhaozEngine.Tests.WorldData.TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.An_empty_catalog_path_remains_empty_for_the_rest_of_the_load",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.CatalogDtoConversionKeepsTheManagedReaderLocationOnlyForSmallFiles",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.CatalogReadPreservesPermissionDeniedOnUnix",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.CatalogReadUsesTextDecodingAndOneCallerSourceForEveryRow",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.CatalogSchemaFindingsPrecedeDuplicateMaterialIds",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.CatalogSyntaxAndSourceAreReportedBeforeOpeningAnotherFile",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.Catalog_schema_reports_only_the_first_thousand_findings_in_breadth_first_order",
+        "KhaozEngine.Tests.WorldData.TileCatalogFileAdmissionTests.InvalidCatalogTextKeepsTheLegacyCauseInsideBothRefusals",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.AContentRootThatIsALinkResolvesByDirectoryIdentity",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.CatalogLinkCannotCrossTheContentRoot",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.CatalogReferencesFollowInternalLinksInManifestOrder",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.CatalogReferencesRejectRootedNullAndEscapingEntries",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.CatalogResolutionBoundsTheListBeforeWalkingAnyPath",
+        "KhaozEngine.Tests.WorldData.TileCatalogResolutionTests.CatalogResolutionReturnsPathsBeyondTheInitialBuffer",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
         "KhaozEngine.Tests.WorldData.TileClearanceBridgeTests.AWorldWithoutRulesNeedsASourceButAsksItNothing",
@@ -1058,6 +1113,14 @@
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
         "KhaozEngine.Tests.WorldData.TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
         "KhaozEngine.Tests.WorldData.TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.NullPrefabPlacementKeepsTheLegacyCauseInsideTheFileRefusal",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabAdmissionMeasuresCornersBeforeNarrowing",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabChangedAfterTheNativeReadStillReportsThatRefusal",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabDtoConversionKeepsItsOwnLocation",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabObjectsPrecedeMarkersAndLayerDecoding",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabReadFailureKeepsItsLogicalSourceAndIoCause",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabReadPreservesPathTooLongOnUnix",
+        "KhaozEngine.Tests.WorldData.TilePrefabAdmissionTests.PrefabSyntaxFailureKeepsLineAndBytePositionOnlyForSmallFiles",
         "KhaozEngine.Tests.WorldData.TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
         "KhaozEngine.Tests.WorldData.TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
@@ -1065,6 +1128,10 @@
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+        "KhaozEngine.Tests.WorldData.TileRegionMaterializerTests.AnOwnerThatNobodyDisposesLosesNoShare",
+        "KhaozEngine.Tests.WorldData.TileRegionMaterializerTests.FirstAskKeepsTheSharesAndAnObjectWriteRepacksOnlyItsRegion",
+        "KhaozEngine.Tests.WorldData.TileRegionMaterializerTests.RefusedAdoptionReleasesEveryShareAndTheNextTryCanAttach",
+        "KhaozEngine.Tests.WorldData.TileRegionMaterializerTests.SharedRowsMatchTheCurrentReaderAndReuseExactTextAcrossTagsAndNames",
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.AChangedCatalogRefusesTheOldBinding",
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.AFailedCallThrowsAndTheNextLeaseFinishesIt",
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.ALeaseSurvivesEditsAndRelease",
@@ -1076,6 +1143,9 @@
         "KhaozEngine.Tests.WorldData.TileRowWriterTests.NamesWithEqualEndsKeepTheirDistinctMiddleUnits",
         "KhaozEngine.Tests.WorldData.TileRowWriterTests.OversizeTagRunIsRefusedBeforeAllocationAndTheWriterCanRetry",
         "KhaozEngine.Tests.WorldData.TileRowWriterTests.TextsAndTagRunsKeepTheirUnitsAndShareEqualPlaces",
+        "KhaozEngine.Tests.WorldData.TileSaveDocumentAdmissionTests.Every_admitted_value_can_be_saved_or_refused_without_changing_the_world",
+        "KhaozEngine.Tests.WorldData.TileSaveDocumentAdmissionTests.Save_requires_the_source_to_preserve_unloaded_markers_when_the_manifest_cannot_be_used",
+        "KhaozEngine.Tests.WorldData.TileSaveDocumentAdmissionTests.Validator_reports_header_and_region_values_that_cannot_be_saved",
         "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
         "KhaozEngine.Tests.WorldData.TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
@@ -1084,6 +1154,33 @@
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
         "KhaozEngine.Tests.WorldData.TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
         "KhaozEngine.Tests.WorldData.TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
+        "KhaozEngine.Tests.WorldData.TileWorldFileCaptureTests.BrokenManifestRetainsItsLegacyCauseInsideTheFileRefusal",
+        "KhaozEngine.Tests.WorldData.TileWorldFileCaptureTests.CapturedManifestSyntaxFailureKeepsTheOriginalLineAndBytePosition",
+        "KhaozEngine.Tests.WorldData.TileWorldFileCaptureTests.FullLoadRestartsOnlyOnceAndOnlyForANewManifestRevision",
+        "KhaozEngine.Tests.WorldData.TileWorldFileCaptureTests.RawViewExposesTheManifestHashBeforeItVerifiesTheFile",
+        "KhaozEngine.Tests.WorldData.TileWorldFileCaptureTests.RawViewRetainsOriginalTextAndManifestOrderAcrossMigration",
+        "KhaozEngine.Tests.WorldData.TileWorldReadOnlyTests.A_placement_at_an_unrepresentable_region_edge_keeps_the_decoding_cause",
+        "KhaozEngine.Tests.WorldData.TileWorldReadOnlyTests.A_refused_read_does_not_cut_a_long_path_or_its_cause",
+        "KhaozEngine.Tests.WorldData.TileWorldReadOnlyTests.A_region_hash_refusal_bounds_and_escapes_the_message_while_keeping_the_hash",
+        "KhaozEngine.Tests.WorldData.TileWorldReadOnlyTests.AllReadPathsUseStagedBytesWithoutWritingToTheWorld",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.A_stop_at_any_save_step_preserves_the_document_and_leaves_the_expected_files",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Escape_expansion_cannot_push_a_written_region_over_the_byte_limit",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Finish_preserves_an_unlisted_normal_region_left_by_an_interrupted_add_or_delete",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Finish_recovers_the_hash_in_the_manifest_before_removing_leftovers",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Links_are_refused_before_replacing_any_world_files",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Manifest_tokens_are_checked_before_rewriting_a_dirty_region",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Opening_a_read_only_world_works_after_the_save_lock_is_refused",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Plane_limit_is_checked_before_rewriting_a_world",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.Save_rechecks_a_carried_region_when_another_source_published_a_different_hash",
+        "KhaozEngine.Tests.WorldData.TileWorldSaveTests.The_save_lock_refuses_a_second_process_and_releases_at_the_end",
+        "KhaozEngine.Tests.WorldData.TileWorldStreamingTests.AStreamAndRawViewKeepTheOpenedRevisionAndTheResolvedDirectory",
+        "KhaozEngine.Tests.WorldData.TileWorldStreamingTests.AWriteBeforeStreamingIsVisibleInTheNextNativeVersion",
+        "KhaozEngine.Tests.WorldData.TileWorldStreamingTests.A_relative_save_lease_keeps_its_original_destination_after_the_working_directory_changes",
+        "KhaozEngine.Tests.WorldData.TileWorldStreamingTests.ConcurrentLoadsCanBeHandedToAnotherThread",
+        "KhaozEngine.Tests.WorldData.TileWriteBudgetTests.A_long_prefab_name_can_be_replaced",
+        "KhaozEngine.Tests.WorldData.TileWriteBudgetTests.Estimates_cover_the_serialized_bytes_and_json_values_of_every_writer",
+        "KhaozEngine.Tests.WorldData.TileWriteBudgetTests.Prefab_limits_preserve_the_existing_file",
+        "KhaozEngine.Tests.WorldData.TileWriteBudgetTests.World_limits_refuse_before_rewriting_a_region",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]
@@ -1111,6 +1208,30 @@
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Render3D.Animation.LoadedAnimationTrackTests.ALoadedClipsReplacedChannelAndItsLaterKeyWritesAreSeenOnRead",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationAllocationTests.AWarmCrowdAllocatesNothing",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.ACallersRewrittenKeysAreSeenOnTheNextUse",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.ACallersRewrittenSkeletonIsSeenOnTheNextUse",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AFaultyInputFailsTheReadAndNeverTheUpdateNatively",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AForwardParentIsRefusedWhenComposedAndStillSamplesNatively",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AReplacedChannelTrackOrListEntryIsSeenOnTheNextUse",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.ASecondKeyKeepsAClipOnTheNativePath",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AWriteIntoALoadedKeyArrayIsNamedByTheCheck",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationContractTests.AnUpdateAndItsReadsCrossOnce",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.ACrossfadeOverADeepUnevenChainMatches",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.ATranslationLerpRoundsAsTheAskedRuntimeDoes",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.AnEditBeforeTheFirstReadReachesTheAdditiveReferenceAlike",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheCommandTraceMatchesAndKeepsItsStoredBytes",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheRigsFiveClipsPlayLayerAndActAlike",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheSamplerMatchesOnAwkwardKeys",
+        "KhaozEngine.Tests.Render3D.Animation.NativeAnimationParityTests.TheSamplerMatchesOverEveryKeyOfTheRig",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.InfinitePlayheadsKeepNativeTimeAndPaletteOnTheNextFiniteStep",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.NativeSingleKeySamplingAndPaletteMatchTheManagedPlayer",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.NonfiniteDurationsKeepNativeTimeAndPalette",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.NonfiniteScaledStepsKeepNativeTimeAndPalette",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.OverflowingSingleKeyPlayheadsMatchNative",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeyClocksMatchWhenWrappingAndHolding",
+        "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeySamplingAndPaletteMatchTheManagedPlayer",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",

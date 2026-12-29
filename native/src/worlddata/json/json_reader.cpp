@@ -63,6 +63,7 @@ struct text_marks {
     struct mark {
         const char* start;
         text_fault fault;
+        std::string_view raw;
     };
 
     // In-situ yyjson strings start at their original byte offsets, even when two spans have identical text.
@@ -74,12 +75,12 @@ struct text_marks {
         const auto raw = tokens.text();
         auto* start = buffer.data() + (raw.data() - source.data());
         std::fill_n(start, raw.size(), '_');
-        invalid.push_back({start, tokens.fault()});
+        invalid.push_back({start, tokens.fault(), raw});
     }
 
-    [[nodiscard]] text_fault lookup(const char* start) const noexcept {
+    [[nodiscard]] const mark* lookup(const char* start) const noexcept {
         const auto it = std::ranges::lower_bound(invalid, start, {}, &mark::start);
-        return it != invalid.end() && it->start == start ? it->fault : text_fault::none;
+        return it != invalid.end() && it->start == start ? &*it : nullptr;
     }
 
     std::string buffer;
@@ -147,7 +148,14 @@ std::size_t node::size() const noexcept { return yyjson_arr_size(value_) + yyjso
 
 text_fault node::fault() const noexcept {
     const auto* text = yyjson_get_str(value_);
-    return marks_ && text ? marks_->lookup(text) : text_fault::none;
+    const auto* mark = marks_ && text ? marks_->lookup(text) : nullptr;
+    return mark ? mark->fault : text_fault::none;
+}
+
+std::string_view node::faulty_raw_text() const noexcept {
+    const auto* text = yyjson_get_str(value_);
+    const auto* mark = marks_ && text ? marks_->lookup(text) : nullptr;
+    return mark ? mark->raw : std::string_view{};
 }
 
 std::string_view node::string() const {
@@ -171,12 +179,13 @@ std::optional<bool> node::boolean() const noexcept {
 
 void reader::doc_deleter::operator()(yyjson_doc* document) const noexcept { yyjson_doc_free(document); }
 
-bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit) {
+bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit,
+                  read_options options) {
     const fp::FpScope document_fp;
     text_marks marks;
     // yyjson accepts comments before colons and Unicode line separators inside single-line comments.
     try {
-        token_reader tokens(text);
+        token_reader tokens(text, options);
         for (auto kind = tokens.read(); kind != token::end; kind = tokens.read()) {
             if ((kind == token::string || kind == token::name) && tokens.fault() != text_fault::none)
                 marks.neutralize(text, tokens);
@@ -184,7 +193,9 @@ bool reader::read(std::string_view text, const std::function<void(const fp::FpSc
     } catch (const read_error&) {
         return false;
     }
-    auto flags = YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS | YYJSON_READ_NUMBER_AS_RAW;
+    auto flags = YYJSON_READ_NUMBER_AS_RAW;
+    if (!options.strict)
+        flags |= YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS;
     // Without the in-situ flag yyjson only reads the buffer.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     char* bytes = marks.invalid.empty() ? const_cast<char*>(text.data()) : marks.buffer.data();

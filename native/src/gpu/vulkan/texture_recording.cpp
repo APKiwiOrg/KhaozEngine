@@ -49,15 +49,15 @@ void recording::upload_texture(const std::shared_ptr<texture>& target, texture_p
                                VkExtent2D extent, const void* data, uint32_t length) {
     retain(target);
     const auto alignment = target->is_depth() ? 4u : std::max(4u, target->texel_bytes());
-    const auto start = stage({static_cast<const std::byte*>(data), length}, alignment);
+    const auto [source, start] = stage({static_cast<const std::byte*>(data), length}, alignment);
     VkBufferImageCopy region{};
     region.bufferOffset = start;
     region.imageSubresource = target->subresource(plane);
     region.imageOffset = {offset.x, offset.y, 0};
     region.imageExtent = {extent.width, extent.height, 1};
     transition_texture(*target, target->subresource_range(plane), {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true});
-    owner_.api.vkCmdCopyBufferToImage(commands, upload_chunks_.back()->handle, target->handle,
-                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    owner_.api.vkCmdCopyBufferToImage(commands, source->handle, target->handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                                      &region);
 }
 
 void recording::retain_texture(const std::shared_ptr<texture>& resource) {

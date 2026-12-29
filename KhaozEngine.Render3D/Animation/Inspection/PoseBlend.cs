@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D.Animation.Inspection
 {
@@ -121,7 +122,8 @@ namespace KhaozEngine.Render3D.Animation.Inspection
         //
         // w == 0 leaves baseP unchanged (delta -> identity). w == 1 applies the full delta.
         // The one implementation: AddInto and LayeredAnimator's additive layers both call it.
-        internal static JointPose ApplyAdditive(in JointPose baseP, in JointPose sample, in JointPose reference, float w)
+        internal static JointPose ApplyAdditive(in JointPose baseP, in JointPose sample, in JointPose reference, float w,
+            AnimationEngine engine = AnimationEngine.Managed)
         {
             Vector3 transDelta = sample.Translation - reference.Translation;
             Vector3 scaleDelta = sample.Scale - reference.Scale;
@@ -131,7 +133,7 @@ namespace KhaozEngine.Render3D.Animation.Inspection
             // (negates fullDelta when Identity.fullDelta dot < 0, i.e. w scales the SHORT way around).
             Quaternion partialDelta = w >= 1f
                 ? fullDelta
-                : Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, fullDelta, w));
+                : Quaternion.Normalize(PoseMath.Slerp(Quaternion.Identity, fullDelta, w, engine));
 
             return new JointPose
             {

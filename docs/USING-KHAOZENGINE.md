@@ -7077,7 +7077,11 @@ camera.Target = avatar?.RenderPosition ?? fallbackTargetPosition;   // glides on
 
 The skinned path above poses a mesh from bone matrices you supply. To play *authored glTF animation
 clips* (idle/walk/run/jump, plus swim/tread in water) and crossfade them off a character's movement, ingest the rig
-through the skinned loader (which now also reads the joint hierarchy) and read its clips:
+through the skinned loader (which now also reads the joint hierarchy) and read its clips. The loader returns
+a read-only track list for each clip. You can replace any joint's translation, rotation or scale channel.
+To add, remove or replace joint tracks, construct a new clip with your own list.
+
+Load the mesh and clips from the same snapshot:
 
 ```csharp
 // Read the rigged and animated body once, then import mesh, maps and clips from that snapshot.
@@ -7250,7 +7254,7 @@ Rotation composes `destination * slerp(identity, inverse(reference) * sample, w)
 normalized. Translation and scale add `(sample - reference) * w`, so scale is an offset and unit scale stays a
 no-op. A destination equal to the reference at unit weight reproduces the sample. The sample and reference spans
 must match the destination length, and zero effective weight leaves a node exactly unchanged. This is the
-composition an `Additive` layer applies in `LayeredAnimator`, from one implementation. Layered / masked
+composition an `Additive` layer applies in `LayeredAnimator`, in the same order of operations. Layered / masked
 animation below states the convention in full. Warmed calls allocate no managed memory.
 
 Each frame, feed it the movement state your controller already computes, then draw with its pose
@@ -7587,6 +7591,14 @@ wall-clock `dt`. The 1-arg `Update(dt)` is exactly `Update(dt, 1f)`. A NEGATIVE 
 backwards: a looping clip wraps onto its tail, and a one-shot (`PlayOnce`) holds at frame 0 the way the forward
 direction holds the final frame. `JointPose` is the TRS unit clips
 interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its value keys).
+
+The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
+otherwise. With a finite playback clock, unblended caller-built single-key poses read the keys directly in C#
+with the same pose bits. The two evaluators can differ in the last bits of a blended rotation. Build your own
+track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and the `ParentIndices`,
+`RestLocal` and `JointToNode` of a skeleton are read again on every use. An additive layer takes its reference
+pose at the first read and keeps it until `SetClip`.
+[Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A
 four-family clip pick plays the forward walk while a forward-left body moves half sideways, and the feet skate. The

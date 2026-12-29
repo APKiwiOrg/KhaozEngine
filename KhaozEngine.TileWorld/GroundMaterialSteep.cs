@@ -71,7 +71,7 @@ public static class GroundMaterialSteepRules
         ArgumentNullException.ThrowIfNull(catalogs);
         if (material.Steep is not { } steep) return null;
 
-        string at = $"material {material.Id} ('{material.Name}') steep";
+        string at = $"material {material.Id} ('{TileRefusalDetails.Preview(material.Name)}') steep";
         if (steep.Material == material.Id)
             return new(TileWorldRefusal.SteepSelfReference,
                 $"{at} names the material itself. A companion has to be another material.")
@@ -83,7 +83,7 @@ public static class GroundMaterialSteepRules
             { CompanionMaterialId = steep.Material };
         if (companion.Kind == GroundMaterialKind.Water)
             return new(TileWorldRefusal.SteepCompanionWater,
-                $"{at} names material {steep.Material} ('{companion.Name}'), which is Water. A steep companion must be ground.")
+                $"{at} names material {steep.Material} ('{TileRefusalDetails.Preview(companion.Name)}'), which is Water. A steep companion must be ground.")
             { CompanionMaterialId = steep.Material, CompanionMaterialName = companion.Name };
 
         float from = steep.ResolvedFromDegrees;
@@ -130,7 +130,7 @@ public static class GroundMaterialSteepRules
         {
             GroundMaterial material = catalogs.Materials[id];
             if (FindProblem(material, catalogs) is { } problem)
-                throw new TileWorldException(problem.Reason, $"{source}: {problem.Message}")
+                throw new TileWorldException(problem.Reason, $"{TileRefusalDetails.Location(source)}: {problem.Message}")
                 {
                     SourceName = source,
                     MaterialId = material.Id,

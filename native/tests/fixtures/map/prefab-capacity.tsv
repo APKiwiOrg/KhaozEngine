@@ -1,0 +1,17 @@
+instances	2	Aggregate.instances	$.instances	{"instances":[0,0]}	{"instances":[0,0,0]}
+children	2	Aggregate.children	$.second.children	{"first":{"children":[0,0]},"second":{"children":[]}}	{"first":{"children":[0,0]},"second":{"children":[0]}}
+entries	2	Aggregate.entries	$.second.entries	{"first":{"entries":[0,0]},"second":{"entries":[]}}	{"first":{"entries":[0,0]},"second":{"entries":[0]}}
+overrides	2	Aggregate.overrides	$.second.overrides	{"first":{"overrides":[0,0]},"second":{"overrides":[]}}	{"first":{"overrides":[0,0]},"second":{"overrides":[0]}}
+transfers	2	Aggregate.transfers	$.second.transfers	{"first":{"transfers":[0,0]},"second":{"transfers":[]}}	{"first":{"transfers":[0,0]},"second":{"transfers":[0]}}
+transfers	2	Aggregate.attachments	$.second.attachments	{"first":{"attachments":[0,0]},"second":{"attachments":[]}}	{"first":{"attachments":[0,0]},"second":{"attachments":[0]}}
+transfers	2	Aggregate.materializedAttachments	$.second.materializedAttachments	{"first":{"materializedAttachments":[0,0]},"second":{"materializedAttachments":[]}}	{"first":{"materializedAttachments":[0,0]},"second":{"materializedAttachments":[0]}}
+references	2	references	$.references	{"references":[0,0]}	{"references":[0,0,0]}
+references	2	Aggregate.ReferenceEdges	$.second.references	{"first":{"references":[0,0]},"second":{"references":[]}}	{"first":{"references":[0,0]},"second":{"references":[0]}}
+patches	2	patches	$.patches	{"patches":[0,0]}	{"patches":[0,0,0]}
+patches	2	Aggregate.Patches	$.second.patches	{"first":{"patches":[0,0]},"second":{"patches":[]}}	{"first":{"patches":[0,0]},"second":{"patches":[0]}}
+records	2	Aggregate.Records	$.records	{"records":[0,0]}	{"records":[0,0,0]}
+geometry	5	items	$.items	{"items":[0,0,0,0,0]}	{"items":[0,0,0,0,0,0]}
+geometry	5	Aggregate.GeometryElements	$.last	{"first":[0,0,0],"last":[0,0]}	{"first":[0,0,0],"last":[0,0,0]}
+geometry	5	GeometryElements	$.cell	{"first":[],"cell":{"width":1,"depth":1}}	{"first":[0],"cell":{"width":1,"depth":1}}
+payload	7	PayloadBytes	ByteLength	{"a":0}	{"a":10}
+payload	9	PayloadBytes	ByteLength	{"a":"\u0041" /* compact */,}	{"a":"\u0041\u0042" /* compact */,}

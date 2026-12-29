@@ -12,7 +12,8 @@ MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa|test_render_recording_meshe
 def mac_sources(gate):
     """The files of the native tree that hosted lint, which runs on Linux, does not see whole."""
     paths = [path for path in gate.tree.files if path.startswith("native/") and is_compiled(path) and "/third_party/" not in path]
-    return {path for path, text in gate.tree.texts(paths).items() if MAC_PATH.search(path) or MAC_TEXT.search(text)}
+    return {path for path, text in gate.tree.texts(paths).items()
+            if path.endswith("_macos.cpp") or MAC_PATH.search(path) or MAC_TEXT.search(text)}
 
 
 class Format(Step):

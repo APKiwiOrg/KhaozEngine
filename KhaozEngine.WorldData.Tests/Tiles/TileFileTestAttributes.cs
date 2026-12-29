@@ -5,15 +5,15 @@ using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.WorldData;
 
-[XunitTestCaseDiscoverer("KhaozEngine.Tests.Native.NativeFactDiscoverer", "KhaozEngine.TestSupport.Native")]
+/// <summary>A native fact about POSIX files that a Windows host does not collect, because the native suites refuse a skipped case.</summary>
+[XunitTestCaseDiscoverer("KhaozEngine.Tests.Native.PosixNativeFactDiscoverer", "KhaozEngine.TestSupport.Native")]
 [TraitDiscoverer("KhaozEngine.Tests.Native.NativeTraitDiscoverer", "KhaozEngine.TestSupport.Native")]
 internal sealed class PosixTileFileFactAttribute : FactAttribute, ITraitAttribute
 {
     public PosixTileFileFactAttribute(bool requiresPermissionDenial = false) =>
-        Skip = OperatingSystem.IsWindows() ? "This check requires POSIX file behavior."
-            : requiresPermissionDenial && Environment.IsPrivilegedProcess
-                ? "A privileged POSIX process bypasses the test file's access restrictions."
-                : new NativeFactAttribute().Skip;
+        Skip = requiresPermissionDenial && Environment.IsPrivilegedProcess
+            ? "A privileged POSIX process bypasses the test file's access restrictions."
+            : new NativeFactAttribute().Skip;
 }
 
 [XunitTestCaseDiscoverer("KhaozEngine.Tests.Native.NativeTheoryDiscoverer", "KhaozEngine.TestSupport.Native")]

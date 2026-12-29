@@ -179,6 +179,10 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
     const auto completion = completion_;
     const auto signal = item->completion;
     const auto setup_keepalive = item->uploads.empty() ? std::shared_ptr<submission>{} : item;
+    const std::weak_ptr pool_ref = upload_pool_;
+    item->buffer_uploads = std::move(work.buffer_uploads);
+    const auto upload_keepalive = item->buffer_uploads.empty() ? std::shared_ptr<submission>{} : item;
+    const auto sequence = item->value;
     const auto slot = work.slot;
     const auto timestamp_keepalive = item->timestamp_keepalive ? item : std::shared_ptr<submission>{};
     work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
@@ -189,10 +193,17 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
       if (timestamp_keepalive)
           timestamp_keepalive->timestamp_keepalive.reset();
       completion->before_signal_for_tests().pause();
+      if (const auto pool = pool_ref.lock()) {
+          pool->advance(sequence);
+          if (upload_keepalive)
+              upload_keepalive->buffer_uploads.recycle(*pool);
+      }
       signal->signal();
     });
-    if (route().lost())
+    if (route().lost()) {
+        item->buffer_uploads.recycle(*upload_pool_);
         return false;
+    }
     work.commands->commit();
     test_checkpoints_.before_publication.pause();
     return true;

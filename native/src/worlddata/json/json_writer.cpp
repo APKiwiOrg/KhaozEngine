@@ -178,6 +178,7 @@ void writer::drain() {
     constexpr std::size_t chunk = 8192;
     if (sink_ && text_.size() >= chunk) {
         (*sink_)(text_);
+        emitted_bytes_ += text_.size();
         text_.clear();
     }
 }

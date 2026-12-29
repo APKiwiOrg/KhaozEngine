@@ -80,15 +80,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     `DirectoryNotFoundException`, where it was `ArgumentException`.
   - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
     [table](native/README.md#model-files-gltf) lists them.
-  - A model whose distinct pictures need more than 1 GiB, encoded or decoded, is refused with `LimitExceeded` too. A
-    strict load refuses a file with more than 65,536 rows in one of its tables.
+  - An ordinary load refuses a model whose distinct pictures need more than 1 GiB, encoded or decoded, with
+    `LimitExceeded` too. A strict load refuses more than 1 GiB of encoded pictures or 65,536 rows in one table with
+    `GltfDecodeStatus.CapacityExceeded`.
   - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
     accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
   - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
-  - A material image that is empty, too short or of an unknown format is an absent map and no longer refuses the model.
-  - A texture whose optional extension image is neither PNG nor JPEG uses its core image, in a strict load too.
-    (Closes #1993)
+  - In an ordinary load a material image that is empty, too short or of an unknown format is an absent map and no
+    longer refuses the model.
+  - A texture whose optional extension image is neither PNG nor JPEG uses its core image if that is usable, in a strict
+    load too. (Closes #1993)
   - `GltfDecodeAdmission.PeakBytes` counts the memory of the C++ reader too, so its values changed.
+- The native image decoder refuses a JPEG with more than 256 scans as `ImageDecodeStatus.Unsupported`. A normal
+  progressive JPEG has about ten.
 - Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
   same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create

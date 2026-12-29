@@ -1,3 +1,6 @@
+using System;
+using System.Buffers.Binary;
+using System.Linq;
 using System.Text.Json.Nodes;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -64,7 +67,7 @@ public sealed class GltfStrictTableTests
         byte[] alternate = variant == "png-override" ? NativeRenderAssetFixtures.Png(red: 44) : new byte[16];
         model["images"]!.AsArray().Add(new JsonObject
         {
-            ["uri"] = "data:image/png;base64," + System.Convert.ToBase64String(alternate)
+            ["uri"] = "data:image/png;base64," + Convert.ToBase64String(alternate)
         });
         var texture = model["textures"]![0]!.AsObject();
         texture["extensions"] = new JsonObject { [extension] = new JsonObject { ["source"] = 1 } };
@@ -106,13 +109,81 @@ public sealed class GltfStrictTableTests
     }
 
     [Fact]
-    public void Ordinary_picture_limit_is_inclusive_and_reports_the_aggregate()
+    public void Ordinary_picture_limit_is_inclusive()
     {
         const ulong bound = 1UL << 30;
         Assert.Equal(bound, GltfLoadImages.Charge(bound - 4, 4, "picture-allowance"));
-        var error = Assert.Throws<GltfImportStateException>(() => GltfLoadImages.Charge(bound - 4, 8, "picture-allowance"));
-        Assert.Equal((GltfImportRefusal.LimitExceeded, "picture-allowance", (ulong?)(bound + 4), (ulong?)bound),
+        Assert.Throws<GltfImportStateException>(() => GltfLoadImages.Charge(bound - 4, 8, "picture-allowance"));
+    }
+
+    [Fact]
+    public void Decoded_pictures_above_the_limit_are_refused_before_any_decode()
+    {
+        var picture = NativeRenderAssetFixtures.Png();
+        BinaryPrimitives.WriteInt32BigEndian(picture.AsSpan(16), 8192);
+        BinaryPrimitives.WriteInt32BigEndian(picture.AsSpan(20), 8192);
+        RefusedBeforeDecode(Pictures(picture, [.. Enumerable.Repeat(picture.Length, 5)], share: false), 5UL * 8192 * 8192 * 4);
+    }
+
+    [Fact]
+    public void Encoded_pictures_above_the_limit_are_refused_before_any_decode()
+    {
+        var picture = PaddedPicture();
+        int[] lengths = [.. Enumerable.Range(0, 65).Select(i => picture.Length - i)];
+        RefusedBeforeDecode(Pictures(picture, lengths, share: true), (ulong)lengths.Sum(length => (long)length));
+    }
+
+    [Fact]
+    public void Picture_rows_over_one_range_count_once_against_the_limit()
+    {
+        var picture = PaddedPicture();
+        var parts = GltfLoader.LoadPartsWithMaterials(
+            Pictures(picture, [.. Enumerable.Repeat(picture.Length, 65)], share: true), "one-range");
+        Assert.Equal(65, parts.Count);
+        Assert.All(parts, part => Assert.NotNull(part.Maps.Albedo));
+    }
+
+    static void RefusedBeforeDecode(byte[] glb, ulong found)
+    {
+        int before = KhaozEngine.Render2D.ImageDecodeAdmission.PixelDecodeEntries;
+        var error = Assert.Throws<GltfImportStateException>(() => GltfLoader.LoadPartsWithMaterials(glb, "too-many-pictures"));
+        Assert.Equal((GltfImportRefusal.LimitExceeded, "too-many-pictures", (ulong?)found, (ulong?)(1UL << 30)),
             (error.Reason, error.Identity, error.Found, error.Bound));
+        Assert.Equal(before, KhaozEngine.Render2D.ImageDecodeAdmission.PixelDecodeEntries);
+    }
+
+    static byte[] PaddedPicture()
+    {
+        var picture = NativeRenderAssetFixtures.Png();
+        Array.Resize(ref picture, 16 << 20);
+        return picture;
+    }
+
+    // One part for each picture, all at the same offset or each with its own copy.
+    static byte[] Pictures(byte[] picture, int[] lengths, bool share)
+    {
+        var model = Model(out var positions);
+        Array.Resize(ref positions, 72);
+        var views = model["bufferViews"]!.AsArray();
+        views.RemoveAt(2);
+        var (images, textures, materials, primitives) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray());
+        for (int i = 0; i < lengths.Length; i++)
+        {
+            int offset = 72 + (share ? 0 : i * picture.Length);
+            views.Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = offset, ["byteLength"] = lengths[i] });
+            images.Add(new JsonObject { ["bufferView"] = 2 + i, ["mimeType"] = "image/png" });
+            textures.Add(new JsonObject { ["source"] = i });
+            materials.Add(new JsonObject
+            {
+                ["pbrMetallicRoughness"] = new JsonObject { ["baseColorTexture"] = new JsonObject { ["index"] = i } }
+            });
+            primitives.Add(new JsonObject { ["attributes"] = new JsonObject { ["POSITION"] = 0 }, ["material"] = i });
+        }
+        (model["images"], model["textures"], model["materials"]) = (images, textures, materials);
+        model["meshes"]![0]!["primitives"] = primitives;
+        byte[] binary = [.. positions, .. Enumerable.Repeat(picture, share ? 1 : lengths.Length).SelectMany(copy => copy)];
+        model["buffers"]![0]!["byteLength"] = binary.Length;
+        return NativeRenderAssetFixtures.Pack(model, binary);
     }
 
     static void AliasPicture(JsonObject model)

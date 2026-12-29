@@ -461,10 +461,11 @@ golden bake requires the managed renderer.
   upload holds one reference per map from preparation until it is cancelled or its resource is released, so MapDoc
   props share the same textures (see "Admitted resource publication"). Unload the meshes that reference a map bundle
   first. All-absent bundles neither upload textures nor release scene defaults. `ResidentMaterialTextureCount` and
-  `ResidentMaterialTextureBytes` report the residency. The loader decodes each identity once while its parts are
+  `ResidentMaterialTextureBytes` report the residency. An ordinary load decodes each identity once while its parts are
   referenced, and a concurrent miss on the same identity joins the decode in flight instead of decoding again. It
   holds the pixels until the first upload and keeps the encoded bytes after that
-  (`Scene3D.MaterialTextureResidency.cs`, `Models/MaterialImageCache.cs`).
+  (`Scene3D.MaterialTextureResidency.cs`, `Models/MaterialImageCache.cs`). A strict load shares pixels only between
+  its own parts and keeps them as long as the parts live.
 - Material sampling and emissive: real material maps sample through a wrap anisotropic sampler at
   `Post.Quality.MaterialAnisotropy` (16 by default, 1 is the device's linear sampler), while each absent map's 1x1
   default keeps the linear sampler so untextured meshes never change. glTF `emissiveFactor`, `emissiveTexture` and

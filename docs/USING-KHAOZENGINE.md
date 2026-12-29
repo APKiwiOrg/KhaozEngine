@@ -4645,7 +4645,7 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).
 - Shared material textures: every image the glTF loader reads carries `DecodedImage.Identity`, `file:` plus the
   absolute path for an external image URI (resolved against its glb's folder) or `sha256:` plus the hex SHA-256 of
-  the encoded bytes for an embedded one. The loader decodes each identity once while any loaded part list still
+  the encoded bytes for an embedded one. An ordinary load decodes each identity once while any loaded part list still
   references it, even when several worker threads load glbs naming it at once, and a scene uploads it once:
   `LoadSurfaceMaps` takes a reference to the resident texture instead of uploading again, so a kit that stores its
   tileable sets as shared files, or embeds the same PNG in every glb, holds one texture per image. References
@@ -4668,9 +4668,10 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   image's identity: an image that owns its pixel array is copied and keeps its identity, a shared loader image is
   kept as it is, and a caller-built image is copied without one. Read the residency with
   `scene.ResidentMaterialTextureCount` and `scene.ResidentMaterialTextureBytes` (RGBA8 bytes of every mip level),
-  for example in a headless test that loads a kit and asserts one texture per distinct image. Decoded pixels are
-  transient: they are held from decode until a scene has uploaded them, then only the image's encoded bytes are
-  kept, one copy per identity, and reading `DecodedImage.Rgba` decodes again when needed. Treat a shared image's
+  for example in a headless test that loads a kit and asserts one texture per distinct image. Decoded pixels of
+  an ordinary load are transient: they are held from decode until a scene has uploaded them, then only the image's
+  encoded bytes are kept, one copy per identity, and reading `DecodedImage.Rgba` decodes again when needed. A strict
+  load decodes for itself, shares pixels only between its own parts and keeps them. Treat a shared image's
   pixels as read-only, and copy them into a new `DecodedImage` to edit them.
 - Alpha cutout (foliage / leaf cards): `GltfMaterialMaps.AlphaCutoff` (and `SurfaceMaps.AlphaCutoff`) carries the
   glTF material's `alphaMode`: `0` for OPAQUE (the default when absent - no clip, byte-identical render), else the

@@ -24,7 +24,9 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
         internal Vector3? Average;
     }
 
-    readonly Dictionary<ByteRange, Result> ranges = new();
+    ByteRange firstKey;
+    Result? first;
+    Dictionary<ByteRange, Result>? additional;
     ulong encodedBytes, decodedBytes;
 
     internal void Admit(uint index)
@@ -33,7 +35,7 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
         var row = images[index];
         if (row.length == 0) return;
         var range = Key(row);
-        if (ranges.ContainsKey(range)) return;
+        if (Find(range) is not null) return;
         using var lease = document.Borrow();
         ReadOnlySpan<byte> bytes = document.ImageBytes(row);
         Add(ref encodedBytes, (uint)bytes.Length);
@@ -54,14 +56,14 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
             { result.Resolved = true; }
         }
         Add(ref decodedBytes, result.RgbaBytes);
-        ranges.Add(range, result);
+        Remember(range, result);
     }
 
     internal DecodedImage? Decode(uint index)
     {
         if (index == KHAOZ_GLTF_NONE || images[index].length == 0) return null;
         var row = images[index];
-        var result = ranges[Key(row)];
+        var result = Find(Key(row))!;
         if (result.Resolved && result.Source is null) return null;
         string? identity = IsExternal(row) ? result.FileIdentity : result.HashIdentity;
         if (result.Resolved && identity is not null) return new DecodedImage(result.Source!, identity);
@@ -84,7 +86,7 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
     internal Vector3 Average(uint index)
     {
         if (index == KHAOZ_GLTF_NONE || images[index].length == 0) return Vector3.One;
-        var result = ranges[Key(images[index])];
+        var result = Find(Key(images[index]))!;
         return result.Average ??= Decode(index) is { } decoded ? GltfLoader.AverageAlbedo(decoded) : Vector3.One;
     }
 
@@ -94,7 +96,7 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
             throw GltfDecodeAdmission.Invalid("Referenced material image is unavailable.");
         var row = images[index];
         var key = Key(row);
-        if (ranges.TryGetValue(key, out var known)) return known.Strict!.Value;
+        if (Find(key) is { } known) return known.Strict!.Value;
         using var lease = document.Borrow();
         ReadOnlySpan<byte> bytes = document.ImageBytes(row);
         try
@@ -104,10 +106,26 @@ internal sealed unsafe class GltfLoadImages(NativeGltfDocument document, khaoz_g
             var result = new Result();
             var decoded = new DecodedImage(image.Pixels, image.Width, image.Height, Identity(result, row, bytes));
             result.Strict = decoded;
-            ranges.Add(key, result);
+            Remember(key, result);
             return decoded;
         }
         catch (ImageDecodeRefusal error) { throw new GltfDecodeRefusal(error); }
+    }
+
+    Result? Find(ByteRange key) =>
+        first is not null && firstKey == key ? first : additional?.GetValueOrDefault(key);
+
+    void Remember(ByteRange key, Result result)
+    {
+        if (first is null)
+        {
+            firstKey = key;
+            first = result;
+        }
+        else
+        {
+            (additional ??= new()).Add(key, result);
+        }
     }
 
     void Add(ref ulong total, ulong bytes) => total = Charge(total, bytes, document.Identity);

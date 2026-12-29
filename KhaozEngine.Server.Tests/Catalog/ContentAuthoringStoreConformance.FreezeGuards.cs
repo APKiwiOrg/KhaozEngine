@@ -36,6 +36,7 @@ public abstract partial class ContentAuthoringStoreConformance
         {
             await store.ClearDraftFreezeAsync();
             await ApplyAsync(store, ContentEdit.Update(Thing, 1, new ContentKey("one"), CatalogFixtures.Fields(99)));
+            await store.FreezeDraftAsync(1);
         });
 
         Assert.Equal(ContentAuthoringRefusal.FrozenDraftChanged, refused.Refusal);
@@ -43,6 +44,17 @@ public abstract partial class ContentAuthoringStoreConformance
         Assert.Equal(1, refused.ExpectedBaseVersion);
         ContentEdit kept = Assert.Single((await DraftAsync(store)).Changes.Edits);
         Assert.Equal(99, Assert.Single(kept.Fields).Value.Number);
+        Assert.Equal(1, await store.GetActiveVersionAsync());
+    }
+
+    /// <summary>A released draft is open for edits, so a row-only commit no longer trusts it.</summary>
+    [Fact]
+    public virtual async Task ARowOnlyCommitRefusesADraftWhoseFreezeWasReleased()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        ContentAuthoringException refused = await CommitRowsOverAsync(store, () => store.ClearDraftFreezeAsync());
+
+        Assert.Equal(ContentAuthoringRefusal.FrozenDraftChanged, refused.Refusal);
         Assert.Equal(1, await store.GetActiveVersionAsync());
     }
 

@@ -73,6 +73,29 @@ public sealed class ContentUpgradeFaultTests
         Assert.Equal(3, report.ActiveVersionAfter);
     }
 
+    /// <summary>Only another publisher changes or takes a frozen draft, so its refusal is waited out as well.</summary>
+    [Theory]
+    [InlineData(ContentAuthoringRefusal.FrozenDraftLost)]
+    [InlineData(ContentAuthoringRefusal.FrozenDraftChanged)]
+    [InlineData(ContentAuthoringRefusal.TextPlanFreezeMismatch)]
+    [InlineData(ContentAuthoringRefusal.TextPlanDraftMismatch)]
+    public async Task ARefusalOverADraftAnotherPublisherTouchedIsRetried(ContentAuthoringRefusal refusal)
+    {
+        using var harness = new UpgradeHarness();
+        await harness.SeedOlderCatalogAsync();
+        var refused = new ContentAuthoringException(
+            refusal, "the draft is not the one the plan froze.", default, 0,
+            ContentAuthoringException.TextStateMismatchReason);
+        var faulting = new DatabaseFaultStore(
+            harness.Store, onExport: false, onPublish: true, faults: 1, fault: refused);
+
+        ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
+            faulting, harness.Registry, harness.Set, UpgradeFixtures.Apply());
+
+        Assert.Equal(ContentUpgradeOutcome.Applied, report.Outcome);
+        Assert.Equal(3, report.ActiveVersionAfter);
+    }
+
     /// <summary>A failed run stops at one attempt, reports the code and leaves the catalog as it stands.</summary>
     static async Task AssertFailedOnceAsync(UpgradeHarness harness, ContentUpgradeReport report)
     {

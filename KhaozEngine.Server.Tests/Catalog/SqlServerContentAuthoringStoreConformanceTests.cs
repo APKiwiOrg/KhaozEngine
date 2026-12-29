@@ -483,6 +483,11 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task ARowOnlyCommitRefusesADraftWhoseFreezeWasReleased()
+        => base.ARowOnlyCommitRefusesADraftWhoseFreezeWasReleased();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task ARowOnlyCommitRefusesADraftThatIsGone()
         => base.ARowOnlyCommitRefusesADraftThatIsGone();
 

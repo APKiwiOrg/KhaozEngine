@@ -501,6 +501,24 @@ target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_hacl)
 target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 
 if(BUILD_TESTING)
+    # The managed tests start this one, so it stays when the other tests of this folder are left out.
+    add_executable(khaoz_native_tiles_ordinal_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_ordinal_fixture.cpp")
+    target_include_directories(khaoz_native_tiles_ordinal_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_ordinal_fixture PRIVATE khaoz_native_objects khaoz_native_warnings)
+    target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE /EHsc)
+    endif()
+    set_target_properties(khaoz_native_tiles_ordinal_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+endif()
+
+option(KHAOZ_NATIVE_WORLDDATA_TESTS "Build the native tests of the worlddata domain" ON)
+if(NOT KHAOZ_NATIVE_WORLDDATA_TESTS)
+    set(BUILD_TESTING OFF)
+endif()
+
+if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
@@ -880,15 +898,6 @@ if(BUILD_TESTING)
     set_target_properties(khaoz_native_tiles_layout_fixture PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
     add_test(NAME worlddata.TilesLayout COMMAND khaoz_native_tiles_layout_fixture)
-    add_executable(khaoz_native_tiles_ordinal_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_ordinal_fixture.cpp")
-    target_include_directories(khaoz_native_tiles_ordinal_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(khaoz_native_tiles_ordinal_fixture PRIVATE khaoz_native_objects khaoz_native_warnings)
-    target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE ${worlddata_fp_options})
-    if(MSVC)
-        target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE /EHsc)
-    endif()
-    set_target_properties(khaoz_native_tiles_ordinal_fixture PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
 
     add_executable(khaoz_native_tiles_channel_costs
         "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp")

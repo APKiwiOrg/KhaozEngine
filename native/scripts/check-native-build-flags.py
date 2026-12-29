@@ -10,6 +10,7 @@ from typing import NamedTuple
 from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
                                read_compile_commands)
 from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
+from native_stage import SEPARATE_TESTS
 from native_sub_builds import SUB_BUILDS
 
 
@@ -236,6 +237,8 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--test-compile-commands", type=Path,
                         help="full build compilation database for a separate test target audit")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="domain whose tests another job builds")
     args = parser.parse_args()
     database = args.compile_commands
     try:
@@ -248,7 +251,7 @@ def main():
             test_domains = {TARGET_DOMAIN[target] for target in counts if target in TARGET_DOMAIN}
             if domains is not None:
                 test_domains = domains
-            counts.update(audit_release_test_fp(args.rid, test_entries, test_domains))
+            counts.update(audit_release_test_fp(args.rid, test_entries, set(test_domains) - set(args.without_tests)))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.exit(1, f"{database}: {exc}\n")
     targets = ", ".join(f"{target} ({count})" for target, count in sorted(counts.items()))

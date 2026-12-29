@@ -1183,7 +1183,7 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapPaintRegionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPaintRegionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
@@ -1586,7 +1586,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
     khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_generation_allocations)
-    khaoz_add_doctest(worlddata.MapScenePlantChunkAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapScenePlantChunkAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_plant_chunk_allocations)
     set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand worlddata.MapSceneGenerationAllocations
         worlddata.MapScenePlantChunkAllocations

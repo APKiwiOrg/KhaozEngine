@@ -42,6 +42,7 @@ public sealed class MapPaintRegionTraceTests
         Write(text, Scene("priority", 6), Default);
         Write(text, Scene("wide-lattice", 7), Default);
         Write(text, Scene("materials-at-junction", 9), Default);
+        Write(text, Scene("target-copy-budget", 11), Default, "seeds");
         Write(text, Scene("scaled-quarter-turn", 10), Default);
         Write(text, Scene("missing-target", 0) with { Target = "missing" }, Default);
         Write(text, Scene("paint-target", 0) with { Target = "a" }, Default);
@@ -139,9 +140,11 @@ public sealed class MapPaintRegionTraceTests
         var frame = new MapLatticeFrame(new(1, 1), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0);
         foreach (var (id, target, priority) in new[] { ("target", (string?)null, 0), ("a", "target", 2) })
             set.Refs.Add(Surface(id, frame, target, priority));
-        int edge = flavor == 8 ? 1 : 4;
+        int edge = flavor == 11 ? 16 : flavor == 8 ? 1 : 4;
         Patch(set, "target", slot, flavor == 3 ? 3 : 0, edge, edge, 1, random, false);
-        int paint = flavor == 8 ? 1 : 3;
+        int paint = flavor is 8 or 11 ? 1 : 3;
+        if (flavor == 11)
+            set.Refs[1] = set.Refs[1] with { Frame = frame with { CellUnitMetres = new(edge, 1) } };
         Patch(set, "a", slot, 0, paint, paint, 5, random, flavor is 0 or 1 or 2);
         if (flavor is >= 4 and <= 6)
         {
@@ -157,9 +160,10 @@ public sealed class MapPaintRegionTraceTests
         if (flavor == 9)
         {
             var patch = set.Patches[new("a", 0, 0)];
-            patch.Cells[1] = patch.Cells[1] with { Underlay = 6 };
-            patch.Cells[3] = patch.Cells[3] with { Overlay = 7, Cut = MapOverlayCut.DiagonalHalf };
-            patch.SetPresent(1, 1, false);
+            for (int z = 0; z < patch.Depth; z++)
+                for (int x = 1; x < patch.Width; x++)
+                    patch.Cells[z * patch.Width + x] = patch.Cells[z * patch.Width + x] with { Underlay = (ushort)(z == 0 ? 6 : 7) };
+            poses = new(StringComparer.Ordinal) { ["Surface:a"] = new(.25, 0, .25, 0, .75) };
         }
         if (flavor == 10)
         {
@@ -225,13 +229,18 @@ public sealed class MapPaintRegionTraceTests
         Dice random, bool hole)
     {
         var key = new MapPatchKey(id, slot, 0);
+        int count = width * depth;
+        var presence = new ulong[(count + 63) / 64];
+        Array.Fill(presence, ulong.MaxValue);
+        int trailing = count % 64;
+        if (trailing != 0) presence[^1] = (1UL << trailing) - 1;
         var patch = new MapSurfacePatch
         {
             Key = key, CellMinX = x, Width = width, Depth = depth,
             Heights = Enumerable.Range(0, (width + 1) * (depth + 1)).Select(i => id == "target" ? random.Below(8) : 0).ToArray(),
             Cells = Enumerable.Repeat(new MapSurfaceCell(material, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.Auto),
-                width * depth).ToArray(),
-            Presence = [(1UL << (width * depth)) - 1],
+                count).ToArray(),
+            Presence = presence,
         };
         if (hole) patch.SetPresent(1, 1, false);
         set.Patches.Add(key, patch);

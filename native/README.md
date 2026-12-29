@@ -4653,6 +4653,9 @@ fallback path. The plant-cell fixtures count each proof result per theme. Direct
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
 sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
+The scene plant trace compares 430 chunks and 140 area results, including twelve painted seeds with surface
+and space bindings. The compact inventory charges shared string references once. In particular, one interned
+string can supply both the layer ID and policy ID while the managed reader holds two separate strings.
 
 **Ground shapes and answers**
 
@@ -4660,7 +4663,8 @@ The same decision fixtures also run with both implementations' cell caches disab
 `MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
 lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
 and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
-memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+memory resource serves a patch-sized point index of at most about 50 KB. The boundary row lives on the stack.
+A shared corner or side middle is found by its
 place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
 heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
 `map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.

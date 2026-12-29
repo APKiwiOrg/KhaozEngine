@@ -1,11 +1,14 @@
+using System;
+using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal static class MapScenePlantSeeds
 {
-    internal static string WithFoliage(string fixtures, string scene, int seed)
+    internal static string WithFoliage(string fixtures, string scene, int seed, bool painted = false)
     {
         var shore = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "maps", "shore", "whole.json")))!;
         var root = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "maps", scene, "whole.json")))!;
@@ -66,6 +69,72 @@ internal static class MapScenePlantSeeds
                 ["support"] = binding.DeepClone(),
             });
         }
+        if (painted) PaintCave(root, layer, dice, seed);
         return root.ToJsonString();
+    }
+
+    static void PaintCave(JsonNode root, JsonNode layer, MapGroundRandom dice, int seed)
+    {
+        layer["originZ"] = 0;
+        layer["spacing"] = .5f + .25f * dice.Below(3);
+        if (seed % 3 != 0)
+            layer["support"] = new JsonObject
+            {
+                ["kind"] = "Space", ["spaceId"] = "outside", ["referenceY"] = 10,
+                ["searchBelow"] = .25f, ["searchAbove"] = .5f,
+            };
+        layer["compatibilityOrdinals"] = new JsonArray(
+            new JsonObject { ["surfaceId"] = "outer", ["ordinal"] = 0 },
+            new JsonObject { ["surfaceId"] = "cave-floor", ["ordinal"] = 1 },
+            new JsonObject { ["surfaceId"] = "deep-floor", ["ordinal"] = 2 },
+            new JsonObject { ["surfaceId"] = "above-band", ["ordinal"] = 3 });
+
+        var surfaces = root["surfaces"]!.AsArray();
+        var patches = root["surfacePatches"]!.AsArray();
+        var floor = surfaces.Single(s => (string?)s!["id"] == "outer")!;
+        var patch = patches.Single(p => (string?)p!["key"]!["surfaceId"] == "outer")!;
+        var upper = floor.DeepClone();
+        upper["id"] = "above-band";
+        surfaces.Add(upper);
+        var upperPatch = patch.DeepClone();
+        upperPatch["key"]!["surfaceId"] = "above-band";
+        upperPatch["records"] = new JsonArray();
+        upperPatch["cornerDependencies"] = new JsonArray();
+        var heights = Convert.FromBase64String((string)upperPatch["heights"]!);
+        for (int i = 0; i < heights.Length; i += sizeof(int))
+            BinaryPrimitives.WriteInt32LittleEndian(heights.AsSpan(i), 1500);
+        upperPatch["heights"] = Convert.ToBase64String(heights);
+        patches.Add(upperPatch);
+        AddPaint("world-colour", 1);
+        AddPaint("posed-colour", 2);
+        root["nativeResourceTransforms"] = new JsonArray(new JsonObject
+        {
+            ["kind"] = "Surface", ["ownerId"] = "posed-colour", ["sourceDigest"] = new string('a', 64),
+            ["transform"] = new JsonObject
+            {
+                ["x"] = .25 * dice.Below(3), ["y"] = 0, ["z"] = .25 * dice.Below(3),
+                ["yawRadians"] = 0, ["scale"] = .5,
+            },
+        });
+
+        void AddPaint(string id, int priority)
+        {
+            var source = floor.DeepClone();
+            source["id"] = id;
+            source["role"] = "PaintOverride";
+            source["paintTargetSurfaceId"] = "outer";
+            source["paintPriority"] = priority;
+            surfaces.Add(source);
+
+            var paint = patch.DeepClone();
+            paint["key"]!["surfaceId"] = id;
+            paint["records"] = new JsonArray();
+            paint["cornerDependencies"] = new JsonArray();
+            var cells = Convert.FromBase64String((string)paint["cells"]!);
+            for (int i = 0; i < cells.Length; i += 8)
+                cells[i] = (byte)(1 + dice.Below(2));
+            paint["cells"] = Convert.ToBase64String(cells);
+            patches.Add(paint);
+        }
     }
 }

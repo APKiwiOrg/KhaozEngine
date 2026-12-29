@@ -362,9 +362,42 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
             }
             fallback_faces = build.fallback_faces;
         }
+        struct face_progress {
+            const std::vector<grid>& grids;
+            std::int64_t& faces;
+        } progress_work{grids, meter.faces};
+        const membership_context_progress progress{
+            &progress_work,
+            [](void* state, const validated_ground& ground, const cell_mask& requested) {
+                auto& counted = *static_cast<face_progress*>(state);
+                const auto key = ground.patch().key;
+                const auto floor = std::ranges::lower_bound(counted.grids, key.surface_id, ordinal_less{},
+                                                            [](const grid& row) { return row.surface->ground.id; });
+                auto extra = requested;
+                if (floor != counted.grids.end() && floor->surface->ground.id == key.surface_id) {
+                    const auto compiled = std::ranges::lower_bound(
+                        floor->patches, key, [](const auto& a, const auto& b) { return key_compare(a, b) < 0; },
+                        [](const patch& row) { return row.shape.data().key; });
+                    if (compiled != floor->patches.end() && compiled->shape.data().key == key) {
+                        for (std::size_t row = 0; row < extra.rows.size(); ++row) {
+                            auto slots = extra.rows[row];
+                            while (slots != 0) {
+                                const auto column = static_cast<std::size_t>(std::countr_zero(slots));
+                                slots &= slots - 1;
+                                if (compiled->cells.find(row * slot_cells_per_side + column))
+                                    extra.rows[row] &= ~(std::uint64_t{1} << column);
+                            }
+                        }
+                    }
+                }
+                counted.faces += count_faces(ground, extra);
+            },
+            [](void* state, std::size_t faces) {
+                static_cast<face_progress*>(state)->faces += static_cast<std::int64_t>(faces);
+            }};
         // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
         auto space = plant_space::prepare(scope, chunk, wanted.minimum, wanted.maximum,
-                                          static_cast<std::size_t>(chunk.limits.faces - fallback_faces));
+                                          static_cast<std::size_t>(chunk.limits.faces - fallback_faces), progress);
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));

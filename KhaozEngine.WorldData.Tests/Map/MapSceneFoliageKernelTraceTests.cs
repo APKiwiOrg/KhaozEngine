@@ -43,6 +43,9 @@ public sealed class MapSceneFoliageKernelTraceTests
         foreach (string scene in new[] { "rooms", "cave" })
             Capture(trace, chunkTrace, scene, "generated", MapScenePlantSeeds.WithFoliage(Fixture, scene, scene.Length),
                 Path.Combine(Fixture, "maps", scene));
+        for (int seed = 0; seed < 12; seed++)
+            Capture(trace, chunkTrace, "cave", "generated", MapScenePlantSeeds.WithFoliage(Fixture, "cave", seed, painted: true),
+                Path.Combine(Fixture, "maps", "cave"));
 
         Save(TraceFile, trace);
         Save("scene-plant-chunks.tsv", chunkTrace);
@@ -190,6 +193,8 @@ public sealed class MapSceneFoliageKernelTraceTests
         foreach (var budget in new[]
         {
             limits with { MaxQueryChunks = 1 },
+            limits with { MaxQueryChunks = 2 },
+            limits with { MaxSamples = 0 },
             limits with { MaxQuerySamples = Math.Max(0, result.Work.Samples - 1) },
             limits with { MaxQueryRetainedBytes = Math.Max(0, result.Work.RetainedBytes - 1) },
             limits with { MaxQueryChunks = 2, MaxQuerySamples = result.Work.Samples, MaxQueryRetainedBytes = result.Work.RetainedBytes },
@@ -222,7 +227,8 @@ public sealed class MapSceneFoliageKernelTraceTests
             }
         }
         Row(trace, "Q", layer, Number(limits.MaxQueryChunks), Number(limits.MaxQuerySamples),
-            Number(limits.MaxQueryRetainedBytes), Number((int)result.Status), DescribeWork(result.Work), words.Digest());
+            Number(limits.MaxQueryRetainedBytes), Number(limits.MaxSamples), Number((int)result.Status),
+            DescribeWork(result.Work), words.Digest());
     }
 
     static string Seat(IMapFoliageInputs input, MapFoliageLayer layer, MapFoliageOwners.MaskOwner mask)

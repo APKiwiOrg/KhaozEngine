@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <future>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -98,6 +100,47 @@ kernel_rows capture(std::span<const std::string_view, 8> row, std::string_view m
     CHECK(kernel->snapshot_id() == row[6]);
     for (const auto& chunk : window.chunks)
         CHECK(kernel->require_chunk(chunk.layer_id, chunk.key) == plant_status::complete);
+
+    if (row[2] == "paint") {
+        auto bounded = window;
+        bounded.limits.foliage.emplace().paint_targets = 0;
+        const auto limited = build_scene_foliage_kernel(bounded, product, plants, witness, bytes);
+        const auto* failure = std::get_if<scene_foliage_window_failure>(&limited);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->status == scene_status::capacity_exceeded);
+        REQUIRE(failure->detail.has_value());
+        const auto detail = failure->detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
+        CHECK(detail.budget().view() == "MaxPaintTargets");
+        CHECK(detail.limit() == 0);
+
+        bounded = window;
+        bounded.dependency_scope.surfaces.limits.refinement.emplace().pair_checks = 17;
+        const auto narrow = build_scene_foliage_kernel(bounded, product, plants, witness, bytes);
+        const auto* narrowed = std::get_if<std::shared_ptr<const scene_foliage_kernel>>(&narrow);
+        REQUIRE(narrowed != nullptr);
+        const auto read = (*narrowed)->acquire(scope.surfaces);
+        const auto* prepared = std::get_if<std::shared_ptr<const scoped_acquisition>>(&read);
+        REQUIRE(prepared != nullptr);
+        const auto& refinement = (*prepared)->view().scope.limits.refinement;
+        REQUIRE(refinement.has_value());
+        CHECK(refinement.value_or(space_refinement_limits{}).pair_checks == 17);
+
+        auto paint_scope = scope.surfaces;
+        paint_scope.minimum = {-128, -128};
+        paint_scope.maximum = {128, 128};
+        exact_value edge{};
+        bool have_edge = false;
+        for (const auto& target : kernel->paint_for(paint_scope))
+            for (const auto& region : target.regions)
+                for (const auto& point : region.polygon) {
+                    if (!have_edge || point.x > edge)
+                        edge = point.x;
+                    have_edge = true;
+                }
+        REQUIRE(have_edge);
+        paint_scope.minimum.x = std::nextafter(edge.to_single(), std::numeric_limits<float>::infinity());
+        CHECK(kernel->paint_for(paint_scope).empty());
+    }
 
     const auto refused = build_scene_foliage_kernel(window, product, plants, witness, bytes - 1);
     const auto* failure = std::get_if<scene_foliage_window_failure>(&refused);
@@ -240,14 +283,15 @@ void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::stri
     CHECK(work_text(batch.work) == row[15]);
 }
 
-void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 8> row) {
+void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 9> row) {
     scene_plant_limits limits;
     limits.query_chunks = integer<std::int32_t>(row[2]);
     limits.chunk.query_samples = integer<std::int64_t>(row[3]);
     limits.bytes = integer<std::int64_t>(row[4]);
+    limits.chunk.samples = integer<std::int32_t>(row[5]);
     const auto result = query_scene_plants(kernel, row[1], {-1, -1, 4, 2}, limits);
-    CHECK(result.status == static_cast<plant_status>(integer<std::uint8_t>(row[5])));
-    CHECK(work_text(result.work) == row[6]);
+    CHECK(result.status == static_cast<plant_status>(integer<std::uint8_t>(row[6])));
+    CHECK(work_text(result.work) == row[7]);
     map_ground_tests::words words;
     const auto text = [&](std::string_view value) {
         words.add(value.size());
@@ -272,7 +316,7 @@ void compare_area(const scene_foliage_kernel& kernel, std::span<const std::strin
             words.add(columns.ranks[i]);
         }
     }
-    CHECK(words.digest() == row[7]);
+    CHECK(words.digest() == row[8]);
 }
 
 } // namespace
@@ -321,7 +365,7 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
             current = capture(row, "roomy");
         } else if (line.starts_with("Q\t")) {
             REQUIRE(current.kernel != nullptr);
-            compare_area(*current.kernel, columns<8>(line, '\t'));
+            compare_area(*current.kernel, columns<9>(line, '\t'));
         } else {
             REQUIRE(current.kernel != nullptr);
             compare_chunk(*current.kernel, columns<16>(line, '\t'));

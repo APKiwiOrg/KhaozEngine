@@ -12,16 +12,23 @@ namespace khaoz::worlddata::map {
 namespace {
 
 plant_failure scope_failure(const refusal& detail) noexcept {
-    if (detail.reason == refusal_reason::geometry_not_representable)
+    using enum refusal_reason;
+    if (detail.reason == geometry_not_representable)
         return {plant_status::not_representable, detail.reason};
-    switch (scene_classify(detail)) {
-    case scene_status::capacity_exceeded:
+    if (detail.reason == work_capacity_exceeded || detail.reason == out_of_memory)
         return {plant_status::capacity_exceeded, detail.reason};
-    case scene_status::not_representable:
-        return {plant_status::not_representable, detail.reason};
-    default:
+    const auto operation = detail.operation().view();
+    const auto field = detail.field_path().view();
+    if (operation == "PrepareBounds" || detail.reason == foliage_chunk_unavailable ||
+        (detail.reason == patch_unavailable && !detail.has(refusal_field::record_id) && operation != "Patch") ||
+        (detail.reason == acquisition_incomplete &&
+         (field == "Scope.Roles" ||
+          (detail.has(refusal_field::acquire_status) &&
+           detail.acquire_status() == static_cast<std::uint8_t>(space_acquire_status::incomplete)))) ||
+        (detail.reason == acquisition_contract_mismatch && (field == "Patch" || field == "Unavailable.Patch")) ||
+        (detail.reason == schema_enum_unsupported && field == "Unavailable.Status"))
         return {plant_status::unavailable, detail.reason};
-    }
+    return {plant_status::invalid, detail.reason};
 }
 
 } // namespace

@@ -1,7 +1,6 @@
 #include "scene_foliage_capture.hpp"
 
 #include "answer_errors.hpp"
-#include "member_name.hpp"
 #include "prefab_set.hpp"
 #include "root_surfaces.hpp"
 #include "scene_metadata_bytes.hpp"
@@ -135,10 +134,6 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets) {
     }
 }
 
-bool scene_foliage_capture::folded_less::operator()(std::string_view left, std::string_view right) const {
-    return member_name_before(left, right);
-}
-
 scene_foliage_capture::scene_foliage_capture(const foliage::block* block, const asset_graph& assets,
                                              scene_owners& output, scene_scan& scan, scene_foliage_metadata& metadata)
     : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata) {
@@ -219,19 +214,13 @@ void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency
             kind == foliage::clearance_kind::door ? std::optional(block_->layers[layer].door_clearance) : std::nullopt;
         return foliage_proxy(scope, pose, rectangle, door);
     };
-    if (placed && placed->asset_id) {
-        const auto rules = clearance_.find(*placed->asset_id);
-        if (rules != clearance_.end()) {
-            std::set<std::string_view, folded_less> tags(placed->tags.begin(), placed->tags.end());
-            tags.insert("");
-            for (const auto tag : tags)
-                if (const auto match = rules->second.find(tag); match != rules->second.end())
-                    for (const auto& [layer, rows] : match->second) {
-                        auto& match_list = matched_rules[layer];
-                        match_list.insert(match_list.end(), rows.begin(), rows.end());
-                    }
-        }
-    }
+    if (placed && placed->asset_id)
+        visit_foliage_rules(clearance_, *placed->asset_id, placed->tags, [&](const auto& matched) {
+            for (const auto& [layer, rows] : matched) {
+                auto& match_list = matched_rules[layer];
+                match_list.insert(match_list.end(), rows.begin(), rows.end());
+            }
+        });
     const auto masks = masks_.find(owner);
     if (masks != masks_.end())
         for (const auto& [layer, rows] : masks->second)

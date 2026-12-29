@@ -46,12 +46,19 @@ struct membership_context_preparation {
     explicit operator bool() const noexcept { return compile != nullptr; }
 };
 
+struct membership_context_progress {
+    void* state = nullptr;
+    void (*patch)(void*, const validated_ground&, const cell_mask&) = nullptr;
+    void (*opening)(void*, std::size_t) = nullptr;
+};
+
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
     std::size_t* compiled_faces = nullptr;
     bool admit_only = false;
     membership_context_preparation preparation{};
+    membership_context_progress progress{};
 };
 
 /// The patches one plan has validated, with their number carried along.

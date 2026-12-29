@@ -20,7 +20,8 @@ struct plant_bounds {
 [[nodiscard]] std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope& scope,
                                                                              const membership_cold_view& input,
                                                                              plant_exact_rect bounds, std::size_t faces,
-                                                                             std::size_t* compiled_faces = nullptr);
+                                                                             std::size_t* compiled_faces = nullptr,
+                                                                             membership_context_progress progress = {});
 
 struct plant_material_work;
 
@@ -57,10 +58,9 @@ struct plant_occupied_space {
 class plant_space {
   public:
     /// The rectangle is the chunk with its read reach, `faces` what the grids left of the face allowance.
-    [[nodiscard]] static std::variant<plant_space, plant_failure> prepare(const fp::FpScope& scope,
-                                                                          const plant_chunk_view& chunk,
-                                                                          exact_xz minimum, exact_xz maximum,
-                                                                          std::size_t faces);
+    [[nodiscard]] static std::variant<plant_space, plant_failure>
+    prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, exact_xz minimum, exact_xz maximum,
+            std::size_t faces, membership_context_progress progress = {});
 
     [[nodiscard]] std::optional<plant_cell_proof> cell_proof(const fp::FpScope& scope, const effective_surface& surface,
                                                              const foliage::binding& binding,
@@ -77,8 +77,8 @@ class plant_space {
     /// Whether the space is one a room belongs to.
     /// Or the status of a room that has no owner, met before one that matches.
     [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const;
-    /// The bands whose source cells the preparation worked out, by which a test tells a shared band from two.
     [[nodiscard]] std::size_t face_count() const noexcept;
+    /// Counts the distinct prepared bands.
     [[nodiscard]] std::size_t resolved_bands() const noexcept;
 
   private:

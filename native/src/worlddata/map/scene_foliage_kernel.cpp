@@ -3,8 +3,8 @@
 #include "answer_errors.hpp"
 #include "effective_acquire.hpp"
 #include "effective_annotation_geometry.hpp"
+#include "foliage_rule_matches.hpp"
 #include "map_write.hpp"
-#include "member_name.hpp"
 #include "membership_byte_request.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
@@ -75,11 +75,8 @@ membership_rect extent(std::span<const exact_xz> polygon) noexcept {
     return result;
 }
 
-struct folded_tag_less {
-    bool operator()(std::string_view a, std::string_view b) const { return member_name_before(a, b); }
-};
 using placement_rule = std::pair<const foliage::layer*, const foliage::rule*>;
-using placement_rules_by_tag = std::map<std::string_view, std::vector<placement_rule>, folded_tag_less>;
+using placement_rules_by_tag = std::map<std::string_view, std::vector<placement_rule>, foliage_tag_less>;
 
 struct placement_mask {
     const foliage::layer* layer;
@@ -112,14 +109,10 @@ class clearance_bounds {
             result = result ? result->united(bounds) : bounds;
         };
         if (placed.asset)
-            if (const auto found = rules_.find(*placed.asset); found != rules_.end()) {
-                std::set<std::string_view, folded_tag_less> tags(placed.tags.begin(), placed.tags.end());
-                tags.insert("");
-                for (const auto tag : tags)
-                    if (const auto tag_rules = found->second.find(tag); tag_rules != found->second.end())
-                        for (const auto& [layer, rule] : tag_rules->second)
-                            add(*layer, rule->kind, rule->footprint);
-            }
+            visit_foliage_rules(rules_, *placed.asset, placed.tags, [&](const auto& matched) {
+                for (const auto& [layer, rule] : matched)
+                    add(*layer, rule->kind, rule->footprint);
+            });
         if (const auto found = masks_.find(placed.id); found != masks_.end())
             for (const auto& owned : found->second)
                 add(*owned.layer, owned.mask->kind, owned.mask->footprint);

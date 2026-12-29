@@ -193,10 +193,9 @@ struct demand_list {
 
 } // namespace
 
-std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope& scope,
-                                                               const membership_cold_view& input,
-                                                               plant_exact_rect bounds, std::size_t faces,
-                                                               std::size_t* compiled_faces) {
+std::variant<plant_bounds, plant_failure>
+prepare_plant_bounds(const fp::FpScope& scope, const membership_cold_view& input, plant_exact_rect bounds,
+                     std::size_t faces, std::size_t* compiled_faces, membership_context_progress progress) {
     const auto& effective = input.source();
     std::set<std::string_view> bounding;
     for (const auto* row : input.footprints()) {
@@ -232,8 +231,8 @@ std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope
     }
 
     const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
-    auto prepared = membership_bound_context::prepare(effective, demands.rows,
-                                                      {patches, faces, compiled_faces, demands.stopped.has_value()});
+    auto prepared = membership_bound_context::prepare(
+        effective, demands.rows, {patches, faces, compiled_faces, demands.stopped.has_value(), {}, progress});
     if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
         const auto refused = preparation_failure(*failure);
         if (refused.refusal || refused.status != plant_status::capacity_exceeded)
@@ -271,8 +270,8 @@ struct plant_space::state {
 };
 
 std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                              exact_xz minimum, exact_xz maximum,
-                                                              std::size_t faces) try {
+                                                              exact_xz minimum, exact_xz maximum, std::size_t faces,
+                                                              membership_context_progress progress) try {
     const auto& effective = *chunk.effective;
     const auto& support = chunk.layer->support;
     auto made = std::make_shared<state>(effective);
@@ -311,7 +310,7 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     if (bound_space && (input.spaces().find(support.id) == no_space || anchor == records.end()))
         return plant_status::unavailable;
 
-    auto bounds = prepare_plant_bounds(scope, input, {minimum, maximum}, faces);
+    auto bounds = prepare_plant_bounds(scope, input, {minimum, maximum}, faces, nullptr, progress);
     if (const auto* failure = std::get_if<plant_failure>(&bounds))
         return *failure;
     auto& ready = std::get<plant_bounds>(bounds);

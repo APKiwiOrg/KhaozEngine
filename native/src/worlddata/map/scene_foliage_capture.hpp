@@ -1,5 +1,7 @@
 #pragma once
 
+#include "foliage_rule_matches.hpp"
+
 #include "scene_capture_checks.hpp"
 #include "scene_foliage_metadata.hpp"
 
@@ -19,11 +21,8 @@ class scene_foliage_capture {
     void finish();
 
   private:
-    struct folded_less {
-        bool operator()(std::string_view left, std::string_view right) const;
-    };
     template <typename Row> using layer_rows = std::map<std::size_t, std::vector<const Row*>>;
-    using rule_rows = std::map<std::string_view, layer_rows<foliage::rule>, folded_less>;
+    using rule_rows = std::map<std::string_view, layer_rows<foliage::rule>, foliage_tag_less>;
 
     struct layer_bounds {
         std::vector<foliage_bounds> owners;

@@ -5,6 +5,7 @@ using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Tests.MapDoc.Water;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -24,6 +25,21 @@ public sealed class MapMembershipRingPreflightTests
         var domain = new MapWaterDomainDoc(new(new(2, 1), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0),
             [], [ring]);
         Assert.Equal(expected, MapMembershipRingPreflight.Check(domain, null, 0, corners.Length));
+    }
+
+    [Theory]
+    [InlineData("CommonGrid", false)]
+    [InlineData("CommonGrid", true)]
+    [InlineData("PerVertex", false)]
+    [InlineData("PerVertex", true)]
+    [InlineData("Wide", false)]
+    [InlineData("Wide", true)]
+    [Trait("Issue", "2417")]
+    public void RingPreflightPreservesCrossingsAfterTheFirstEdge(string representation, bool crosses)
+    {
+        var domain = WaterFixtures.RingWithLateCrossing(representation, crosses);
+        Assert.Equal(crosses ? MapSceneStatus.Invalid : MapSceneStatus.CompleteForScope,
+            MapMembershipRingPreflight.Check(domain, null, 0, domain.Rings[0].Vertices.Count));
     }
 
     [Fact]

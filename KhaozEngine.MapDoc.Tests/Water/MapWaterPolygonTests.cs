@@ -141,12 +141,21 @@ public class MapWaterPolygonTests
     }
 
     [Theory]
-    [InlineData(24)]
-    [InlineData(48)]
+    [InlineData(24, false)]
+    [InlineData(48, false)]
+    [InlineData(24, true)]
+    [InlineData(48, true)]
     [Trait("Issue", "2417")]
-    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side)
+    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side, bool mixed)
     {
-        MapExactXz Point(int i, int row) => new(new(i, 3), new(2 * i + row, 6));
+        int[] divisors = [11, 13, 17, 19, 23, 29];
+        MapExactXz Point(int i, int row)
+        {
+            if (!mixed) return new(new(i, 3), new(2 * i + row, 6));
+            int d = divisors[i % divisors.Length];
+            const long scale = 1L << 40;
+            return new(new(i * scale * d + 1, d), new((2 * i + row) * scale * d + 1, d));
+        }
         var along = Enumerable.Range(0, side);
         var corners = along.Select(i => Point(i, 0)).Concat(along.Reverse().Select(i => Point(i, 1))).ToArray();
         var ring = corners.Select(MapWideXz.From).ToArray();
@@ -154,6 +163,26 @@ public class MapWaterPolygonTests
         Assert.True(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideSegmentTests));
         Assert.True(budget.Charged > ring.Length);
         Assert.Equal(0, wideSegmentTests);
+    }
+
+    [Theory]
+    [InlineData("CommonGrid", false)]
+    [InlineData("CommonGrid", true)]
+    [InlineData("PerVertex", false)]
+    [InlineData("PerVertex", true)]
+    [InlineData("Wide", false)]
+    [InlineData("Wide", true)]
+    [Trait("Issue", "2417")]
+    public void RingSimplicityPreservesCrossingsAcrossRepresentations(string representation, bool crosses)
+    {
+        var domain = WaterFixtures.RingWithLateCrossing(representation, crosses);
+        var corners = domain.Rings[0].Vertices.Select(domain.Frame.WorldXz).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(representation),
+            MapRingGrid.Prepare(corners, new MapRingGrid.Point[corners.Length + 1]));
+        Assert.Equal(!crosses, MapWaterPolygons.IsSimple(corners, ring, budget, out int wideSegmentTests));
+        Assert.Equal(representation == "Wide", wideSegmentTests != 0);
     }
 
     [Fact]

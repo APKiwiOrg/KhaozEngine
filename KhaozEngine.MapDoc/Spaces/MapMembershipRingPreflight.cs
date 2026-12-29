@@ -58,14 +58,14 @@ internal static class MapMembershipRingPreflight
         Span<MapRingGrid.Point> grid, bool noncollinear)
     {
         int count = points.Length;
-        bool onGrid = MapRingGrid.TryProject(points, grid);
+        var representation = MapRingGrid.Prepare(points, grid);
         for (int i = 1; i < count; i++)
         {
             var a = points[i];
             var b = points[(i + 1) % count];
             if (!Turn(a, b, points[(i + 2) % count], out bool turned)) return MapSceneStatus.Invalid;
             noncollinear |= turned;
-            if (onGrid)
+            if (representation == MapRingGrid.Representation.CommonGrid)
             {
                 var edge = new MapRingGrid.Edge(grid[i], grid[i + 1]);
                 for (int j = i + 2; j < count; j++)
@@ -76,9 +76,15 @@ internal static class MapMembershipRingPreflight
             }
             else
             {
+                bool perVertex = representation == MapRingGrid.Representation.PerVertex;
+                var edge = perVertex ? new MapRingRational.Edge(grid[i], grid[i + 1]) : default;
                 for (int j = i + 2; j < count; j++)
-                    if (boxes[i].Touches(boxes[j]) && Intersects(a, b, points[j], points[(j + 1) % count]))
-                        return MapSceneStatus.Invalid;
+                {
+                    if (!boxes[i].Touches(boxes[j])) continue;
+                    bool meets = perVertex ? edge.Meets(grid[j], grid[j + 1])
+                        : Intersects(a, b, points[j], points[(j + 1) % count]);
+                    if (meets) return MapSceneStatus.Invalid;
+                }
             }
         }
         return noncollinear ? MapSceneStatus.CompleteForScope : MapSceneStatus.Invalid;

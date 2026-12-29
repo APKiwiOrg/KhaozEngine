@@ -20,6 +20,23 @@ internal static partial class WaterFixtures
     const string Medium = "sea-water";
     const string Material = "water-material";
 
+    internal static MapWaterDomainDoc RingWithLateCrossing(string coordinates, bool crosses)
+    {
+        (long X, long Z)[] points = [(0, 0), (8, 0), (24, 16), (16, 16), (4, 4)];
+        if (crosses) (points[2], points[3]) = (points[3], points[2]);
+        if (coordinates == "CommonGrid")
+            return new(Frame, [], [new(points.Select(p => MapLatticeAddress.Corner(p.X, p.Z)).ToArray())]);
+
+        long scale = coordinates == "PerVertex" ? 1L << 40 : 1L << 51;
+        int[] divisors = [49, 53, 59, 61, 64];
+        var corners = points.Select((p, i) =>
+        {
+            int d = divisors[i];
+            return MapLatticeAddress.Create(p.X * scale * d + 1, p.Z * scale * d + 1, d);
+        }).ToArray();
+        return new(Frame, [], [new(corners)]);
+    }
+
     /// <summary>Seabed under an open sea, with a dry cave, a cave lake and a flooded cave below it, each cave closed by
     /// walls so the world passes R2 coverage.</summary>
     internal static MapDocument OceanOverCaves() => BuildOceanOverCaves(thirdMetreRoof: false);

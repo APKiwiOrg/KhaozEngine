@@ -58,14 +58,19 @@ internal static class MapWaterPolygons
         var bounds = new Bounds[n];
         for (int i = 0; i < n; i++) bounds[i] = Bounds.Of(ring[i], ring[(i + 1) % n]);
         Span<MapRingGrid.Point> grid = n <= 64 ? stackalloc MapRingGrid.Point[n + 1] : new MapRingGrid.Point[n + 1];
-        bool onGrid = MapRingGrid.TryProject(corners, grid);
+        var representation = MapRingGrid.Prepare(corners, grid);
         foreach ((int i, int j) in MapWaterBoundsSweep.Pairs(bounds, touching: true, budget))
         {
             int gap = Math.Abs(i - j);
             if (gap == 1 || gap == n - 1) continue;
-            if (onGrid)
+            if (representation == MapRingGrid.Representation.CommonGrid)
             {
                 if (new MapRingGrid.Edge(grid[i], grid[i + 1]).Meets(new(grid[j], grid[j + 1]))) return false;
+                continue;
+            }
+            if (representation == MapRingGrid.Representation.PerVertex)
+            {
+                if (new MapRingRational.Edge(grid[i], grid[i + 1]).Meets(grid[j], grid[j + 1])) return false;
                 continue;
             }
             wideSegmentTests++;

@@ -4,7 +4,15 @@ namespace KhaozEngine.MapDoc.Surfaces;
 
 internal static class MapRingGrid
 {
-    internal static bool TryProject(ReadOnlySpan<MapExactXz> ring, Span<Point> points)
+    internal enum Representation { CommonGrid, PerVertex, Wide }
+
+    internal static Representation Prepare(ReadOnlySpan<MapExactXz> ring, Span<Point> points)
+    {
+        if (TryProject(ring, points)) return Representation.CommonGrid;
+        return MapRingRational.TryProject(ring, points) ? Representation.PerVertex : Representation.Wide;
+    }
+
+    static bool TryProject(ReadOnlySpan<MapExactXz> ring, Span<Point> points)
     {
         long scaleX = 1, scaleZ = 1;
         foreach (var corner in ring)
@@ -34,7 +42,7 @@ internal static class MapRingGrid
 
     static Int128 Scale(MapExactValue value, long scale) => (Int128)value.Numerator * (scale / value.Denominator);
 
-    internal readonly record struct Point(long X, long Z);
+    internal readonly record struct Point(long X, long Z, long Denominator = 1);
 
     internal readonly record struct Edge(Point A, Point B)
     {

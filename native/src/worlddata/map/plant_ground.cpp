@@ -443,7 +443,7 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
         const auto* turned = std::get_if<float3>(&placed_normal);
         for (const auto* failure : {std::get_if<refusal>(&placed_height), std::get_if<refusal>(&placed_normal)})
             if (failure != nullptr)
-                return plant_refused(plant_status_of(*failure));
+                return plant_refused(plant_point_transform_status(*failure));
         if (raised == nullptr || turned == nullptr)
             return plant_refused(plant_status::not_representable);
         height = raised->to_single();

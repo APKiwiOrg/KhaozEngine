@@ -27,6 +27,7 @@ public sealed class MapPlantReviewedSceneTests
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
         "band-no-candidates", "band-missing-density", "band-ordinary",
+        "height-below-limit", "height-rounds-over-limit",
     ];
 
     [Fact]
@@ -44,6 +45,7 @@ public sealed class MapPlantReviewedSceneTests
         set.Refs.Add(new("floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
         var floor = Patch("floor", 16, 1);
         set.Patches.Add(floor.Key, floor);
+        if (scene.StartsWith("height-", StringComparison.Ordinal)) Array.Fill(floor.Heights, 99_999_006);
         if (scene is "opening-after-budget" or "patch-fault-after-budget")
         {
             set.Refs.Add(new("second-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
@@ -199,7 +201,11 @@ public sealed class MapPlantReviewedSceneTests
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0, 0, 0, 0, 1));
             if (scene == "posed-floor")
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, .5, 0, .0625, 1.125));
-            bool effective = scene is "posed-paint" or "posed-participant" or "posed-floor";
+            bool sampleHeight = scene.StartsWith("height-", StringComparison.Ordinal);
+            if (sampleHeight)
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"),
+                    new(0, scene == "height-below-limit" ? 9 : 9.94, 0, 0, 1));
+            bool effective = sampleHeight || scene is "posed-paint" or "posed-participant" or "posed-floor";
             _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
             var context = new MapEffectiveContext(effective ? set : new(), poses, new string('0', 64), []);
             _view = effective ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);

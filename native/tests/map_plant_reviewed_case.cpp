@@ -28,7 +28,8 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     const auto corners = (side + 1) * (side + 1);
     const auto words = (count + 63) / 64;
     auto* heights = storage->allocate<std::int32_t>(corners);
-    std::fill_n(heights, corners, 100);
+    const bool high = id == "floor" && scene.starts_with("height-");
+    std::fill_n(heights, corners, high ? 99'999'006 : 100);
     auto* cells = storage->allocate<map::surface_cell>(count);
     std::fill_n(cells, count, map::surface_cell{underlay, 0, 0, 0, 0, 0});
     auto* presence = storage->allocate<std::uint64_t>(words);
@@ -72,8 +73,12 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
 reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
     add_patch("floor", 16, scene, 1);
-    const auto floor_pose =
-        scene == "posed-floor" ? std::optional{map::space_pose{0, 0.5, 0, 0.0625, 1.125}} : std::nullopt;
+    const bool sample_height = scene.starts_with("height-");
+    std::optional<map::space_pose> floor_pose;
+    if (scene == "posed-floor")
+        floor_pose = map::space_pose{0, 0.5, 0, 0.0625, 1.125};
+    if (sample_height)
+        floor_pose = map::space_pose{0, scene == "height-below-limit" ? 9.0 : 9.94, 0, 0, 1};
     surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, floor_pose});
     if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
         add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, scene, 3);
@@ -103,7 +108,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     effective.reads = reads_;
     effective.records = records_;
     effective.lists_every_surface = true;
-    effective.has_effective_context = scene == "posed-participant" || scene == "posed-floor" || scene == "posed-paint";
+    effective.has_effective_context = floor_pose.has_value() || scene == "posed-participant" || scene == "posed-paint";
     effective.scope.minimum = {0.0F, 0.0F};
     effective.scope.maximum = {64.0F, 64.0F};
 

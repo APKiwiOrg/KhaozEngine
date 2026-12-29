@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <new>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -188,6 +189,13 @@ plant_status plant_status_of(const refusal& error) {
         return plant_status::capacity_exceeded;
     return error.reason == refusal_reason::geometry_not_representable ? plant_status::not_representable
                                                                       : plant_status::invalid;
+}
+
+plant_status plant_point_transform_status(const refusal& error) {
+    if (error.reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+    return error.reason == refusal_reason::geometry_not_representable ? plant_status::not_representable
+                                                                      : plant_status::unavailable;
 }
 
 plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view& target,

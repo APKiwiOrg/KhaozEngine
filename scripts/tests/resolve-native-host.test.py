@@ -463,6 +463,27 @@ sys.exit(main())
                 else:
                     self.assertFalse(receipt.exists())
 
+    def test_recorded_stage_reads_every_page_of_a_long_job_listing(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        listing = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        found = json.loads(listing.read_text())["jobs"]
+        others = [{**found[0], "id": 9000 + number, "name": f"Other {number}"} for number in range(150)]
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
+        second = self.hosted / (listing.name + "&page=2")
+        listing.write_text(json.dumps(dict(total_count=150 + len(found), jobs=others[:100])))
+        for case, rest, status in (("on the second page", others[100:] + found, 0),
+                                   ("repeated instead of listed", others[100:] + others[:len(found)], 21)):
+            with self.subTest(case=case):
+                second.write_text(json.dumps(dict(total_count=150 + len(found), jobs=rest)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                self.assertEqual(status == 0, receipt.exists())
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
+
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]
         original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())

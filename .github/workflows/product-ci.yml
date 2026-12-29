@@ -688,8 +688,9 @@ jobs:
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}
 
+  # GitHub adds the matrix values to a name without a matrix expression, and other runs look these jobs up by name.
   native-build-linux-x64:
-    name: 'Build: native-linux-x64'
+    name: 'Build: native-linux-x64${{ matrix.none }}'
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
@@ -982,7 +983,7 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
 
   native-build-linux-arm64:
-    name: 'Build: native-linux-arm64'
+    name: 'Build: native-linux-arm64${{ matrix.none }}'
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
@@ -999,7 +1000,7 @@ jobs:
     steps: *native_build_steps
 
   native-build-osx-arm64:
-    name: 'Build: native-osx-arm64'
+    name: 'Build: native-osx-arm64${{ matrix.none }}'
     needs: scope
     if: >-
       !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
@@ -1017,7 +1018,7 @@ jobs:
     steps: *native_build_steps
 
   native-build-win-x64:
-    name: 'Build: native-win-x64'
+    name: 'Build: native-win-x64${{ matrix.none }}'
     needs: scope
     if: >-
       !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
@@ -1035,7 +1036,7 @@ jobs:
     steps: *native_build_steps
 
   native-managed-linux-x64:
-    name: 'Test: native-managed-linux-x64'
+    name: 'Test: native-managed-linux-x64${{ matrix.none }}'
     needs: [scope, native-build-linux-x64]
     if: ${{ !cancelled() && needs.native-build-linux-x64.result == 'success' }}
     runs-on: ${{ matrix.runner }}
@@ -1101,7 +1102,7 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
 
   native-managed-linux-arm64:
-    name: 'Test: native-managed-linux-arm64'
+    name: 'Test: native-managed-linux-arm64${{ matrix.none }}'
     needs: [scope, native-build-linux-arm64]
     if: ${{ !cancelled() && needs.native-build-linux-arm64.result == 'success' }}
     runs-on: ${{ matrix.runner }}
@@ -1114,7 +1115,7 @@ jobs:
     steps: *native_managed_steps
 
   native-managed-osx-arm64:
-    name: 'Test: native-managed-osx-arm64'
+    name: 'Test: native-managed-osx-arm64${{ matrix.none }}'
     needs: [scope, native-build-osx-arm64]
     if: ${{ !cancelled() && needs.native-build-osx-arm64.result == 'success' }}
     runs-on: ${{ matrix.runner }}
@@ -1127,7 +1128,7 @@ jobs:
     steps: *native_managed_steps
 
   native-managed-win-x64:
-    name: 'Test: native-managed-win-x64'
+    name: 'Test: native-managed-win-x64${{ matrix.none }}'
     needs: [scope, native-build-win-x64]
     if: ${{ !cancelled() && needs.native-build-win-x64.result == 'success' }}
     runs-on: ${{ matrix.runner }}

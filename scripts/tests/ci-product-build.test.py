@@ -975,10 +975,13 @@ def check_split_job_verdict():
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
     native = NATIVE_MANAGED | {'native-physics'}
+    unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
+    assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
     for rid in RIDS:
         managed, build = jobs[f'native-managed-{rid}'], jobs[f'native-build-{rid}']
-        assert managed['name'] == f'Test: native-managed-{rid}'
-        assert build['name'] == f'Build: native-{rid}'
+        shown = ScopedRun({'matrix.rid': rid})
+        assert shown.text(managed['name']) == f'Test: native-managed-{rid}'
+        assert shown.text(build['name']) == f'Build: native-{rid}'
         assert managed['runs-on'] == build['runs-on']
         assert managed['strategy'] == build['strategy']
         assert set(managed['needs']) == {'scope', f'native-build-{rid}'}

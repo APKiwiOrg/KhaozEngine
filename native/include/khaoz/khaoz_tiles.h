@@ -1961,6 +1961,24 @@ typedef struct khaoz_tiles_shared_block {
     uint32_t reserved;
 } khaoz_tiles_shared_block;
 
+typedef struct khaoz_tiles_map_baked_region {
+    khaoz_tiles_region_coord key;
+    khaoz_tiles_shared_block flags;
+} khaoz_tiles_map_baked_region;
+
+typedef struct khaoz_tiles_map_bake_counts {
+    int32_t plane_count;
+    uint32_t regions;
+} khaoz_tiles_map_bake_counts;
+
+/* Bakes the region blocks of a live map, in world order. Each block is released with khaoz_tiles_block_release. */
+/* Ground rows are optional. If present, there are 64 masks per plane, in world order and then plane order. */
+/* A short region buffer reports the required count and receives no shares. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const uint64_t* ground_rows,
+    uint32_t row_count, khaoz_tiles_map_baked_region* regions, uint32_t region_capacity,
+    khaoz_tiles_map_bake_counts* counts, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
 typedef struct khaoz_tiles_shared_plane {
     khaoz_tiles_shared_block layers[6];
 } khaoz_tiles_shared_plane;

@@ -59,6 +59,37 @@ std::vector<khaoz_tiles_collision_operation> operation_records(const std::vector
     });
     return records;
 }
+
+class baked_shares {
+  public:
+    explicit baked_shares(std::span<khaoz_tiles_map_baked_region> reply) : reply_(reply) {}
+    baked_shares(const baked_shares&) = delete;
+    baked_shares& operator=(const baked_shares&) = delete;
+
+    ~baked_shares() {
+        for (auto& row : reply_.first(written_)) {
+            khaoz_tiles_block_release(row.flags.block);
+            row = {};
+        }
+    }
+
+    [[nodiscard]] khaoz_status deliver(std::span<const live_map_change> blocks) {
+        for (const auto& [region, flags] : blocks) {
+            auto& row = reply_[written_];
+            row = {key_record(region), {}};
+            const auto status = export_block_share(flags->share(), flags->kind(), flags->count(), 0, row.flags);
+            if (status != KHAOZ_OK)
+                return status;
+            ++written_;
+        }
+        written_ = 0;
+        return KHAOZ_OK;
+    }
+
+  private:
+    std::span<khaoz_tiles_map_baked_region> reply_;
+    std::size_t written_ = 0;
+};
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(khaoz_worldstore_token lease,
@@ -130,4 +161,41 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_collision(khaoz_worldstore_token result
 khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore_token result) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&] { return collision_results.erase(result); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
+                                             const uint64_t* ground_rows, uint32_t row_count,
+                                             khaoz_tiles_map_baked_region* regions, uint32_t region_capacity,
+                                             khaoz_tiles_map_bake_counts* counts, khaoz_tiles_product_outcome* outcome,
+                                             khaoz_tiles_refusal* refusal) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const std::array inputs{output_range(context), output_range(ground_rows, row_count)};
+        const std::array destinations{output_range(regions, region_capacity)};
+        if (!clear_product_records(inputs, destinations, counts, outcome, refusal))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        std::shared_ptr<const version> owner;
+        if (const auto status = acquire_product(lease, context, product_need::catalog, owner, *refusal);
+            status != KHAOZ_OK || !owner)
+            return status;
+        const auto view = product_view_of(*owner, product_need::catalog);
+        const auto planes = view.geometry.plane_count;
+        if (planes > 0 && !copy_sizes(view.order.size(), planes))
+            return KHAOZ_ERROR_UNSUPPORTED;
+        if (row_count != 0 &&
+            (planes < 1 || std::uint64_t{static_cast<uint32_t>(planes)} * region_edge * view.order.size() != row_count))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        *counts = {planes, block_count(view.order.size())};
+        if (planes > 0 && region_capacity < counts->regions)
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        return deliver_product(
+            owner, *outcome,
+            [&](const auto&, product_outcome& failure) {
+                return bake_map_blocks(view, {ground_rows, row_count}, failure);
+            },
+            [&](std::span<const live_map_change> blocks) {
+                baked_shares shares({regions, region_capacity});
+                return shares.deliver(blocks);
+            });
+    });
 }

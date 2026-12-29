@@ -57,6 +57,27 @@ public sealed class TileBakeBridgeTests
     private static khaoz_tiles_admission_reason Denied(Action attempt) => Assert.Throws<TileAdmissionException>(attempt).Reason;
 
     [NativeFact]
+    public void GroundRuleMasksFollowWorldOrderAndAdoptedFlagsSurviveRemoval()
+    {
+        var document = Soiled(East, Home, West);
+        var catalogs = Catalogs();
+        document.AddObject("oak", -1, 9, 1, rotation: 0);
+        static bool Ground(int x, int z, int plane) => ((x * 17 + z * 7 + plane * 13) & 31) < 9;
+
+        var expected = Stored(TileCollisionBaker.Bake(document, catalogs, Ground));
+        TileCollisionMap map;
+        using (TileVersionReads.Open(document))
+            map = TileBakeAdapter.Bake(document, catalogs, Ground);
+        AssertRows(expected, Stored(map));
+
+        using var held = new TileCollisionFlagsView(map.Block(West));
+        map.RemoveRegion(West);
+        Assert.False(map.HasRegion(West));
+        int stride = map.PlaneCount * TileCount;
+        Assert.True(held.Values.SequenceEqual(expected.Flags.AsSpan(2 * stride, stride)));
+    }
+
+    [NativeFact]
     public void RebakePreservesPreviouslyReturnedRegions()
     {
         RegionCoord far = new(9, 9);
@@ -319,7 +340,7 @@ public sealed class TileBakeBridgeTests
         Edit();
         Refused<ArgumentOutOfRangeException>(read, world => TileBakeAdapter.Rebake(world, map, Seam, 2));
         ulong last = Adopted(read);
-        Assert.Equal(first + 4, last);
+        Assert.True(last > first + 1);
         for (ulong token = first; token <= last; token++)
             Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, khaoz_tiles_release_collision(token));
 

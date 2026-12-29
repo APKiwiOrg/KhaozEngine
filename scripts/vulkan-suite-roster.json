@@ -952,6 +952,7 @@
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
+        "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.GroundRuleMasksFollowWorldOrderAndAdoptedFlagsSurviveRemoval",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",

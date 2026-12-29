@@ -69,13 +69,96 @@ internal static unsafe class TileBakeAdapter
 {
     /// <summary>The native answer to <see cref="TileCollisionBaker.Bake(TileWorldDocument, TileWorldCatalogs)"/> for a world with this many planes.</summary>
     internal static TileCollisionMap Bake(in TileVersionHold world, int planes)
+        => Bake(world, planes, default);
+
+    /// <summary>Captures a game's ground rule before handing the authored world and the masks to the native bake.</summary>
+    internal static TileCollisionMap Bake(TileWorldDocument document, TileWorldCatalogs catalogs,
+        Func<int, int, int, bool> groundBlocked)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        ArgumentNullException.ThrowIfNull(groundBlocked);
+        const int side = TileRegion.Size;
+        int planes = document.PlaneCount;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planes, "planeCount");
+        var masks = new ulong[checked(document.Regions.Count * planes * side)];
+        int row = 0;
+        foreach (TileRegion region in document.Regions.Values)
+        {
+            TileRect rect = region.Coord.Rect;
+            for (int plane = 0; plane < planes; plane++)
+                for (int z = rect.Z; z < rect.Z1; z++)
+                {
+                    ulong bits = 0;
+                    for (int x = rect.X; x < rect.X1; x++)
+                        if (groundBlocked(x, z, plane)) bits |= 1UL << (x - rect.X);
+                    masks[row++] = bits;
+                }
+        }
+        using var world = TileNativeWorld.Of(document).Ask(catalogs).Hold();
+        return Bake(world, planes, masks);
+    }
+
+    private static TileCollisionMap Bake(in TileVersionHold world, int planes, ReadOnlySpan<ulong> masks)
     {
         ulong lease = world.ProductLease(out var context);
-        var baked = Run(lease, context, Request(KHAOZ_TILES_COLLISION_FULL));
-        if (baked.PlaneCount != planes) throw new ArgumentException("The world has another plane count.", nameof(planes));
-        var map = new TileCollisionMap(planes);
-        map.Install(TileCollisionBatch.Prepare(map, baked, revision: 0));
-        return map;
+        Span<khaoz_tiles_map_baked_region> rows = stackalloc khaoz_tiles_map_baked_region[64];
+        if (!BakeBlocks(lease, context, masks, rows, out var counts))
+        {
+            rows = new khaoz_tiles_map_baked_region[counts.regions];
+            if (!BakeBlocks(lease, context, masks, rows, out counts))
+                throw new InvalidDataException("The immutable bake changed its region count.");
+        }
+        rows = rows[..checked((int)counts.regions)];
+        TileCollisionChange[]? changes = null;
+        try
+        {
+            if (counts.plane_count != planes)
+                throw new ArgumentException("The world has another plane count.", nameof(planes));
+            var map = new TileCollisionMap(planes);
+            changes = new TileCollisionChange[rows.Length];
+            int slots = checked(planes * TileRegion.TileCount);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                ref var row = ref rows[i];
+                ref var block = ref row.flags;
+                if (block.kind != (uint)TileBlockKind.Shorts || block.slots != slots || block.text_units != 0)
+                    throw new InvalidDataException("Invalid native collision block.");
+                ulong token = block.block;
+                block.block = 0;
+                var flags = TileNativeBlock.Adopt(token, (nint)block.address, TileBlockKind.Shorts, slots, 0);
+                changes[i] = new(new(row.key.rx, row.key.rz), flags);
+            }
+            map.Install(new(changes, changes.Length, 0));
+            return map;
+        }
+        catch
+        {
+            if (changes is not null)
+                foreach (var change in changes) change.Flags?.ReleaseUnpublishedShare();
+            throw;
+        }
+        finally
+        {
+            foreach (ref var row in rows) TileNativeBlock.ReleaseToken(row.flags.block);
+        }
+    }
+
+    private static bool BakeBlocks(ulong lease, khaoz_tiles_read_context context, ReadOnlySpan<ulong> masks,
+        Span<khaoz_tiles_map_baked_region> rows, out khaoz_tiles_map_bake_counts counts)
+    {
+        khaoz_tiles_map_bake_counts written;
+        khaoz_tiles_product_outcome outcome;
+        khaoz_tiles_refusal refusal;
+        int status;
+        fixed (ulong* ground = masks)
+        fixed (khaoz_tiles_map_baked_region* output = rows)
+            status = khaoz_tiles_map_bake(lease, &context, ground, (uint)masks.Length, output, (uint)rows.Length,
+                &written, &outcome, &refusal);
+        counts = written;
+        if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) return false;
+        ThrowIfFailed(status, outcome, refusal);
+        return true;
     }
 
     /// <summary>The native answer to <see cref="TileCollisionBaker.Rebake"/>, except that a failure leaves the map as it was.</summary>
@@ -108,11 +191,17 @@ internal static unsafe class TileBakeAdapter
         khaoz_tiles_product_outcome outcome;
         khaoz_tiles_refusal refusal;
         int status = khaoz_tiles_bake_collision(lease, &context, &request, &token, &outcome, &refusal);
-        if (status == (int)KHAOZ_ERROR_UNSUPPORTED)
-            throw new NotSupportedException("The native bake does not take this world and map.");
-        TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
+        ThrowIfFailed(status, outcome, refusal);
         using var result = TileStoreHandle.AdoptCollision(token);
         return result.Borrow(Copy);
+    }
+
+    private static void ThrowIfFailed(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
+    {
+        if (status == (int)KHAOZ_ERROR_UNSUPPORTED)
+            throw new NotSupportedException("The native bake does not take this world and map.");
+        if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
+        TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
     }
 
     private static TileBakedRows Copy(ulong result)

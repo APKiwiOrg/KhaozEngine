@@ -161,7 +161,9 @@ and a further comparison read throws `ObjectDisposedException`.
 
 `TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
 caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
-`Bake` returns a new map.
+`Bake` derives flags directly into native region blocks and adopts them in the managed map in world order.
+The managed region and live native table each keep the same block alive. A game's custom ground rule is sampled in C#
+and sent as one bit per tile. Objects are applied after ground in both cases.
 `Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
 as a whole. Its handle and the borrow of the map are released before the map changes.
 

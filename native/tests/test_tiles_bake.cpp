@@ -228,6 +228,16 @@ TEST_SUITE("tiles_bake") {
             CHECK(answer.result == 0);
             check_outcome(answer.outcome, expected);
             CHECK(all_zero(answer.refusal));
+
+            std::array<khaoz_tiles_map_baked_region, 2> blocks{};
+            khaoz_tiles_map_bake_counts counts{};
+            khaoz_tiles_product_outcome live_outcome{};
+            khaoz_tiles_refusal refusal{};
+            CHECK(khaoz_tiles_map_bake(world.lease.token, &world.context, nullptr, 0, blocks.data(),
+                                       static_cast<std::uint32_t>(blocks.size()), &counts, &live_outcome,
+                                       &refusal) == KHAOZ_OK);
+            check_outcome(live_outcome, expected);
+            CHECK((all_zero(blocks) && all_zero(refusal)));
             if (input.header.plane_count > 0)
                 check_height(world);
         }

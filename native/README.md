@@ -5036,7 +5036,11 @@ read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `coll
 bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
 step. Only comparison tests call the two exports.
 
-`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` without a custom ground rule, which stays managed. It
+`khaoz_tiles_map_bake` puts the same flags directly into blocks for a live map. It returns independent shares in world
+order that the caller releases with `khaoz_tiles_block_release`. An optional mask replaces the ground rule with one
+bit per tile, in world, plane and row order. The object pass follows ground with or without a mask.
+
+`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` with its default ground rule. It
 needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
 resident region in captured order and only then applies the objects by region and slot. That order decides which failure
 is reported when a world holds more than one.

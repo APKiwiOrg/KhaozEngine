@@ -1,6 +1,7 @@
 #pragma once
 
 #include "catalog.hpp"
+#include "live_map.hpp"
 #include "product_read.hpp"
 #include "region_things.hpp"
 
@@ -88,5 +89,9 @@ void apply_object(const catalog_data& catalog, const object_ref& object, region_
 /// Bakes the ground of every resident region, then every object. Empty when a read fails.
 [[nodiscard]] collision_result bake_collision(const fp::FpScope& scope, const version& snapshot,
                                               product_outcome& outcome);
+
+/// Bakes directly into the blocks that the live map will share with its managed view.
+[[nodiscard]] std::vector<live_map_change>
+bake_map_blocks(const product_view& view, std::span<const std::uint64_t> ground_rows, product_outcome& outcome);
 
 } // namespace khaoz::worlddata::tiles

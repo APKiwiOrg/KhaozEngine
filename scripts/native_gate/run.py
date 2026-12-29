@@ -52,7 +52,8 @@ class Summary:
         skipped = sorted({name for row in self.rows for name in (row.get("data") or {}).get("skipped classes", ())})
         return {"known failures that did not fail": [test for row in self.rows for test in (row.get("data") or {}).get("fixed", ())],
                 "selected script test classes": notes.script_classes,
-                "left out of this run": notes.partial, "left to --final": notes.later, "left to Product CI": notes.hosted + [f"{name}: all tests skipped here" for name in skipped],
+                "left out of this run": notes.partial, "left to --final": notes.later,
+                "left to Product CI": [*notes.hosted, *(f"{name}: all its tests were skipped here" for name in skipped)],
                 "read by the dev presets alone, so neither this run nor Product CI builds them": notes.dev_only,
                 "to start by hand, one after the other because a new run on a branch cancels the last": notes.by_hand}
 

@@ -100,7 +100,8 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
         state.regions.set({tile_key(region_kind, {item.rx, item.rz}), {}});
     }
     constexpr auto cause = change_cause::edit;
-    constexpr auto facts = version_fact::complete | version_fact::consistent | version_fact::readable;
+    constexpr auto facts =
+        version_fact::complete | version_fact::consistent | version_fact::readable | version_fact::checked_rows;
     publish(owner, state, info, cause, facts, [&] {
         for (const auto& row : required_row(header.regions)) {
             const auto& item = required_row(row);
@@ -176,7 +177,8 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
     const bool stray = holds_stray(body);
     const bool first_stray = stray && !current->find(strays);
     uint32_t facts = 0;
-    for (const auto fact : {version_fact::complete, version_fact::consistent})
+    for (const auto fact :
+         {version_fact::complete, version_fact::consistent, version_fact::readable, version_fact::checked_rows})
         if (current->remembers(fact))
             facts |= fact;
     publish(owner, next, info, cause, facts, [&] {

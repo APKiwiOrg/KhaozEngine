@@ -28,8 +28,8 @@ khaoz_tiles_publication_info publish_catalog(document& owner, const version& pre
         if (changed)
             owner.draft<admission_block>(tile_key(admission_kind), cause).value = std::move(next);
         const auto snapshot = owner.prepare();
-        for (const auto fact :
-             {version_fact::complete, version_fact::consistent, version_fact::readable, version_fact::foliage_sound})
+        for (const auto fact : {version_fact::complete, version_fact::consistent, version_fact::readable,
+                                version_fact::checked_rows, version_fact::foliage_sound})
             if (previous.remembers(fact))
                 snapshot->remember(fact);
         if (!owner.publish(*snapshot))

@@ -18,11 +18,12 @@ public sealed class NativeMapTerrainOutlineTraceTests
     const long Large = 64 * 1024 * 1024;
 
     [Fact]
+    [Trait("Issue", "2439")]
     public void OutlineRowsAndFirstRefusals()
     {
         var rows = new List<string>();
         for (int size = 0; size < 4; size++)
-        for (int kind = 0; kind < 9; kind++)
+        for (int kind = 0; kind < (size == 0 ? 11 : 9); kind++)
         {
             var (view, partitions, seam) = Create(size, kind);
             string prefix = FormattableString.Invariant($"{size}\t{kind}");
@@ -58,19 +59,28 @@ public sealed class NativeMapTerrainOutlineTraceTests
         const int flat = 125;
         int rightHeight = kind == 4 ? 225 : flat;
         MapSurfacePatch left = Make(low, 63, flat), right = Make(high, 0, rightHeight);
+        if (kind == 9)
+        {
+            left.EdgeSubdivisions.Add(new(0, 0, MapCellEdge.East, 2));
+            right.EdgeSubdivisions.Add(new(0, 0, MapCellEdge.West, 2));
+        }
+        if (kind == 10)
+            left.Cells[0] = left.Cells[0] with { Flags = MapCellFlags.NoDraw };
         set.Patches.Add(low, left);
         set.Patches.Add(high, right);
         set.Refs.Add(Surface("a"));
         if (other != "a") set.Refs.Add(Surface(other));
         MapSurfaceSeam? seam = null;
-        if (kind is 2 or 3 or 4 or 8)
+        if (kind is 2 or 3 or 4 or 8 or 9 or 10)
         {
             var first = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 0));
             var last = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 1));
             var firstOther = first with { SurfaceId = other };
             var lastOther = last with { SurfaceId = other };
-            seam = new("join", new(low, first, last), new(high, firstOther, lastOther),
-                [(first, firstOther), kind == 3 ? (first, lastOther) : kind == 8 ? (last with { SurfaceId = "wrong" }, lastOther) : (last, lastOther)]);
+            var middle = new MapLatticeVertex("a", MapLatticeAddress.Create(128, 1, 2));
+            seam = new("join", new(low, first, last), new(high, firstOther, lastOther), kind == 9
+                ? [(first, firstOther), (middle, middle with { SurfaceId = other }), (last, lastOther)]
+                : [(first, firstOther), kind == 3 ? (first, lastOther) : kind == 8 ? (last with { SurfaceId = "wrong" }, lastOther) : (last, lastOther)]);
             left.Records.Add(seam);
         }
         var view = MapScopedSurfaces.CompleteView(set);

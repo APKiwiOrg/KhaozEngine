@@ -16,6 +16,7 @@
 #include <fstream>
 #include <memory_resource>
 #include <ostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -167,13 +168,55 @@ void compare_corners(std::string_view expected) {
     CHECK(rows.str() == expected);
 }
 
+void sweep_outline_allowances(const khaoz::fp::FpScope& scope, const map_effective_view& view,
+                              std::span<const terrain_coverage_view> coverage, std::uint64_t peak,
+                              std::string_view expected, std::pmr::memory_resource& memory) {
+    const auto check = [&](std::uint64_t bytes) {
+        CAPTURE(bytes);
+        const auto scene = map_terrain_trace::admission({.bytes = bytes});
+        try {
+            auto admission = scene.begin();
+            const auto result = build_terrain_outlines(scope, view, coverage, admission, memory);
+            CHECK(bytes == peak);
+            CHECK(outline_rows(result) == expected);
+        } catch (const refusal_error& error) {
+            CHECK(bytes < peak);
+            CHECK(error.detail.reason == refusal_reason::work_capacity_exceeded);
+            CHECK(error.detail.budget().view() == "MaxPreparedBytes");
+            CHECK(error.detail.limit() == static_cast<std::int64_t>(bytes));
+            CHECK(error.detail.actual_count() > error.detail.limit());
+            CHECK(error.detail.actual_count() <= static_cast<std::int64_t>(peak));
+        }
+        CHECK(scene.counts().transient_bytes == 0);
+        CHECK(scene.counts().retained_bytes == 0);
+    };
+    REQUIRE(peak > 0);
+    for (std::uint64_t bytes = 0; bytes < peak; bytes += 8)
+        check(bytes);
+    check(peak - 1);
+    check(peak);
+}
+
 void compare(std::span<const std::string_view, 8> row) {
     const auto size = integer<std::int64_t>(row[0]);
     const auto kind = integer<int>(row[1]);
     const auto allowance = integer<std::uint64_t>(row[row[4] == "OK" ? 5 : 2]);
     const auto other = kind < 2 || kind == 6 || kind == 7 ? std::string_view("a") : std::string_view("b");
     const patch_key_view first{"a", 0, 0}, second{other, 1, 0};
-    const auto left = patch(first, 63, false), right = patch(second, 0, kind == 4);
+    const auto left_base = patch(first, 63, false), right_base = patch(second, 0, kind == 4);
+    auto left_view = left_base.data(), right_view = right_base.data();
+    const std::array left_splits{edge_subdivision{0, 0, static_cast<std::uint8_t>(cell_edge::east), 2}};
+    const std::array right_splits{edge_subdivision{0, 0, static_cast<std::uint8_t>(cell_edge::west), 2}};
+    auto left_cell = left_view.cells.front();
+    left_cell.flags = cell_no_draw;
+    const std::array bad_cells{left_cell};
+    if (kind == 9) {
+        left_view.edge_subdivisions = left_splits;
+        right_view.edge_subdivisions = right_splits;
+    }
+    if (kind == 10)
+        left_view.cells = bad_cells;
+    const auto left = patch_storage::retain_view(left_view), right = patch_storage::retain_view(right_view);
     const std::array surfaces{effective_surface{{"a", imported_metre_centimetre}, {}, {}},
                               effective_surface{{other, imported_metre_centimetre}, {}, {}}};
     const std::array reads{space_patch_read{left.data().key, surface_patch_status::present, &left, {}},
@@ -182,14 +225,19 @@ void compare(std::span<const std::string_view, 8> row) {
     const lattice_vertex c{other, a.address}, d{other, b.address};
     const lattice_vertex wrong{"wrong", b.address};
     const std::array pairs{vertex_pair{a, c}, vertex_pair{kind == 3 ? a : kind == 8 ? wrong : b, d}};
-    const surface_seam seam{{first, a, b}, {second, c, d}, pairs};
+    const lattice_vertex middle{"a", {128, 1, 2}}, paired_middle{other, middle.address};
+    const std::array split_pairs{pairs.front(), vertex_pair{middle, paired_middle}, pairs.back()};
+    const surface_seam seam{{first, a, b},
+                            {second, c, d},
+                            kind == 9 ? std::span<const vertex_pair>(split_pairs)
+                                      : std::span<const vertex_pair>(pairs)};
     const topology_record record{"join", seam};
     const std::array records{space_record_read{{record.id, first}, {}}};
     const std::array index{space_indexed_record{first, &record}};
     map_effective_view view{};
     view.reads = reads;
     view.surfaces = std::span{surfaces}.first(other == "a" ? 1 : 2);
-    const bool has_seam = (kind >= 2 && kind <= 4) || kind == 8;
+    const bool has_seam = (kind >= 2 && kind <= 4) || kind >= 8;
     if (has_seam) {
         view.records = records;
         view.record_index = std::span{index};
@@ -228,8 +276,12 @@ void compare(std::span<const std::string_view, 8> row) {
     try {
         const auto result = build_terrain_outlines(scope, view, cover, admission, memory);
         CHECK(row[4] == "OK");
-        CHECK(scene.counts().peak_bytes <= allowance);
-        CHECK(outline_rows(result) == (row[7] == "-" ? std::string_view{} : row[7]));
+        const auto peak = scene.counts().peak_bytes;
+        const auto expected = row[7] == "-" ? std::string_view{} : row[7];
+        CHECK(peak <= allowance);
+        CHECK(outline_rows(result) == expected);
+        if (kind >= 9)
+            sweep_outline_allowances(scope, view, cover, peak, expected, memory);
     } catch (const refusal_error& error) {
         REQUIRE(row[4] == "Limit");
         CHECK(error.detail.reason == refusal_reason::work_capacity_exceeded);
@@ -240,7 +292,8 @@ void compare(std::span<const std::string_view, 8> row) {
 } // namespace
 
 TEST_CASE("terrain sheets and outlines match managed seam findings, order and limits" *
-          doctest::test_suite("map_terrain_outlines")) {
+          doctest::test_suite("map_terrain_outlines") *
+          doctest::description("https://github.com/APKiwiOrg/KhaozEngine/issues/2439")) {
     std::ifstream fixture("fixtures/map/terrain-outlines.tsv");
     REQUIRE(fixture.good());
     std::size_t count = 0;
@@ -254,7 +307,7 @@ TEST_CASE("terrain sheets and outlines match managed seam findings, order and li
         else
             compare(row);
     }
-    CHECK(count == 41);
+    CHECK(count == 43);
 }
 
 TEST_CASE("additional seams reuse their checked source patches" * doctest::test_suite("map_terrain_outlines")) {

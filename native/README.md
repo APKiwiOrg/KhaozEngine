@@ -6099,6 +6099,8 @@ separate. The ordinal-lowest sheet represents each connected component.
 Seam validation checks shared vertices once per source patch during sheet
 connection. Later seams read the cells along their own edges. Between seams,
 the source keeps validation metadata and authored subdivision counts.
+Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
+the preparation. Geometry findings still leave the affected seam disconnected.
 Feather outlines cancel opposing runs of matching visible material, including
 bare coverage, and preserve the source edge order. The optional one-metre
 cell index is admitted before its entries are allocated. A point outside the
@@ -6106,7 +6108,8 @@ indexed coordinate range uses the complete outline.
 
 The managed outline trace covers nine arrangements over four sizes and four
 first-demand refusals. It compares the returned edge order and seam findings,
-including duplicate pairs and mismatched heights.
+including duplicate pairs and mismatched heights. Two additional arrangements
+sweep the byte allowance for subdivided and invalid seam sources.
 
 ### Terrain mesh rows
 

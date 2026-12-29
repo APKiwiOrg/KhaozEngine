@@ -22,6 +22,10 @@ namespace {
 using reason = refusal_reason;
 constexpr std::uint64_t seam_source_failure_bytes = 2048;
 
+bool prepared_bytes_refused(const refusal& detail) noexcept {
+    return detail.reason == reason::work_capacity_exceeded && detail.budget().view() == "MaxPreparedBytes";
+}
+
 exact_xz world(const effective_surface& surface, lattice_address address) {
     exact_xz point;
     require(frame_world(surface.ground.frame, address, point));
@@ -130,9 +134,9 @@ const terrain_seam_sources::source* terrain_seam_sources::read(const fp::FpScope
             const auto anchored = submission_anchor_of(valid);
             if (const auto* precision = std::get_if<exact_status>(&anchored))
                 require(*precision);
-            row->anchor = terrain_value_or(anchored, error);
+            const auto anchor = terrain_value_or(anchored, error);
             const auto& patch = row->patch->data();
-            if (!patch.edge_subdivisions.empty()) {
+            if (!patch.edge_subdivisions.empty() && row->subdivisions.empty()) {
                 reserve(4U * patch.cells.size());
                 row->subdivisions.resize(4U * patch.cells.size());
                 const auto width = static_cast<std::size_t>(patch.rectangle.width);
@@ -141,12 +145,15 @@ const terrain_seam_sources::source* terrain_seam_sources::read(const fp::FpScope
                     row->subdivisions[4U * cell + edge.edge] = static_cast<std::uint8_t>(edge.segments);
                 }
             }
+            check_terrain_boundary(membership_patch_geometry(scope, valid, anchor, row->subdivisions), memory_);
+            row->anchor = anchor;
             row->ground.emplace(valid);
-            check_terrain_boundary(row->geometry(scope), memory_);
         } catch (const not_exact& error) {
             row->precision = error.status;
             throw;
         } catch (refusal_error& error) {
+            if (prepared_bytes_refused(error.detail))
+                throw;
             // The cached refusal retains its typed fields after the seam workspace ends.
             reserve(seam_source_failure_bytes);
             row->failure.emplace(std::move(error.detail));
@@ -232,6 +239,8 @@ bool validate_terrain_seam(const fp::FpScope& scope, terrain_seam_sources& sourc
     } catch (const not_exact&) {
         add(refusal(reason::geometry_not_representable).operation("Validate"));
     } catch (const refusal_error& error) {
+        if (prepared_bytes_refused(error.detail))
+            throw;
         add(error.detail);
     }
     return valid;
@@ -286,6 +295,8 @@ void validate_terrain_corner_dependencies(const fp::FpScope& scope, const map_ef
     } catch (const not_exact&) {
         findings.push_back(overflow);
     } catch (const refusal_error& error) {
+        if (prepared_bytes_refused(error.detail))
+            throw;
         findings.push_back(error.detail);
     }
 }

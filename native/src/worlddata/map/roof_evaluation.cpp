@@ -233,9 +233,16 @@ roof_observation roof_evaluation_buffer::evaluate(membership_frame_point point, 
     require_roof_mode(mode);
     if (!state_ || scratch.state_ != state_)
         throw std::invalid_argument("roof scratch has a different buffer");
-    const auto observed = scratch.observer_.query(state_->geometry.source(), point);
+    const auto& view = state_->geometry.source();
+    membership_observation observed{membership_status::capacity_exceeded, {}, {}, view.witness};
+    bool out_of_memory = false;
+    try {
+        observed = scratch.observer_.query(view, point);
+    } catch (const std::bad_alloc&) {
+        out_of_memory = true;
+    }
     state_->intent.evaluate(observed, mode, scratch.rows_);
-    return {observed.status, observed.space, observed.witness, scratch.rows_, observed.work_refusal};
+    return {observed.status, observed.space, observed.witness, scratch.rows_, observed.work_refusal, out_of_memory};
 }
 
 roof_policy_result evaluate_roof_policy(const roof_resources& resources, const roof_acquisition& acquired,
@@ -262,6 +269,8 @@ roof_policy_result evaluate_roof_policy(const roof_scene& scene, membership_fram
         return {{project(prepared.status()), prepared.reason()}, {}, scene.view.witness, {}, prepared.status()};
     roof_evaluation_scratch scratch(*prepared.buffer);
     const auto result = prepared.buffer->evaluate(point, mode, scratch);
+    if (result.out_of_memory)
+        return roof_policy_without_memory(scene.view);
     return {{result.status, result.work_refusal ? std::optional{result.work_refusal->finding()} : std::nullopt},
             result.space,
             result.witness,

@@ -280,7 +280,7 @@ std::string answer(const body_case& row, std::string_view digests) {
     witness.reserve(rows.size());
     for (const auto& record : rows) {
         std::optional<space_pose> pose;
-        if (record.id == "nested-volume")
+        if (seeded && record.id == "nested-volume")
             pose.emplace(0.0625, 0.0625, 0.0625, row.seed % 2 == 0 ? 0.03125 : 0., 1.);
         witness.push_back({{record.id, floor}, pose});
     }

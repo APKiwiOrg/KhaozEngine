@@ -3995,8 +3995,7 @@ rejects cells touching the certified bounds of other posed lattices. Allocation 
 are retryable.
 Both binding kinds and the cardinal fade neighbours use this path.
 
-The plant trace fixtures compare nine ground themes and six clearance and instance themes against
-managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+The plant trace fixtures compare ground, clearance and instance themes against managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
 fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
 sampled on each side of their boundaries.

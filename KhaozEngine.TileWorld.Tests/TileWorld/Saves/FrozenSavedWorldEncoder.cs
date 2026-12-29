@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 
 internal static class FrozenSavedWorldEncoder
 {
-    internal static byte[] Manifest(TileWorldDocument doc, IReadOnlyDictionary<RegionCoord, string> retained)
+    internal static byte[] Manifest(TileWorldDocument doc, IReadOnlyDictionary<RegionCoord, string> retained, bool includeAllocator = true)
     {
         var markers = new SortedDictionary<string, TileWorldManifestMarker>(StringComparer.Ordinal);
         var regions = new List<TileWorldManifestRegion>();
@@ -35,7 +35,7 @@ internal static class FrozenSavedWorldEncoder
             PlaneCount = doc.PlaneCount,
             PlaneHeight = doc.PlaneHeight,
             CatalogPaths = doc.CatalogPaths.ToList(),
-            NextObjectId = doc.NextObjectId,
+            NextObjectId = includeAllocator ? doc.NextObjectId : 0,
             Regions = regions,
             Markers = markers.Values.ToList(),
             FoliageLayers = doc.FoliageLayers.Count == 0 ? null : doc.FoliageLayers.Select(TileWorldFile.FoliageToDto).ToList(),

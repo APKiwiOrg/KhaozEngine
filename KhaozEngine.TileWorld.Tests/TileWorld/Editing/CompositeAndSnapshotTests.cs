@@ -204,6 +204,25 @@ public class CompositeAndSnapshotTests
         Assert.Equal((ushort)6, doc.GetUnderlay(2, 2, 0));
     }
 
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_direct_group_revert_that_throws_leaves_every_child_applied_for_retry()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1);
+        string before = TileWorldHash.OfWorld(doc);
+        var first = new StubbornCommand(Paint(7)) { AfterWriting = true };
+        var composite = new CompositeCommand("Group", [first, Paint(8, x: 6)]);
+        composite.Apply(doc);
+        string applied = TileWorldHash.OfWorld(doc);
+        first.FailNextRevert = true;
+
+        Assert.Throws<TileWorldException>(() => composite.Revert(doc));
+
+        Assert.Equal(applied, TileWorldHash.OfWorld(doc));
+        composite.Revert(doc);
+        Assert.Equal(before, TileWorldHash.OfWorld(doc));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

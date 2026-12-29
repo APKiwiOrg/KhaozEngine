@@ -70,6 +70,15 @@ internal static class VersionedSaveJudge
         Assert.True(changedBytes.Count == 0,
             $"{changedBytes.Count} finished files differ in bytes:\n{string.Join('\n', changedBytes.Take(20))}");
 
+        if (frozen.Walks is { } walks)
+        {
+            string[] uncheckedFiles = [.. candidate.Where(row => walks.AfterCut(row.Key) &&
+                row.Key.EndsWith(".json", StringComparison.Ordinal) && row.Value is not "deleted" &&
+                !witness.Verified(row.Key)).Select(row => row.Key)];
+            Assert.True(uncheckedFiles.Length == 0, string.Join('\n', uncheckedFiles.Take(20)));
+            candidate = candidate.Where(row => !walks.AfterCut(row.Key))
+                .ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
+        }
         var differences = SaveComparison.Between(legacy, candidate, frozen.Wanted, native.Unavailable);
         Assert.True(differences.Length == 0,
             $"{differences.Length} versioned save rows differ:\n{string.Join('\n', differences.Take(30))}");

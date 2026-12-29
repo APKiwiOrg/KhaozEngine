@@ -7,7 +7,7 @@ using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
-internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> legacy, bool condensed = false)
+internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> legacy, WalkSaveHistory? walks = null)
 {
     private readonly ConcurrentQueue<string> _failures = new();
     private readonly ConcurrentDictionary<string, byte> _verified = new(StringComparer.Ordinal);
@@ -41,7 +41,10 @@ internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> l
         return refusal =>
         {
             if (refusal is not null && refusal is not TileWorldException { SaveOutcome: TileWorldSaveOutcome.SavedWithLeftovers })
+            {
+                if (walks?.AfterCut(save.Key) == true) _failures.Enqueue($"{save.Key}: the walk save was refused.");
                 return;
+            }
             try { Check(save, doc, before); }
             catch (Exception error) { _failures.Enqueue($"{save.Key}: {error}"); }
         };
@@ -99,9 +102,9 @@ internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> l
     }
 
     private bool DifferentFromLegacy(string key, byte[] bytes) =>
-        legacy.TryGetValue(key, out string? row)
+        walks?.AfterCut(key) == true || (legacy.TryGetValue(key, out string? row)
             ? !row.EndsWith(" " + TileWorldHash.OfRegionBytes(bytes), StringComparison.Ordinal)
-            : !condensed;
+            : walks is null);
 
     private static bool SameCanonical(byte[] before, RegionCoord key, int planes, string path, byte[] after)
     {

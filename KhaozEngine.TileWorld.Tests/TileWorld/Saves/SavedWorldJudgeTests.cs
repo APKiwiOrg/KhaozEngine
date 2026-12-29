@@ -22,9 +22,16 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
     public void Every_save_leaves_the_files_that_the_frozen_engine_leaves(string group)
     {
         using var scratch = new TempDir();
-        var frozen = new FrozenSaveAnswers(Fixtures, group);
-        var witness = new VersionedSaveWitness(frozen.WitnessAnswers(), condensed: group == "walks");
-        var native = new SaveReceipt { Observer = witness.Watch, RecordUnreadableManifest = true };
+        var walks = group == "walks" ? new WalkSaveHistory(Path.Combine(Fixtures, "walk-divergences.tsv")) : null;
+        var frozen = new FrozenSaveAnswers(Fixtures, group, walks);
+        var witness = new VersionedSaveWitness(frozen.WitnessAnswers(), walks);
+        var native = new SaveReceipt
+        {
+            Observer = witness.Watch,
+            RecordUnreadableManifest = true,
+            WalkStarted = walks is null ? null : walks.Start,
+            WalkEdited = walks is null ? null : walks.Observe,
+        };
         SaveScripts.Run(group, native, scratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1"));
 
         foreach (string open in native.Unavailable) output.WriteLine($"open on this system: {open}");

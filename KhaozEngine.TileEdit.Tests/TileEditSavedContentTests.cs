@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
@@ -9,7 +10,7 @@ namespace KhaozEngine.Tests.TileEdit;
 public sealed class TileEditSavedContentTests
 {
     [Fact]
-    public void Exact_stamp_undo_is_clean_but_a_replayed_stamp_at_the_saved_depth_is_dirty()
+    public void Undo_and_redo_of_a_saved_stamp_keep_its_id_and_saved_content()
     {
         using var tmp = new TempDir();
         string path = tmp.Sub("world");
@@ -29,9 +30,9 @@ public sealed class TileEditSavedContentTests
         session.Save();
         long saved = Assert.Single(document.AllObjects()).Id;
         Assert.True(session.Undo().Dirty);
-        Assert.True(session.Redo().Dirty);
-        Assert.True(session.Summary().Dirty);
-        Assert.NotEqual(saved, Assert.Single(document.AllObjects()).Id);
+        Assert.False(session.Redo().Dirty);
+        Assert.False(session.Summary().Dirty);
+        Assert.Equal(saved, Assert.Single(document.AllObjects()).Id);
         Assert.Equal(saved, Assert.Single(TileWorldFile.Load(path).AllObjects()).Id);
     }
 
@@ -67,20 +68,30 @@ public sealed class TileEditSavedContentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Snapshot_redo_uses_its_resulting_content_at_the_same_history_depth(bool changeOnReplay)
+    public void Redo_at_the_saved_depth_is_dirty_only_if_its_authored_content_differs(bool gameCommand)
     {
         using var tmp = new TempDir();
         var session = TileEditSaveOutcomeTests.Open(tmp);
         int x = 5;
-        session.Execute(_ => new SnapshotRectCommand("Move a marker", new TileRect(4, 4, 5, 5), [0],
-            world => world.SetMarker("m", x, 5, 0)));
+        session.Execute(_ => gameCommand
+            ? new LiveMarkerCommand(() => x)
+            : new SnapshotRectCommand("Move a marker", new TileRect(4, 4, 5, 5), [0],
+                world => world.SetMarker("m", x, 5, 0)));
         session.Save();
+        int savedDepth = session.Editing!.History.UndoDepth;
         Assert.True(session.Undo().Dirty);
-        if (changeOnReplay) x = 6;
+        x = 6;
 
-        Assert.Equal(changeOnReplay, session.Redo().Dirty);
-        Assert.Equal(changeOnReplay, session.Summary().Dirty);
-        Assert.Equal(x, session.Editing!.Document.FindMarker("m")!.X);
+        Assert.Equal(gameCommand, session.Redo().Dirty);
+        Assert.Equal(savedDepth, session.Editing.History.UndoDepth);
+        Assert.Equal(gameCommand, session.Summary().Dirty);
+        Assert.Equal(gameCommand ? 6 : 5, session.Editing.Document.FindMarker("m")!.X);
+    }
+
+    sealed class LiveMarkerCommand(Func<int> x) : TileCommandBase("Move a marker")
+    {
+        public override void Apply(TileWorldDocument doc) => doc.SetMarker("m", x(), 5, 0);
+        public override void Revert(TileWorldDocument doc) => doc.RemoveMarker("m");
     }
 
     [Fact]

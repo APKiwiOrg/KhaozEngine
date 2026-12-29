@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.TileWorld;
+using KhaozEngine.TileWorld.Editing;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
@@ -16,6 +17,11 @@ internal sealed record StartedSave(string Key, string Folder, object? Saved, boo
 internal sealed record WriteLocation(RegionCoord? Region, string? Field = null);
 
 internal sealed record ObservedWorldSave(string Key, string Folder, string[] Before, bool AllowsLateRefusal = false);
+
+internal enum WalkEditKind { Execute, Undo, Redo }
+
+internal sealed record ObservedWalkEdit(string Walk, string Key, WalkEditKind Kind, string? Label,
+    TileEditingDocument Editor, bool Applied, Exception? Refusal);
 
 /// <summary>The answers of one run over saved worlds, one for each key, from several cases at a time.</summary>
 internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
@@ -37,6 +43,8 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 
     /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
     public Func<StartedSave, Action<Exception?>>? Observer { get; init; }
+    internal Action<string, TileEditingDocument>? WalkStarted { get; init; }
+    internal Action<ObservedWalkEdit>? WalkEdited { get; init; }
     public bool RecordUnreadableManifest { get; init; }
 
     /// <summary>Cases that this system cannot build, so that the rows below them stay open.</summary>
@@ -64,15 +72,15 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
     public static SortedDictionary<string, string> ForFixture(IReadOnlyDictionary<string, string> answers)
     {
         var rows = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var step in answers.Where(row => !row.Key.EndsWith("/" + OwnSystem, StringComparison.Ordinal)).GroupBy(FixtureKey, StringComparer.Ordinal))
+        foreach (var step in answers.Where(row => !row.Key.EndsWith("/" + OwnSystem, StringComparison.Ordinal)).GroupBy(row => FixtureKey(row.Key), StringComparer.Ordinal))
             rows.Add(step.Key, step.Key.StartsWith("walks/", StringComparison.Ordinal)
                 ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(step.Select(row => $"{row.Key}\t{row.Value}\n")))))[..32]
                 : step.Single().Value);
         return rows;
     }
 
-    static string FixtureKey(KeyValuePair<string, string> row) =>
-        row.Key.StartsWith("walks/", StringComparison.Ordinal) ? string.Join('/', row.Key.Split('/').Take(3)) : row.Key;
+    internal static string FixtureKey(string key) =>
+        key.StartsWith("walks/", StringComparison.Ordinal) ? string.Join('/', key.Split('/').Take(3)) : key;
 
     /// <summary>Text as a row holds it, in ASCII and on one line.</summary>
     public static string Escape(string text)

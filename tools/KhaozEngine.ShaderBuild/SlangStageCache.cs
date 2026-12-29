@@ -38,10 +38,10 @@ internal sealed class SlangStageCache : IDisposable
             RuntimeInformation.RuntimeIdentifier, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray()));
     }
 
-    /// <summary>Name and SHA-256 of each source file of this tool, recorded by its build.</summary>
+    /// <summary>Relative path and SHA-256 of each source this tool was compiled from, recorded by its build.</summary>
     public static string[] ToolSources { get; } = [.. typeof(SlangStageCache).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(entry => entry.Key == "KhaozToolSources")
-        .Value!.Split(' ').Order(StringComparer.Ordinal)];
+        .Value!.Split('|').Order(StringComparer.Ordinal)];
 
     public int ProjectHits => _projectHits;
     public int SharedHits => _sharedHits;

@@ -703,9 +703,10 @@ resolves an import.
 
 No part of the key depends on where the checkout is. slangc only sees the temporary staged copy, so its code and
 reflection never name the checkout. Diagnostics are stored with paths relative to the manifest folder, and a hit
-reports them at the source files of the checkout being built. The build of the tool records the hashes of its
-sources in the assembly. Its module version ID would also change with the SDK that compiled it, and hosted runner
-images ship different SDKs, so a cache filled on one image would answer nothing on the other.
+reports them at the source files of the checkout being built. The build of the tool records the relative path
+and hash of every source it compiles in the assembly. It refuses a library beside the tool, which that key would
+miss. The module version ID would also change with the SDK that compiled the tool, and hosted runner images ship
+different SDKs, so a cache filled on one image would answer nothing on the other.
 
 slangc emits each compile's dependencies through `-depfile`.
 A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry

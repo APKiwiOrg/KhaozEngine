@@ -211,11 +211,12 @@ public sealed class SharedStageCacheTests : IDisposable
     [Fact]
     public void The_tool_identity_is_the_content_of_every_tool_source_and_nothing_else()
     {
-        var sources = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "ToolSources"), "*.cs");
+        var folder = Path.Combine(AppContext.BaseDirectory, "ToolSources");
+        var sources = Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories);
 
         Assert.NotEmpty(sources);
         Assert.Equal(
-            sources.Select(path => $"{Path.GetFileNameWithoutExtension(path)}={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}")
+            sources.Select(path => $"{Path.GetRelativePath(folder, path).Replace('\\', '/')}={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}")
                 .Order(StringComparer.Ordinal),
             SlangStageCache.ToolSources, StringComparer.OrdinalIgnoreCase);
     }

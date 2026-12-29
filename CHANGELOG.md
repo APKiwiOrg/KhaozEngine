@@ -235,6 +235,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
+- Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
+  footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
+  by up to 57/255. Near and middle water keep the same appearance.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -452,10 +455,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
-- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, processes the
-  system's events and repeats the close for up to two seconds. `GameApp` and a failed window start get the same
-  through it. Quitting a game on macOS therefore no longer throws because the last picture comes back late. When
-  the time runs out, the close exception is thrown and the next `Dispose` tries again. (Closes #2357, #2231)
+- With the C++ backends `AppWindow` holds a rendered frame that the device did not present to the display's refresh rate.
+  On macOS a focused window that another one covered completely drew thousands of frames per second. (Closes #2399)
+- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, with the C++
+  Metal backend once the GPU has finished the last frame or is lost, processes the system's events and repeats the
+  close for up to two seconds. `GameApp` and a failed window start get the same through it. Quitting a game on macOS
+  therefore no longer throws because the last picture comes back late. When the time runs out, the close exception
+  is thrown and the next `Dispose` tries again.
+  (Closes #2357, #2231, #2397)
   A backend with a bounded close drain checks submitted commands before window or game teardown and retains all
   resources if the drain is inconclusive. Closing an exclusive fullscreen Silk window minimizes it when GPU close
   remains pending. `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
@@ -626,6 +633,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
   SDL's wait and lands later. Before, it covered the monitor the window was on.
   [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
+- On macOS with the SDL host, a window returns from borderless fullscreen to its size and place. Before, it stayed
+  maximized over the work area. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2396)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

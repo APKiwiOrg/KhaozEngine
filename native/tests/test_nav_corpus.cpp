@@ -164,10 +164,12 @@ TEST_SUITE("nav_corpus") {
     TEST_CASE("the managed ground corpus agrees with native footprint and directed segment checks") {
         const auto folder = environment("KHAOZ_GROUND_CORPUS_SETS");
         std::size_t tested = 0;
+        std::size_t sets = 0;
         for (const auto& file : std::filesystem::directory_iterator(folder.empty() ? "." : folder)) {
             if (file.path().extension() != ".kenc")
                 continue;
             INFO(file.path().filename().string());
+            ++sets;
             auto corpus = nav_corpus::read(file.path());
             const auto input = corpus.descriptor();
             nav_test::token token;
@@ -177,7 +179,8 @@ TEST_SUITE("nav_corpus") {
                 check_planes(token.value, uint32_t{1} << bit);
             check_planes(token.value, 5);
         }
-        CHECK(tested > 0);
+        CHECK(sets == 12);
+        CHECK(tested == 657);
         std::cout << "KENC fixture_segments=" << tested << '\n';
 
         if (const auto path = environment("KHAOZ_GROUND_CORPUS_NATIVE_REAL"); !path.empty()) {

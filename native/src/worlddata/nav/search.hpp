@@ -64,14 +64,14 @@ class ground_search {
 
   private:
     using address = search_workspace::address;
-    enum class progress_use { certificate_start, certificate_node, search_start, popped_node };
-    enum class layer_probe { surface, band, center };
+    enum class progress_use : uint8_t { certificate_start, certificate_node, search_start, popped_node };
+    enum class layer_probe : uint8_t { surface, band, center };
 
     void begin_endpoints();
     void probe_layer();
     void next_endpoint();
     void snap();
-    [[nodiscard]] std::optional<node> snapped(khaoz_nav_vector point, int32_t layer) const noexcept;
+    [[nodiscard]] std::optional<node> snapped(khaoz_nav_vector point, int32_t layer, bool inside) const noexcept;
     void member_box();
     void member();
     void add_member(node cell, khaoz_nav_vector feet);
@@ -97,6 +97,7 @@ class ground_search {
     void allocate();
     void copy();
     void finish(search_status status = search_status::unreachable) noexcept;
+    void refuse(search_state reason) noexcept;
 
     [[nodiscard]] bool allowed(node cell) const noexcept;
     [[nodiscard]] bool is_goal(node cell) const noexcept;

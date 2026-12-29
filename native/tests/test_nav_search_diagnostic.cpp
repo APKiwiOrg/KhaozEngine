@@ -79,8 +79,9 @@ nav_corpus::corpus four_copies(const nav_corpus::corpus& base) {
     copies.surfaces.reserve(base.surfaces.size() * 4);
     for (int row = 0; row < copies.capture.height; ++row)
         for (int column = 0; column < copies.capture.width; ++column) {
-            const auto at = static_cast<std::size_t>((row % base.capture.height) * base.capture.width +
-                                                     (column % base.capture.width));
+            const auto at =
+                static_cast<std::size_t>(row % base.capture.height) * static_cast<std::size_t>(base.capture.width) +
+                static_cast<std::size_t>(column % base.capture.width);
             const auto start = base.starts[at];
             copies.starts.push_back(static_cast<uint32_t>(copies.surfaces.size()));
             copies.surfaces.insert(copies.surfaces.end(), base.surfaces.begin() + start,

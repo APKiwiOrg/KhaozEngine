@@ -26,7 +26,7 @@ class search_workspace {
   private:
     friend class ground_search;
     static constexpr int block_side = 16;
-    static constexpr std::size_t block_cells = block_side * block_side;
+    static constexpr std::size_t block_cells = std::size_t{block_side} * block_side;
     static constexpr std::size_t no_block = std::numeric_limits<std::size_t>::max();
     enum class cell_phase : uint8_t { unseen, open, closed };
 

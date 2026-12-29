@@ -69,6 +69,7 @@ struct layer {
     khaoz_nav_layer grid{};
     cell_key first_key{};
     bool has_surfaces{};
+    bool plain{};
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
@@ -78,6 +79,7 @@ struct layer {
     [[nodiscard]] const page* page_at(int x, int z) const noexcept;
     [[nodiscard]] cell_state cell(int x, int z) const noexcept;
     [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
+    [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
 };
@@ -112,6 +114,7 @@ struct map {
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 };
 
+/* An exit bit covers its own sweep. The target's cell and a diagonal's companions are asked separately. */
 struct refused_bits {
     bool cell{};
     uint8_t exits{};
@@ -122,7 +125,7 @@ struct page_exclusions {
     uint64_t mask{};
 
     [[nodiscard]] refused_bits at(std::size_t offset) const noexcept;
-    [[nodiscard]] bool refuses_link(std::size_t offset) const noexcept;
+    [[nodiscard]] bool refuses_link(std::size_t link_index) const noexcept;
 };
 
 struct view {
@@ -131,7 +134,7 @@ struct view {
 
     [[nodiscard]] page_exclusions refusals_at(const page& source) const noexcept;
     [[nodiscard]] refused_bits refused(const page& source, std::size_t offset) const noexcept;
-    [[nodiscard]] bool refuses_link(const page& source, std::size_t offset) const noexcept;
+    [[nodiscard]] bool refuses_link(const page& source, std::size_t link_index) const noexcept;
 };
 
 [[nodiscard]] khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map>& result);

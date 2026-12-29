@@ -16,6 +16,7 @@ struct search_map {
     std::vector<khaoz_nav_layer> layers;
     std::vector<khaoz_nav_link> links;
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Width comes first, as in NavGrid.
     search_map(int width, int height, std::size_t count = 1, float size = 1.0F)
         : width(width), height(height), surfaces(count), clearance(count), exits(count), layers(count) {
         const auto cells = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -44,7 +45,9 @@ struct search_map {
         }
     }
 
-    [[nodiscard]] std::size_t index(int x, int z) const { return static_cast<std::size_t>(z * width + x); }
+    [[nodiscard]] std::size_t index(int x, int z) const {
+        return static_cast<std::size_t>(z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    }
 
     [[nodiscard]] view make() const {
         khaoz_nav_map_desc input{};

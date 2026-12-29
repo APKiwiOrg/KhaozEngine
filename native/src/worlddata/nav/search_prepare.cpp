@@ -24,19 +24,21 @@ void ground_search::begin(const view& selected, const search_request& request) {
     answer_ = {};
     phase_ = search_phase::done;
     if (!view_.owner->topology->shared_frame()) {
-        answer_.state = search_state::unsupported_frame;
+        refuse(search_state::unsupported_frame);
         return;
     }
     if (!finite(request.start)) {
-        answer_.state = search_state::invalid_start;
+        refuse(search_state::invalid_start);
         return;
     }
     if (!valid_goal(request.goal)) {
-        answer_.state = search_state::invalid_goal;
+        refuse(search_state::invalid_goal);
         return;
     }
-    if (view_.owner->layers.empty())
+    if (view_.owner->layers.empty()) {
+        finish();
         return;
+    }
 
     member_index_ = 0;
     member_bounds_ = {std::numeric_limits<int>::max(), 0, std::numeric_limits<int>::max(), 0};
@@ -54,8 +56,7 @@ void ground_search::begin(const view& selected, const search_request& request) {
     }
     if (request.goal.kind != goal_kind::point &&
         std::ranges::any_of(view_.owner->layers, [](const layer& grid) { return !grid.has_surfaces; })) {
-        finish();
-        answer_.state = search_state::invalid_goal;
+        refuse(search_state::invalid_goal);
         return;
     }
     begin_endpoints();
@@ -127,7 +128,7 @@ void ground_search::next_endpoint() {
 
 void ground_search::snap() {
     const auto point = endpoint_ == 0 ? request_.start : request_.goal.anchor;
-    const auto cell = snapped(point, endpoint_layers_[endpoint_]);
+    const auto cell = snapped(point, endpoint_layers_[endpoint_], endpoint_ == 0);
     if (!cell) {
         finish();
         return;
@@ -169,8 +170,7 @@ void ground_search::member() {
     if (goal.kind == goal_kind::cells) {
         const auto cell = goal.cells[member_index_];
         if (!allowed(cell) || (member_index_ != 0 && cell == goal.cells[member_index_ - 1])) {
-            finish();
-            answer_.state = search_state::invalid_goal;
+            refuse(search_state::invalid_goal);
             return;
         }
         add_member(cell, feet(cell));

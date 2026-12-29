@@ -286,12 +286,31 @@ TEST_SUITE("nav_queries") {
         CHECK(surfaces[1].areas == 4);
     }
 
+    TEST_CASE("only a plain grid measures its goal cells against the body") {
+        fixture data;
+        data.input.body.radius = 2.5;
+        uint32_t expected = 4;
+        SUBCASE("graph") {}
+        SUBCASE("plain grid") {
+            data.grid.accepted = nullptr;
+            data.grid.exits = nullptr;
+            expected = 0;
+        }
+        nav_test::token token;
+        data.create(token);
+        std::array<khaoz_nav_cell, 4> cells{};
+        uint32_t needed = 9;
+        REQUIRE(khaoz_nav_list_cells(token.value, {1, 0, 1}, 0.5F, cells.data(), 4, &needed) == KHAOZ_OK);
+        CHECK(needed == expected);
+    }
+
     TEST_CASE("ordered terrain links in a page use their shell area and endpoint footprints") {
         fixture data;
-        const std::array<khaoz_nav_link, 3> links{{
+        const std::array<khaoz_nav_link, 4> links{{
             {0, 1, 0, 0, 2, 0, 1, 0, KHAOZ_NAV_LINK_HOP, 0, {}},
             {0, 0, 0, 0, 2, 0, 2, 8, KHAOZ_NAV_LINK_DROP, 1, {}},
             {0, 0, 0, 0, 3, 0, 3, 0, KHAOZ_NAV_LINK_STAIR, 0, {}},
+            {0, 0, 0, 0, 2, 0, 4, 8, KHAOZ_NAV_LINK_STAIR, 1, {}},
         }};
         data.input.links = links.data();
         data.input.link_count = static_cast<uint32_t>(links.size());
@@ -306,11 +325,12 @@ TEST_SUITE("nav_queries") {
         const auto* page = view->owner->layers.front().page_at(0, 0);
         REQUIRE(page);
         const auto first = page->links_at(0);
-        REQUIRE(first.size() == 2);
+        REQUIRE(first.size() == 3);
         CHECK(first[0].kind == KHAOZ_NAV_LINK_DROP);
         CHECK(first[1].kind == KHAOZ_NAV_LINK_STAIR);
         CHECK(shell.hold()->refuses_link(*page, 0));
         CHECK_FALSE(shell.hold()->refuses_link(*page, 1));
+        CHECK(shell.hold()->refuses_link(*page, 2));
         CHECK(endpoint.hold()->refuses_link(*page, 0));
         CHECK(view->refuses_link(*page, 0));
         CHECK(view->refuses_link(*page, 1));

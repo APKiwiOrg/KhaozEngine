@@ -20,6 +20,7 @@ int id(node cell) { return cell.layer * area + cell.z * side + cell.x; }
 node position(int id) { return {id / area, id % side, id % area / side}; }
 bool inside(int x, int z) { return x >= 0 && x < side && z >= 0 && z < side; }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The start comes first, as in the search.
 double dijkstra(const nav_test::search_map& map, node start, node goal, bool walk_only) {
     const auto infinity = std::numeric_limits<double>::infinity();
     std::vector<double> distance(map.layers.size() * area, infinity);
@@ -82,6 +83,7 @@ void random_edges(nav_test::search_map& map, std::mt19937& random) {
 TEST_SUITE("nav_search_prices") {
 
     TEST_CASE("directed weighted searches agree with a Dijkstra reference across up to four layers") {
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): A fixed seed gives the same maps on every machine.
         std::mt19937 random(23534177);
         search_workspace workspace;
         ground_search search(workspace);

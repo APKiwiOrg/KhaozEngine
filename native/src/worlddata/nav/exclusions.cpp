@@ -132,8 +132,8 @@ void exclusion_cache::prepare_plane(const map& owner, unsigned bit) {
     });
 }
 
-bool refusal_page::refuses_link(std::size_t offset) const noexcept {
-    return offset / 64 < links.size() && (links[offset / 64] & (uint64_t{1} << (offset % 64))) != 0;
+bool refusal_page::refuses_link(std::size_t link_index) const noexcept {
+    return link_index / 64 < links.size() && (links[link_index / 64] & (uint64_t{1} << (link_index % 64))) != 0;
 }
 
 refused_bits page_exclusions::at(std::size_t offset) const noexcept {
@@ -146,9 +146,9 @@ refused_bits page_exclusions::at(std::size_t offset) const noexcept {
     return result;
 }
 
-bool page_exclusions::refuses_link(std::size_t offset) const noexcept {
+bool page_exclusions::refuses_link(std::size_t link_index) const noexcept {
     for (auto* item = first; item; item = item->next)
-        if ((item->mask & mask) && item->refuses_link(offset))
+        if ((item->mask & mask) && item->refuses_link(link_index))
             return true;
     return false;
 }
@@ -163,8 +163,8 @@ refused_bits view::refused(const page& source, std::size_t offset) const noexcep
     return refusals_at(source).at(offset);
 }
 
-bool view::refuses_link(const page& source, std::size_t offset) const noexcept {
-    return refusals_at(source).refuses_link(offset);
+bool view::refuses_link(const page& source, std::size_t link_index) const noexcept {
+    return refusals_at(source).refuses_link(link_index);
 }
 
 } // namespace khaoz::worlddata::nav

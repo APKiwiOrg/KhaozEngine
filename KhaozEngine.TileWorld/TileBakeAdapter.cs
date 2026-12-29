@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
+using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 using static KhaozEngine.Native.Interop.khaoz_tiles_action;
 using static KhaozEngine.Native.Interop.khaoz_tiles_collision_mode;
 
@@ -164,10 +166,140 @@ internal static unsafe class TileBakeAdapter
     /// <summary>The native answer to <see cref="TileCollisionBaker.Rebake"/>, except that a failure leaves the map as it was.</summary>
     internal static void Rebake(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
     {
-        if (Prepare(world, map, dirty, plane) is { } batch) map.Install(batch);
+        Span<(TileRect, int)> areas = stackalloc (TileRect, int)[1] { (dirty, plane) };
+        using var edit = Stage(world, map, areas);
+        edit?.Exchange();
     }
 
-    /// <summary>Everything of a rebake before its first change to the map. Null for an empty rectangle, on any plane.</summary>
+    /// <summary>Prepares an editable collision delta without changing flags or region membership.</summary>
+    internal static Edit? Stage(in TileVersionHold world, TileCollisionMap map, ReadOnlySpan<(TileRect Rect, int Plane)> areas)
+    {
+        ulong lease = world.ProductLease(out var context);
+        Span<khaoz_tiles_map_rebake_area> rows = areas.Length <= 32
+            ? stackalloc khaoz_tiles_map_rebake_area[areas.Length]
+            : new khaoz_tiles_map_rebake_area[areas.Length];
+        int written = 0;
+        foreach (var (rect, plane) in areas)
+            if (!rect.IsEmpty)
+                rows[written++] = new()
+                {
+                    rect = new() { x = rect.X, z = rect.Z, width = rect.Width, height = rect.Height },
+                    plane = plane,
+                };
+        if (written == 0) return null;
+
+        var live = map.Live;
+        khaoz_tiles_map_bake_edit reply;
+        khaoz_tiles_product_outcome outcome;
+        khaoz_tiles_refusal refusal;
+        int status;
+        fixed (khaoz_tiles_map_rebake_area* source = rows)
+            status = khaoz_tiles_map_rebake(lease, &context, unchecked((ulong)live.DangerousGetHandle()), source,
+                (uint)written, &reply, &outcome, &refusal);
+        GC.KeepAlive(live);
+        ThrowIfFailed(status, outcome, refusal);
+        return reply.token == 0 ? null : AdoptEdit(map, reply);
+    }
+
+    private static Edit AdoptEdit(TileCollisionMap map, khaoz_tiles_map_bake_edit reply)
+    {
+        TileCollisionChange[]? forward = null;
+        int consumed = 0;
+        Edit? edit = null;
+        try
+        {
+            var rows = new ReadOnlySpan<khaoz_tiles_map_baked_region>(reply.regions, checked((int)reply.region_count));
+            forward = rows.IsEmpty ? [] : new TileCollisionChange[rows.Length];
+            TileCollisionChange[] reverse = rows.IsEmpty ? [] : new TileCollisionChange[rows.Length];
+            int count = map.Regions.Count, peak = count;
+            int slots = checked(map.PlaneCount * TileRegion.TileCount);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                ref readonly var row = ref rows[i];
+                var region = new RegionCoord(row.key.rx, row.key.rz);
+                var previous = map.Block(region);
+                reverse[rows.Length - i - 1] = new(region, previous);
+                if (row.flags.block == 0)
+                {
+                    if (previous is null) throw new InvalidDataException("A native rebake removed a missing region.");
+                    forward[i] = new(region, null);
+                    count--;
+                }
+                else
+                {
+                    if (previous is not null || row.flags.kind != (uint)TileBlockKind.Shorts ||
+                        row.flags.slots != slots || row.flags.text_units != 0)
+                        throw new InvalidDataException("Invalid native rebake region.");
+                    consumed = i + 1;
+                    var block = TileNativeBlock.Adopt(row.flags.block, (nint)row.flags.address, TileBlockKind.Shorts, slots, 0);
+                    forward[i] = new(region, block);
+                    peak = Math.Max(peak, checked(++count));
+                }
+            }
+            var keys = new ReadOnlySpan<khaoz_tiles_region_coord>(reply.changed, checked((int)reply.changed_count));
+            var marks = new RegionCoord[keys.Length];
+            for (int i = 0; i < marks.Length; i++) marks[i] = new(keys[i].rx, keys[i].rz);
+            edit = new Edit(map, forward, reverse, marks);
+            edit.Reserve(reply.token, peak);
+            return edit;
+        }
+        catch
+        {
+            edit?.Dispose();
+            if (forward is not null)
+                foreach (var change in forward) change.Flags?.ReleaseUnpublishedShare();
+            for (uint i = (uint)consumed; i < reply.region_count; i++)
+                TileNativeBlock.ReleaseToken(reply.regions[i].flags.block);
+            khaoz_tiles_map_release_bake(reply.token);
+            throw;
+        }
+    }
+
+    /// <summary>A prepared rebake that can publish once and restore once.</summary>
+    internal sealed class Edit(TileCollisionMap map, TileCollisionChange[] forward, TileCollisionChange[] reverse,
+        RegionCoord[] marks) : SafeHandle(IntPtr.Zero, ownsHandle: true)
+    {
+        private enum EditState : byte { Staged, Published, Restored }
+
+        private readonly ulong _before = map.BakeRevision;
+        private ulong _after;
+        private EditState _state;
+
+        public override bool IsInvalid => handle == 0;
+
+        internal void Reserve(ulong token, int peak)
+        {
+            _after = map.ReserveNativeBake(peak, marks.Length);
+            SetHandle(unchecked((nint)token));
+        }
+
+        internal void Exchange()
+        {
+            ObjectDisposedException.ThrowIf(IsClosed, this);
+            if (_state == EditState.Restored) throw new InvalidOperationException("The collision edit was restored.");
+            bool publish = _state == EditState.Staged;
+            if (map.BakeRevision != (publish ? _before : _after))
+                throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
+            int status = khaoz_tiles_map_exchange_bake(unchecked((ulong)handle));
+            if (status == (int)KHAOZ_ERROR_STALE_HANDLE) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
+            TileNativeRefusal.ThrowIfFailed(status, default);
+            map.ApplyNativeBake(publish ? forward : reverse, marks, publish ? _after : _before);
+            _state = publish ? EditState.Published : EditState.Restored;
+            GC.KeepAlive(this);
+        }
+
+        protected override bool ReleaseHandle()
+        {
+            try
+            {
+                map.ReleaseNativeBake(marks.Length);
+                return khaoz_tiles_map_release_bake(unchecked((ulong)handle)) == (int)KHAOZ_OK;
+            }
+            catch (Exception) { return false; }
+        }
+    }
+
+    /// <summary>Prepares a comparison batch from the legacy mirror.</summary>
     internal static TileCollisionBatch? Prepare(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
     {
         ulong lease = world.ProductLease(out var context);

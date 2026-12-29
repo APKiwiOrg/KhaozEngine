@@ -68,28 +68,62 @@ class baked_shares {
 
     ~baked_shares() {
         for (auto& row : reply_.first(written_)) {
-            khaoz_tiles_block_release(row.flags.block);
+            if (row.flags.block != 0)
+                khaoz_tiles_block_release(row.flags.block);
             row = {};
         }
     }
 
-    [[nodiscard]] khaoz_status deliver(std::span<const live_map_change> blocks) {
+    [[nodiscard]] khaoz_status fill(std::span<const live_map_change> blocks) {
         for (const auto& [region, flags] : blocks) {
             auto& row = reply_[written_];
             row = {key_record(region), {}};
-            const auto status = export_block_share(flags->share(), flags->kind(), flags->count(), 0, row.flags);
-            if (status != KHAOZ_OK)
-                return status;
+            if (flags)
+                if (const auto status = export_block_share(flags->share(), flags->kind(), flags->count(), 0, row.flags);
+                    status != KHAOZ_OK)
+                    return status;
             ++written_;
         }
-        written_ = 0;
         return KHAOZ_OK;
     }
+
+    void keep() noexcept { written_ = 0; }
 
   private:
     std::span<khaoz_tiles_map_baked_region> reply_;
     std::size_t written_ = 0;
 };
+
+class bake_edit {
+  public:
+    bake_edit(std::shared_ptr<live_map> map, live_collision_delta& delta)
+        : regions(delta.regions.size()), changed(std::move(delta.changed)), map_(std::move(map)),
+          prepared_(map_->prepare(delta.regions)), flags_(std::move(delta.flags)) {}
+
+    khaoz_status exchange() {
+        if (state_ == state::restored)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (!map_->exchange(prepared_, flags_))
+            return KHAOZ_ERROR_STALE_HANDLE;
+        state_ = state_ == state::staged ? state::published : state::restored;
+        return KHAOZ_OK;
+    }
+
+    std::vector<khaoz_tiles_map_baked_region> regions;
+    std::vector<khaoz_tiles_region_coord> changed;
+
+  private:
+    enum class state : std::uint8_t { staged, published, restored };
+    std::shared_ptr<live_map> map_;
+    live_map::prepared_regions prepared_;
+    std::vector<live_flag_change> flags_;
+    state state_ = state::staged;
+};
+
+auto& edits() {
+    static auto& table = *new token_table<bake_edit, token_kind::tile_bake_edit>;
+    return table;
+}
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(khaoz_worldstore_token lease,
@@ -195,7 +229,68 @@ khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(khaoz_worldstore_token lease, const
             },
             [&](std::span<const live_map_change> blocks) {
                 baked_shares shares({regions, region_capacity});
-                return shares.deliver(blocks);
+                const auto status = shares.fill(blocks);
+                if (status == KHAOZ_OK)
+                    shares.keep();
+                return status;
             });
     });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_map_rebake(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
+                                               khaoz_worldstore_token map, const khaoz_tiles_map_rebake_area* areas,
+                                               uint32_t count, khaoz_tiles_map_bake_edit* edit,
+                                               khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const std::array inputs{output_range(context), output_range(areas, count)};
+        if (!clear_product_records(inputs, {}, edit, outcome, refusal))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        std::shared_ptr<const version> world;
+        if (const auto status = acquire_product(lease, context, product_need::catalog, world, *refusal);
+            status != KHAOZ_OK || !world)
+            return status;
+        std::shared_ptr<live_map> owner;
+        if (const auto status = acquire_live_map(map, owner); status != KHAOZ_OK)
+            return status;
+        const std::span dirty(areas, count);
+        if (std::ranges::none_of(dirty, [](const auto& item) { return item.rect.width > 0 && item.rect.height > 0; }))
+            return KHAOZ_OK;
+        const auto view = local_bake_view(*world);
+        if (view.geometry.plane_count != owner->plane_count())
+            return KHAOZ_ERROR_UNSUPPORTED;
+        product_outcome failure;
+        auto delta = stage_rebake(view, *owner, dirty, failure);
+        if (failure.failed()) {
+            *outcome = outcome_record(failure);
+            return KHAOZ_OK;
+        }
+        if (delta.changed.empty())
+            return KHAOZ_OK;
+        auto pending = std::make_shared<bake_edit>(owner, delta);
+        const auto region_count = block_count(pending->regions.size());
+        const auto changed_count = block_count(pending->changed.size());
+        baked_shares shares(pending->regions);
+        if (const auto status = shares.fill(delta.regions); status != KHAOZ_OK)
+            return status;
+        khaoz_worldstore_token token;
+        if (const auto status = edits().insert(pending, token); status != KHAOZ_OK)
+            return status;
+        shares.keep();
+        *edit = {token, pending->regions.data(), pending->changed.data(), region_count, changed_count};
+        return KHAOZ_OK;
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_map_exchange_bake(khaoz_worldstore_token edit) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<bake_edit> owner;
+        if (const auto status = edits().acquire(edit, owner); status != KHAOZ_OK)
+            return status;
+        return owner->exchange();
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_map_release_bake(khaoz_worldstore_token edit) {
+    return khaoz::abi::guard([&] { return edits().erase(edit); });
 }

@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_tiles.h"
+#include "tiles_bake_fixture.hpp"
 #include "worlddata/tiles/live_flags.hpp"
 #include "worlddata/tiles/movement.hpp"
 #include "worlddata/tiles/pathfinder.hpp"
@@ -205,5 +206,71 @@ TEST_SUITE("tiles_live_map") {
 
         CHECK(old_reached);
         CHECK_FALSE(new_reached);
+    }
+
+    TEST_CASE("An exchange waits for a held path and restores the live flag") {
+        live_map map(1);
+        const auto region = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
+        const live_map_change add{{0, 0}, region};
+        map.set_regions(std::span(&add, 1));
+        auto change = map.prepare({});
+        live_flag_change flag{static_cast<std::uint16_t*>(region->data()) + 1, blocked_flags};
+        const khaoz_tiles_tile_coord goal{1, 0, 0};
+        const khaoz_tiles_path_question question{origin, 0, 0, 1, 1, 2, KHAOZ_TILES_PATH_SINGLE, {}};
+        const auto plan = plan_live_path(question, std::span(&goal, 1));
+        std::latch reading(1), exchanging(1);
+        bool reached = false;
+        std::jthread reader([&] {
+            const live_map::reading hold(map);
+            window_memory memory;
+            auto scratch = memory.scratch();
+            reading.count_down();
+            exchanging.wait();
+            reached = find_live_path(hold, plan, scratch, {}).reached;
+        });
+        reading.wait();
+        exchanging.count_down();
+        const bool published = map.exchange(change, std::span(&flag, 1));
+        reader.join();
+        CHECK(published);
+        CHECK(reached);
+        CHECK(read_live_flag(*flag.flag) == blocked_flags);
+        CHECK(map.exchange(change, std::span(&flag, 1)));
+        CHECK(read_live_flag(*flag.flag) == 0);
+    }
+
+    TEST_CASE("A staged rebake outlives its world and exchanges exactly twice") {
+        map_owner map;
+        region_owner region;
+        const khaoz_tiles_map_region_block add{{0, 0}, region.token};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, &add, 1) == KHAOZ_OK);
+        khaoz_tiles_map_bake_edit edit{};
+        {
+            auto body = khaoz::test::soil({0, 0});
+            khaoz::test::set_tile(body.planes.front().settings, 0, tile_setting::Blocked);
+            khaoz::test::product_document document;
+            const auto world = document.publish(khaoz::test::world_of({body}));
+            const khaoz_tiles_map_rebake_area dirty{{0, 0, 1, 1}, 0};
+            khaoz_tiles_product_outcome outcome{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_map_rebake(world.lease.token, &world.context, map.token, &dirty, 1, &edit, &outcome,
+                                           &refusal) == KHAOZ_OK);
+            CHECK(khaoz::test::all_zero(outcome));
+            CHECK(khaoz::test::all_zero(refusal));
+            REQUIRE(edit.token != 0);
+            CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
+            CHECK(can_stand(map, origin) == 1);
+            REQUIRE(khaoz_tiles_map_rebake(world.lease.token, &world.context, map.token, &dirty, 1, &edit, &outcome,
+                                           &refusal) == KHAOZ_OK);
+            REQUIRE(edit.token != 0);
+        }
+        CHECK(can_stand(map, origin) == 1);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(can_stand(map, origin) == 0);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(can_stand(map, origin) == 1);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(can_stand(map, origin) == 1);
+        CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
     }
 }

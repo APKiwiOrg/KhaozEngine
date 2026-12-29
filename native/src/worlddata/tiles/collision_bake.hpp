@@ -94,4 +94,8 @@ void apply_object(const catalog_data& catalog, const object_ref& object, region_
 [[nodiscard]] std::vector<live_map_change>
 bake_map_blocks(const product_view& view, std::span<const std::uint64_t> ground_rows, product_outcome& outcome);
 
+/// Fills a new region's planes before it is published.
+void bake_ground_block(const region_block& body, native_block& block, std::int32_t plane_count,
+                       product_outcome& outcome);
+
 } // namespace khaoz::worlddata::tiles

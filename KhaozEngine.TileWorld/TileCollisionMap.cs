@@ -19,10 +19,13 @@ public sealed class TileCollisionMap
     int _draftCount, _peakCount;
     TileWorldDocument? _editingWorld;
     bool _held;
-    int _draftReservation;
+    int _draftReservation, _bakeReservations;
     object? _mirrorStart;
     TileMapMirror? _nativeMirror;
     TileLiveCollisionMap? _live;
+    ulong _bakeRevision, _nextBakeRevision;
+
+    internal ulong BakeRevision => _bakeRevision;
 
     internal TileLiveCollisionMap Live
     {
@@ -41,7 +44,7 @@ public sealed class TileCollisionMap
         {
             if (_nativeMirror is { } existing) return existing;
             var mirror = new TileMapMirror(this);
-            mirror.ReserveChanges(_draftReservation);
+            mirror.ReserveChanges(checked(_draftReservation + _bakeReservations));
             return _nativeMirror = mirror;
         }
     }
@@ -105,6 +108,7 @@ public sealed class TileCollisionMap
         Live.SetRegion(c, block);
         mirror?.Record(c);
         _regions.Add(c, block);
+        RecordBakeWrite();
     }
 
     /// <summary>Zeroed flags for one region of this map, not stored yet.</summary>
@@ -129,6 +133,7 @@ public sealed class TileCollisionMap
         Live.SetRegion(c, null);
         mirror?.Record(c);
         _regions.Remove(c);
+        RecordBakeWrite();
     }
 
     /// <summary>Applies a batch that was prepared on this map, or throws before any region or mark changes.</summary>
@@ -176,7 +181,36 @@ public sealed class TileCollisionMap
         foreach ((RegionCoord region, TileNativeBlock? flags) in changes)
             if (flags is null) _regions.Remove(region);
             else _regions[region] = flags;
+        RecordBakeWrite();
     }
+
+    internal ulong ReserveNativeBake(int peakCount, int marks)
+    {
+        _regions.EnsureCapacity(peakCount);
+        lock (LazyInitializer.EnsureInitialized(ref _mirrorStart))
+        {
+            int reserved = checked(_bakeReservations + marks);
+            _nativeMirror?.ReserveChanges(reserved);
+            _bakeReservations = reserved;
+        }
+        return ++_nextBakeRevision;
+    }
+
+    internal void ReleaseNativeBake(int marks)
+    {
+        lock (_mirrorStart!) _bakeReservations -= marks;
+    }
+
+    internal void ApplyNativeBake(ReadOnlySpan<TileCollisionChange> changes, ReadOnlySpan<RegionCoord> marks, ulong revision)
+    {
+        foreach ((RegionCoord region, TileNativeBlock? flags) in changes)
+            if (flags is null) _regions.Remove(region);
+            else _regions[region] = flags;
+        foreach (RegionCoord region in marks) _nativeMirror?.Record(region);
+        _bakeRevision = revision;
+    }
+
+    private void RecordBakeWrite() => _bakeRevision = ++_nextBakeRevision;
 
     /// <summary>The region's flag storage, or null when the region is absent.</summary>
     internal TileNativeBlock? Block(RegionCoord c)
@@ -208,6 +242,7 @@ public sealed class TileCollisionMap
         if (combined == stored) return;
         _nativeMirror?.Record(c);
         TileCollisionFlagsView.Write(WritableBlock(c, block), index, combined);
+        RecordBakeWrite();
     }
 
     /// <summary>Zeroes every tile of the rect on the plane, in regions that have storage.</summary>
@@ -216,6 +251,7 @@ public sealed class TileCollisionMap
         ThrowIfHeld();
         RequirePlane(plane);
         TileMapMirror? mirror = _nativeMirror;
+        bool changed = false;
         for (int z = rect.Z; z < rect.Z1; z++)
             for (int x = rect.X; x < rect.X1; x++)
             {
@@ -225,7 +261,9 @@ public sealed class TileCollisionMap
                 if (TileCollisionFlagsView.Read(block, index) == 0) continue;
                 mirror?.Record(c);
                 TileCollisionFlagsView.Write(WritableBlock(c, block), index, 0);
+                changed = true;
             }
+        if (changed) RecordBakeWrite();
     }
 
     /// <summary>Puts the ground of a stored region back under one mask of tiles for each row, from row z on.</summary>
@@ -256,6 +294,7 @@ public sealed class TileCollisionMap
                     block = WritableBlock(region.Coord, block);
                     flags = new TileCollisionFlagsView(block).Plane(plane);
                     writable = true;
+                    RecordBakeWrite();
                 }
                 Volatile.Write(ref flags[i], baked);
             }

@@ -2932,6 +2932,32 @@ internal partial struct khaoz_tiles_map_bake_counts
     public uint regions;
 }
 
+internal partial struct khaoz_tiles_map_rebake_area
+{
+    public khaoz_tiles_tile_rect rect;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+}
+
+internal unsafe partial struct khaoz_tiles_map_bake_edit
+{
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong token;
+
+    [NativeTypeName("const khaoz_tiles_map_baked_region *")]
+    public khaoz_tiles_map_baked_region* regions;
+
+    [NativeTypeName("const khaoz_tiles_region_coord *")]
+    public khaoz_tiles_region_coord* changed;
+
+    [NativeTypeName("uint32_t")]
+    public uint region_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint changed_count;
+}
+
 internal partial struct khaoz_tiles_shared_plane
 {
     [NativeTypeName("khaoz_tiles_shared_block[6]")]
@@ -3289,6 +3315,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_map_bake([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const uint64_t *")] ulong* ground_rows, [NativeTypeName("uint32_t")] uint row_count, khaoz_tiles_map_baked_region* regions, [NativeTypeName("uint32_t")] uint region_capacity, khaoz_tiles_map_bake_counts* counts, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_map_rebake([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("khaoz_worldstore_token")] ulong map, [NativeTypeName("const khaoz_tiles_map_rebake_area *")] khaoz_tiles_map_rebake_area* areas, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_map_bake_edit* edit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_map_exchange_bake([NativeTypeName("khaoz_worldstore_token")] ulong edit);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_map_release_bake([NativeTypeName("khaoz_worldstore_token")] ulong edit);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

@@ -31,24 +31,20 @@ void live_map::check_block(const flag_block& flags) const {
         throw std::invalid_argument("The region block does not hold the collision map's planes");
 }
 
-void live_map::apply(region_coord region, const flag_block& flags) {
-    if (flags)
-        regions_.insert_or_assign(region, flags);
-    else
-        regions_.erase(region);
-}
-
 void live_map::set_regions(std::span<const live_map_change> changes) {
     if (changes.empty())
         return;
-    if (changes.size() == 1) {
-        const auto& [region, block] = changes.front();
-        check_block(block);
-        const std::unique_lock hold(mutex_);
-        apply(region, block);
-        return;
-    }
+    auto prepared = prepare(changes);
+    if (!exchange(prepared, {}))
+        throw std::logic_error("Another writer changed the live collision map");
+}
 
+live_map::prepared_regions live_map::prepare(std::span<const live_map_change> changes) {
+    prepared_regions prepared;
+    prepared.before_ = revision_;
+    prepared.after_ = ++next_revision_;
+    if (changes.empty())
+        return prepared;
     region_table staged;
     staged.reserve(changes.size());
     for (const auto& [region, block] : changes) {
@@ -56,30 +52,45 @@ void live_map::set_regions(std::span<const live_map_change> changes) {
         staged.insert_or_assign(region, block);
     }
 
-    const std::unique_lock hold(mutex_);
-    auto final_size = regions_.size();
-    for (const auto& [region, block] : staged) {
-        const bool stored = regions_.contains(region);
-        final_size += static_cast<std::size_t>(block && !stored);
-        final_size -= static_cast<std::size_t>(!block && stored);
-    }
-    if (final_size != 0 && (regions_.empty() || final_size > regions_.bucket_count()))
-        regions_.reserve(final_size);
-
-    // Remove first so moving the prepared nodes cannot trigger a rehash.
-    for (const auto& [region, block] : staged)
-        if (!block)
-            regions_.erase(region);
+    prepared.changes_.reserve(staged.size());
+    std::size_t capacity = regions_.size();
     while (!staged.empty()) {
-        auto row = staged.extract(staged.begin());
-        if (row.mapped()) {
-            const auto found = regions_.find(row.key());
-            if (found == regions_.end())
-                regions_.insert(std::move(row));
-            else
-                found->second = std::move(row.mapped());
+        auto staged_node = staged.extract(staged.begin());
+        const auto region = staged_node.key();
+        if (regions_.contains(region))
+            prepared.changes_.push_back({region, std::move(staged_node.mapped()), {}});
+        else if (staged_node.mapped()) {
+            prepared.changes_.push_back({region, {}, std::move(staged_node)});
+            ++capacity;
         }
     }
+    if (capacity > regions_.bucket_count() || (capacity != 0 && regions_.bucket_count() <= 1)) {
+        const std::unique_lock hold(mutex_);
+        regions_.reserve(capacity);
+    }
+    return prepared;
+}
+
+bool live_map::exchange(prepared_regions& prepared, std::span<live_flag_change> flags) noexcept {
+    const std::unique_lock hold(mutex_);
+    if (revision_ != prepared.before_)
+        return false;
+    for (auto& [region, replacement, node] : prepared.changes_) {
+        if (replacement)
+            replacement.swap(regions_.find(region)->second);
+        else if (node)
+            regions_.insert(std::move(node));
+        else
+            node = regions_.extract(region);
+    }
+    for (auto& [flag, value] : flags) {
+        const auto before = read_live_flag(*flag);
+        write_live_flag(*flag, value);
+        value = before;
+    }
+    revision_ = prepared.after_;
+    std::swap(prepared.before_, prepared.after_);
+    return true;
 }
 
 void live_map::wait_for_readers() const { const std::unique_lock hold(mutex_); }

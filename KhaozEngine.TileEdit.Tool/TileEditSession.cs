@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using KhaozEngine.TileWorld.Render3D;
@@ -17,6 +18,7 @@ public sealed class TileEditSession
     TileEditingDocument? _editing;
     string? _path;
     string? _contentRoot;
+    Func<GltfExternalFileRequest, string?>? _modelFileRule;
     IReadOnlyList<string> _catalogPaths = Array.Empty<string>();
     // One mesh source per open world and mesh root, because each one parses every glb it is asked for and a kit
     // runs to a hundred or more. Dropped by OpenLocked and rebuilt when the resolved root moves.
@@ -221,7 +223,7 @@ public sealed class TileEditSession
             };
         if (_clearanceMeshes is null || !string.Equals(_clearanceMeshRoot, root, StringComparison.Ordinal))
         {
-            _clearanceMeshes = new TileEditClearanceMesh(_contentRoot!, root);
+            _clearanceMeshes = new TileEditClearanceMesh(_contentRoot!, root, _modelFileRule!);
             _clearanceMeshRoot = root;
         }
         return TileWorldClearance.Check(e.Document, e.Catalogs, _clearanceMeshes);
@@ -236,6 +238,11 @@ public sealed class TileEditSession
         {
             return fn(RequireOpenLocked());
         }
+    }
+
+    internal Func<GltfExternalFileRequest, string?> ModelFileRule
+    {
+        get { lock (_lock) { RequireOpenLocked(); return _modelFileRule!; } }
     }
 
     /// <summary>Runs <paramref name="edit"/> against the open catalogs under the session lock, for a caller that
@@ -445,6 +452,7 @@ public sealed class TileEditSession
         _editing = editing;
         _path = absolutePath;
         _contentRoot = contentRoot;
+        _modelFileRule = TileEditContentPaths.ModelFileRule(contentRoot);
         _catalogPaths = resolved;
         _clearanceMeshes = null;
         _clearanceMeshRoot = null;

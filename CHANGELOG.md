@@ -28,6 +28,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `ke-tileedit` reads the catalogs and models that a world names only inside a content folder. Start it with
     `--content-root <directory>` or give `contentRoot` to `world_open` and `world_create`. Without one it is the world folder,
     so a world with its catalogs beside it needs one. An absolute path or a backslash in such a name is refused.
+  - `ke-tileedit` confines external glTF buffers and images to the session's content root during clearance
+    checks and height measurement, including through links. (Closes #2406)
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.

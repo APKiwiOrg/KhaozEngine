@@ -12,6 +12,7 @@
 #include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/file_admission.hpp"
+#include "worlddata/tiles/live_map.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
@@ -491,6 +492,28 @@ TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doc
         CHECK(required_row(find_region(*retried.snapshot, body.coord)->planes.front().overlay).at(0) == 9);
     }
     CHECK(failures > 1);
+}
+
+TEST_CASE("AnExchangeOfRegionsAllocatesNothingInEitherDirection" * doctest::test_suite("tiles_allocations")) {
+    // One region more each round, so the table passes every size at which a library may grow it.
+    constexpr std::int32_t rounds = 300;
+    live_map map(1);
+    const auto flags = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, 4096U);
+    for (std::int32_t x = 0; x < rounds; ++x) {
+        CAPTURE(x);
+        const std::array changes{live_map_change{{x, 0}, flags}, live_map_change{{x, 1}, flags},
+                                 live_map_change{{x - 1, 1}, {}}};
+        auto prepared = map.prepare(changes);
+        const auto before = test::scalar_allocations();
+        const bool published = map.exchange(prepared, {});
+        const bool restored = map.exchange(prepared, {});
+        const bool again = map.exchange(prepared, {});
+        CHECK(test::scalar_allocations() == before);
+        CHECK((published && restored && again));
+    }
+    const live_map::reading held(map);
+    CHECK(held.flags({rounds - 1, 1}));
+    CHECK_FALSE(held.flags({rounds - 2, 1}));
 }
 
 TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocations")) {

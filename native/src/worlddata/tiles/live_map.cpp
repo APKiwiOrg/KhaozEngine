@@ -66,9 +66,10 @@ live_map::prepared_regions live_map::prepare(std::span<const live_map_change> ch
         }
     }
     const auto buckets = regions_.bucket_count();
-    if (capacity > buckets || (capacity != 0 && buckets <= 1)) {
+    // The libstdc++ of older systems already grows when the last bucket fills.
+    if (capacity != 0 && capacity >= buckets) {
         const std::unique_lock hold(mutex_);
-        regions_.reserve(std::max(capacity, std::size_t{2} * buckets));
+        regions_.reserve(std::max(capacity + 1, std::size_t{2} * buckets));
     }
     return prepared;
 }

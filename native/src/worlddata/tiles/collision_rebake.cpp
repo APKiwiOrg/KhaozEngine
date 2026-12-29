@@ -437,6 +437,36 @@ class rebake_canvas {
     std::vector<live_map_change> regions_;
 };
 
+/// The loaded regions of a version, counted once for all areas.
+class loaded_bodies {
+  public:
+    explicit loaded_bodies(const product_view& view)
+        : view_(view), entries_(tile_entries(*view.snapshot, region_kind)), size_(entries_.size()) {}
+
+    [[nodiscard]] std::size_t size() const noexcept { return size_; }
+
+    /// Those inside the window by Z, then X, found over the shorter of the window and all of them.
+    template <class Action> bool visit(const region_window& window, Action action) const {
+        if (std::cmp_less_equal(window.count(), size_))
+            return window.visit([&](region_coord region) {
+                const auto* body = view_.resident(region);
+                return !body || action(region, *body);
+            });
+        std::vector<region_coord> inside;
+        for (const auto& entry : entries_)
+            if (const region_coord region{entry.key.x, entry.key.z}; window.contains(region))
+                inside.push_back(region);
+        std::ranges::sort(inside, {}, [](region_coord region) { return std::pair(region.rz, region.rx); });
+        return std::ranges::all_of(inside,
+                                   [&](region_coord region) { return action(region, *view_.resident(region)); });
+    }
+
+  private:
+    const product_view& view_;
+    version::entry_range entries_;
+    std::size_t size_;
+};
+
 tile_rect rect_of(const khaoz_tiles_map_rebake_area& area) noexcept {
     return {area.rect.x, area.rect.z, area.rect.width, area.rect.height};
 }
@@ -455,8 +485,8 @@ bool apply_rebake_objects(const product_view& view, const region_block& body, co
     return !outcome.failed();
 }
 
-bool rebake_area(const product_view& view, rebake_canvas& canvas, const khaoz_tiles_map_rebake_area& area,
-                 std::int32_t margin, product_outcome& outcome) {
+bool rebake_area(const product_view& view, const loaded_bodies& loaded, rebake_canvas& canvas,
+                 const khaoz_tiles_map_rebake_area& area, std::int32_t margin, product_outcome& outcome) {
     const auto dirty = rect_of(area);
     if (is_empty(dirty))
         return true;
@@ -472,19 +502,18 @@ bool rebake_area(const product_view& view, rebake_canvas& canvas, const khaoz_ti
             canvas.remove(region);
         return true;
     });
-    if (!window.visit([&](region_coord region) {
-            if (const auto* body = view.resident(region); body && !canvas.stored(region))
-                canvas.add(region, *body, outcome);
-            return !outcome.failed();
-        }) ||
+    if (!loaded.visit(window,
+                      [&](region_coord region, const region_block& body) {
+                          if (!canvas.stored(region))
+                              canvas.add(region, body, outcome);
+                          return !outcome.failed();
+                      }) ||
         !check_plane(view, area.plane, outcome))
         return false;
-    if (!window.visit([&](region_coord region) {
-            if (const auto* body = view.resident(region)) {
-                row_masks rows{};
-                join_mask(rows, part_of(region, *clear));
-                canvas.ground(*body, area.plane, rows, outcome);
-            }
+    if (!loaded.visit(window, [&](region_coord region, const region_block& body) {
+            row_masks rows{};
+            join_mask(rows, part_of(region, *clear));
+            canvas.ground(body, area.plane, rows, outcome);
             return !outcome.failed();
         }))
         return false;
@@ -493,12 +522,9 @@ bool rebake_area(const product_view& view, rebake_canvas& canvas, const khaoz_ti
         fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
         return false;
     }
-    return region_window(*reach).visit([&](region_coord region) {
-        const auto* body = view.resident(region);
-        if (!body)
-            return true;
+    return loaded.visit(region_window(*reach), [&](region_coord region, const region_block& body) {
         return apply_rebake_objects(
-            view, *body,
+            view, body,
             [&](const catalog_archetype& archetype, const object_ref& object, std::size_t slot, auto& target) {
                 if (object.plane != area.plane)
                     return true;
@@ -515,8 +541,10 @@ bool rebake_area(const product_view& view, rebake_canvas& canvas, const khaoz_ti
     });
 }
 
-bool rebake_union(const product_view& view, rebake_canvas& canvas, std::span<const khaoz_tiles_map_rebake_area> areas,
-                  std::int32_t margin) {
+bool rebake_union(const product_view& view, const loaded_bodies& loaded, rebake_canvas& canvas,
+                  std::span<const khaoz_tiles_map_rebake_area> areas, std::int32_t margin) {
+    // A key without a region needs a mask too, so areas over much empty space go one by one.
+    const auto most_masks = 64U + 2U * static_cast<std::size_t>(canvas.plane_count()) * loaded.size();
     dirty_masks masks;
     std::unordered_set<region_coord, local_region_hash> objects;
     for (const auto& area : areas) {
@@ -529,19 +557,19 @@ bool rebake_union(const product_view& view, rebake_canvas& canvas, std::span<con
         const auto reach = expanded(*clear, margin);
         if (!reach || area.plane < 0 || area.plane >= canvas.plane_count())
             return false;
-        if (!region_window(*clear).visit([&](region_coord region) {
+        const region_window window(*clear);
+        if (std::cmp_greater(window.count(), most_masks) || !window.visit([&](region_coord region) {
                 const auto* body = view.resident(region);
                 if (canvas.stored(region) != (body != nullptr))
                     return false;
                 if (body && static_cast<std::size_t>(area.plane) >= body->planes.size())
                     return false;
                 join_mask(masks[{region, area.plane}], part_of(region, *clear));
-                return true;
+                return masks.size() <= most_masks;
             }))
             return false;
-        region_window(*reach).visit([&](region_coord region) {
-            if (view.resident(region))
-                objects.insert(region);
+        loaded.visit(region_window(*reach), [&](region_coord region, const region_block&) {
+            objects.insert(region);
             return true;
         });
     }
@@ -583,14 +611,15 @@ product_view local_bake_view(const version& snapshot) {
 live_collision_delta stage_rebake(const product_view& view, live_map& map,
                                   std::span<const khaoz_tiles_map_rebake_area> areas, product_outcome& outcome) {
     const auto margin = anchor_margin(*view.catalog);
+    const loaded_bodies loaded(view);
     if (areas.size() > 1) {
         rebake_canvas joined(map);
-        if (rebake_union(view, joined, areas, margin))
+        if (rebake_union(view, loaded, joined, areas, margin))
             return std::move(joined).finish();
     }
     rebake_canvas canvas(map);
     for (const auto& area : areas)
-        if (!rebake_area(view, canvas, area, margin, outcome))
+        if (!rebake_area(view, loaded, canvas, area, margin, outcome))
             return {};
     return std::move(canvas).finish();
 }

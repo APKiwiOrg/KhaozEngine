@@ -87,6 +87,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
   - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
+- On macOS, the native ABI reports the C++ standard-library exception message through
+  `khaoz_last_error_message` when a call fails with an internal error.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

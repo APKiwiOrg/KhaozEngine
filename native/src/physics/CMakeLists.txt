@@ -22,17 +22,13 @@ set(CROSS_PLATFORM_DETERMINISTIC ON)
 set(DOUBLE_PRECISION OFF)
 set(INTERPROCEDURAL_OPTIMIZATION OFF)
 set(CPP_EXCEPTIONS_ENABLED ON)
+set(CPP_RTTI_ENABLED ON)
 set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
 set(GENERATE_DEBUG_SYMBOLS OFF)
 set(ENABLE_INSTALL OFF)
 
 add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/jolt/Build" jolt SYSTEM EXCLUDE_FROM_ALL)
 set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON MSVC_RUNTIME_LIBRARY MultiThreaded)
-
-if(NOT MSVC AND CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=")
-    # Jolt builds without RTTI, which UBSan's vptr checks require.
-    target_compile_options(Jolt INTERFACE -fno-sanitize=vptr)
-endif()
 
 add_library(khaoz_native_physics_objects OBJECT)
 set_target_properties(khaoz_native_physics_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

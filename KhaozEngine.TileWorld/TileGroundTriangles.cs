@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 
 namespace KhaozEngine.TileWorld;
@@ -25,6 +24,9 @@ public readonly record struct TileGroundCell(TileOverlayShape Cut, int Rotation,
 /// </summary>
 public static class TileGroundTriangles
 {
+    const int LatticeWidth = TileRegion.Size + 1;
+    const int LatticeCount = LatticeWidth * LatticeWidth;
+
     /// <summary>True when the tile draws ground: it has an underlay and is not marked
     /// <see cref="TileSettings.NoDraw"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
@@ -167,6 +169,13 @@ public static class TileGroundTriangles
     /// mesher.</summary>
     internal static Vector3 MidEdgePosition(Vector3 a, Vector3 b) => (a + b) * 0.5f;
 
+    internal static Vector3 LatticePositionFromCorners(ReadOnlySpan<Vector3> corners, TileLatticePoint point)
+    {
+        TileTriangulation.Ends(point, out TileLatticePoint first, out TileLatticePoint second);
+        Vector3 a = corners[(int)first];
+        return first == second ? a : MidEdgePosition(a, corners[(int)second]);
+    }
+
     /// <summary>Every full-detail ground triangle of one region-plane, in region-local positions, tile by tile with
     /// z outer and x inner, each tile's triangles in <see cref="TryDescribe"/> order and each point placed by
     /// <see cref="LatticePosition"/>.</summary>
@@ -174,29 +183,115 @@ public static class TileGroundTriangles
     public static TileGroundMesh Build(TileWorldDocument document, RegionCoord region, int plane)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document.RequirePlane(plane);
+        int originX = region.OriginX, originZ = region.OriginZ;
+        if (document.RegionAt(originX, originZ)?.Plane(plane) is not { Underlay: { } underlay } rows)
+            return new TileGroundMesh(region, plane, [], []);
 
-        var positions = new List<Vector3>();
-        Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
-        int originX = region.OriginX;
-        int originZ = region.OriginZ;
-        for (int lz = 0; lz < TileRegion.Size; lz++)
-            for (int lx = 0; lx < TileRegion.Size; lx++)
-            {
-                int x = originX + lx;
-                int z = originZ + lz;
-                if (!TryDescribe(document, x, z, plane, out TileGroundCell cell, triangles)) continue;
+        using var ground = underlay.Read();
+        using var flags = rows.Settings is { } settings ? settings.Read() : default;
+        using var overlays = rows.Overlay is { } overlay ? overlay.Read() : default;
+        using var shapes = rows.OverlayShape is { } shape ? shape.Read() : default;
+        using var rotations = rows.OverlayRotation is { } rotation ? rotation.Read() : default;
+        Span<ushort> tiles = stackalloc ushort[TileRegion.TileCount];
+        int tileCount = SelectMeshTiles(ground.Values, flags.Values, overlays.Values, shapes.Values, tiles, out int positionCount);
+        if (tileCount == 0) return new TileGroundMesh(region, plane, [], []);
 
-                for (int i = 0; i < cell.TriangleCount; i++)
-                {
-                    positions.Add(LatticePosition(document, x, z, plane, triangles[i].A, originX, originZ));
-                    positions.Add(LatticePosition(document, x, z, plane, triangles[i].B, originX, originZ));
-                    positions.Add(LatticePosition(document, x, z, plane, triangles[i].C, originX, originZ));
-                }
-            }
+        Span<short> heights = stackalloc short[LatticeCount];
+        ReadMeshHeights(document, originX, originZ, plane, tiles[..tileCount], heights);
+        Span<Vector3> lattice = stackalloc Vector3[LatticeCount];
+        FillLattice(document.TileSize, heights, lattice);
 
-        var indices = new int[positions.Count];
+        var positions = new Vector3[positionCount];
+        WriteMeshPositions(tiles[..tileCount], overlays.Values, shapes.Values, rotations.Values, heights, lattice, positions);
+
+        var indices = new int[positionCount];
         for (int i = 0; i < indices.Length; i++) indices[i] = i;
-        return new TileGroundMesh(region, plane, positions.ToArray(), indices);
+        return new TileGroundMesh(region, plane, positions, indices);
+    }
+
+    static int SelectMeshTiles(ReadOnlySpan<ushort> ground, ReadOnlySpan<byte> settings, ReadOnlySpan<ushort> overlays,
+        ReadOnlySpan<byte> shapes, Span<ushort> tiles, out int positionCount)
+    {
+        int tileCount = 0;
+        positionCount = 0;
+        for (int i = 0; i < ground.Length; i++)
+        {
+            if (ground[i] == 0 || (!settings.IsEmpty && (settings[i] & (byte)TileSettings.NoDraw) != 0)) continue;
+            tiles[tileCount++] = (ushort)i;
+            bool cornerCut = !overlays.IsEmpty && overlays[i] != 0 && !shapes.IsEmpty
+                && (TileOverlayShape)shapes[i] is TileOverlayShape.CornerQuarter or TileOverlayShape.CornerThreeQuarter;
+            positionCount += cornerCut ? 12 : 6;
+        }
+        return tileCount;
+    }
+
+    static void ReadMeshHeights(TileWorldDocument document, int originX, int originZ, int plane,
+        ReadOnlySpan<ushort> tiles, Span<short> heights)
+    {
+        const int far = TileRegion.Size - 1;
+        Span<bool> east = stackalloc bool[LatticeWidth];
+        Span<bool> north = stackalloc bool[LatticeWidth];
+        east.Clear();
+        north.Clear();
+        // Only drawn tiles read across a region edge.
+        foreach (int tile in tiles)
+        {
+            int x = tile % TileRegion.Size, z = tile / TileRegion.Size;
+            if (x == far) east[z] = east[z + 1] = true;
+            if (z == far) north[x] = north[x + 1] = true;
+        }
+
+        int eastX = originX + TileRegion.Size, northZ = originZ + TileRegion.Size;
+        Span<short> northRow = heights[(TileRegion.Size * LatticeWidth)..];
+        for (int i = 0; i < TileRegion.Size; i++)
+        {
+            Span<short> row = heights.Slice(i * LatticeWidth, LatticeWidth);
+            TileWorldRowReader.ReadCornerRow(document, originX, originZ + i, plane, row[..TileRegion.Size]);
+            row[^1] = east[i] ? document.CornerHeightCm(eastX, originZ + i, plane) : (short)0;
+            northRow[i] = north[i] ? document.CornerHeightCm(originX + i, northZ, plane) : (short)0;
+        }
+        northRow[^1] = north[^1] ? document.CornerHeightCm(eastX, northZ, plane) : (short)0;
+    }
+
+    static void FillLattice(float tileSize, ReadOnlySpan<short> heights, Span<Vector3> lattice)
+    {
+        for (int z = 0; z < LatticeWidth; z++)
+            for (int x = 0; x < LatticeWidth; x++)
+            {
+                int i = z * LatticeWidth + x;
+                lattice[i] = CornerPosition(x, z, heights[i], 0, 0, tileSize);
+            }
+    }
+
+    static void WriteMeshPositions(ReadOnlySpan<ushort> tiles, ReadOnlySpan<ushort> overlays,
+        ReadOnlySpan<byte> shapes, ReadOnlySpan<byte> rotations, ReadOnlySpan<short> heights,
+        ReadOnlySpan<Vector3> lattice, Span<Vector3> positions)
+    {
+        Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
+        Span<Vector3> corners = stackalloc Vector3[4];
+        int at = 0;
+        foreach (int tile in tiles)
+        {
+            int row = tile / TileRegion.Size;
+            int sw = tile + row;
+            int nw = sw + LatticeWidth;
+            var shape = shapes.IsEmpty ? TileOverlayShape.Full : (TileOverlayShape)shapes[tile];
+            int rotation = rotations.IsEmpty ? 0 : rotations[tile];
+            bool splitSwNe = TileTriangulation.SplitSwNe(heights[sw], heights[sw + 1], heights[nw], heights[nw + 1], shape, rotation);
+            TileOverlayShape cut = overlays.IsEmpty || overlays[tile] == 0 ? TileOverlayShape.Full : shape;
+            int count = TileTriangulation.Triangulate(cut, rotation, splitSwNe, triangles);
+            corners[0] = lattice[sw];
+            corners[1] = lattice[sw + 1];
+            corners[2] = lattice[nw];
+            corners[3] = lattice[nw + 1];
+            for (int i = 0; i < count; i++)
+            {
+                positions[at++] = LatticePositionFromCorners(corners, triangles[i].A);
+                positions[at++] = LatticePositionFromCorners(corners, triangles[i].B);
+                positions[at++] = LatticePositionFromCorners(corners, triangles[i].C);
+            }
+        }
     }
 
     static Vector3 CornerPosition(

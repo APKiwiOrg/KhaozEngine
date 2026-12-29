@@ -57,15 +57,12 @@ public static class TileWaterBodies
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
-
-        int size = TileRegion.Size;
-        var mask = new bool[size, size];
-        bool any = false;
-        for (int lz = 0; lz < size; lz++)
-            for (int lx = 0; lx < size; lx++)
-                if (IsWater(document, catalogs, region.OriginX + lx, region.OriginZ + lz, plane))
-                    any = mask[lx, lz] = true;
-        if (!any) return Array.Empty<TileWaterBody>();
+        document.RequirePlane(plane);
+        // Public region coordinates can wrap when converted to tile origins.
+        if (document.RegionAt(region.OriginX, region.OriginZ)?.Plane(plane) is not { Underlay: { } underlay } rows)
+            return Array.Empty<TileWaterBody>();
+        if (WaterMask(catalogs, underlay, rows.Settings) is not { } mask)
+            return Array.Empty<TileWaterBody>();
 
         var bodies = new List<TileWaterBody>();
         foreach (IReadOnlyList<TileRect> body in Components(mask))
@@ -80,6 +77,25 @@ public static class TileWaterBodies
             bodies.Add(new TileWaterBody(rects, surfaceY));
         }
         return bodies;
+    }
+
+    static bool[,]? WaterMask(TileWorldCatalogs catalogs, TileLayer<ushort> underlay, TileLayer<byte>? settings)
+    {
+        const int size = TileRegion.Size;
+        using var materials = underlay.Read();
+        using var flags = settings is not null ? settings.Read() : default;
+        var mask = new bool[size, size];
+        bool any = false;
+        for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++)
+            {
+                int index = TilePlaneData.Index(x, z);
+                ushort id = materials.Values[index];
+                if (id == 0 || (!flags.Values.IsEmpty && (flags.Values[index] & (byte)TileSettings.NoDraw) != 0))
+                    continue;
+                if (catalogs.Material(id)?.Kind == GroundMaterialKind.Water) any = mask[x, z] = true;
+            }
+        return any ? mask : null;
     }
 
     /// <summary>The 4-connected components of a mask, each already cut into disjoint rectangles by
@@ -189,10 +205,16 @@ public static class TileWaterBodies
     static float RimHeight(TileWorldDocument document, RegionCoord region, int plane, IReadOnlyList<TileRect> body)
     {
         int rim = int.MinValue;
+        Span<short> heights = stackalloc short[TileRegion.Size + 1];
         foreach (TileRect local in body)
+        {
+            Span<short> row = heights[..(local.Width + 1)];
             for (int z = local.Z; z <= local.Z1; z++)
-                for (int x = local.X; x <= local.X1; x++)
-                    rim = Math.Max(rim, document.CornerHeightCm(region.OriginX + x, region.OriginZ + z, plane));
+            {
+                TileWorldRowReader.ReadCornerRow(document, region.OriginX + local.X, region.OriginZ + z, plane, row);
+                foreach (short height in row) rim = Math.Max(rim, height);
+            }
+        }
         return rim * 0.01f;
     }
 

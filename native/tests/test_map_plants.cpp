@@ -587,6 +587,54 @@ TEST_SUITE("map_plants") {
         compare("plant-reviewed-cases.tsv", rows);
     }
 
+    TEST_CASE("unrelated material and paint rows leave bounded search work") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        constexpr float x = 4.25F, z = 4.375F;
+        map::plant_worker worker;
+        const auto base = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(base));
+        const auto sample = std::get<map::plant_ground>(base).sample(scope, x, z, worker);
+        if (!sample.face) {
+            FAIL("The growth fixture has no selected face");
+            return;
+        }
+        const auto face = *sample.face;
+        const auto exact = [](std::int64_t value) {
+            map::exact_value result;
+            REQUIRE(map::exact_value::make(value, 1, result) == map::exact_status::ok);
+            return result;
+        };
+        const auto low = exact(4), high = exact(5);
+        const std::array<map::exact_xz, 4> polygon{{{low, low}, {high, low}, {high, high}, {low, high}}};
+        auto layer = *fixture.view.layer;
+        constexpr std::uint16_t many = 2048;
+        layer.materials.clear();
+        for (std::uint16_t id = many; id > 0; --id)
+            layer.materials.push_back({id, "g", map::foliage::material_kind::ordinary});
+        for (std::uint16_t id = 1; id <= many; ++id)
+            layer.allowed_materials.push_back(id);
+
+        std::vector<map::plant_paint_region> regions;
+        for (std::uint16_t cell = 0; cell < many; ++cell)
+            if (cell != face.slot_cell)
+                regions.push_back({"floor", face.patch, cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+        regions.push_back({"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {many, 0, false, false}, polygon});
+        regions.push_back({"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+        fixture.view.layer = &layer;
+        fixture.view.paint_regions = regions;
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        map::plant_material_work work;
+        worker.material_work = &work;
+        const auto point = std::get<map::plant_ground>(prepared).sample(scope, x, z, worker);
+        CHECK(point.reason == map::plant_reason::accepted);
+        CHECK(point.material == many);
+        CHECK(work.allowed <= 16);
+        CHECK(work.kinds <= 16);
+        CHECK(work.regions <= 32);
+    }
+
     TEST_CASE("two workers publish one cell proof and project their own points") {
         const khaoz::fp::FpScope scope;
         const map_plant_tests::reviewed_case fixture("plain");

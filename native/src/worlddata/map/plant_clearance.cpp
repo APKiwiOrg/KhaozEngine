@@ -120,9 +120,11 @@ bool enabled(const foliage::layer& layer, clearance_kind kind) noexcept {
     return false;
 }
 
-std::optional<std::int32_t> ordinal_of(const foliage::layer& layer, std::string_view surface) noexcept {
-    const auto found = std::ranges::find(layer.ordinals, surface, &foliage::compatibility_ordinal::surface_id);
-    return found == layer.ordinals.end() ? std::nullopt : std::optional{found->ordinal};
+std::optional<std::int32_t> ordinal_of(std::span<const foliage::compatibility_ordinal* const> ordered,
+                                        std::string_view surface) noexcept {
+    const auto found = std::ranges::lower_bound(
+        ordered, surface, ordinal_less{}, [](const auto* row) { return row->surface_id; });
+    return found == ordered.end() || (*found)->surface_id != surface ? std::nullopt : std::optional{(*found)->ordinal};
 }
 
 bool in_bounds(float x, float z, double min_x, double min_z, double max_x, double max_z) noexcept {
@@ -275,6 +277,16 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
             reference.add(above, high) != exact_status::ok)
             return plant_status::not_representable;
     }
+    if (!made.entries_.empty()) {
+        const auto ordinals = stable_row_order(std::span(layer.ordinals), [](const auto& a, const auto& b) {
+            return ordinal_compare(a.surface_id, b.surface_id);
+        });
+        for (auto& row : made.entries_)
+            row.ordinal = ordinal_of(ordinals, row.seated);
+        made.grid_ordinals_.reserve(ground.grids_.size());
+        for (const auto& grid : ground.grids_)
+            made.grid_ordinals_.push_back(ordinal_of(ordinals, grid.surface->ground.id));
+    }
     std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
@@ -290,11 +302,12 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
 }
 
 std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& scope, const entry& of,
-                                                          const plant_surface_point& point, float x, float z) const {
+                                                          const plant_surface_point& point,
+                                                          std::optional<std::int32_t> sample, float x, float z) const {
     if (!point.owner)
         return false;
     // MapFoliageApplicability, the compatibility of an owner's surface with the sample's.
-    const auto owner = ordinal_of(*chunk_->layer, of.seated), sample = ordinal_of(*chunk_->layer, *point.owner);
+    const auto owner = of.ordinal;
     const bool roof = of.kind == clearance_kind::roof_above;
     const bool compatible = !owner    ? !roof && of.seated == *point.owner
                             : !sample ? false
@@ -313,7 +326,7 @@ std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& sco
 }
 
 plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x,
-                                                   float z) const {
+                                                   float z, std::optional<std::int32_t>* accepted_ordinal) const {
     if (point.status != plant_status::complete)
         return point.status;
     if (point.reason != plant_reason::accepted)
@@ -337,11 +350,16 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
     if (!centre)
         return plant_status::not_representable;
     const auto [centre_x, centre_z] = *centre;
+    const auto ordinal = grid_ordinals_.empty()
+                             ? std::nullopt
+                             : grid_ordinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
+    if (accepted_ordinal != nullptr)
+        *accepted_ordinal = ordinal;
     auto reason = plant_reason::accepted;
     for (const auto& of : entries_) {
         if (!in_bounds(centre_x, centre_z, of.min_x, of.min_z, of.max_x, of.max_z) || of.kind == clearance_kind::door)
             continue;
-        const auto applied = applies(scope, of, point, centre_x, centre_z);
+        const auto applied = applies(scope, of, point, ordinal, centre_x, centre_z);
         if (const auto* status = std::get_if<plant_status>(&applied))
             return *status;
         if (!*std::get_if<bool>(&applied))
@@ -442,7 +460,8 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
         result.density = 0;
         return result;
     };
-    const auto reason = tile_reason(scope, point, x, z);
+    std::optional<std::int32_t> ordinal;
+    const auto reason = tile_reason(scope, point, x, z, &ordinal);
     if (const auto* status = std::get_if<plant_status>(&reason))
         return plant_refused(*status);
     const auto clearance_reason = *std::get_if<plant_reason>(&reason);
@@ -451,7 +470,7 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
     for (const auto& of : entries_) {
         if (of.kind != clearance_kind::door || !in_bounds(x, z, of.min_x, of.min_z, of.max_x, of.max_z))
             continue;
-        const auto applied = applies(scope, of, point, x, z);
+        const auto applied = applies(scope, of, point, ordinal, x, z);
         if (const auto* status = std::get_if<plant_status>(&applied))
             return plant_refused(*status);
         const float dx = x - of.centre_x, dz = z - of.centre_z;

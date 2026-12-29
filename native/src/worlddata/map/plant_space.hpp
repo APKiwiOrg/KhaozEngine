@@ -10,11 +10,14 @@
 
 namespace khaoz::worlddata::map {
 
+struct plant_material_work;
+
 /// The workspace of one worker, reused from point to point and from chunk to chunk.
 struct plant_worker {
     membership_cold_scratch scratch;
     membership_cold_result result;
     plant_cell_metrics* cell_metrics = nullptr;
+    plant_material_work* material_work = nullptr;
 };
 
 /// Where a point of a space binding stands. Without a patch it is outside the domain.

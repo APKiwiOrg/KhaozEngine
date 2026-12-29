@@ -347,6 +347,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
+        plant_materials materials(chunk);
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
             auto& only = grids.front();
             try {
@@ -358,7 +359,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
                 only.proved.reset();
             }
         }
-        return plant_ground(chunk, std::move(grids), std::move(ready));
+        return plant_ground(chunk, std::move(grids), std::move(ready), std::move(materials));
     } catch (const std::bad_alloc&) {
         return plant_allocation_failure();
     } catch (const std::length_error&) {
@@ -443,8 +444,8 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
     const auto& face = shape.faces[answer.face];
     const plant_face key{shape.key, chosen->slot_cell, ground->parent, face.child};
     const auto& painted = patch.paint.empty() ? shape.paint[answer.face] : patch.paint[answer.face];
-    const auto coverage = plant_coverage(scope, chunk_->paint_regions, key, painted, point);
-    result.reason = plant_material_reason(*chunk_->layer, coverage, chosen->data.flags, result.material);
+    const auto coverage = materials_.coverage(scope, key, painted, point, worker.material_work);
+    result.reason = materials_.reason(coverage, chosen->data.flags, result.material, worker.material_work);
     if (density <= 0.0F)
         result.reason = plant_reason::raster_zero;
     float height = ground->height;

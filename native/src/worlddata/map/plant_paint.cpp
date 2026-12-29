@@ -1,17 +1,33 @@
 #include "plant_paint.hpp"
 
 #include "exact_affine.hpp"
+#include "map_text.hpp"
+#include "map_write.hpp"
 #include "wide_rational.hpp"
 
 #include <algorithm>
 #include <array>
 #include <new>
+#include <tuple>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 constexpr std::uint8_t indoor_flag = 2;
 constexpr std::uint8_t front_side = 0;
+
+auto face_parts(const plant_face& face) noexcept {
+    return std::tuple{face.patch.slot_z, face.patch.slot_x, face.slot_cell, face.parent, face.child};
+}
+
+bool face_less(const plant_face& a, const plant_face& b) noexcept {
+    const auto owner = ordinal_compare(a.patch.surface_id, b.patch.surface_id);
+    return owner == 0 ? face_parts(a) < face_parts(b) : owner < 0;
+}
+
+plant_face face_of(const plant_paint_region* region) noexcept {
+    return {region->patch, static_cast<std::uint16_t>(region->primitive), region->parent_triangle, region->child};
+}
 
 /// MapSubdividedTriangle.Cross, wide in between and narrow at the end. The parts stay below 8 limbs.
 class wide_cross {
@@ -251,12 +267,31 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
     return plant_status::complete;
 }
 
-paint_coverage plant_coverage(const fp::FpScope& scope, std::span<const plant_paint_region> regions,
-                              const plant_face& face, const paint_coverage& painted, exact_xz point) noexcept {
-    for (const auto& region : regions) {
-        if (region.side != front_side || region.primitive != face.slot_cell || region.parent_triangle != face.parent ||
-            region.child != face.child || region.patch != face.patch || region.owner_id != face.patch.surface_id)
-            continue;
+plant_materials::plant_materials(const plant_chunk_view& chunk)
+    : layer_(chunk.layer), materials_(stable_row_order(std::span(layer_->materials), [](const auto& a, const auto& b) {
+          return static_cast<int>(a.id) - static_cast<int>(b.id);
+      })) {
+    for (const auto& region : chunk.paint_regions)
+        if (region.side == front_side && region.owner_id == region.patch.surface_id &&
+            region.primitive >= 0 && region.primitive < slot_cells_per_side * slot_cells_per_side)
+            regions_.push_back(&region);
+    std::ranges::sort(regions_, [](const plant_paint_region* a, const plant_paint_region* b) {
+        const auto left = face_of(a), right = face_of(b);
+        return left.patch == right.patch && face_parts(left) == face_parts(right) ? a < b : face_less(left, right);
+    });
+}
+
+paint_coverage plant_materials::coverage(const fp::FpScope& scope, const plant_face& face, const paint_coverage& painted,
+                                         exact_xz point, plant_material_work* work) const noexcept {
+    const auto matching = std::ranges::equal_range(regions_, face, [&](const plant_face& a, const plant_face& b) {
+        if (work != nullptr)
+            ++work->regions;
+        return face_less(a, b);
+    }, face_of);
+    for (const auto* row : matching) {
+        if (work != nullptr)
+            ++work->regions;
+        const auto& region = *row;
         // A closed convex polygon: its edges and vertices belong to it.
         const auto corners = region.polygon.size();
         int sign = 0;
@@ -275,18 +310,26 @@ paint_coverage plant_coverage(const fp::FpScope& scope, std::span<const plant_pa
     return painted;
 }
 
-plant_reason plant_material_reason(const foliage::layer& layer, const paint_coverage& coverage, std::uint8_t flags,
-                                   std::uint16_t& visible) noexcept {
+plant_reason plant_materials::reason(const paint_coverage& coverage, std::uint8_t flags,
+                                      std::uint16_t& visible, plant_material_work* work) const noexcept {
     visible = coverage.overlay_covers && coverage.overlay != 0 ? coverage.overlay : coverage.underlay;
     if (coverage.underlay == 0)
         return plant_reason::missing_underlay;
-    if (!layer.allowed_materials.empty() &&
-        std::ranges::find(layer.allowed_materials, visible) == layer.allowed_materials.end())
+    if (!layer_->allowed_materials.empty() &&
+        !std::ranges::binary_search(layer_->allowed_materials, visible, [&](std::uint16_t a, std::uint16_t b) {
+            if (work != nullptr)
+                ++work->allowed;
+            return a < b;
+        }))
         return plant_reason::material_not_allowed;
-    const auto material = std::ranges::find(layer.materials, visible, &foliage::material::id);
-    if (material != layer.materials.end() && material->kind == foliage::material_kind::water)
+    const auto material = std::ranges::lower_bound(materials_, visible, [&](std::uint16_t a, std::uint16_t b) {
+        if (work != nullptr)
+            ++work->kinds;
+        return a < b;
+    }, [](const auto* row) { return row->id; });
+    if (material != materials_.end() && (*material)->id == visible && (*material)->kind == foliage::material_kind::water)
         return plant_reason::water_material;
-    if (layer.exclude_indoors && (flags & indoor_flag) != 0)
+    if (layer_->exclude_indoors && (flags & indoor_flag) != 0)
         return plant_reason::indoor;
     return plant_reason::accepted;
 }

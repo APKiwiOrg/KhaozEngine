@@ -76,14 +76,16 @@ class plant_ground {
     };
     struct builder;
 
-    plant_ground(const plant_chunk_view& chunk, std::vector<grid> grids, plant_space space) noexcept
-        : chunk_(&chunk), grids_(std::move(grids)), space_(std::move(space)) {}
+    plant_ground(const plant_chunk_view& chunk, std::vector<grid> grids, plant_space space,
+                 plant_materials materials) noexcept
+        : chunk_(&chunk), grids_(std::move(grids)), space_(std::move(space)), materials_(std::move(materials)) {}
     [[nodiscard]] plant_surface_point decide(const fp::FpScope& scope, float_xz world, float density,
                                              plant_worker& worker) const;
 
     const plant_chunk_view* chunk_;
     std::vector<grid> grids_;
     plant_space space_;
+    plant_materials materials_;
 };
 
 } // namespace khaoz::worlddata::map

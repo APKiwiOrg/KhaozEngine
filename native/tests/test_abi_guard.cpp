@@ -7,6 +7,7 @@
 #include <array>
 #include <cstring>
 #include <exception>
+#include <memory_resource>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -35,10 +36,28 @@ TEST_CASE("guard reports an out-of-memory error on a thread's first ABI call") {
     CHECK(message[1] == '\0');
 }
 
-TEST_CASE("guard maps std::out_of_range to KHAOZ_ERROR_INTERNAL and records a non-empty last error") {
-    const std::out_of_range error("outside the range");
+TEST_CASE("guard records the message from std::runtime_error") {
+    const std::runtime_error error("runtime failure");
     CHECK(khaoz::abi::guard([&error]() -> khaoz_status { throw error; }) == KHAOZ_ERROR_INTERNAL);
-    CHECK(khaoz_last_error_message(nullptr, 0) > 0u);
+
+    std::array<char, 64> message{};
+    const auto length = khaoz_last_error_message(message.data(), static_cast<uint32_t>(message.size()));
+    REQUIRE(length < message.size());
+    CHECK(std::string_view(message.data(), length) == error.what());
+}
+
+TEST_CASE("std::exception catches an allocation failure from the standard library") {
+    try {
+        auto* resource = std::pmr::null_memory_resource();
+        void* memory = resource->allocate(1);
+        resource->deallocate(memory, 1);
+    } catch (const std::exception& error) {
+        CHECK(dynamic_cast<const std::bad_alloc*>(&error) != nullptr);
+        return;
+    } catch (...) {
+        FAIL("The allocation failure did not match std::exception");
+    }
+    FAIL("The null memory resource returned an allocation");
 }
 
 TEST_CASE("guard maps a non-standard exception to KHAOZ_ERROR_INTERNAL") {

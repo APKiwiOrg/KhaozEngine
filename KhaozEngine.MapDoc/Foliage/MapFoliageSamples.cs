@@ -60,6 +60,8 @@ public sealed record MapFoliageSampleBatch
     public string DependencyDigest { get; }
     public IReadOnlyList<MapFoliageSample> Samples { get; }
     public MapFoliageWork Work { get; }
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity { get; internal init; }
 }
 
 public sealed record MapFoliageDecision(MapFoliageAddress Address, string? OccupiedSpaceId, MapFoliageReason Reason,
@@ -79,4 +81,6 @@ public sealed record MapFoliageQueryResult
     public MapFoliageStatus Status { get; }
     public IReadOnlyList<MapFoliageSampleBatch> Batches { get; }
     public MapFoliageWork Work { get; }
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity { get; internal init; }
 }

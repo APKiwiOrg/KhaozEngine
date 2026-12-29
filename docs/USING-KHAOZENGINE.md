@@ -13425,9 +13425,15 @@ Capture a complete immutable context once and reuse it across chunk calls. Compl
 `SnapshotId`, `ClosureHash` and an explicit dependency `Witness`. Its `Generate` and `Query` overloads preserve complete
 generation's exact keys, matrices, ranks, dependencies and atomic refusals within the captured generation window.
 The window includes adjacent generation chunks whose conservative model reach enters the requested bounds.
-Scene capture admits at most 2,097,152 applicable clearance rule checks across placements under `MaxFoliageRuleChecks`.
-A foliage window admits at most 1,048,576 bucket probes and owner-row visits under `MaxFoliageOwnerWork`.
-Either allowance can return a capacity refusal with the budget, requested count and limit.
+| Foliage allowance | Scope | Inclusive limit |
+| --- | --- | ---: |
+| `MaxFoliageRuleChecks` | Applicable clearance rules checked across placements during scene capture | 2,097,152 |
+| `MaxFoliageOwnerWork` | Bucket probes and owner-row visits in a foliage window | 1,048,576 |
+| `MaxFoliageClearanceWork` | Clearance work across an entire generation, area query or comparison call | 1,048,576 |
+
+The clearance allowance charges searches, rows reached before a blocking answer, and 32 units per target
+lookup, including a reused answer. A refused generation or query returns `CapacityExceeded` with its
+`Capacity` naming the budget, first refused count and allowance. An area refusal publishes no batches.
 
 ```csharp
 using KhaozEngine.MapDoc.Foliage;

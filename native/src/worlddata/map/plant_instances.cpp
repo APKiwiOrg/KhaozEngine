@@ -87,10 +87,11 @@ class preparation {
         return plant_status::complete;
     }
 
-    [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, float x, float z, plant_worker& worker) const {
+    [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, float x, float z, plant_worker& worker,
+                                               plant_clearance_work& clearance_work) const {
         if (!clearance_ || !ground_)
             return plant_refused(plant_status::invalid);
-        return clearance_->evaluate(scope, ground_->sample(scope, x, z, worker), x, z, worker);
+        return clearance_->evaluate(scope, ground_->sample(scope, x, z, worker), x, z, worker, &clearance_work);
     }
 
   private:
@@ -155,6 +156,8 @@ plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
     plant_batch batch;
     name_places support_places, model_places;
     preparation made;
+    plant_clearance_work direct;
+    auto& clearance_work = options.clearance_work == nullptr ? direct : *options.clearance_work;
     plant_worker worker;
     worker.cell_metrics = options.cell_metrics;
     plant_candidate candidate{};
@@ -173,7 +176,7 @@ plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
                 return refused_batch(status);
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;
-            point = made.evaluate(scope, x, z, worker);
+            point = made.evaluate(scope, x, z, worker, clearance_work);
             if (point->status != plant_status::complete)
                 return {point->status, {}, {}, {}, point->refusal};
         }

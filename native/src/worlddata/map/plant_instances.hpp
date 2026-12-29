@@ -54,6 +54,7 @@ struct plant_instance_options {
     plant_retention* retention = nullptr;
     std::optional<plant_rect> clip{};
     bool cache_clearance = true;
+    plant_clearance_work* clearance_work = nullptr;
 };
 
 /// Tests the affine instance basis with the managed Matrix4x4.Decompose acceptance rule.

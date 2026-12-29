@@ -4687,14 +4687,20 @@ fallback path. The plant-cell fixtures count each proof result per theme. Direct
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
 sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
-The scene plant trace compares 430 chunks and 140 area results, including twelve painted seeds with surface
+The scene plant trace compares 452 chunk rows and 140 area results, including twelve painted seeds with surface
 and space bindings. The compact inventory charges shared string references once. In particular, one interned
 string can supply both the layer ID and policy ID while the managed reader holds two separate strings.
 Window planning remembers owner rows by their numeric index and keeps the order of the first sight in each
-layer. Bucket probes and owner rows debit a 262,144-step allowance across the window. A refusal carries
+layer. Bucket probes and owner rows debit a 1,048,576-step allowance across the window. A refusal carries
 `MaxFoliageOwnerWork`, the first refused count and the allowance.
-The earlier generation capture admits at most 262,144 rule checks across placements under
+The earlier generation capture admits at most 2,097,152 applicable rule checks across placements under
 `MaxFoliageRuleChecks`, before it projects any rules for the refused placement.
+
+A native chunk or area call shares 1,048,576 units of `MaxFoliageClearanceWork`. A mask search at a cold
+cell center and a door search with targeted doors each charge 1 plus one unit for each group of 64
+prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
+and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
+pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
 
 **Ground shapes and answers**
 

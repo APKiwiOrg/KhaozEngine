@@ -44,7 +44,14 @@ have friend access to them, so no caller can attach
 provenance to an engine-held record or change another collector's stream. A gate passes the derived object as
 `allowanceSource`. An origin's `Scale` converts one derived unit into its own units, so a gate demand `d` is
 reported as `Consumed + Scale * d`. Provenance is recorded only while an observer is subscribed, so subscribe
-before the build you measure. The engine's derived allowances are:
+before the build you measure. The fixed `MaxFoliageClearanceWork` allowance is 1,048,576 cumulative units per foliage evaluation call.
+In a cold mask search or a door search with targeted doors, the query charges 1 plus the number of prepared
+rows divided by 64, rounded down. Each reached row whose bounds meet the tested point costs one unit.
+Each compatible target lookup costs 32 units, including a lookup answered by the previous result at that point.
+Rows after a blocking answer make no charge. Area queries share this allowance across chunks.
+A refusal reports the first unit beyond the allowance.
+
+The engine's derived allowances are:
 
 - A foliage input's query cap intersects the scope's `MapQueryLimits` and its refinement field by field.
   Both profiles report at every query and refinement gate unless they hold the same value.
@@ -125,6 +132,7 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxFaces` | `MapBoundFaceContext (foliage origin)`, `MapFoliageSupportBuilder` |
 | `MaxFacesPerPatch` | `MapBoundFaceContext`, `MapSpaceMembershipScratch`, `MapSurfaceCompiler` |
 | `MaxFootprintCells` | `MapWaterWorkBudget` |
+| `MaxFoliageClearanceWork` | `MapFoliageClearanceWork` |
 | `MaxFoliageOwnerWork` | `MapFoliageWindowMetadata` |
 | `MaxFoliageRuleChecks` | `MapFoliageCaptureRules` |
 | `MaxGeometryElements` | `MapPrefabPreflight` |
@@ -275,6 +283,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageContextPreflight.cs | `"MapFoliageContextPreflight.SourceCharge"` | `nameof(MapFoliageContextLimits.MaxSourceUtf8Bytes)` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxPreparedSides"` | `"MaxPreparedSides"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxScannedBatches"` | `"MaxScannedBatches"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageClearanceWork.cs | `"MapFoliageClearanceWork.Take"` | `"MaxFoliageClearanceWork"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.1"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.2"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.3"` | `"MaxChangeRows"` |

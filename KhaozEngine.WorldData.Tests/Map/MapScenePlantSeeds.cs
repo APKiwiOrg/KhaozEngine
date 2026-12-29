@@ -73,6 +73,24 @@ internal static class MapScenePlantSeeds
         return root.ToJsonString();
     }
 
+    internal static string ClearanceAllowance(string shore, bool door)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(Path.Combine(shore, "whole.json")))!;
+        var layers = root["foliage"]!["layers"]!.AsArray();
+        layers.RemoveAt(1);
+        var bank = layers[0]!;
+        var mask = bank["exceptionMasks"]![0]!;
+        if (door)
+        {
+            mask["id"] = "door-mask";
+            mask["kind"] = "Door";
+            mask["owner"]!["id"] = "door";
+            mask["footprint"] = bank["clearanceRules"]![0]!["footprint"]!.DeepClone();
+        }
+        bank["clearanceRules"]!.AsArray().Clear();
+        return root.ToJsonString();
+    }
+
     internal static string ClearanceSwap(string shore, bool swapped, bool unrelatedTag)
     {
         var root = JsonNode.Parse(File.ReadAllText(Path.Combine(shore, "whole.json")))!;

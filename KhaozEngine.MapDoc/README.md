@@ -1594,6 +1594,12 @@ tag rules share the same per-owner applicability even for mixed owners. Solid/ro
 DoorClearance scales once and EdgeFade remains world metres. The one-metre interaction envelope is never foliage
 geometry. Explicit trees, shrubs and flora retain placement IDs and collision independently of density.
 
+A door tests its actual sample position. Equal bindings can reuse a target answer at the same position
+when the query has no scene admission or demand observer. Masks test support-cell centers and reuse
+eligible cell answers. Generation, area queries and comparisons spend one fixed 1,048,576-unit
+`MaxFoliageClearanceWork` allowance per call. A search pays 1 plus one unit for each group of 64 prepared rows. Reached rows pay one unit and target lookups pay 32, including a reused lookup. Door passes made
+up wholly of untargeted rules are free. A refusal reports the budget, first refused unit and allowance.
+
 ### Edits and invalidation
 
 `MapFoliageEdits` and `MapFoliageBrush` return pure proposals. A policy definition change needs its

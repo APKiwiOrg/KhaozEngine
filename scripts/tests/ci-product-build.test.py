@@ -166,13 +166,15 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
-        '|"--host --rid linux-x64 --world-data") ;;\n'
-        '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid linux-x64"|'
+        '"--host --allow-reused-objects --rid osx-arm64"|'
+        '"--host --allow-reused-objects --rid win-x64"|'
+        '"--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/$3"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$4"\n'
     )
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
@@ -1167,7 +1169,7 @@ def merge_group_scope(scratch):
         '#!/bin/sh\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
         'case "$*" in\n'
-        '    "--host --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'

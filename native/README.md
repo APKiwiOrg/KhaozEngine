@@ -7703,6 +7703,8 @@ The compiler audits remove only the configured ccache launcher.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
 A build without an object cache reports zero. Unavailable statistics prevent qualification.
+The stage resolver requires a zero count for the local feed, releases and GPU qualification dispatches.
+Host tests can pass `--allow-reused-objects` to accept reused objects or an older stage without a count.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

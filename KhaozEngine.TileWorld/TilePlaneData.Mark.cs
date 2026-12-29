@@ -4,6 +4,17 @@ namespace KhaozEngine.TileWorld;
 
 public sealed partial class TilePlaneData
 {
+    internal TileNativeBlock? Block(int layer) => layer switch
+    {
+        0 => Heights?.Lend(),
+        1 => Underlay?.Lend(),
+        2 => Overlay?.Lend(),
+        3 => OverlayShape?.Lend(),
+        4 => OverlayRotation?.Lend(),
+        5 => Settings?.Lend(),
+        _ => throw new ArgumentOutOfRangeException(nameof(layer)),
+    };
+
     internal TilePlaneMark Mark()
     {
         var blocks = new TileNativeBlock?[LayerCount];
@@ -26,6 +37,55 @@ public sealed partial class TilePlaneData
         _overlayShape = Restore<byte>(mark, 3, items);
         _overlayRotation = Restore<byte>(mark, 4, items);
         _settings = Restore<byte>(mark, 5, items);
+    }
+
+    internal void Install(int layer, TileNativeBlock? block)
+    {
+        switch (layer)
+        {
+            case 0: Heights = Share<short>(block); break;
+            case 1: Underlay = Share<ushort>(block); break;
+            case 2: Overlay = Share<ushort>(block); break;
+            case 3: OverlayShape = Share<byte>(block); break;
+            case 4: OverlayRotation = Share<byte>(block); break;
+            case 5: Settings = Share<byte>(block); break;
+            default: throw new ArgumentOutOfRangeException(nameof(layer));
+        }
+    }
+
+    internal void Write(int layer, ReadOnlySpan<ushort> tiles, ReadOnlySpan<ushort> values)
+    {
+        if (tiles.IsEmpty) return;
+        switch (layer)
+        {
+            case 0: Write(HeightsOrAlloc(), tiles, values, static value => unchecked((short)value)); break;
+            case 1: Write(UnderlayOrAlloc(), tiles, values, static value => value); break;
+            case 2: Write(OverlayOrAlloc(), tiles, values, static value => value); break;
+            case 3: Write(OverlayShapeOrAlloc(), tiles, values, static value => (byte)value); break;
+            case 4: Write(OverlayRotationOrAlloc(), tiles, values, static value => (byte)value); break;
+            case 5: Write(SettingsOrAlloc(), tiles, values, static value => (byte)value); break;
+            default: throw new ArgumentOutOfRangeException(nameof(layer));
+        }
+    }
+
+    internal static string LayerName(int layer) => layer switch
+    {
+        0 => "heights",
+        1 => "underlay",
+        2 => "overlay",
+        3 => "overlayShape",
+        4 => "overlayRotation",
+        5 => "settings",
+        _ => throw new ArgumentOutOfRangeException(nameof(layer)),
+    };
+
+    private static TileLayer<T>? Share<T>(TileNativeBlock? block) where T : unmanaged, IEquatable<T> =>
+        block is null ? null : TileLayer<T>.FromShared(block);
+
+    private static void Write<T>(TileLayer<T> layer, ReadOnlySpan<ushort> tiles, ReadOnlySpan<ushort> values, Func<ushort, T> convert)
+        where T : unmanaged, IEquatable<T>
+    {
+        for (int i = 0; i < tiles.Length; i++) layer[tiles[i]] = convert(values[i]);
     }
 
     private TileLayer<T>? Restore<T>(TilePlaneMark mark, int slot, TileRollbackItems items) where T : unmanaged, IEquatable<T>

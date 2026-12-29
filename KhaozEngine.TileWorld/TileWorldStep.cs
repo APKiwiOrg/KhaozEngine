@@ -10,7 +10,7 @@ internal sealed class TileWorldStep : IDisposable
     private readonly TileWorldStep? _parent;
     private readonly TileWorldStart _start;
     private readonly int _indexPlace;
-    private Dictionary<TileRegion, TileRegionStart>? _joined;
+    private Dictionary<TileRegion, TileRegionJoin>? _joined;
     private TileRollbackItems _items = TileRollbackItems.Originals;
     private bool _kept, _disposed;
 
@@ -29,21 +29,21 @@ internal sealed class TileWorldStep : IDisposable
 
     internal bool IsUntouched => _start.At == _document.Now && _start.DirtyWrites == _document.DirtyWrites;
 
-    internal void NoteJoining(TileRegion region) => ReserveJoin(region.CaptureStart());
+    internal void NoteJoining(TileRegion region, TileArrival arrival) => ReserveJoin(region.CaptureStart(), arrival, new());
 
-    private void ReserveJoin(TileRegionStart start)
+    private void ReserveJoin(TileRegionStart start, TileArrival arrival, object stamp)
     {
         var region = start.Region;
         if (Previous(region) is not null)
         {
-            _parent?.ReserveJoin(start);
+            _parent?.ReserveJoin(start, arrival, stamp);
             return;
         }
         var joined = _joined ??= [];
         joined.EnsureCapacity(checked(joined.Count + 1));
         var mark = _items.ExcludeReturning(start.Mark);
-        _parent?.ReserveJoin(start);
-        joined.Add(region, start with { Mark = mark });
+        _parent?.ReserveJoin(start, arrival, stamp);
+        joined.Add(region, new(start with { Mark = mark }, arrival, stamp));
     }
 
     internal void NoteLeaving(TileRegion region, object thing)
@@ -67,10 +67,10 @@ internal sealed class TileWorldStep : IDisposable
         }
         foreach (var start in _start.Starts)
             if (ReferenceEquals(start.Region, region)) return start;
-        return _joined is not null && _joined.TryGetValue(region, out var joined) ? joined : null;
+        return _joined is not null && _joined.TryGetValue(region, out var joined) ? joined.Start : null;
     }
 
-    internal TileWorldChange Record() => TileLayerRecorder.Record(_document, _start, _indexPlace);
+    internal TileWorldChange Record() => TileChangeRecorder.Record(_document, _start, _joined);
 
     internal void Keep() => _kept = true;
 
@@ -89,12 +89,17 @@ internal sealed class TileWorldStep : IDisposable
         _items.ChooseReplacements();
 
         if (_joined is not null)
-            foreach (var start in _joined.Values) Release(start);
+            foreach (var join in _joined.Values) Release(join.Start);
         foreach (var start in _start.Starts) Release(start);
         if (_joined is not null)
-            foreach (var start in _joined.Values) Restore(start, null);
+            foreach (var join in _joined.Values) Restore(join.Start, null);
         foreach (var start in _start.Starts) Restore(start, _document);
         _document.PutBack(_start, _indexPlace);
+        if (_joined is not null)
+            foreach (var (region, join) in _joined)
+                for (var step = _parent; step is not null; step = step._parent)
+                    if (step._joined?.TryGetValue(region, out var parentJoin) == true && parentJoin.Stamp == join.Stamp)
+                        step._joined.Remove(region);
     }
 
     private static void Release(TileRegionStart start)
@@ -110,3 +115,5 @@ internal sealed class TileWorldStep : IDisposable
         if (world is null) region.Slot = -1;
     }
 }
+
+internal readonly record struct TileRegionJoin(TileRegionStart Start, TileArrival Arrival, object Stamp);

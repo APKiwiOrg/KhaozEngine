@@ -266,7 +266,7 @@ public sealed class TileWorldSource
         Document.UnloadedRegionHashes.ReserveDeparture();
 
         bool loaded = Document.DetachRegion(c, deleted: true);
-        if (!loaded) Document.UnloadedRegionHashes.Deleted(c);
+        if (!loaded) Document.DeleteUnloadedRegion(c);
         _known.Remove(c);
         foreach (string name in stale) _markers.Remove(name);
         if (stale.Count != 0) Document.Touch(TileWorldPart.Index);

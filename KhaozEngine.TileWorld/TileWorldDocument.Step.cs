@@ -6,6 +6,7 @@ public sealed partial class TileWorldDocument
 {
     private TileWorldStart? _lastStepStart;
     private bool _puttingBackStep;
+    internal TileWorldMemory? EditMemory { get; private set; }
 
     internal TileWorldStep? Step { get; private set; }
     internal ulong DirtyWrites { get; private set; }
@@ -13,12 +14,11 @@ public sealed partial class TileWorldDocument
     internal void SetStep(TileWorldStep? step) => Step = step;
 
     internal int BeginObjectIndexNotes() => _objectIndex.BeginNotes();
-    internal int ObjectIndexNoteCount => _objectIndex.NoteCount;
     internal void EndObjectIndexNotes() => _objectIndex.EndNotes();
 
     internal void NoteDirtyWrite() => DirtyWrites++;
 
-    internal void NoteJoining(TileRegion region, TileArrival arrival) => Step?.NoteJoining(region);
+    internal void NoteJoining(TileRegion region, TileArrival arrival) => Step?.NoteJoining(region, arrival);
 
     internal void NoteLeaving(object thing)
     {
@@ -39,11 +39,14 @@ public sealed partial class TileWorldDocument
         var starts = new TileRegionStart[_regions.Count];
         int i = 0;
         foreach (var region in LoadedRegions) starts[i++] = region.CaptureStart();
-        return _lastStepStart = new(
+        var memory = EditMemory ?? TileWorldMemory.Begin(LoadedRegions);
+        var mark = new TileWorldStart(
             Now, AuthoredAt, DirtyWrites, RegionMembershipVersion, NextObjectId, starts,
             _regions.Capture(), UnloadedRegionHashes.Capture(), Source?.CaptureIndex(),
             (ulong[])_partChangedAt.Clone(), new(Id, DisplayName, TileSize, PlaneCount, PlaneHeight, CatalogPaths.ToArray()),
-            _foliageLayers.ToArray(), Clearance);
+            _foliageLayers.ToArray(), Clearance, memory.Capture());
+        EditMemory = memory;
+        return _lastStepStart = mark;
     }
 
     internal void PutBack(TileWorldStart start, int indexPlace)
@@ -53,6 +56,7 @@ public sealed partial class TileWorldDocument
         _regions.PutBack(start.Table);
         UnloadedRegionHashes.PutBack(start.Known);
         if (start.Source is { } index) Source!.PutBackIndex(index);
+        EditMemory!.PutBack(start.Memory);
 
         _puttingBackStep = true;
         (Id, DisplayName, TileSize, PlaneCount, PlaneHeight) =
@@ -75,4 +79,4 @@ public sealed partial class TileWorldDocument
 internal sealed record TileWorldStart(
     ulong At, ulong AuthoredAt, ulong DirtyWrites, ulong RegionMembership, long NextObjectId,
     TileRegionStart[] Starts, TileRegionTable.Mark Table, TileKnownState Known, TileSourceIndex? Source,
-    ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance);
+    ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory);

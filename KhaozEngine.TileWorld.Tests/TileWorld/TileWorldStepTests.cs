@@ -174,14 +174,16 @@ public sealed class TileWorldStepTests
     }
 
     [Fact]
-    public void TheTileRecordRefusesToDropAnObjectEdit()
+    public void ARecordKeepsAnObjectEditAlongsideTileEdits()
     {
         var world = new TileWorldDocument();
         world.GetOrCreateRegion(default);
         var item = world.AddObject("tree", 1, 1, 0, 0);
         using var step = TileWorldStep.Begin(world);
         item.Rotation = 1;
-        Assert.Throws<NotSupportedException>(() => step.Record());
+        var row = Assert.Single(step.Record().Objects);
+        Assert.Equal(0, row.Before!.Rotation);
+        Assert.Equal(1, row.After!.Rotation);
     }
 
     [NativeFact]

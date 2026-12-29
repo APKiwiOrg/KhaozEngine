@@ -125,10 +125,12 @@ public sealed partial class TileWorldDocument
         _regions.Reserve();
         if (region.Objects.Count != 0) _objectIndex.Reserve(region.Objects.Count);
         UnloadedRegionHashes.MakeWritable();
+        var memory = EditMemory?.PrepareArrival(region, arrival);
         NoteJoining(region, arrival);
         _regions.AddReserved(region);
         region.SetWorld(this, arrival);
         UnloadedRegionHashes.Arrived(region.Coord);
+        EditMemory?.Arrived(region.Coord, memory);
         foreach (TileObject o in region.Objects) _objectIndex.Set(o.Id, region);
     }
 
@@ -147,7 +149,7 @@ public sealed partial class TileWorldDocument
         if (Source is not null) return Source.DeleteRegion(c);
         if (DetachRegion(c, deleted: true)) return true;
         if (!UnloadedRegionHashes.ContainsKey(c)) return false;
-        UnloadedRegionHashes.Deleted(c);
+        DeleteUnloadedRegion(c);
         return true;
     }
 
@@ -160,13 +162,28 @@ public sealed partial class TileWorldDocument
         bool edited = deleted || Source is null;
         UnloadedRegionHashes.ReserveDeparture();
         _objectIndex.ReserveNotes(r.Objects.Count);
+        TileWorldMemory.Rows? rows = null;
+        if (EditMemory is { } memory)
+        {
+            if (edited) memory.PrepareDelete();
+            else rows = memory.PrepareDeparture(r);
+        }
         NoteLeaving(r);
         _regions.Remove(c, out _);
         if (deleted) UnloadedRegionHashes.Deleted(c);
         else UnloadedRegionHashes.Left(r, edited);
+        if (rows is { } left) EditMemory!.Left(c, left);
+        else EditMemory?.Deleted(c);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
         return true;
+    }
+
+    internal void DeleteUnloadedRegion(RegionCoord key)
+    {
+        EditMemory?.PrepareDelete();
+        UnloadedRegionHashes.Deleted(key);
+        EditMemory?.Deleted(key);
     }
 
     /// <summary>The region holding world tile (x, z), or null when it is not in memory.</summary>

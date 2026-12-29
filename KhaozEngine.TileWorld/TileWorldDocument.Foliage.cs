@@ -52,6 +52,15 @@ public sealed partial class TileWorldDocument
         return false;
     }
 
+    internal void PlaceFoliageForReplay(TileFoliageLayer layer, int index)
+    {
+        SetFoliageLayer(layer);
+        int last = _foliageLayers.Count - 1;
+        if (index >= last) return;
+        _foliageLayers.RemoveAt(last);
+        _foliageLayers.Insert(index, layer);
+    }
+
     internal void AttachFoliageRows(IReadOnlyList<TileFoliageLayerDto> layers)
     {
         if (layers.Count == 0) return;

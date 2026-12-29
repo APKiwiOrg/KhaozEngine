@@ -83,7 +83,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
     internal RendererPerfColdResult Collect(IRendererPerfUnitPublication publication, RendererPerfUnitBudget? budget = null)
     {
         // Adopted without the process-wide provider registry, so callers can run beside other test classes.
-        using var context = new GpuDeviceContext(Diagnostic, null, null,
+        using var context = new GpuDeviceContext(Diagnostic,
             new GpuBackendSelection(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null), ownsDevice: true);
         return RendererPerfColdCollector.Collect(Inventory, Report.Manifest.Schedule, context, Report.Compiler.Production!, budget ?? Budget,
             publication.ReserveReport, publication.CommitReportBytes, RendererPerfReplayPrograms.Source);

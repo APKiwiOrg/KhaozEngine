@@ -77,12 +77,8 @@ namespace KhaozEngine.Gpu
         /// size it was asked for and whole-texture copies into it, then de-strides at a fixed four bytes per texel.
         /// A whole copy names every subresource on both sides, so every one of those has to already match.
         ///
-        /// <para><b>WHY HERE AND NOT ONLY IN THE BACKENDS.</b> Two of the three refuse a mismatched whole copy
-        /// themselves (<c>RequireMatchingShape</c> in the native Metal and Vulkan command lists), but Direct3D 11's
-        /// <c>CopyResource</c> is silent about it, so the same call threw on two backends and read back
-        /// channel-swapped or garbage bytes on the third. Refusing at the call site is what makes the three agree,
-        /// and the refusal carries the source's actual format and mip count on
-        /// <see cref="GpuRgbaReadbackException"/> with <see cref="GpuRgbaReadbackRefusal.SourceShapeMismatch"/>.</para>
+        /// <para>Checked here rather than left to the copy, so the refusal names the argument and carries the
+        /// source's actual format and mip count on <see cref="GpuRgbaReadbackException"/>.</para>
         ///
         /// <para>Device-free by construction: everything it reads is on the handle, so it runs before anything is
         /// allocated, recorded or submitted.</para>
@@ -107,9 +103,7 @@ namespace KhaozEngine.Gpu
                 + ". The readback copies the WHOLE source into a staging texture that is "
                 + width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture)
                 + " R8G8B8A8UNorm with 1 mip level and 1 sample, and a whole-texture copy names every subresource "
-                + "on both sides, so the source has to be exactly that. Native Metal and Vulkan refuse the copy "
-                + "themselves, Direct3D 11's CopyResource does not, so an unchecked mismatch is bytes in the wrong "
-                + "order on one backend and an exception on the other two. Resolve a multisampled target "
+                + "on both sides, so the source has to be exactly that. Resolve a multisampled target "
                 + "(IGpuCommandList.ResolveTexture) or convert a B8G8R8A8UNorm one before reading it back, read one "
                 + "level of a mip chain with GpuReadback.ToRgbaMip, and pass the source's own dimensions.",
                 nameof(src))

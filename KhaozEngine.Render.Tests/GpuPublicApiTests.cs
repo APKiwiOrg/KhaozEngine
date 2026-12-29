@@ -23,43 +23,12 @@ public class GpuPublicApiTests
     }
 
     /// <summary>
-    /// The same no-leak property for the native Direct3D 11 backend, which falls outside the scan above as
-    /// written: it is a different assembly, and its forbidden set is different too.
-    /// <para>
-    /// <c>Veldrid</c> because the backend's whole premise is being Veldrid-free (decision P2). <c>Vortice</c> and
-    /// <c>SharpGen</c> because of decision P1: the package targets <c>net10.0</c> and therefore ships to macOS
-    /// and Linux, where its correctness depends on the Direct3D interop never being resolved. A Vortice type in a
-    /// public signature would defeat that, since the JIT resolves a member's signature types when it compiles the
-    /// member, and a consumer that merely READS such a signature would load the Windows-only assembly on a
-    /// platform that has none. The guarded <c>NoInlining</c> bodies are what keep those types inside method
-    /// implementations, and this asserts that they stayed there.
-    /// </para>
-    /// </summary>
-    [Theory]
-    [InlineData("Veldrid")]
-    [InlineData("Vortice")]
-    [InlineData("SharpGen")]
-    public void GpuD3D11PublicApi_DoesNotLeakBackendTypes(string forbidden)
-    {
-        Assembly backend = typeof(KhaozEngine.Gpu.D3D11.KhaozEngineD3D11).Assembly;
-        List<string> leaks = FindLeakedTypes(backend, forbidden);
-
-        bool clean = leaks.Count == 0;
-        Assert.True(clean,
-            $"KhaozEngine.Gpu.D3D11 exposes {forbidden} types on its externally visible surface. Its public " +
-            "entry point and optional invocation contracts must expose engine types only. Every Direct3D interop type " +
-            "belongs inside a NoInlining body behind KhaozEngineD3D11.IsPlatformSupported:\n" +
-            string.Join("\n", leaks));
-    }
-
-    /// <summary>
-    /// The same no-leak property for the native Vulkan backend (decision V-P3 of
+    /// The no-leak property for the native Vulkan backend (decision V-P3 of
     /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>), whose forbidden set is its own again.
     /// <para>
     /// <c>Veldrid</c> for the reason every native backend carries it: the premise of the phase is Veldrid
-    /// leaving the graph. <c>Silk</c> because the binding must stay INSIDE this package. Unlike the Direct3D 11
-    /// case the reason is not load-path safety (decision V-P1 needs no platform guard here, and the Vulkan
-    /// binding resolves harmlessly on every OS), it is the seam itself: a <c>Silk.NET.Vulkan</c> type on the
+    /// leaving the graph. <c>Silk</c> because the binding must stay INSIDE this package. The reason is the seam
+    /// itself: a <c>Silk.NET.Vulkan</c> type on the
     /// public surface would make a consumer that merely reads a signature compile against the Vulkan binding,
     /// which turns an opt-in backend package into a second GPU vocabulary the engine would then owe stability
     /// to. The seam speaks engine types in both directions, and this is what holds it to that.
@@ -82,8 +51,8 @@ public class GpuPublicApiTests
 
     /// <summary>
     /// The same no-leak property for the native Metal backend (decision M-P3 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>), whose forbidden set is ONE entry where its
-    /// two siblings have two, and the missing second entry is the interesting part.
+    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>), whose forbidden set is ONE entry where Vulkan's
+    /// has two, and the missing second entry is the interesting part.
     /// <para>
     /// <c>Veldrid</c> for the reason every native backend carries it: the premise of the program is Veldrid
     /// leaving the graph, and vendoring <c>Veldrid.MetalBindings</c> was the rejected alternative to the
@@ -122,94 +91,14 @@ public class GpuPublicApiTests
     }
 
     /// <summary>
-    /// The SIZE of the backend's public surface, pinned member by member. The scans above ask what the surface
-    /// exposes and say nothing about how much of it there is, so a new public method that happens to leak no
-    /// forbidden type is invisible to every one of them. The entry point and separate optional invocation
-    /// contracts are deliberately small. Decision P1 rests on that surface staying small: every
-    /// Direct3D type lives inside a <c>NoInlining</c> body behind <see cref="KhaozEngine.Gpu.D3D11.KhaozEngineD3D11.IsPlatformSupported"/>,
-    /// and each added member is another place that containment can be got wrong on macOS and Linux.
-    /// <para>
-    /// So widening the surface is a deliberate edit to the list below, made by someone who had to read this.
-    /// Adding a member and updating the array is the whole cost. Not noticing is what this removes.
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void GpuD3D11PublicSurface_IsExactlyTheApprovedMembers()
-    {
-        string[] approvedMembers =
-        {
-            "IsPlatformSupported", "Register",
-        };
-
-        Type entryPoint = typeof(KhaozEngine.Gpu.D3D11.KhaozEngineD3D11);
-
-        // Property accessors are skipped: get_IsPlatformSupported is the property, already named once.
-        string[] members = entryPoint
-            .GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(m => m is not MethodBase { IsSpecialName: true })
-            .Select(m => m.Name)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToArray();
-
-        Assert.Equal(approvedMembers, members);
-
-        // Registration/validation and the separate optional invocation capability, with no native types.
-        string[] exported = entryPoint.Assembly.GetExportedTypes()
-            .Select(t => t.FullName ?? t.Name)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToArray();
-
-        Assert.Equal(new[]
-        {
-            "KhaozEngine.Gpu.D3D11.D3D11BackendCreationArgumentException",
-            "KhaozEngine.Gpu.D3D11.D3D11BackendCreationPlatformException",
-            "KhaozEngine.Gpu.D3D11.D3D11BackendCreationRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11BackendCreationStateException",
-            "KhaozEngine.Gpu.D3D11.D3D11BackendCreationUnsupportedException",
-            "KhaozEngine.Gpu.D3D11.D3D11BindResolutionArgumentException",
-            "KhaozEngine.Gpu.D3D11.D3D11BindResolutionRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11CompilerEvidenceDisposedException",
-            "KhaozEngine.Gpu.D3D11.D3D11CompilerEvidenceRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11CompilerEvidenceStateException",
-            "KhaozEngine.Gpu.D3D11.D3D11InvocationBlock",
-            "KhaozEngine.Gpu.D3D11.D3D11InvocationReport",
-            "KhaozEngine.Gpu.D3D11.D3D11MapResultException",
-            "KhaozEngine.Gpu.D3D11.D3D11MapResultRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11ObjectPlatformException",
-            "KhaozEngine.Gpu.D3D11.D3D11ObjectPlatformRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11TimestampAdapterException",
-            "KhaozEngine.Gpu.D3D11.D3D11TimestampAdapterRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11WaitPolicyException",
-            "KhaozEngine.Gpu.D3D11.D3D11WaitPolicyRefusal",
-            "KhaozEngine.Gpu.D3D11.ID3D11InvocationDiagnostics",
-            "KhaozEngine.Gpu.D3D11.KhaozEngineD3D11",
-        }, exported);
-
-        Type capability = typeof(KhaozEngine.Gpu.D3D11.ID3D11InvocationDiagnostics);
-        MethodInfo capture = Assert.Single(capability.GetMethods());
-        Assert.Equal("CaptureInvocations", capture.Name);
-        Assert.Equal(typeof(KhaozEngine.Gpu.D3D11.D3D11InvocationBlock), capture.ReturnType);
-        Assert.Equal(typeof(Action), Assert.Single(capture.GetParameters()).ParameterType);
-        Assert.Equal(new[] { "Dispose", "TryRead" }, typeof(KhaozEngine.Gpu.D3D11.D3D11InvocationBlock)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
-        Assert.Empty(typeof(KhaozEngine.Gpu.D3D11.D3D11InvocationBlock).GetConstructors());
-        Assert.Equal(new[] { "Reason", "RecordingMode", "Statistics", "Status" },
-            typeof(KhaozEngine.Gpu.D3D11.D3D11InvocationReport).GetProperties()
-                .Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
-    }
-
-    /// <summary>
-    /// The same member-by-member pin for the native Vulkan backend, which the leak scans above cannot give: they
+    /// The member-by-member pin for the native Vulkan backend, which the leak scans above cannot give: they
     /// ask what the surface EXPOSES and say nothing about how much of it there is, so a new public method that
     /// happens to name no Silk type is invisible to every one of them.
     /// <para>
     /// Registration remains one entry point, <c>Register()</c>. Structured refusal types expose engine-only
     /// reasons and identifiers. The backend arrives through <c>IGpuBackendProvider</c>, the seam speaks engine types in
     /// both directions, and the Vulkan binding stays inside the package (decision V-P3). There is deliberately no
-    /// <c>IsPlatformSupported</c> here, which is the one member the Direct3D 11 sibling has that this must not
-    /// grow by analogy: V-P1 says Vulkan is not a Windows API, the loader is resolved at runtime, and a machine
+    /// <c>IsPlatformSupported</c> here, which the Metal sibling has and this must not grow by analogy: V-P1 says Vulkan is not a Windows API, the loader is resolved at runtime, and a machine
     /// without one is answered by the functional probe rather than by a platform predicate. A guard property
     /// appearing in this list would be that decision quietly reversing.
     /// </para>
@@ -291,10 +180,9 @@ public class GpuPublicApiTests
     /// either sibling, because this package has no third-party assembly for a prefix scan to catch. The registration type and structured refusal families define the containment: every Objective-C handle struct, every <c>objc_msgSend</c> overload and
     /// the interop spike are internal, so a consumer's compile never sees a Metal vocabulary at all.
     /// <para>
-    /// The list is TWO entries, which is one more than either sibling has, and that is decision M-P1 rather
+    /// The list is TWO entries, which is one more than the Vulkan sibling has, and that is decision M-P1 rather
     /// than an accident. <c>Register</c> is the member every backend package has, and
-    /// <c>IsPlatformSupported</c> is the Direct3D 11 package's guard arriving for the same reason it exists
-    /// there: Metal is an OS-specific API, so the <c>[SupportedOSPlatformGuard]</c> apparatus applies and every
+    /// <c>IsPlatformSupported</c> exists because Metal is an OS-specific API, so the <c>[SupportedOSPlatformGuard]</c> apparatus applies and every
     /// Objective-C body sits behind it. The Vulkan sibling has <c>Register</c> alone and must not grow a guard
     /// by analogy (V-P1), which is why the two lists differ on purpose.
     /// </para>

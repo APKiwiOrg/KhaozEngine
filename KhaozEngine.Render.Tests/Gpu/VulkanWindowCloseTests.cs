@@ -105,7 +105,7 @@ public sealed class VulkanWindowCloseTests
         var window = new AppWindow(host, fixture.Device) { CloseRetry = new() { LimitMilliseconds = 0 } };
 
         var failure = Assert.Throws<VulkanResultException>(window.Dispose);
-        var context = new GpuDeviceContext(fixture.Device, null, null,
+        var context = new GpuDeviceContext(fixture.Device,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var subsequent = Assert.Throws<GpuCloseException>(context.Dispose);
 
@@ -165,7 +165,7 @@ public sealed class VulkanWindowCloseTests
         using var driver = new CloseDriver(Result.ErrorOutOfHostMemory);
         VulkanDeviceFixture fixture = Open(driver, out var lease, out var loss);
 
-        var context = new GpuDeviceContext(fixture.Device, null, null,
+        var context = new GpuDeviceContext(fixture.Device,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var close = Assert.Throws<GpuCloseException>(context.Dispose);
         Assert.Equal(GpuCloseRefusal.Unrecoverable, close.Reason);
@@ -247,7 +247,7 @@ public sealed class VulkanWindowCloseTests
         var lease = AcquireInstance(driver, windowed: false);
         var fixture = new VulkanDeviceFixture(instance: lease, device: new Device(2));
         fixture.PipelineApi.OnDestroyCache = () => throw original;
-        var context = new GpuDeviceContext(fixture.Device, null, null,
+        var context = new GpuDeviceContext(fixture.Device,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
 
         var first = Assert.Throws<GpuCloseException>(context.Dispose);

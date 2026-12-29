@@ -17,6 +17,12 @@ bool has_caster(const packed_rigid_instances& rigid, const rigid_run& run) {
 
 } // namespace
 
+recording_meshes::recording_meshes(std::span<const recording_mesh> meshes) {
+    runs_.reserve(meshes.size());
+    for (const auto& mesh : meshes)
+        runs_.push_back({mesh});
+}
+
 void recording_meshes::resolve(const packed_rigid_instances& rigid, const asset_store& assets) {
     runs_.clear();
     runs_.resize(rigid.runs.size());

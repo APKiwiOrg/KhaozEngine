@@ -4,6 +4,9 @@ import os
 import re
 import time
 
+from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
+
+from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
 from .receipts import read_json, write_json
 from .sources import renew
@@ -60,26 +63,34 @@ class NativeCompile(Step):
         return {"outputs": gate.built}
 
     def _configure(self, log, folder):
-        """CMake keeps what its cache holds, so other presets or compilers start with an empty one.
-
-        Ninja runs CMake again after a change of a listing. What an old listing left in the cache is gone from a final
-        run alone, since the platform's feature probes take two minutes. A final run also starts over when anybody else
-        set something in the cache.
-        """
+        """Refresh a changed configure and share SDL probe answers between local builds."""
         gate = self.gate
         record = gate.state / f"configured-{gate.preset}.json"
         files, read = gate.tree.files, LISTINGS if gate.options.final else PRESETS
-        wanted = [self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}]
+        wanted = [3, gate.ci, self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}]
         cache = folder / "CMakeCache.txt"
 
         def settings():
             return digest([wanted, cache.read_text(encoding="utf-8") if gate.options.final else None])
 
-        cached = cache.exists()
-        if not cached or read_json(record) != settings():
-            self.call(log, "cmake", "--preset", gate.preset, *(["--fresh"] if cached else []),
-                      f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
-            write_json(record, settings())
+        if cache.exists() and read_json(record) == settings():
+            return
+
+        record.unlink(missing_ok=True)
+        (folder / CAPTURE).unlink(missing_ok=True)
+        probes = ProbeAnswers.for_gate(gate)
+        fresh = ["--fresh"] if cache.exists() or (folder / "CMakeFiles").exists() else []
+        hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
+        options = [f"-DCMAKE_PROJECT_SDL3_INCLUDE={hook}"] if probes else []
+        self.call(log, "cmake", "--preset", gate.preset, *fresh, *options,
+                  f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native",
+                  environment=probes.environment() if probes else None)
+        if probes and (folder / CAPTURE).exists():
+            current = ProbeAnswers.for_gate(gate)
+            if current and current.context == probes.context and not any(
+                    path.startswith("native/" + SDL) for path in gate.tree.moved()):
+                probes.publish(folder)
+        write_json(record, settings())
 
 
 class NativeTests(Step):
@@ -103,8 +114,10 @@ class NativeTests(Step):
         gate = self.gate
         results = log.with_suffix(".xml")
         without = [] if gate.vulkan else ["-LE", "gpu-driver"]
+        # On a Mac the cases share the shader cache of this step.
         self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
-                  "-j", "4", *without, "--output-junit", results, environment=self.environment(), folder=gate.root / "native")
+                  "-j", 1 if gate.is_mac else 4, *without, "--output-junit", results, environment=self.environment(),
+                  folder=gate.root / "native", draws=True)
         for suite in (["ctest", "--rid", gate.rid], *([["ctest-gpu"]] if gate.vulkan else [])):
             self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}", "--suite", *suite))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
@@ -161,4 +174,21 @@ class RepositoryCheck(Step):
         commands = {"whitespace": ["git", "diff", "--check", self.gate.fork], "doc versions": ["bash", "scripts/check-doc-versions.sh"]}
         self.call(log, *commands.get(self.name, ["sh", f"scripts/check-{self.name}.sh", "--tree"]),
                   environment=self.gate.tree.environment)
+        return {}
+
+
+class RequiredTestNames(Step):
+    """Check that listed xUnit cases still have the names their sources give them."""
+
+    kind = "lint"
+    estimated_seconds = 8
+
+    def files(self):
+        return {path: blob for path, blob in self.gate.tree.files.items() if required_names_input(path)}
+
+    def tools(self):
+        return [self.gate.tools.describe("git", "--version"), self.gate.tools.describe(python(REQUIRED_NAMES_SCRIPT)[0], "--version")]
+
+    def perform(self, log):
+        self.call(log, *python(REQUIRED_NAMES_SCRIPT, "--index"), environment=self.gate.tree.environment)
         return {}

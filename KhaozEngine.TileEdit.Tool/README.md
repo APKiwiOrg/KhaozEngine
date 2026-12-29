@@ -428,7 +428,7 @@ rather than silently ignored.
 Meshes are greybox boxes sized from each archetype's footprint and collision kind, so a render reads as
 structure rather than as art. A resolver that loads a game's real glb by mesh reference is later work.
 
-**These two are the only verbs that need a GPU** (a headless Metal, D3D11 or Vulkan device, through
+**These two are the only verbs that need a GPU** (a headless Metal or Vulkan device, through
 `TileWorldSnapshot` over `Render3DSnapshot`, the same code path the render goldens take). Every other verb runs
 on a machine with no display or graphics device, and a render on a machine without a headless device fails with
 a precise error rather than hanging.

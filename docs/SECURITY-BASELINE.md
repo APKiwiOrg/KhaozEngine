@@ -24,8 +24,8 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 |---|---|---|
 | SDL3 (static in `khaoz_native`), the stock window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
 | Silk.NET + GLFW (natives bundled per-RID), the other window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
-| The platform graphics driver (Metal, Direct3D 11, Vulkan) | `KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
-| Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
+| The platform graphics driver (Metal, Vulkan) | `KhaozEngine.Gpu.Metal` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
+| Metal shader library compiler | `KhaozEngine.Gpu.Metal` | Native compilation of MSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
 | `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Gpu.Vulkan` and `KhaozEngine.Gpu.Metal` through `KhaozEngine.Native`, the default backends of every system | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
 | `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | All shipped 3D physics, including collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
@@ -131,6 +131,10 @@ that is the transport's and the game's responsibility.
   cleanly at load instead of indexing past the bone palette mid-frame. A game that loads meshes from an
   untrusted source is still parsing untrusted bytes in managed code (bounded by managed memory-safety,
   but it can throw or produce degenerate geometry); the game owns that decision.
+- **Native glTF reader** (`native/src/render/gltf/`): reads a GLB as hostile input, with constant limits on size,
+  nesting, table lengths, decoded bytes and visited elements, and refuses what it cannot bound or verify. Nothing in
+  the product calls it, so the loader above is still the one a game runs. See
+  [Model files (glTF)](../native/README.md#model-files-gltf).
 
 ### 3. Monetized or leaderboard-scored currency
 

@@ -477,7 +477,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     static AppWindow CreateWindowWithSubmission(IWindow host, CppMetalDevice device, Action release)
     {
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var commands = device.Factory.CreateCommandList();
         var frame = new Frame { Commands = commands };

@@ -26,6 +26,7 @@ from native_gate.planner import Part, check_writes
 from native_gate.receipts import Receipts, read_json, write_json
 from native_gate.rosters import NAMESPACE, read_results
 from native_gate.run import FAILED, PASSED, Summary, _collect
+from native_gate.shader_caches import shader_cache
 from native_gate.steps import Step, StepFailed
 from native_gate.tree import GateError, Tree
 
@@ -271,6 +272,22 @@ class Writers(unittest.TestCase):
             with children.run(["sh", "-c", "sleep 20 & exit 0"], stdout=subprocess.DEVNULL) as process:
                 self.assertEqual(process.wait(), 0)
             self.assertFalse(group_exists(process.pid))
+
+    def test_a_shader_cache_is_taken_once_and_comes_back_after_its_command_or_a_day(self):
+        def take():
+            with shader_cache(self.folder) as environment:
+                return self.folder / environment["DIRHELPER_USER_DIR_SUFFIX"]
+
+        with shader_cache(self.folder) as environment:
+            first = self.folder / environment["DIRHELPER_USER_DIR_SUFFIX"]
+            second = take()
+            self.assertNotEqual(second, first)
+        self.assertEqual(take(), first)
+        with contextlib.suppress(KeyboardInterrupt), shader_cache(self.folder):
+            raise KeyboardInterrupt
+        self.assertEqual(take(), second)
+        with mock.patch("time.time_ns", return_value=time.time_ns() + 25 * 60 * 60 * 10**9):
+            self.assertEqual(take(), first)
 
     def test_a_killed_part_keeps_the_worktree_until_its_commands_are_gone(self):
         folder, name = self.folder, str(self.folder)

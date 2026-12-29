@@ -28,7 +28,7 @@ public sealed class CoverageRecessionHardwareFactAttribute : FactAttribute
         {
             using var context = GpuDeviceContext.CreateHeadless();
             var device = context.GpuDevice;
-            if (device.Backend is not (GpuBackendKind.MetalNative or GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+            if (device.Backend is not (GpuBackendKind.MetalNative or GpuBackendKind.VulkanNative)
                 || device.Diagnostics.SoftwareAdapter != false || GpuFactAttribute.IsVirtualisedAdapter(device.Capabilities.DeviceName))
                 return "Coverage cost requires a native nonsoftware, nonvirtualized hardware device.";
             return device.Capabilities.SupportsCompute && device.Capabilities.SupportsTimestamps && device.Capabilities.SupportsCompletionFences

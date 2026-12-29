@@ -20,8 +20,8 @@ namespace KhaozEngine.Gpu
     /// ABSENT IS NOT ZERO, and <see cref="HasValue"/> is the whole reason this is not a bag of nullable longs.
     /// Zero stalls IS the passing result, so a backend that keeps no counters must not report the same numbers as
     /// a backend that kept them and never stalled. The default value answers false and is what every incumbent
-    /// Veldrid path gave, Veldrid Metal included. Native Direct3D 11, both Vulkan providers and Metal report
-    /// populated snapshots. Direct3D 11 reports zero for acquisition because its present has no acquire step.
+    /// Veldrid path gave, Veldrid Metal included. Both Vulkan providers and Metal report
+    /// populated snapshots.
     /// Headless Vulkan devices report zero for swapchain acquisitions and frames begun.
     /// </para>
     /// <para>
@@ -102,11 +102,8 @@ namespace KhaozEngine.Gpu
         /// flushing does not count that call: the native Vulkan drain compares the timeline counter to the last
         /// SUBMITTED value, and on Vulkan that comparison genuinely means idle, because every GPU operation rides
         /// a <c>vkQueueSubmit</c> that took a timeline value. A backend whose drain must SIGNAL A FRESH POINT AND
-        /// FLUSH counts every call instead, and the native Direct3D 11 one must: its immediate context can hold
-        /// unflushed device-level work, from an <c>UpdateBuffer</c> or a map and unmap, that no fence value
-        /// describes, so an early return there would report idle with work still buffered. Both are locally
-        /// correct, and the consequence is that the same consumer call pattern reads higher on Direct3D 11 for a
-        /// reason that is not a stall. <see cref="DrainMs"/> is barely affected, since a skipped drain costs about
+        /// FLUSH counts every call instead, so the same consumer call pattern can read higher there for a reason
+        /// that is not a stall. <see cref="DrainMs"/> is barely affected, since a skipped drain costs about
         /// nothing, which is why the ms figure is the one to compare across backends and this count is not.
         /// </para>
         /// </summary>
@@ -157,7 +154,7 @@ namespace KhaozEngine.Gpu
         /// when the probe reports not ready. Its explicit CPU-stall path records each stalling acquire.
         /// </para>
         /// <para>
-        /// Direct3D 11 has no acquire step and reports zero, as does a headless device with no swapchain.
+        /// A headless device with no swapchain reports zero.
         /// <see cref="HasValue"/> distinguishes a device that keeps counters from one that reports none.
         /// </para>
         /// </summary>

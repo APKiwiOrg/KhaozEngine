@@ -112,7 +112,7 @@ public sealed partial class SilkWindowLifecycleTests
     {
         Exception error = reason is { } refusal ? new PendingCloseException(mayHideWindow, refusal) : new InvalidOperationException();
         var host = new Host { GpuCloseFailure = error };
-        var context = new GpuDeviceContext(host, null, null,
+        var context = new GpuDeviceContext(host,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
 
         var failure = Assert.IsAssignableFrom<GpuDiagnosticFailureException>(Record.Exception(context.Dispose));

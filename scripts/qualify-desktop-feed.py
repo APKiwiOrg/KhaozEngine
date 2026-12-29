@@ -35,7 +35,6 @@ DESKTOP_PACKAGES = {
     "KhaozEngine.Collision",
     "KhaozEngine.Diagnostics",
     "KhaozEngine.Gpu",
-    "KhaozEngine.Gpu.D3D11",
     "KhaozEngine.Imaging",
     "KhaozEngine.Platform",
     "KhaozEngine.Primitives",

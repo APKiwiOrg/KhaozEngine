@@ -19,9 +19,6 @@ public sealed partial class ShaderValidationException
             Operation = Operation,
             ResultCode = ResultCode,
             Diagnostic = Diagnostic,
-            Profile = Profile,
-            Semantic = Semantic,
-            FirstMissingIndex = FirstMissingIndex,
             RepairSourcePaths = RepairSourcePaths,
             Set = Set,
             Binding = Binding,
@@ -69,6 +66,5 @@ public sealed partial class ShaderValidationException
             ActualMagic = ActualMagic,
             ExpectedMagic = ExpectedMagic,
             FormatVersion = FormatVersion,
-            HResult = HResult,
         };
 }

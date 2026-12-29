@@ -79,14 +79,17 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
-| `linux-x64-asan` | The sanitizer and lint job |
+| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
 refuses the variable, and its receipt names the preset it used.
+
+The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -2101,8 +2104,8 @@ than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose ba
 submission.
 
 Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
-under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
-offsets in 256.
+under the unculled flag, and gives each uniform row a 512-byte slot (image kind 88) aligned to the
+renderer's 256-byte dynamic uniform offset boundary.
 
 A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
 pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
@@ -2478,6 +2481,187 @@ completion before release, then releases views before their source, meshes befor
 materials before their textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
+
+### Model files (glTF)
+
+`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
+engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+
+A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
+`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
+path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
+that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
+all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
+carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
+that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
+loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
+index against the vertices once more, so an index that changed after the load is refused.
+
+A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
+Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
+alike.
+
+A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
+refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
+`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
+the part that ran out.
+
+The limits are constants in `limits.hpp`, with no option. Each has its own reason.
+
+| Limit | Most |
+|---|---|
+| Model file, and each external file | 256 MiB |
+| All external files together, each path once | 512 MiB |
+| JSON chunk | 16 MiB |
+| All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
+| JSON nesting, `extras` included | 64 |
+| Entries of any one table | 65,536 |
+| Primitives of all meshes | 65,536 |
+| Attributes of one primitive | 64 |
+| Node depth | 256 |
+| Elements of one accessor, with or without a view | 16,777,216 |
+| Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
+| Elements all checks visit, counted for each use | 268,435,456 |
+| Potential triangle corners of one geometry call | 8,388,608 |
+| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
+| Vertices copied by one skinned geometry call | 4,194,304 |
+| Keys read by one animation call | 8,388,608 |
+| Entries of a sparse part | the accessor's count |
+| Each label, listed extension name or external URI | 4,096 bytes |
+
+The content checks cache the facts from each accessor scan and each paired weight scan, which counts the elements of both. When the facts report an
+out-of-range index, a triangle pass finds the largest drawn index for that accessor and primitive mode. It caches the
+maximum so later primitives can compare it against their own vertex counts. If the maximum is out of range, one final
+pass identifies the first bad drawn corner before refusing the file. Separate output budgets bound instance and
+animation sampler expansion. Duplicate member names are found by sorting. The tests check counts of visited elements
+and compared names.
+
+Numbers from the file go through checked arithmetic and every index is checked once against its table. Integers are
+digits only and fit 32 bits. A float is finite. Node transforms, matrices, base colour and emissive factors are rounded
+to a float once. Weights, accessor `min` and `max` and the other material factors are read as `double` and narrowed,
+which is how `GltfLoader` rounds them.
+
+It refuses, among others:
+
+- A GLB whose first chunk is not JSON, a binary chunk anywhere but second, a chunk that is empty or unpadded, and any
+  byte after the declared length. Other chunks after the first are skipped.
+- JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
+  not know, an extension object missing from `extensionsUsed`, and a primitive or morph target without an attribute.
+- A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
+  outside its accessor's `min` or `max`. An accessor offset has only to be a multiple of its component size. SharpGLTF
+  asks for four in the typed arrays it opens, so it refuses some files that this reader reads.
+- A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
+  not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
+  cannot be decomposed.
+- NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
+  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
+- An image in a view with a GPU target.
+- A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
+  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
+
+An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
+refusal. Names are labels, never joined into a key or a path.
+
+`load_geometry`, `load_groups` and `load_material_parts` turn a checked document into welded meshes. Whole geometry
+uses mesh order, then node order within a mesh. Groups use node order and then unplaced meshes in mesh order.
+Unplaced meshes use the identity matrix. Parts use the first reference to each material, with one shared part for
+primitives without a material. The caller can supply a base colour for every material. `load_named_nodes` returns
+named nodes, including empties, in node order.
+
+A build also refuses a product that is not finite, so nothing it hands out is. `arithmetic_overflow` names the node that
+moves a position past every float, the primitive of a skinned tangent, the material of an emissive factor or no table
+for a welded normal or tangent. `invalid_world_transform` names a node whose own world matrix is not finite.
+
+Each geometry call admits up to 8,388,608 potential corners before allocating output. The reader visit budget
+includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle
+is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
+triangles returns `no_triangles`.
+
+Skinned geometry budgets count every vertex of each eligible primitive, including unindexed vertices. Index-only
+reads charge corners without charging vertices. Animation budgets count the keys of each translation, rotation and
+scale channel with a target node, even when a later channel replaces it. Reusing an accessor or sampler charges
+each use to the output and reader visit budgets.
+
+`load_skinned` flattens eligible primitives into one directly indexed mesh. `load_skinned_part_geometry` groups
+them by material in first use order. A primitive needs positions, joints and weights to contribute to either call.
+The first eligible mesh chooses the first skin attached to it in node order, falling back to the first skin in the
+file. The same skin supplies every part. These calls refuse a missing skin, a selected skin above 128 joints, or
+the first out-of-range joint index in part and vertex order. `load_skinned_part_indices` returns the same rebased
+index lists without reading any vertex or requiring a skin.
+
+Skinned vertices retain their local positions and authored normals. Missing normals use the up axis. The four
+weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
+order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
+
+All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order. Missing
+inverse binds use identity. Supplied matrices keep their stored fourth column. They are read, checked and handed out
+from their base data alone, as SharpGLTF does: a sparse part is ignored, and an accessor without a view is zeros,
+which the matrix rule refuses. Only the joint nodes ask for a world matrix. `load_attachment_skeleton` builds the
+first skin's skeleton without decoding geometry or applying the draw joint cap. The joint set includes every ancestor
+and follows the managed depth sort, including its ordering of ties. Rest poses decompose the local matrix. A
+decomposition failure retains the translation and uses identity rotation and unit scale.
+
+`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order. A
+`KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
+number is read as `int.Parse` reads it. A pointer to a node that the file does not have loads, and only
+`read_animations` refuses it, with `index_out_of_range`. A later channel for the same node and property replaces the
+earlier one, while both contribute to the duration. A rotation sampler over a sparse accessor is refused with
+`animation_sparse_rotation`, as SharpGLTF cannot read one. Morph and other non-pose channels alone produce no track.
+Clip arrays hold the original times and values, with cubic tangents discarded and only step channels marked as step.
+The duration is the maximum of the last time of each contributing channel and zero. A channel's presence is
+independent of its key count.
+
+Material part calls can also return a coverage source record. Each primitive use gives its mesh, ordinal in the mesh,
+node or unplaced marker, part, element range and triangle range. For rigid parts, each surviving corner records its
+source accessor index. The corresponding displayed vertex comes from the part's index list. For skinned parts, each
+source vertex records its joint indices and weights before normalization. Its displayed vertex is in the primitive's
+contiguous vertex range. The triangle range identifies that primitive's surviving triangles in the part's index list.
+Source triangle numbering starts at zero for each primitive use and skips discarded triangles.
+
+An occurrence also carries its baked world matrix, or identity for an unplaced or skinned mesh. Each material part
+carries its source material index and whether its alpha mode is opaque. Skinned coverage requires every eligible
+mesh to resolve to the same skin, with no mesh referencing two distinct skins. Record storage is allocated only when
+requested. Rebuilding and validating coverage topology belongs to the managed caller.
+
+`material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
+metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
+image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
+leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
+cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
+factor of zero leaves the emissive map out. A part without a material has no map and only zeros.
+
+`single_material` picks the material of the loads that give one mesh: the first in file order with a map, else the
+material of the first primitive that has one. `image_of` hands out an image as its encoded bytes where they lie, in
+the model file, in a data URI or in a given file, and for an external file also its URI as the text states it and its
+request. Nothing is decoded or copied. Decoding, the shared image cache and the identity of an image stay with the
+managed caller.
+
+The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
+call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
+loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.
+Positions use the world transform. Normals and tangent directions use the transposed inverse, or the world matrix
+when inversion fails. Identity placements skip the transform step. Welding preserves the first corner for each key.
+Finalization still normalizes usable normals and tangent directions, smooths missing normals and derives missing
+tangents from sums accumulated in triangle order. Probing uses a per-process seed and stops
+with a refusal after 256 probes for a single lookup or insertion.
+
+`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
+that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
+undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
+clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
+no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
+`tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
+`render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and
+repository models with `materials.txt`, which `GltfLoader` wrote. `render.Cpu.GltfRefusalFiles` checks the reason
+for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are tested in `KhaozEngine.Render.Tests`.
+`render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
+arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
+It reports a skip when the root has none. Hosted checks require it to pass.
 
 ## Audio and image domains
 
@@ -4908,8 +5092,9 @@ one fused step where the processor has one, in `Vector3.Transform` and in the SS
 origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
 matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
 the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
-[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
-managed check does. The cofactor form then stays for every machine.
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. The
+[shared inverse](src/common/matrix_inverse.cpp) keeps both forms available for glTF geometry while it needs to match
+the managed loader.
 
 `plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
 settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is
@@ -6172,8 +6357,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -6182,15 +6367,12 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
-the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
-while minimized. The required-results checker verifies the completion record written after close, including the selected
-adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
-The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
-replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
-beside other test classes.
+replay and the [Vulkan window life replay](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+Product CI requires the Vulkan replay on the pinned software driver in its Windows managed native job.
+Each visible step records a fresh present. The required-results checker verifies the completion record
+written after close, including the active adapter and pinned lavapipe driver and compiler.
+The host state and window life replays stay in the serial `NativeDeviceLifecycle` collection. The other
+window replays start a child on a driver that opens no window and leave the test host's state alone.
 
 A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
 the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
@@ -6200,11 +6382,13 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `native-managed` row runs the listed projects against the shipping
+library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
@@ -6215,11 +6399,11 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
-test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+test jobs can qualify an in-job host library when a retained stage is
 unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
 they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
 artifact.
@@ -6289,15 +6473,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
+shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -6378,7 +6560,9 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
+same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
@@ -6399,12 +6583,28 @@ image copies the script, and any change to it rebuilds the sanitizer image from 
 The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
+[cache workflow](#sanitizer-cache) keeps the image layers, so other runs can skip downloads from the Ubuntu
+snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
-job allows 90 minutes for the build and the lint run after it.
+and sanitizer jobs allow 90 minutes for the image and the work after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+#### Sanitizer cache
+
+[`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
+compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
+direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds a digest of the arguments and of the text before and
+after macro expansion to what ccache compares. The expanded text can stay the same while a column moves, and ccache
+skips lines that start with ten underscores. Tests always run.
+Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
+
+Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
+the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
+tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
+compiles from nothing until a run on `main` saves new ones.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

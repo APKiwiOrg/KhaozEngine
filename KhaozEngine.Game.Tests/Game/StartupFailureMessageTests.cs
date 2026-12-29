@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.App;
 using KhaozEngine.Game;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Platform;
 using Xunit;
@@ -42,6 +44,21 @@ public sealed class StartupFailureMessageTests
             Assert.Equal(english, linux ? text.Replace('\n', ' ') : text);
             Assert.True(texts.Add(text));
         }
+    }
+
+    [Theory]
+    [InlineData(VulkanBackendCreationRefusal.DriverTooOld)]
+    [InlineData(VulkanBackendCreationRefusal.EligibleDeviceMissing)]
+    public void A_refusal_after_a_Direct3D_11_choice_keeps_the_help_of_its_own_reason(VulkanBackendCreationRefusal reason)
+    {
+        using var _ = LocalizationContext.Use(null);
+        var redirected = new VulkanBackendCreationStateException(reason, "engine words") { CandidateNames = ["First card", "Second card"] };
+        ((IGpuDriverStartupRefusal)redirected).ReportRedirect(GpuBackendKind.Direct3D11Native);
+
+        IStringCatalog english = StartupFailureStrings.EnglishDefaults;
+        Assert.Equal($"{english.Get(StartupFailureStrings.Direct3D11Retired.Key)} {StartupFailureMessage.Compose(Refusal(reason), null, false)}"
+            + $"\n{english.Get(StartupFailureStrings.GraphicsCards.Key)} First card, Second card",
+            StartupFailureMessage.Compose(redirected, null, false));
     }
 
     [Theory]

@@ -30,12 +30,10 @@ public sealed class TemporalVisibilityCostProgramsTests
     public void BundledBarrierFreeRolesRejectAReleaseBearingPayload(string role)
     {
         var diagnostic = TemporalDetailFixturePrograms.Get("no-barriers-" + role);
-        var ordered = TemporalDxbcCapture.Program("temporal." + role, "certified");
+        var ordered = TemporalShippedPrograms.Program("temporal." + role, "certified");
         Assert.Empty(TemporalBundledSpirv.Inspect(diagnostic, diagnostic.Fragment.Spirv.Span));
         Assert.Contains(TemporalBundledSpirv.Failure.LockBarriers,
             TemporalBundledSpirv.Inspect(diagnostic, ordered.Fragment.Spirv.Span));
-        Assert.Contains(TemporalActiveDxbc.Failure.BarrierCount,
-            TemporalActiveDxbc.Inspect(diagnostic, TemporalDxbcCapture.LoadFragment(ordered.Id, ordered.Variant)));
     }
 
     /// <summary>The decomposition keeps only the variants the renderer's fragment source hook can express.</summary>

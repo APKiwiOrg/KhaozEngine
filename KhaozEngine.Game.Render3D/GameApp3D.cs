@@ -115,8 +115,7 @@ namespace KhaozEngine.Game
         /// <see cref="Scene3D.PrepareFrame(int, int)"/> for a positive viewport, or the legacy
         /// <see cref="Scene3D.PrepareFrame()"/> when none is given and no bound water is queued. It runs where no
         /// command list is open, so a producer that must submit and drain a list of its own (the FFT ocean's priming
-        /// pass) does it here rather than nested inside the frame's recording, which is a device fault on Direct3D11
-        /// in immediate-context mode (#423).
+        /// pass) does it here rather than nested inside the frame's recording, which the engine refuses (#423).
         /// <para>
         /// Static and scene-parameterized so the ORDER is assertable headless, the way
         /// <see cref="DesiredEnableTiming"/> makes the timing decision assertable: the loop around it still needs a

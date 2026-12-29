@@ -90,15 +90,14 @@ namespace KhaozEngine.Tests.Gpu
         public void TheContextReadsTheDeviceLive()
         {
             var device = new DiagnosticGpuDevice { Reported = new GpuDeviceDiagnostics(softwareAdapter: true) };
-            using var ctx = new GpuDeviceContext(device, threadingCaps: null, threadingProbeFailure: null,
-                Selection(), ownsDevice: true);
+            using var ctx = new GpuDeviceContext(device, Selection(), ownsDevice: true);
 
             Assert.True(ctx.Diagnostics.SoftwareAdapter);
             Assert.Null(ctx.Diagnostics.DeviceLossReason);
 
-            device.Reported = new GpuDeviceDiagnostics(true, "DXGI_ERROR_DEVICE_HUNG at present");
+            device.Reported = new GpuDeviceDiagnostics(true, "VK_ERROR_DEVICE_LOST at present");
 
-            Assert.Equal("DXGI_ERROR_DEVICE_HUNG at present", ctx.Diagnostics.DeviceLossReason);
+            Assert.Equal("VK_ERROR_DEVICE_LOST at present", ctx.Diagnostics.DeviceLossReason);
             Assert.True(ctx.Diagnostics.IsDeviceLost);
         }
 
@@ -107,25 +106,22 @@ namespace KhaozEngine.Tests.Gpu
         {
             var device = new DiagnosticGpuDevice
             {
-                Reported = new GpuDeviceDiagnostics(false, "DXGI_ERROR_DEVICE_RESET at staging map"),
+                Reported = new GpuDeviceDiagnostics(false, "VK_ERROR_DEVICE_LOST at staging map"),
             };
-            using var ctx = new GpuDeviceContext(device, threadingCaps: null, threadingProbeFailure: null,
-                Selection(), ownsDevice: true);
+            using var ctx = new GpuDeviceContext(device, Selection(), ownsDevice: true);
 
             var info = new TelemetrySessionInfo().WithGpu(ctx);
 
             Assert.False(info.SoftwareAdapter);
-            Assert.Equal("DXGI_ERROR_DEVICE_RESET at staging map", info.DeviceLossReason);
+            Assert.Equal("VK_ERROR_DEVICE_LOST at staging map", info.DeviceLossReason);
         }
 
-        /// <summary>The four-argument overload is unchanged and leaves both fields at "nobody answered", which is
-        /// what keeps an already-compiled consumer binding to the method it was compiled against without silently
-        /// claiming anything about its device.</summary>
+        /// <summary>The overload without diagnostics leaves both fields unanswered.</summary>
         [Fact]
         public void TheOlderOverloadLeavesBothFieldsUnanswered()
         {
             var info = new TelemetrySessionInfo()
-                .WithGpu(Selection(), "WARP", null, null);
+                .WithGpu(Selection(), "WARP", null);
 
             Assert.Null(info.SoftwareAdapter);
             Assert.Null(info.DeviceLossReason);

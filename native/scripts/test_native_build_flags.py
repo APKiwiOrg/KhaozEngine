@@ -32,6 +32,13 @@ def linux_entries(*extra):
     ]
 
 
+def shared_with_worlddata(compiler, *options):
+    """The compile commands of the targets that render and worlddata share."""
+    return [{"file": source, "output": f"CMakeFiles/{target}.dir/{source}.o", "arguments": [compiler, *options, "-c", source]}
+            for target, source in (("khaoz_native_matrix_inverse_objects", "matrix_inverse.cpp"), ("khaoz_yyjson", "yyjson.c"),
+                                   ("khaoz_native_json_objects", "json_reader.cpp"))]
+
+
 class ReleaseFloatingPointFlags(unittest.TestCase):
     def test_worlddata_targets_require_precise_fp_without_contraction(self):
         entries = [
@@ -41,7 +48,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
-                           "khaoz_yyjson", "khaoz_native_worlddata_tests", "khaoz_native_tiles_allocation_tests",
+                           "khaoz_yyjson", "khaoz_native_json_objects", "khaoz_native_matrix_inverse_objects",
+                           "khaoz_native_worlddata_tests", "khaoz_native_tiles_allocation_tests",
                            "khaoz_native_map_seed_tests", "khaoz_native_tiles_catalog_failure_tests")
         ]
         audit = AUDIT["audit_release_fp"]
@@ -93,14 +101,39 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             "output": "CMakeFiles/khaoz_yyjson.dir/yyjson.c.obj",
             "command": "cl.exe /MT /fp:precise /c yyjson.c",
         }
+        reader = {
+            "file": "json_reader.cpp",
+            "output": "CMakeFiles/khaoz_native_json_objects.dir/json_reader.cpp.obj",
+            "command": "cl.exe /MT /fp:precise /c json_reader.cpp",
+        }
         audit = AUDIT["audit_release_fp"]
-        audit("win-x64", [store, yyjson, core_math], ("worlddata",))
+        inverse = {
+            "file": "matrix_inverse.cpp",
+            "output": "CMakeFiles/khaoz_native_matrix_inverse_objects.dir/matrix_inverse.cpp.obj",
+            "command": "cl.exe /MT /fp:precise /c matrix_inverse.cpp",
+        }
+        base = [store, yyjson, reader, inverse]
+        audit("win-x64", [*base, core_math], ("worlddata",))
         with self.assertRaises(ValueError):
-            audit("win-x64", [store, yyjson], ("worlddata",))
+            audit("win-x64", base, ("worlddata",))
         for option in ("/clang:-ffp-contract=fast", "/clang:-ffast-math"):
             with self.subTest(option=option), self.assertRaises(ValueError):
                 changed = dict(core_math, command=f"{core_math['command']} {option}")
-                audit("win-x64", [store, yyjson, changed], ("worlddata",))
+                audit("win-x64", [*base, changed], ("worlddata",))
+
+    def test_render_requires_the_shared_inverse_and_json_targets(self):
+        entries = shared_with_worlddata("clang++", "-ffp-contract=off")
+        poses = [{"file": f"/source/native/src/render/animation/{name}",
+                  "output": f"CMakeFiles/khaoz_render_objects.dir/animation/{name}.o",
+                  "arguments": ["clang++", "-ffp-contract=off", "-c", name]} for name in AUDIT["POSE_PASSES"]]
+        selection = ("gpu", "render")
+        audit = AUDIT["audit_release_fp"]
+        audit("linux-x64", [*entries, *poses], selection)
+        for index, entry in enumerate(entries):
+            with self.subTest(missing=entry["output"]), self.assertRaisesRegex(ValueError, "missing targets"):
+                audit("linux-x64", [*entries[:index], *entries[index + 1:], *poses], selection)
+        with self.assertRaisesRegex(ValueError, "compiled once"):
+            audit("linux-x64", [*entries, entries[0], *poses], selection)
 
     def test_requires_both_pose_passes_precise_static_and_without_contraction(self):
         def row(name, target, compiler, options):
@@ -121,7 +154,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             ("win-x64", ((plain, "cl.exe", ("/MT", "/fp:precise"), cl_bad), (clang, "clang-cl.exe", ("/MT", off), clang_bad))),
             ("linux-x64", ((plain, "c++", ("-ffp-contract=off",), gnu_bad), (fast, "c++", ("-ffp-contract=off",), gnu_bad))),
         ):
-            entries = [row(*names, compiler, good) for names, compiler, good, _ in passes]
+            shared = shared_with_worlddata(*(("cl.exe", "/MT", "/fp:precise") if rid == "win-x64" else ("c++", "-ffp-contract=off")))
+            entries = [*(row(*names, compiler, good) for names, compiler, good, _ in passes), *shared]
             audit(rid, entries, ("render",))
             for index, (names, compiler, _, bad) in enumerate(passes):
                 others = [*entries[:index], *entries[index + 1:]]

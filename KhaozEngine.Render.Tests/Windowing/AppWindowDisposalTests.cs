@@ -45,7 +45,7 @@ public sealed partial class AppWindowDisposalTests
     static AppWindow HeadlessSilkWindow()
     {
         var device = new FakeGpuDevice();
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         return AppWindow.CreateForTests(new Frame(), context, device.Factory.CreateCommandList(),
             NoopRumble.Instance, DisposalProxy.Create<IInputContext>(() => { }),
@@ -72,7 +72,7 @@ public sealed partial class AppWindowDisposalTests
         var later = new InvalidOperationException("later teardown failure");
         using var inner = new SubmissionTestDevice(0) { AllowCommandList = true };
         var device = new TeardownDevice(inner, () => Step("device", true));
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var commands = DisposalProxy.Create<IGpuCommandList>(() => Step("commands", true));
         var frame = new Frame { Commands = commands };
@@ -158,7 +158,7 @@ public sealed partial class AppWindowDisposalTests
             Assert.Equal(!metal, GpuDeviceContext.LifecycleGateHeldForTests);
             if (!canClose) throw pending;
         }) { RequiresHostClose = metal };
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var commands = device.Factory.CreateCommandList();
         var frame = new Frame { Commands = commands };

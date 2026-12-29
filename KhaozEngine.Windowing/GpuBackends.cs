@@ -46,7 +46,7 @@ namespace KhaozEngine.Windowing
         }
 
         /// <summary>
-        /// Register all three native backends, whatever the operating system. Safe everywhere: each package
+        /// Register both native backends, whatever the operating system. Safe everywhere: each package
         /// carries its own platform guard, so a foreign one registers a provider whose functional probe answers
         /// false and whose creation refuses, without loading a single foreign interop symbol.
         /// <para>
@@ -59,7 +59,6 @@ namespace KhaozEngine.Windowing
         public static void RegisterAll()
         {
             Gpu.Metal.KhaozEngineMetal.Register();
-            Gpu.D3D11.KhaozEngineD3D11.Register();
             Gpu.Vulkan.KhaozEngineVulkan.Register();
         }
 
@@ -73,10 +72,9 @@ namespace KhaozEngine.Windowing
         /// <para>
         /// IT REGISTERS FOR THE RESOLVED KIND, not for the platform's, and that is the whole point of the
         /// member. A stored preference and <c>KE_GRAPHICS_BACKEND</c> both outrank the OS probe, so the kind a
-        /// game is about to ask for is routinely NOT this platform's default: a Windows player who chose
-        /// <see cref="GpuBackendKind.Direct3D11Native"/> from a settings screen, or a developer who pinned
-        /// <c>vulkan-native</c> on a Mac. Registering only the platform's own left both of those asking for a
-        /// backend whose package the umbrella already ships, and being told to add a package reference.
+        /// game is about to ask for is not always this platform's default: a developer who pinned
+        /// <c>vulkan-native</c> on a Mac would otherwise ask for a backend whose package the umbrella already
+        /// ships, and be told to add a package reference.
         /// </para>
         /// <para>
         /// AND IT REGISTERS FOR THE PLATFORM'S KIND AS WELL, always, because that is where the fallback lands. A
@@ -85,9 +83,8 @@ namespace KhaozEngine.Windowing
         /// </para>
         /// <para>
         /// A PACKAGE THAT CANNOT RUN ON THIS OS IS NOT REGISTERED (see <see cref="CanRegisterHere"/>), so asking
-        /// for <c>d3d11-native</c> on a Mac leaves the Direct3D 11 kind unregistered rather than seating a
-        /// provider that answers no to everything. What that request gets is the ordinary missing-provider
-        /// throw, which is the honest answer: there is no Direct3D 11 on this machine to refuse it.
+        /// for <c>metal-native</c> on Windows gets the ordinary missing-provider throw rather than a provider
+        /// that answers no to everything.
         /// </para>
         /// <para>
         /// The per-kind guard is what keeps an explicit host registration authoritative. A host that registered
@@ -109,8 +106,8 @@ namespace KhaozEngine.Windowing
         /// <summary>
         /// Whether this package can register a provider for <paramref name="backend"/> on the operating system
         /// it is running on. True for <see cref="GpuBackendKind.VulkanNative"/> everywhere, since Vulkan is not
-        /// an OS-specific API and its package carries no platform guard, and for the OS-specific pair only on
-        /// their own platform. False for everything else, including the four kinds retired in 18.0.0.
+        /// an OS-specific API and its package carries no platform guard, and for Metal only on macOS. False for
+        /// everything else, including every retired kind.
         /// <para>
         /// It reads each package's own <c>IsPlatformSupported</c> rather than restating the mapping, so there is
         /// one statement per package of which OS it belongs to and this cannot drift from it.
@@ -119,7 +116,6 @@ namespace KhaozEngine.Windowing
         internal static bool CanRegisterHere(GpuBackendKind backend) => backend switch
         {
             GpuBackendKind.MetalNative => Gpu.Metal.KhaozEngineMetal.IsPlatformSupported,
-            GpuBackendKind.Direct3D11Native => Gpu.D3D11.KhaozEngineD3D11.IsPlatformSupported,
             GpuBackendKind.VulkanNative => true,
             _ => false,
         };
@@ -134,7 +130,6 @@ namespace KhaozEngine.Windowing
             switch (backend)
             {
                 case GpuBackendKind.MetalNative: Gpu.Metal.KhaozEngineMetal.Register(); return backend;
-                case GpuBackendKind.Direct3D11Native: Gpu.D3D11.KhaozEngineD3D11.Register(); return backend;
                 case GpuBackendKind.VulkanNative: Gpu.Vulkan.KhaozEngineVulkan.Register(); return backend;
                 // Unreachable through CanRegisterHere, which answers false for every other kind. Stated rather
                 // than left to a discard arm that would silently start registering nothing if a kind is appended

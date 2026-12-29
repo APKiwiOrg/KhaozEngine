@@ -432,9 +432,8 @@ because a queue executes in enqueue order.
 
 ## What the device reports about itself
 
-**`GpuCapabilities` was held at ZERO permitted differences from the deleted Veldrid Metal backend**, which was a
-stricter bar than the native Direct3D 11 backend's and the right one here: that Metal backend had no capability
-defect to correct. While both shipped, a test created both devices in one process and compared every member,
+**`GpuCapabilities` was held at ZERO permitted differences from the deleted Veldrid Metal backend**, the right bar
+because that Metal backend had no capability defect to correct. While both shipped, a test created both devices in one process and compared every member,
 carrying a reflection check that the comparison covered the whole struct, so a member added later could not
 weaken the assertion by being forgotten.
 
@@ -765,11 +764,9 @@ pipeline, the whole argument table, the viewport, the scissor and every vertex s
 call is a `memcpy` into mapped memory and opens nothing at all. The shipped renderers write a uniform buffer
 per pass and often per draw.
 
-**It is also a CORRECTNESS change, which the same ring was not on Direct3D 11.**
-`MTLGraphicsDevice.UpdateBufferCore` was an unguarded copy into `contents()` with no fence, no frame index and
-no diagnostic. Direct3D 11's `MAP_WRITE_DISCARD` lets the driver rename a buffer under a write and Metal
-renames nothing, so that was a plain data race with a submitted command buffer, and the segment gate is what
-removes it. Automatic hazard tracking does not help: it orders GPU work against GPU work and says nothing about
+**It is also a CORRECTNESS change.** `MTLGraphicsDevice.UpdateBufferCore` was an unguarded copy into
+`contents()` with no fence, no frame index and no diagnostic. Metal renames nothing under a write, so that was a
+plain data race with a submitted command buffer, and the segment gate is what removes it. Automatic hazard tracking does not help: it orders GPU work against GPU work and says nothing about
 a CPU write racing a GPU read.
 
 **A record-time uniform write LANDS THE MOMENT IT IS MADE, which is the ring's one consequence for a
@@ -826,9 +823,7 @@ creation fallback swaps the backend without telling the calling code.
 The narrowing is written down here so the first person to want parallel recording (a streaming upload thread, a
 parallel pass builder) meets a decision rather than a surprise. The answer then is not to delete the register:
 it is an opt-in that keeps the refusal for everything else, either a per-device concurrency budget or an explicit
-escape naming the backend the caller has checked and the list they own. Related and not a duplicate:
-[#463](https://github.com/APKiwiOrg/KhaozEngine/issues/463) is about SHIPPING multi-threaded recording on the
-native Direct3D 11 backend, which is one backend's supportability work and would still have to pass this gate.
+escape naming the backend the caller has checked and the list they own.
 
 **One creation-time refusal follows from all of it**, and it is the divergence named above: a buffer declaring
 both `UniformBuffer` and a structured usage throws, because the ring rebases every bind of it and a structured
@@ -946,10 +941,8 @@ exists only in the buffer space, so declaring one anywhere else would be dropped
 **On a BUFFER element it is accepted whatever the kind, which is wider than the seam and is a documented
 superset** ([#597](https://github.com/APKiwiOrg/KhaozEngine/issues/597)). `GpuResourceLayoutElement.Dynamic` is a
 dynamic-offset uniform buffer and only that, because `setBufferOffset:` has no counterpart on either sibling: a
-Vulkan storage descriptor has no dynamic offset at all, and a Direct3D 11 structured buffer binds through a view
-created once over the whole buffer with no per-bind window for the number to go in. That second one is why the
-seam narrowed rather than the siblings widening. A dynamic structured element is honoured here and refused there,
-so writing one makes the consumer macOS-only.
+Vulkan storage descriptor has no dynamic offset at all. A dynamic structured element is honoured here and
+refused there, so writing one makes the consumer macOS-only.
 
 **A set resolves everything at creation and nothing at a bind.** A set is created once at load time and bound
 thousands of times a frame, so each binding comes out already carrying which argument table it goes in, the
@@ -1026,8 +1019,8 @@ is resolved once at creation and emitted when the pipeline changes.
 
 **`DepthClipEnabled` is the one rasterizer member Metal has no field for, and it is honoured anyway.** Metal has
 no rasterizer depth-clip enable, so the seam's `false` becomes `-setDepthClipMode:MTLDepthClipModeClamp` and its
-`true` becomes `MTLDepthClipModeClip`, which is the same behaviour Direct3D 11 gets from
-`RasterizerDescription.DepthClipEnable` and Vulkan from the inverse of `depthClampEnable`. This backend shipped
+`true` becomes `MTLDepthClipModeClip`, which is the same behaviour Vulkan gets from
+the inverse of `depthClampEnable`. This backend shipped
 reproducing the incumbent's rule instead, which derived the mode from the DEPTH TEST and read the seam's flag
 nowhere at all, and `17.39.0` corrected both Metal paths together
 ([#598](https://github.com/APKiwiOrg/KhaozEngine/issues/598)): the vendored Veldrid fork carried the identical
@@ -1201,7 +1194,7 @@ scissor, inside an identity guard. Both halves are reproduced. A backend that ne
 and one that emits on every bind silently restores the full scissor and renders the next draw outside the
 rectangle the caller set. The scissor is additionally gated on the bound pipeline's `ScissorTestEnabled`: Metal
 has no scissor-test enable and its rectangle is always live, so the gate is this backend honouring the seam's
-own rasterizer state, which is what keeps it agreeing with Direct3D 11. A rectangle gated out by one pipeline
+own rasterizer state, which is what keeps it agreeing with Vulkan. A rectangle gated out by one pipeline
 stays owed to the next one that wants it.
 
 ## Draws, dispatches and transfers: the backend renders
@@ -1236,7 +1229,7 @@ missing step renders plausibly wrong rather than throwing.
 and its element width in the draw call ITSELF rather than binding any of them beforehand, so it never reaches
 an argument table. Everything else a draw needs (the argument tables, the vertex streams, the pipeline-state
 block, the viewport, the scissor) is encoder state and is re-issued after any boundary. The topology is a draw
-ARGUMENT here too, where Direct3D 11 sets it on the input assembler and Vulkan bakes it into the pipeline, so
+ARGUMENT here too, where Vulkan bakes it into the pipeline, so
 the pipeline resolves it once at creation and nothing is mapped per draw.
 
 **Compute rule 2 guarantees in-list storage-buffer ordering without a barrier member.** The compute encoder
@@ -1249,8 +1242,8 @@ still requires a submit boundary and a wait.
 **The two-argument `ResolveTexture(src, dst)` discards the source contents.** Its standalone render pass
 loads the multisampled source with `loadAction = Load` and uses `storeAction = MultisampleResolve`, with the
 destination as its resolve texture. This keeps the existing final resolve's bandwidth cost and store action.
-The source is undefined afterwards, unlike Direct3D 11's `ResolveSubresource` and Vulkan's `vkCmdResolveImage`,
-which preserve it.
+The source is undefined afterwards, unlike Vulkan's `vkCmdResolveImage`,
+which preserves it.
 
 **`ResolveTexture(src, dst, preserveSource: true)` stores every source sample as well as resolving.** It uses
 `MTLStoreAction.StoreAndMultisampleResolve`, so a later pass can reload the same multisampled attachment,
@@ -1272,7 +1265,7 @@ device-free test over every call site is what keeps that true. Align the offset,
 `UpdateBuffer`, which is a plain copy with no blit behind it.
 
 Since 17.40.0 that refusal is **not this backend's alone**. The offset half of the rule moved up to the seam, so
-`KhaozEngine.Gpu.Vulkan` and `KhaozEngine.Gpu.D3D11` refuse the same offsets in the same words, and a
+`KhaozEngine.Gpu.Vulkan` refuses the same offsets in the same words, and a
 call that works on a developer's Windows machine no longer fails on a player's Mac
 ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). The SIZE padding stays local, because Metal is the
 only backend that needs it.
@@ -1286,8 +1279,8 @@ subresource layout and has no texture to generate from.
 action waiting for a pass, so a blit opened over it would read the attachment as it was before the clear, or be
 overwritten by the clear at `End`. `CopyTexture`, `CopyTextureSubresource` and the swapchain copy end that pass
 first, which is the same empty clear pass `End` and a framebuffer change use, and does nothing when no clear is
-pending. Direct3D 11 records its clear at the call, and Vulkan defers a clear until its pass opens and flushes it
-before a copy, so the three backends agree. `GenerateMipmaps` applies a clear owed to the source
+pending. Vulkan defers a clear until its pass opens and flushes it
+before a copy, so the backends agree. `GenerateMipmaps` applies a clear owed to the source
 base level before generating its mip chain. Mip generation on an independent texture leaves the clear pending.
 
 `CopyTextureSubresource` rejects an out-of-range mip as `mipLevel` and an out-of-range array layer as
@@ -1436,16 +1429,16 @@ GPU object or key identity crosses Begin. Exact byte coverage is rebuilt indepen
 **It targets `net10.0`, not `net10.0-macos`, and it carries the platform guard the Vulkan package does not
 (M-P1).** A macOS-only target framework would stop the assembly compiling on the Linux and Windows legs and
 stop `KhaozEngine.Render.Tests` referencing it unconditionally, which is where the device-free tests live. The
-macOS boundary is carried instead by `[SupportedOSPlatformGuard("macos")]` over `NoInlining` bodies, which is
-the Direct3D 11 package's apparatus rather than the Vulkan package's absence of one. That difference is
+macOS boundary is carried instead by `[SupportedOSPlatformGuard("macos")]` over `NoInlining` bodies, where the
+Vulkan package has none. That difference is
 deliberate both ways. Vulkan is not an OS-specific API, so `KhaozEngine.Gpu.Vulkan` needs no guard and copying
-one in by analogy would add a boundary it does not have. Metal is an OS-specific API, so this package needs
-exactly what Direct3D 11 needs, and CA1416 enforces it at compile time under warnings as errors.
+one in by analogy would add a boundary it does not have. Metal is an OS-specific API, so this package needs the
+guard, and CA1416 enforces it at compile time under warnings as errors.
 
-**The Objective-C interop is engine-owned, and there was no alternative to weigh (M-P2).** Phase 2 took
-`Vortice.Direct3D11` and phase 3 took `Silk.NET.Vulkan`, both on the reasoning that owning the BACKEND and
-owning the BINDING are different things. That reasoning is unchanged here and it has nothing to point at:
-Silk.NET ships no Metal, Vortice ships no Metal, and Apple ships no managed binding of any kind. The
+**The Objective-C interop is engine-owned, and there was no alternative to weigh (M-P2).** The
+Vulkan backend takes `Silk.NET.Vulkan` on the reasoning that owning the BACKEND and owning the BINDING are
+different things. That reasoning has nothing to point at here: Silk.NET ships no Metal and Apple ships no
+managed binding of any kind. The
 candidates were a hand-rolled layer or vendoring `Veldrid.MetalBindings`, and vendoring is rejected by name,
 because Veldrid-derived code inside the backend built to remove Veldrid would be invisible to every guard that
 reads package ids. So the interop is `[LibraryImport]` with blittable-only signatures over `objc_msgSend`,
@@ -1564,7 +1557,7 @@ A staged buffer upload carries its payload in `PayloadBytes` and its device-leve
 `RecoveryOperation`. The ring-backed write path keeps its existing alignment freedom.
 
 Recording lifecycle and timestamp contract refusals use `GpuRecordingStateException` and the
-`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException`, `GpuTimestampDisposedException` and
+`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException` and
 `GpuTimestampUnsupportedException` types from `KhaozEngine.Gpu`. Their required reasons and identifiers
 are listed in the [portable refusal catalog](../KhaozEngine.Gpu/README.md#refusals).
 
@@ -1587,8 +1580,7 @@ A nonzero dynamic offset without a declared dynamic element uses the portable
 A resource of the declared logical kind from another backend uses `GpuResourceOwnershipRefusal.ForeignBackend`
 in resource-set admission. A genuinely different logical kind keeps `GpuResourceSetRefusal.ResourceKindMismatch`.
 The ownership carrier records `ElementName`, `ResourceIndex`, `ResourceKind`, `ExpectedBackend`, `ActualType`
-and `ExpectedType` where the guard has them. An absent D3D11 register view uses `MissingResource` and
-`RegisterLetter`, with the original parameter and resource types.
+and `ExpectedType` where the guard has them.
 
 Timestamp pools and completion fences use `GpuResourceOwnershipArgumentException` with `ForeignBackend`
 for another backend or `DifferentDevice` for another device/timeline. Their ownership identifiers retain

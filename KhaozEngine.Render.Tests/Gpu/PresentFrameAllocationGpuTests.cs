@@ -41,39 +41,46 @@ namespace KhaozEngine.Tests.Gpu
             scene.Camera.OrthoSize = 10f;
             MeshHandle box = scene.LoadMesh(MeshPrimitives.Box(1f));
             int n = 0;
-            long presentBytes = 0;
+            var readout = new FrameStepReadout("begin", "draw", "prepare", "record", "submit", "wait", "present");
 
             void Frame()
             {
+                readout.BeginFrame();
                 scene.Begin();
                 scene.EffectTimeSeconds = n / 60f;
                 scene.Camera.Target = new Vector3(0.05f * n, 0f, 0f);
+                readout.EndStep();
                 scene.Draw(box, Matrix4x4.CreateScale(40f, 0.2f, 40f) * Matrix4x4.CreateTranslation(0f, -0.6f, 0f));
                 for (int i = 0; i < 16; i++)
                     scene.Draw(box, Matrix4x4.CreateTranslation(i - 8f, 0.5f, 0.02f * n));
                 scene.DrawBeam(new Vector3(-4f, 1f, 0f), new Vector3(4f, 1f, 0f), 0.3f, Color.White);
+                readout.EndStep();
                 scene.PrepareFrame(W, H);
+                readout.EndStep();
                 using (GpuRecording.Open(gd, cl, nameof(PresentFrameAllocationGpuTests)))
                     scene.RenderInternal(cl, W, H, fb);
+                readout.EndStep();
                 gd.Submit(cl);
+                readout.EndStep();
                 gd.WaitForIdle();
-                long before = GC.GetAllocatedBytesForCurrentThread();
+                readout.EndStep();
                 gd.Present();
-                presentBytes += GC.GetAllocatedBytesForCurrentThread() - before;
+                readout.EndStep();
+                readout.EndFrame();
                 n++;
             }
             void Frames(int count) { for (int i = 0; i < count; i++) Frame(); }
 
             Frames(Warm);
 
-            presentBytes = 0;
+            readout.Restart();
             long allocated = AllocationMeasurement.Measure($"{Measured} steady presenting frames on {gd.Backend}",
                 () => Frames(Measured));
 
-            output.WriteLine($"{Measured} steady presenting frames on {gd.Backend}: {allocated} bytes ({presentBytes} in "
-                + "Present)");
-            Assert.True(allocated == 0, $"{Measured} steady presenting frames on {gd.Backend} allocated {allocated} bytes, "
-                + $"{presentBytes} of them in Present");
+            string steps = readout.Describe(allocated);
+            output.WriteLine($"{Measured} steady presenting frames on {gd.Backend}: {allocated} bytes. {steps}");
+            Assert.True(allocated == 0,
+                $"{Measured} steady presenting frames on {gd.Backend} allocated {allocated} bytes. {steps}");
         }
     }
 }

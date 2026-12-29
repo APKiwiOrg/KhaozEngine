@@ -7,7 +7,7 @@ import subprocess
 RENDER = "KhaozEngine.Render.Tests"
 CANDIDATE = "KhaozEngine.Gpu.Vulkan.Tests"
 HARDWARE, REHEARSAL = "hardware", "rehearsal"
-NOT_A_CPP_TEST = "Metal", "D3D11", "NativeRenderer"
+NOT_A_CPP_TEST = "Metal", "NativeRenderer"
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ def runs(golden_filter):
 
 # GPU facts that no stage runs, by the attribute and name they carry. The first match names them.
 LEFT_OUT = {
-    "tests of other backends": "Metal|D3D11",
+    "tests of other backends": "Metal",
     "native renderer": "NativeRenderer",
     "cost and bench": r"(Perf|Bench|Cost)GpuTests\.",
     # Reads the committed goldens of every backend and opens no device.

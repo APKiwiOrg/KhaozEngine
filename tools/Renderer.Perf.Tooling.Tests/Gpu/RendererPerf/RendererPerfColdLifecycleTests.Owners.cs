@@ -14,8 +14,7 @@ public sealed partial class RendererPerfColdLifecycleTests
         using var rig = new RendererPerfColdLifecycleFixture();
         rig.Boundary = stage =>
         {
-            if (stage.StartsWith("create.", StringComparison.Ordinal) || stage.EndsWith("context.dispose", StringComparison.Ordinal)
-                || stage.EndsWith("context.mark", StringComparison.Ordinal)) Assert.True(GpuDeviceContext.LifecycleGateHeldForTests);
+            if (stage.StartsWith("create.", StringComparison.Ordinal) || stage.EndsWith("context.dispose", StringComparison.Ordinal)) Assert.True(GpuDeviceContext.LifecycleGateHeldForTests);
         };
         var outcome = rig.Run();
         Assert.Empty(outcome.Failures);
@@ -45,18 +44,17 @@ public sealed partial class RendererPerfColdLifecycleTests
         var frame = new AggregateException("frame", new InvalidOperationException("inner"));
         var drain = new InvalidOperationException("drain");
         var observation = new InvalidOperationException("observation");
-        var mark = new InvalidOperationException("mark"); var native = new InvalidOperationException("native");
+        var native = new InvalidOperationException("native");
         bool failed = false;
         rig.Boundary = stage =>
         {
             if (stage == "frame") { failed = true; throw frame; }
             if (failed && stage == "production.drain") throw drain;
             if (failed && stage == "production.memory") throw observation;
-            if (stage == "production.context.mark") throw mark;
             if (stage == "production.context.dispose") throw native;
         };
         var outcome = rig.Run();
-        Exception[] expected = [frame, drain, observation, drain, observation, mark, native];
+        Exception[] expected = [frame, drain, observation, drain, observation, native];
         Assert.Equal(expected.Length, outcome.Failures.Length);
         for (int i = 0; i < expected.Length; i++) Assert.Same(expected[i], outcome.Failures[i].Error);
         Assert.Equal("renderer.frame", outcome.Failures[0].Stage);
@@ -86,7 +84,7 @@ public sealed partial class RendererPerfColdLifecycleTests
         using var rig = new RendererPerfColdLifecycleFixture();
         var read = new InvalidOperationException("native read");
         var pipeline = new InvalidOperationException("pipeline"); var layout = new InvalidOperationException("layout");
-        var shader = new InvalidOperationException("shader"); var mark = new InvalidOperationException("mark");
+        var shader = new InvalidOperationException("shader");
         var context = new InvalidOperationException("context");
         ((RendererPerfColdLifecycleFixture.ExecutableApi)rig.Diagnostic.CompilerApi!).Failure = read;
         rig.Boundary = stage =>
@@ -94,11 +92,10 @@ public sealed partial class RendererPerfColdLifecycleTests
             if (stage == "diagnostic.dispose.pipeline") throw pipeline;
             if (stage == "diagnostic.dispose.layout") throw layout;
             if (stage == "diagnostic.dispose.shader") throw shader;
-            if (stage == "diagnostic.context.mark") throw mark;
             if (stage == "diagnostic.context.dispose") throw context;
         };
         var outcome = rig.Run();
-        Exception[] expected = [read, pipeline, layout, shader, mark, context];
+        Exception[] expected = [read, pipeline, layout, shader, context];
         Assert.Equal(expected.Length, outcome.Failures.Length);
         for (int i = 0; i < expected.Length; i++) Assert.Same(expected[i], outcome.Failures[i].Error);
         Assert.Single(outcome.Report!.Pipelines);
@@ -127,7 +124,7 @@ public sealed partial class RendererPerfColdLifecycleTests
         using (var rig = new RendererPerfColdLifecycleFixture())
         {
             var rejected = new InvalidOperationException("rejected dispose");
-            rig.Production.ActualBackend = GpuBackendKind.Direct3D11Native;
+            rig.Production.ActualBackend = GpuBackendKind.MetalNative;
             rig.Boundary = stage => { if (stage == "production.context.dispose") throw rejected; };
             var outcome = rig.Run();
             Assert.Null(outcome.Report); Assert.NotNull(outcome.EarlyFailure);

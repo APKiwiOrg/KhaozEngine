@@ -83,10 +83,11 @@ public sealed partial class RendererPerfColdLifecycleTests
         using var rig = new RendererPerfColdLifecycleFixture();
         var original = new InvalidOperationException(new string('\\', 9 * 1024 * 1024));
         var repeated = new InvalidOperationException("independent cleanup occurrence");
+        bool failed = false;
         rig.Boundary = stage =>
         {
-            if (stage == "frame") throw original;
-            if (stage is "production.context.mark" or "production.context.dispose") throw repeated;
+            if (stage == "frame") { failed = true; throw original; }
+            if (failed && stage == "production.drain") throw repeated;
         };
         var outcome = rig.Run();
         Assert.Equal(3, outcome.Failures.Length);

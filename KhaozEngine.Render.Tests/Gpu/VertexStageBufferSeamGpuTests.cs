@@ -1,17 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Primitives;
-using Vortice.D3DCompiler;
-using Vortice.Direct3D11.Shader;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -206,16 +200,6 @@ public sealed class VertexStageBufferSeamGpuTests
         Assert.Matches(@"\bByteAddressBuffer\s+PreviousInstanceTransforms\w*\s*:\s*register\(t8\)", program.Vertex.Hlsl);
         Assert.Equal("b0 b1 t8", Registers(program.Vertex.Hlsl));
         Assert.Equal("b0 s0 s1 t0 t1 t2 t3 t4 t5 t6 t7", Registers(program.Fragment.Hlsl));
-        if (!KhaozEngineD3D11.IsPlatformSupported) return;
-
-        AssertFxcRawBuffer(program);
-    }
-
-    [SupportedOSPlatform("windows")]
-    static void AssertFxcRawBuffer(GpuShaderProgram program)
-    {
-        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
-        Assert.Matches(@"\bdcl_resource_raw\s+t8\b", D3D11FxcValidationTests.Disassemble(compiled.VertexDxbc));
     }
 
     static string Registers(string hlsl)
@@ -236,47 +220,6 @@ public sealed class VertexStageBufferSeamGpuTests
         Assert.DoesNotContain("BaseInstance", program.Vertex.Hlsl, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("SV_InstanceID", offset.Vertex.Hlsl, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("BaseInstance", offset.Vertex.Hlsl, StringComparison.OrdinalIgnoreCase);
-        if (!KhaozEngineD3D11.IsPlatformSupported) return;
-
-        var (direct, listing) = InspectFxcInstanceOutput(program);
-        Assert.True(direct, listing);
-        var (shifted, offsetListing) = InspectFxcInstanceOutput(offset);
-        Assert.False(shifted, offsetListing);
-    }
-
-    [Theory]
-    [InlineData("mov o3.w, r4.yyyy", true)]
-    [InlineData("mov o3.w, r4.zzzz", false)]
-    [InlineData("add o3.w, r4.yyyy, l(4.0)", false)]
-    [InlineData("ld_raw o3.w, l(0), t0.xyzw", false)]
-    public void TheInstanceOutputProofFollowsTheReflectedLane(string write, bool direct)
-    {
-        string listing = $"""
-            vs_5_0
-            mov r2.y, v1.zzzz
-            itof r4.y, r2.yyyy
-            {write}
-            ret
-            """;
-        Assert.Equal(direct, D3D11InstanceIndexDxbc.WritesDirectSignedConversion(listing, (1, 0b0100), (3, 0b1000)));
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    [SupportedOSPlatform("windows")]
-    static (bool Direct, string Listing) InspectFxcInstanceOutput(GpuShaderProgram program)
-    {
-        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
-        using var reflection = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
-        var instance = Assert.Single(reflection.InputParameters);
-        Assert.Equal(new D3D11ShaderInputSemantic("SV_InstanceID", 0),
-            new D3D11ShaderInputSemantic(instance.SemanticName, (uint)instance.SemanticIndex));
-        var slot = Assert.Single(reflection.OutputParameters, row =>
-            string.Equals(row.SemanticName, "TEXCOORD", StringComparison.OrdinalIgnoreCase) && row.SemanticIndex == 0);
-        Assert.Equal(Vortice.Direct3D.RegisterComponentType.Float32, slot.ComponentType);
-        string listing = D3D11FxcValidationTests.Disassemble(compiled.VertexDxbc);
-        Assert.DoesNotContain("dcl_constantbuffer", listing);
-        return (D3D11InstanceIndexDxbc.WritesDirectSignedConversion(listing,
-            ((uint)instance.Register, (uint)instance.UsageMask), ((uint)slot.Register, (uint)slot.UsageMask)), listing);
     }
 
     static Entry[] Entries(float colourScale)

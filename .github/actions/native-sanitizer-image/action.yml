@@ -1,0 +1,56 @@
+name: Native sanitizer image
+description: Build the pinned image of the native lint and sanitizer jobs and install the recipe's CMake and Ninja for it.
+inputs:
+  domains:
+    description: Semicolon-separated native domains whose packages the image holds
+    required: true
+  llvm:
+    description: The linux_verification entry of native/ci/build-recipe.json
+    required: true
+  save-layers:
+    description: "'true' also exports the image layers, about 470 MB. Only the cache workflow on main does."
+    default: 'false'
+outputs:
+  cmake:
+    description: Path of the pinned CMake
+    value: ${{ steps.tools.outputs.cmake }}
+  ctest:
+    description: Path of the pinned CTest
+    value: ${{ steps.tools.outputs.ctest }}
+  ninja:
+    description: Path of the pinned Ninja
+    value: ${{ steps.tools.outputs.ninja }}
+  folder:
+    description: Folder to mount at the same path in the container
+    value: ${{ runner.temp }}/native-build-tools
+runs:
+  using: composite
+  steps:
+    - name: Restore recipe build tool archives
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/native-build-tool-archives
+        key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+    - id: tools
+      name: Install and verify recipe build tools
+      shell: bash
+      run: |
+        python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" \
+          --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - name: Provision pinned sanitizer image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: native
+        file: native/ci/sanitizer.Dockerfile
+        build-contexts: host-ca=/etc/ssl/certs
+        build-args: |
+          DOMAINS=${{ inputs.domains }}
+          CC=${{ fromJSON(inputs.llvm).cc }}
+          CLANG_RUNTIME_PACKAGE=${{ fromJSON(inputs.llvm).runtime_package }}
+          CLANG_FORMAT_PACKAGE=${{ fromJSON(inputs.llvm).format_package }}
+          CLANG_TIDY_PACKAGE=${{ fromJSON(inputs.llvm).tidy_package }}
+        tags: khaoz-native-sanitizer
+        load: true
+        cache-from: type=gha,scope=native-lint
+        cache-to: ${{ inputs.save-layers == 'true' && 'type=gha,mode=max,scope=native-lint' || '' }}

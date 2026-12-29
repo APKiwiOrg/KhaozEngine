@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Numerics;
 using System.Runtime.ExceptionServices;
-using System.Text.Json;
 using KhaozEngine.Gpu;
-using KhaozEngine.Imaging;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -19,7 +17,10 @@ public sealed record WaterOpticsFullFrameTiming(double PrepareCpuMs, double Enco
     double CpuTransparentsMs, double CpuPostMs);
 
 public sealed record WaterOpticsFullCapture(WaterOpticsFullRenderMode Mode, WaterOpticsImage Image,
-    WaterOpticsFullFrameTiming ColdFrame, WaterOpticsFullFrameTiming WarmFrame, int MaximumBinOccupancy);
+    WaterOpticsFullFrameTiming ColdFrame, WaterOpticsFullFrameTiming WarmFrame, int MaximumBinOccupancy)
+{
+    internal WaterOpticsDrawObservation? Draw { get; init; }
+}
 
 /// <summary>Fixed synthetic full-scene acceptance captures. One cold and one measured frame per mode,
 /// with no benchmark rounds or repeated readiness frames. The scene is initialized lazily for GPU facts.</summary>
@@ -32,8 +33,10 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     static readonly Vector3 FieldOrigin = new(-6, 0, -6);
     static readonly Vector2 FieldSize = new(12);
 
-    readonly WaterOpticsCaptureDirectory _capturesDirectory = new("ke-water-full-render-");
+    readonly WaterOpticsFullRenderOutput _captureOutput = new();
     GpuDeviceContext? _gpu;
+    WaterOpticsManagedDevice? _managedDevice;
+    RecordingGpuCommandList? _managedCommands;
     Scene3D? _scene;
     FlyCamera3D? _camera;
     IGpuCommandList? _commands;
@@ -41,6 +44,8 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     IGpuFramebuffer? _framebuffer;
     MeshHandle _plane, _box;
     WaterOpticsHandle _bilinear, _two, _thirtyTwo;
+    WaterOpticsTriangleField _twoAtlas = null!, _thirtyTwoAtlas = null!;
+    IGpuTexture? _twoTexture, _thirtyTwoTexture;
     IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture>? _captures;
     ExceptionDispatchInfo? _captureFailure;
     bool _disposed;
@@ -50,7 +55,6 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public double DeviceCreationMs { get; private set; }
     public double SceneConstructionIncludingShaderCompilationMs { get; private set; }
     public double FieldConstructionAndUploadMs { get; private set; }
-    public string DirectoryPath => Path.Combine(_capturesDirectory.Root, Backend);
     IGpuDevice Device { get { EnsureScene(); return _gpu!.GpuDevice; } }
 
     public IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture> Captures
@@ -66,7 +70,7 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
                 foreach (WaterOpticsFullRenderMode mode in Enum.GetValues<WaterOpticsFullRenderMode>())
                     captures.Add(mode, Capture(mode));
                 _captures = captures;
-                WriteContactSheet(captures.Values);
+                _captureOutput.WriteContactSheet(Backend, captures.Values);
                 return captures;
             }
             catch (Exception error)
@@ -82,52 +86,41 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     {
         EnsureScene();
         WaterOpticsFullFrameTiming cold = Frame(mode, measured: false), warm = null!;
-        var image = Image(() => warm = Frame(mode, measured: true));
         int occupancy = mode == WaterOpticsFullRenderMode.Triangles32 ? 32
             : mode == WaterOpticsFullRenderMode.Triangles2 ? 2 : 0;
-        var result = new WaterOpticsFullCapture(mode, image, cold, warm, occupancy);
-        string name = label ?? mode.ToString();
-        Directory.CreateDirectory(DirectoryPath);
-        PngWriter.Save(Path.Combine(DirectoryPath, name + ".png"), image.Rgba, Size, Size);
-        File.WriteAllText(Path.Combine(DirectoryPath, name + ".json"), JsonSerializer.Serialize(new
+        bool observe = occupancy > 0 && label is null;
+        var image = Image(() => warm = Frame(mode, measured: true, observe: observe));
+        var result = new WaterOpticsFullCapture(mode, image, cold, warm, occupancy)
         {
-            Backend,
-            DeviceName,
-            Width = Size,
-            Height = Size,
-            Mode = mode.ToString(),
-            MaximumBinOccupancy = occupancy,
-            SupportsTimestamps = Device.Capabilities.SupportsTimestamps,
-            SupportsCompletedFrameTail = _commands is IGpuCommandListTimestampEnd,
-            DeviceCreationMs,
-            SceneConstructionIncludingShaderCompilationMs,
-            FieldConstructionAndUploadMs,
-            ColdFrame = cold,
-            WarmFrame = warm,
-            PerWaterPassGpuMs = (double?)null,
-            PerWaterPassLimitation = "Scene3D exposes no per-water GPU bracket. CompletedFrameGpuMs covers the complete frame, not a water-only interval.",
-            FramesRendered = 2,
-            WarmupFrames = 1,
-            MeasuredFrames = 1,
-            FieldOrigin = new[] { -6f, 0f, -6f },
-            FieldSize = new[] { 12f, 12f },
-            WaterHalfExtents = new[] { 3.75f, 2.75f },
-            FeatherMetres,
-            Samples = image.Samples,
-            OpticalStats = _scene!.WaterOpticsStats
-        }, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
+            Draw = observe ? WaterOpticsDrawObservation.Observe(_scene!, _managedCommands, 1) : null
+        };
+        _captureOutput.WriteCapture(this, result, label);
         return result;
     }
 
-    public WaterOpticsImage CaptureMixed(WaterGridMode grid, bool reverse, bool bilinearControl)
+    internal (WaterOpticsImage Image, WaterOpticsDrawObservation? Draw) CaptureMixed(
+        WaterGridMode grid, bool reverse, bool bilinearControl)
     {
         EnsureScene();
-        var image = Image(() => Frame(WaterOpticsFullRenderMode.Triangles2, measured: false, grid, reverse, bilinearControl));
-        string name = $"Mixed-{grid}-{reverse}-{bilinearControl}";
-        Directory.CreateDirectory(DirectoryPath);
-        PngWriter.Save(Path.Combine(DirectoryPath, name + ".png"), image.Rgba, Size, Size);
-        return image;
+        var image = Image(() => Frame(WaterOpticsFullRenderMode.Triangles2, measured: false, grid, reverse,
+            bilinearControl, observe: !bilinearControl));
+        _captureOutput.WriteImage(Backend, $"Mixed-{grid}-{reverse}-{bilinearControl}", image);
+        return (image, bilinearControl ? null : WaterOpticsDrawObservation.Observe(_scene!, _managedCommands, 4));
     }
+
+    internal WaterOpticsFullRenderOutput CaptureOutput => _captureOutput;
+    internal List<string> TestOrder { get; } = [];
+
+    internal WaterOpticsFailureEvidence FailureEvidence(WaterOpticsFullRenderMode mode)
+    {
+        bool large = mode == WaterOpticsFullRenderMode.Triangles32;
+        return new(_scene!, Device, large ? _thirtyTwo : _two, large ? _thirtyTwoAtlas : _twoAtlas,
+            large ? _thirtyTwoTexture : _twoTexture);
+    }
+
+    internal bool SupportsCompletedFrameTail => _commands is IGpuCommandListTimestampEnd;
+    internal bool SupportsTimestamps => Device.Capabilities.SupportsTimestamps;
+    internal WaterOpticsStats OpticalStats => _scene!.WaterOpticsStats;
 
     WaterOpticsImage Image(Action frame) => new(SkinnedFixturePreview.Observe(Device, _scene!, Size, Size, () =>
     {
@@ -136,10 +129,12 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     }), Size, Size, Samples());
 
     WaterOpticsFullFrameTiming Frame(WaterOpticsFullRenderMode mode, bool measured,
-        WaterGridMode? mixedGrid = null, bool reverse = false, bool bilinearControl = false)
+        WaterGridMode? mixedGrid = null, bool reverse = false, bool bilinearControl = false, bool observe = false)
     {
         IGpuDevice device = Device;
         Scene3D scene = _scene!;
+        RecordingGpuCommandList? recording = observe ? _managedCommands : null;
+        recording?.Clear();
         scene.Begin();
         scene.EffectTimeSeconds = 0;
         scene.Post.Water.GridMode = mixedGrid ?? WaterGridMode.CameraFocused;
@@ -190,14 +185,14 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
         using IGpuTimestampPool? pool = timestamp ? device.Factory.CreateTimestampPool(2) : null;
         using IGpuFence? completion = timestamp ? device.Factory.CreateFence() : null;
         start = Stopwatch.GetTimestamp();
-        using (GpuRecording.Open(device, _commands!, "WaterOpticsTriangleFullRenderScene.Frame"))
+        using (GpuRecording.Open(_managedDevice ?? device, _commands!, "WaterOpticsTriangleFullRenderScene.Frame"))
         {
             if (pool is not null)
             {
                 _commands!.BeginTimestamps(pool, 2);
                 _commands.WriteTimestamp(pool, 0);
             }
-            scene.RenderInternal(_commands!, Size, Size, _framebuffer!);
+            scene.RenderInternal(recording ?? _commands!, Size, Size, _framebuffer!);
             if (pool is not null)
                 ((IGpuCommandListTimestampEnd)_commands!).FinishTimestampsOnEnd(pool, 1);
         }
@@ -255,7 +250,13 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
         _framebuffer = device.Factory.CreateFramebuffer(null, _target);
         _commands = device.Factory.CreateCommandList();
         start = Stopwatch.GetTimestamp();
-        _scene = new Scene3D(device, _framebuffer.Outputs);
+        RendererKind renderer = RendererSelection.Resolve(device, null);
+        if (renderer == RendererKind.Managed)
+        {
+            var observer = _managedDevice = new(device);
+            _managedCommands = new(_commands) { CapturePayloadFor = buffer => ReferenceEquals(buffer, observer.WaterUniformBuffer) };
+        }
+        _scene = new Scene3D(_managedDevice ?? device, _framebuffer.Outputs, renderer: renderer);
         SceneConstructionIncludingShaderCompilationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _plane = _scene.LoadMesh(MeshPrimitives.Plane());
         _box = _scene.LoadMesh(MeshPrimitives.Box());
@@ -298,12 +299,15 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
         };
         start = Stopwatch.GetTimestamp();
         _bilinear = _scene.LoadWaterOpticsField(new(2, 2, [4, -2, 4, -2]));
-        WaterOpticsTriangleField two = TriangleField(1);
-        WaterOpticsTriangleField thirtyTwo = TriangleField(16);
-        if (two.MaximumBinOccupancy != 2 || thirtyTwo.MaximumBinOccupancy != 32)
+        _managedDevice?.TakeR32Upload();
+        _twoAtlas = TriangleField(1);
+        _thirtyTwoAtlas = TriangleField(16);
+        if (_twoAtlas.MaximumBinOccupancy != 2 || _thirtyTwoAtlas.MaximumBinOccupancy != 32)
             throw new InvalidOperationException("The full-render source candidate counts changed.");
-        _two = _scene.LoadWaterOpticsTriangles(two);
-        _thirtyTwo = _scene.LoadWaterOpticsTriangles(thirtyTwo);
+        _two = _scene.LoadWaterOpticsTriangles(_twoAtlas);
+        _twoTexture = _managedDevice?.TakeR32Upload();
+        _thirtyTwo = _scene.LoadWaterOpticsTriangles(_thirtyTwoAtlas);
+        _thirtyTwoTexture = _managedDevice?.TakeR32Upload();
         FieldConstructionAndUploadMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
@@ -322,39 +326,15 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
         return new(FieldSize, 1, 1, triangles, [new(Vector2.Zero, FieldSize)]);
     }
 
-    public void WriteContactSheet(IEnumerable<WaterOpticsFullCapture> captures, WaterOpticsFullCapture? fresh = null)
-    {
-        const int columns = 3, rows = 2;
-        var rgba = new byte[columns * rows * Size * Size * 4];
-        var names = new List<string>();
-        void Add(WaterOpticsFullCapture capture, string name)
-        {
-            int index = names.Count;
-            names.Add(name);
-            for (int y = 0; y < Size; y++)
-                Buffer.BlockCopy(capture.Image.Rgba, y * Size * 4, rgba,
-                    (((index / columns) * Size + y) * columns * Size + (index % columns) * Size) * 4, Size * 4);
-        }
-        foreach (WaterOpticsFullCapture capture in captures) Add(capture, capture.Mode.ToString());
-        if (fresh is not null) Add(fresh, "Fresh Triangles32");
-        Directory.CreateDirectory(DirectoryPath);
-        PngWriter.Save(Path.Combine(DirectoryPath, "contactsheet.png"), rgba, columns * Size, rows * Size);
-        File.WriteAllText(Path.Combine(DirectoryPath, "contactsheet-order.json"), JsonSerializer.Serialize(names));
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        try
-        {
-            _gpu?.GpuDevice.WaitForIdle();
-            _commands?.Dispose();
-            _scene?.Dispose();
-            _framebuffer?.Dispose();
-            _target?.Dispose();
-            _gpu?.Dispose();
-        }
-        finally { _capturesDirectory.Dispose(); }
+        _gpu?.GpuDevice.WaitForIdle();
+        _commands?.Dispose();
+        _scene?.Dispose();
+        _framebuffer?.Dispose();
+        _target?.Dispose();
+        _gpu?.Dispose();
     }
 }

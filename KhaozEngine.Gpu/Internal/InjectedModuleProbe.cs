@@ -9,14 +9,14 @@ namespace KhaozEngine.Gpu.Internal
     /// <summary>
     /// Enumerates the modules loaded into THIS process and hands their file names to
     /// <see cref="GpuInjectedModules.Match"/>, so device creation can name any third-party overlay that has hooked
-    /// the graphics stack. No graphics API is involved, only <see cref="Process"/>, so nothing here needs Vortice
-    /// or a live device.
+    /// the graphics stack. No graphics API is involved, only <see cref="Process"/>, so nothing here needs a live
+    /// device.
     /// <para>
     /// The whole thing is diagnostics. It must never be able to break device creation, so every failure path
     /// degrades to "not scanned" rather than throwing, and it is a hard no-op off Windows: injectors of this kind
     /// are a Windows phenomenon, and <see cref="Process.Modules"/> is not implemented everywhere.
     /// <see cref="ScanWindows"/> is <see cref="MethodImplOptions.NoInlining"/> so its body is only ever JIT-compiled
-    /// on the platform it is allowed to run on, matching the shape of <see cref="D3D11ThreadingProbe"/>.
+    /// on the platform it is allowed to run on.
     /// </para>
     /// </summary>
     internal static class InjectedModuleProbe

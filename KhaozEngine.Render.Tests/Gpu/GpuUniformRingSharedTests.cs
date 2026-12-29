@@ -5,7 +5,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>
-    /// SECTION 9.4'S SEVEN SHARED ROWS, RUN AGAINST ALL THREE BACKENDS' UNIFORM RINGS through the one test-only
+    /// SECTION 9.4'S SEVEN SHARED ROWS, RUN AGAINST BOTH BACKENDS' UNIFORM RINGS through the one test-only
     /// interface of decisions V-P5 and V-T6
     /// (<c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>), joined by the native Metal ring at M-P5
     /// and M-T5 (<c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>).
@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu
     /// makes this file the thing carrying the policy rather than a stopgap until an extraction. A decision not to
     /// share code is not a decision to re-derive the policy from memory, so 9.4 writes the policy out as a
     /// ten-row inventory with an OWNER per row, and these are the seven whose owner is "shared". Shared code
-    /// would prove one implementation exists. A shared test proves all three behave.</para>
+    /// would prove one implementation exists. A shared test proves both behave.</para>
     ///
     /// <para><b>THE OTHER THREE ROWS ARE EACH BACKEND'S OWN AND ARE NOT HERE.</b> Ordering is a BUILD-ORDER fact
     /// with nothing a test can observe, enforced by each ring row depending on its backend's completion-primitive
@@ -24,8 +24,7 @@ namespace KhaozEngine.Tests.Gpu
     /// shared test would assert against a lock the interface cannot see. Stride is per-backend because the
     /// arithmetic differs where the invariant does not: the Vulkan half additionally answers to a VUID and the
     /// Metal half floors flat at 256 against a device limit it could have read. See
-    /// <see cref="VulkanUniformRingTests"/>, <see cref="D3D11UniformRingTests"/> and
-    /// <see cref="MetalUniformRingTests"/>.</para>
+    /// <see cref="VulkanUniformRingTests"/> and <see cref="MetalUniformRingTests"/>.</para>
     ///
     /// <para><b>EVERY ROW HERE RUNS DEVICE-FREE ON EVERY ADAPTER AND NONE SKIPS.</b> A shared row that could skip
     /// on one side is a shared row that quietly became one backend's, which is the outcome V-P5 exists to
@@ -44,8 +43,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             string[] names = GpuUniformRingAdapters.All().Select(row => (string)row[0]).ToArray();
 
-            Assert.Equal(3, names.Length);
-            Assert.Contains(GpuUniformRingAdapters.Direct3D11, names);
+            Assert.Equal(2, names.Length);
             Assert.Contains(GpuUniformRingAdapters.Vulkan, names);
             Assert.Contains(GpuUniformRingAdapters.Metal, names);
 

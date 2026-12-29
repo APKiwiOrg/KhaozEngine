@@ -6,13 +6,7 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// THE CREATION HALF OF THE NATIVE DEVICE: the shared instance lease, the physical-device selection of
-    /// decision V-N3, the selective feature enable of V-N4, the one graphics queue of V-N5, and the first
-    /// controlled point the <c>strict</c> validation rung can throw at. Split from the seam surface because the
-    /// two are different concerns and because a device that must stay under the file-size cap has no room for
-    /// both, which is the same split <c>D3D11GpuDevice</c> takes.
-    /// </summary>
+    /// <summary>The creation half of the device: instance lease, physical device, features and graphics queue.</summary>
     internal sealed unsafe partial class VulkanGpuDevice
     {
         /// <summary>
@@ -326,12 +320,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (windowed && presentFenceExtension is null)
                     log.Warn(Cpp.CppGpuWindowDevice.PresentFenceWarning);
 
-                // No threading probe and no threading failure. That pair exists because a natively created
-                // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer
-                // off. Vulkan has no equivalent query at all: its threading rules are spec guarantees rather than
-                // a driver capability, so there is nothing to ask and nulls are the honest answer rather than a
-                // gap.
-                return new GpuProviderDevice(created, ThreadingCaps: null, ThreadingProbeFailure: null);
+                return new GpuProviderDevice(created);
             }
             catch (Exception error) when (settings is not null)
             {

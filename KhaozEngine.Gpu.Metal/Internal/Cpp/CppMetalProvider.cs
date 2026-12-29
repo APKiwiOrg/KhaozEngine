@@ -101,7 +101,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
             var device = new CppMetalDevice(handle, configuration) { ObservedIdentity = identity };
             if (!probing) CppMetalStartup.ReportOpened(DeviceLog, framesInFlight, frozen is null ? identity.DeviceClass : null);
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
-            return new(device, null, null);
+            return new(device);
         }
         catch
         {

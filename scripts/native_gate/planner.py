@@ -29,10 +29,17 @@ VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/"
 # Only the dev presets read these headers, and no job builds with one.
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
-PRODUCT, TOOLING, LINT = "Linux x64 product", "Test: tooling", "Test: native-lint"
+PRODUCT, PRODUCT_TESTS, TOOLING = "Linux x64 product", "Test: product", "Test: tooling"
+LINT, TIDY = "Test: native-lint", "Test: native-tidy"
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
+# What the Metal window classes cover: the windows, their presentation and the close of a device.
+METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|KhaozEngine\.Game(\.\w+)?/GameApp"
+                           r"|KhaozEngine\.Gpu/.*(Close|Window|Swapchain|Frame(Capture|Submission)|Device(Context|Liveness))"
+                           r"|KhaozEngine\.Render\.Tests/Gpu/(Metal\w*Window|QualificationStartup)|native/managed/KhaozNative\.Platform"
+                           r"|native/src/(platform|gpu/metal)/|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
+                           r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
 GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
@@ -101,6 +108,7 @@ class Planner:
         self.plan = Plan()
         self.changed = {path for path in gate.changed if not gate.is_prose(path)}
         self.native = any(path.startswith(NATIVE) for path in self.changed)
+        self.metal_windows = any(map(METAL_WINDOWS.match, self.changed))
         graph = set(gate.projects.graph) if self.changed else set()
         self.reached = graph if self.final else set().union(*map(self._reached, self.changed))
         self.needs_build = self.native or bool(self.reached and self.reached.intersection([*gate.projects.tests, VULKAN]))
@@ -130,7 +138,7 @@ class Planner:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
                 groups[group] = []
-        if self.final and any(map(HOSTED_GPU.match, self.changed)):
+        if self.final:
             notes.by_hand += self._hosted_gpu_runs()
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
@@ -144,9 +152,13 @@ class Planner:
         return self.plan
 
     def _hosted_gpu_runs(self):
-        """A pull request and the merge queue run only the golden subset on both Vulkan legs."""
+        """A pull request and the merge queue run the golden subset on Vulkan, and a pull request opens no window on Metal."""
         branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
-        legs = ["-f legs=metal-native -f renderer=native", "-f legs=vulkan-native -f renderer=both"]
+        whole, legs = any(map(HOSTED_GPU.match, self.changed)), []
+        if whole or self.metal_windows:
+            legs.append(f"-f legs=metal-native -f renderer={'native' if not self.metal_windows else 'both' if whole else 'ordinary'}")
+        if whole:
+            legs.append("-f legs=vulkan-native -f renderer=both")
         if any(map(VULKAN_BACKEND.match, self.changed)):
             legs.append("-f legs=windows-vulkan-native")
         return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
@@ -156,7 +168,7 @@ class Planner:
         if not self.final:
             return self._affordable(reached, suites)
         if reached:
-            self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT}")
+            self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT_TESTS}")
         return []
 
     def _affordable(self, projects, suites):
@@ -173,7 +185,7 @@ class Planner:
             chosen += steps[project]
         if left:
             self.plan.notes.hosted.append(f"the tests of {len(left)} managed projects, beyond the {MANAGED_BUDGET // 60} minutes "
-                                          f"of a working run, {', '.join(sorted(left))}: {PRODUCT}")
+                                          f"of a working run, {', '.join(sorted(left))}: {PRODUCT_TESTS}")
         return chosen
 
     def _native_tests(self):
@@ -186,6 +198,8 @@ class Planner:
     def _checks(self):
         gate = self.gate
         steps = [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
+        if any(map(native_steps.required_names_input, self.changed)):
+            steps.append(native_steps.RequiredTestNames(gate, "required test names"))
         if self.native:
             files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED) and (self.final or path in self.changed)]
             steps += [native_steps.NativeCheck(gate, name) for name in native_steps.NativeCheck.NAMES]
@@ -220,7 +234,7 @@ class Planner:
                     notes.dev_only.append(path)
                 elif path in self.changed:
                     notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
-        notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {LINT}")
+        notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {TIDY}")
         return [lint_steps.Tidy(gate, f"tidy {source}", source=source) for source in sorted(chosen)]
 
     def _gpu(self, suites):
@@ -233,7 +247,9 @@ class Planner:
         if RENDER in self.reached:
             if self.gate.is_mac:
                 steps += suites.metal()
-                notes.hosted.append(f"the window tests of {', '.join(METAL_WINDOW_CLASSES)}: the Metal leg of Product CI")
+                if not (self.final and self.metal_windows):
+                    notes.hosted.append(f"the window tests of {', '.join(METAL_WINDOW_CLASSES)}: the Metal leg of the merge queue, "
+                                        "a pull request has none")
             else:
                 notes.partial.append("Metal suites: this host is no Mac")
         if self.gate.vulkan:

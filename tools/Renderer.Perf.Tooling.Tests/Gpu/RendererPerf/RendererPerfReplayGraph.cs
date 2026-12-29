@@ -75,7 +75,7 @@ internal static class RendererPerfReplayGraph
         var graphics = Lookup(source.Get);
         if (graphics is null || (graphics.Id, graphics.Variant) != (reference.Id, reference.Variant))
             throw Refuse(RendererPerfReplayRefusal.BundleProgramIdentityMismatch, "The source returned a different bundled graphics program.");
-        string fragment = backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment";
+        const string fragment = "fragment";
         if (shader.Stages.Length != 2
             || !RendererPerfCompiledStages.Matches(shader.Stages[0], graphics.Vertex, "vertex", backend)
             || !RendererPerfCompiledStages.Matches(shader.Stages[1], graphics.Fragment, fragment, backend)

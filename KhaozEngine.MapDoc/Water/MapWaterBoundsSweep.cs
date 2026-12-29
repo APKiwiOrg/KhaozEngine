@@ -52,17 +52,18 @@ internal static class MapWaterBoundsSweep
                 }
                 state[old] = State.Retired;
             }
+            // For closed bounds, the active X interval and compressed Z ranges already prove overlap.
             int top = touching ? high[index] : high[index] - 1;
             if (top >= low[index])
                 foreach ((int _, int other) in byLow.GetViewBetween((low[index], int.MinValue), (top, int.MaxValue)))
                 {
                     budget.Charge(1);
-                    if (Overlap(bounds[other], current, touching)) yield return Ordered(other, index);
+                    if (touching || bounds[other].OverlapsOpen(current)) yield return Ordered(other, index);
                 }
             foreach (int other in stab.Stab(low[index]))
             {
                 budget.Charge(1);
-                if (low[other] < low[index] && Overlap(bounds[other], current, touching)) yield return Ordered(other, index);
+                if (low[other] < low[index] && (touching || bounds[other].OverlapsOpen(current))) yield return Ordered(other, index);
             }
 
             // A zero-width box retired before entering still meets the boxes around it, but nothing after it.
@@ -161,9 +162,6 @@ internal static class MapWaterBoundsSweep
         int order = a.CompareTo(b);
         return order != 0 ? order : ia.CompareTo(ib);
     }
-
-    static bool Overlap(MapWaterPolygons.Bounds a, MapWaterPolygons.Bounds b, bool touching) =>
-        touching ? a.OverlapsClosed(b) : a.OverlapsOpen(b);
 
     static (int A, int B) Ordered(int a, int b) => a < b ? (a, b) : (b, a);
 

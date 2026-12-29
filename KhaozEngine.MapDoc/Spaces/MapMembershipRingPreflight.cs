@@ -47,16 +47,39 @@ internal static class MapMembershipRingPreflight
                 return MapSceneStatus.Invalid;
         }
         boxes[^1] = new(points[^1], points[0]);
+        if (count <= 64) return CheckRemaining(points, boxes, stackalloc MapRingGrid.Point[count + 1], noncollinear);
 
+        var grid = ArrayPool<MapRingGrid.Point>.Shared.Rent(count + 1);
+        try { return CheckRemaining(points, boxes, grid, noncollinear); }
+        finally { ArrayPool<MapRingGrid.Point>.Shared.Return(grid); }
+    }
+
+    static MapSceneStatus CheckRemaining(ReadOnlySpan<MapExactXz> points, ReadOnlySpan<Bounds> boxes,
+        Span<MapRingGrid.Point> grid, bool noncollinear)
+    {
+        int count = points.Length;
+        bool onGrid = MapRingGrid.TryProject(points, grid);
         for (int i = 1; i < count; i++)
         {
             var a = points[i];
             var b = points[(i + 1) % count];
             if (!Turn(a, b, points[(i + 2) % count], out bool turned)) return MapSceneStatus.Invalid;
             noncollinear |= turned;
-            for (int j = i + 2; j < count; j++)
-                if (boxes[i].Touches(boxes[j]) && Intersects(a, b, points[j], points[(j + 1) % count]))
-                    return MapSceneStatus.Invalid;
+            if (onGrid)
+            {
+                var edge = new MapRingGrid.Edge(grid[i], grid[i + 1]);
+                for (int j = i + 2; j < count; j++)
+                {
+                    var other = new MapRingGrid.Edge(grid[j], grid[j + 1]);
+                    if (edge.BoundsTouch(other) && edge.Meets(other)) return MapSceneStatus.Invalid;
+                }
+            }
+            else
+            {
+                for (int j = i + 2; j < count; j++)
+                    if (boxes[i].Touches(boxes[j]) && Intersects(a, b, points[j], points[(j + 1) % count]))
+                        return MapSceneStatus.Invalid;
+            }
         }
         return noncollinear ? MapSceneStatus.CompleteForScope : MapSceneStatus.Invalid;
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using Xunit;
 
@@ -137,6 +138,22 @@ public class MapWaterPolygonTests
         Assert.Empty(MapWaterBoundsSweep.Pairs(bounds, touching: false, budget));
         Assert.InRange(budget.Charged, 1, 2 * 4096);
         Assert.Equal(4095, MapWaterBoundsSweep.Pairs(bounds, touching: true, new MapWaterWorkBudget()).Count());
+    }
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(48)]
+    [Trait("Issue", "2417")]
+    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side)
+    {
+        MapExactXz Point(int i, int row) => new(new(i, 3), new(2 * i + row, 6));
+        var along = Enumerable.Range(0, side);
+        var corners = along.Select(i => Point(i, 0)).Concat(along.Reverse().Select(i => Point(i, 1))).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        Assert.True(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideSegmentTests));
+        Assert.True(budget.Charged > ring.Length);
+        Assert.Equal(0, wideSegmentTests);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Tile ground picking reuses four corner positions per tile. An oblique pick takes 1.52 to 1.64 µs before and 0.66 to 0.71 µs after across 4 and 36 regions.
 - Tile water collection reads layer rows in bulk. Collecting four region-planes fell from 0.514 ms to 0.154 ms.
+- Bilinear tile heights read four corners together. A batch of 32 samples fell from 0.91 to 0.40 µs in a four-region world.
 
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps

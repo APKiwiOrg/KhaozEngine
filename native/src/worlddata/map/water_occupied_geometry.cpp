@@ -70,7 +70,9 @@ class occupied_geometry {
         return std::ranges::all_of(points, [&](const auto& point) { return distance(point).sign() == 0; });
     }
 
-    template <typename Emit> void outside(std::span<const wide_xz> input, std::span<const wide_xz> removed, Emit emit) {
+    template <typename Emit> void outside(paint::intersection difference, Emit emit) {
+        const auto input = difference.source;
+        const auto removed = difference.clip;
         polygon remaining(input.begin(), input.end(), &memory_);
         for (std::size_t i = 0; i < removed.size() && !remaining.empty(); ++i) {
             const auto& a = removed[i];
@@ -149,7 +151,7 @@ void carve_water_part(water_occupied_collector& target, const water_occupied_par
     const auto emit = [&](const water_part_boundary& lower, const water_part_boundary& upper, polygon points) {
         geometry.emit(target, {parent.space, lower, upper, {}, parent.path, parent.parent}, std::move(points));
     };
-    geometry.outside(parent.polygon, inside,
+    geometry.outside({parent.polygon, inside},
                      [&](polygon points) { emit(parent.lower, parent.upper, std::move(points)); });
 
     const auto below_distance = geometry.difference(child.lower, parent.lower);

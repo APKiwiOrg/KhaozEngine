@@ -55,7 +55,13 @@ struct cell_interval {
     double maximum;
 };
 
-cell_interval coordinate(std::int64_t index, float size) {
+struct cell_axis {
+    std::int64_t index;
+    float size;
+};
+
+cell_interval coordinate(cell_axis axis) {
+    const auto [index, size] = axis;
     const auto scale = static_cast<double>(size);
     return {static_cast<double>(index) * scale, static_cast<double>(index + 1) * scale};
 }
@@ -77,10 +83,10 @@ std::string water_cell_geometry_policy(water_cell_grid grid) {
 water_geometry::bounds water_cell_extent(water_exact_storage& storage, water_cell_grid grid,
                                          water_cell_address address) {
     const fp::FpScope scope;
-    const auto x = coordinate(address.x, grid.cell_size);
-    const auto z = coordinate(address.z, grid.cell_size);
-    const auto tile_x = coordinate(address.owner_x, grid.tile_size);
-    const auto tile_z = coordinate(address.owner_z, grid.tile_size);
+    const auto x = coordinate({address.x, grid.cell_size});
+    const auto z = coordinate({address.z, grid.cell_size});
+    const auto tile_x = coordinate({address.owner_x, grid.tile_size});
+    const auto tile_z = coordinate({address.owner_z, grid.tile_size});
     return {{storage.from_double(std::max(x.minimum, tile_x.minimum)),
              storage.from_double(std::max(z.minimum, tile_z.minimum))},
             {storage.from_double(std::min(x.maximum, tile_x.maximum)),
@@ -116,16 +122,17 @@ water_cell_selection select_water_cells(std::span<const water_convex_part* const
             throw paint::precision_error{};
         candidates += prospective;
         if (candidates > max_cells)
-            throw water_cell_capacity::candidates;
+            throw water_cell_capacity{water_cell_limit::candidates};
         if (preparation)
             preparation->reserve(64U * static_cast<std::uint64_t>(prospective));
         pairs.charge(static_cast<std::uint64_t>(prospective));
         for (auto z = range.min_z; z < range.max_z; ++z) {
             for (auto x = range.min_x; x < range.max_x; ++x) {
-                const auto tiles = owners(coordinate(x, grid.cell_size), coordinate(z, grid.cell_size), grid.tile_size);
+                const auto tiles =
+                    owners(coordinate({x, grid.cell_size}), coordinate({z, grid.cell_size}), grid.tile_size);
                 const auto storage_owners = count(tiles);
                 if (storage_owners > max_cells - static_cast<std::int64_t>(selected.keys.size()))
-                    throw water_cell_capacity::storage_owners;
+                    throw water_cell_capacity{water_cell_limit::storage_owners};
                 pairs.charge(static_cast<std::uint64_t>(storage_owners));
                 if (preparation)
                     preparation->reserve(80U * static_cast<std::uint64_t>(storage_owners));

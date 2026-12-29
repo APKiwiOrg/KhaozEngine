@@ -216,10 +216,16 @@ std::vector<band> bands(paint::arithmetic& math, std::span<const polygon> polygo
     return result;
 }
 
+struct cell_union_parameters {
+    std::size_t count;
+    float surface_y;
+    std::int32_t vertex_allowance;
+};
+
 template <typename Triangles>
-std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles input, std::size_t count, float surface_y,
-                                         water_pair_budget& pairs, std::int32_t vertex_allowance,
-                                         scene_acquisition_admission::workspace* scene) {
+std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles input, cell_union_parameters parameters,
+                                         water_pair_budget& pairs, scene_acquisition_admission::workspace* scene) {
+    const auto [count, surface_y, vertex_allowance] = parameters;
     if (count == 0)
         return {};
     auto& memory = *std::pmr::new_delete_resource();
@@ -237,7 +243,7 @@ std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles inp
                             wide_point::from(triangle[2]).xz()});
     const auto strips = bands(math, polygons, pairs, retained, workspace ? &*workspace : nullptr);
     if (6 * static_cast<std::int64_t>(strips.size()) > vertex_allowance)
-        throw water_cell_capacity::vertices;
+        throw water_cell_capacity{water_cell_limit::vertices};
     if (workspace)
         workspace->reserve_compilation(2U * strips.size(), 288U * strips.size());
 
@@ -307,7 +313,7 @@ std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles inp
 std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::span<const surface_triangle> input,
                                                float surface_y, water_pair_budget& pairs, std::int32_t vertex_allowance,
                                                scene_acquisition_admission::workspace* scene) {
-    return union_cell(scope, input, input.size(), surface_y, pairs, vertex_allowance, scene);
+    return union_cell(scope, input, {input.size(), surface_y, vertex_allowance}, pairs, scene);
 }
 
 std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::span<const water_region* const> rows,
@@ -318,7 +324,7 @@ std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::sp
         count += row->triangles.size();
     auto input = rows | std::views::transform([](const water_region* row) { return std::span(row->triangles); }) |
                  std::views::join;
-    return union_cell(scope, input, count, surface_y, pairs, vertex_allowance, &workspace);
+    return union_cell(scope, input, {count, surface_y, vertex_allowance}, pairs, &workspace);
 }
 
 } // namespace khaoz::worlddata::map

@@ -62,7 +62,7 @@ std::string compare_union(const khaoz::fp::FpScope& fp, const std::array<std::st
         const auto input = input_geometry(row[3]);
         return geometry(union_water_cell(fp, input, 0.F, budget, number_of<std::int32_t>(row[1])));
     } catch (const water_cell_capacity& capacity) {
-        REQUIRE(capacity == water_cell_capacity::vertices);
+        REQUIRE(capacity.limit == water_cell_limit::vertices);
         return "water emitted vertices,-,-,-";
     } catch (const water_work_refusal& error) {
         const auto& finding = error.finding;

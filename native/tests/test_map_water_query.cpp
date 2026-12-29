@@ -110,10 +110,13 @@ void samples(const water_query& query, std::span<const std::string> rows) {
                 const exact_point requested{exact(parts[1]), exact(parts[2]), exact(parts[3])};
                 const auto actual = query.sample_exact(requested, scratch);
                 compare(actual, row);
-                REQUIRE(actual.exact);
-                CHECK(actual.exact->x == requested.x);
-                CHECK(actual.exact->y == requested.y);
-                CHECK(actual.exact->z == requested.z);
+                if (const auto& position = actual.exact; position) {
+                    CHECK(position->x == requested.x);
+                    CHECK(position->y == requested.y);
+                    CHECK(position->z == requested.z);
+                } else {
+                    FAIL("the sample lost its exact point");
+                }
             }
         }
     }
@@ -139,7 +142,10 @@ TEST_CASE("water points and columns keep authored precedence and exact boundarie
         const auto scene = acquire(*map, header[1], scope);
         const auto& source = scene->product();
         const auto& water = source.annotations().water;
-        REQUIRE(water);
+        if (!water) {
+            FAIL("the query acquisition has no water");
+            return;
+        }
         std::vector<water_body> snapshot(water->bodies.begin(), water->bodies.end());
         if (header[3] == "ambiguous" || header[3] == "first-invalid") {
             REQUIRE(!snapshot.empty());
@@ -196,7 +202,10 @@ TEST_CASE("water queries read transformed cave fragments through point and colum
         const auto scene = acquire(*map, header[1], window);
         const auto& source = scene->product();
         const auto& water = source.annotations().water;
-        REQUIRE(water);
+        if (!water) {
+            FAIL("the query acquisition has no water");
+            return;
+        }
         const auto surfaces = scene->surface_view();
         const membership_cold_view view(surfaces);
         const khaoz::fp::FpScope fp;

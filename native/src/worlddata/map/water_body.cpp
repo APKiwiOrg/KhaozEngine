@@ -131,7 +131,7 @@ bool uses_occupied(const fp::FpScope& scope, const map_effective_view& view, con
             return true;
         const auto relevant =
             covers.contains(prism.parent.id) || std::ranges::any_of(covers, [&](std::string_view cover) {
-                return water_space_ancestor(view, cover, prism.space.id);
+                return water_space_ancestor(view, {cover, prism.space.id});
             });
         if (!relevant)
             continue;
@@ -176,7 +176,8 @@ class body_compile {
     water_body_geometry run(std::optional<water_effective_domain> cell) {
         try {
             if (build_domain(std::move(cell)))
-                build_regions();
+                if (auto& domain = result_.domain; domain)
+                    build_regions(*domain);
         } catch (const occupied_failure& failed) {
             fail(status_of(failed.gap.status), label() + ": " + failed.gap.detail, failed.gap.finding);
         } catch (const water_work_refusal& failed) {
@@ -312,7 +313,7 @@ class body_compile {
         return true;
     }
 
-    void build_regions();
+    void build_regions(water_domain_shape& shape);
 
     void canonicalize_reads() {
         const auto patch_order = [](patch_key_view first, patch_key_view second) {
@@ -341,8 +342,7 @@ class body_compile {
     std::string transform_;
 };
 
-void body_compile::build_regions() {
-    auto& shape = *result_.domain;
+void body_compile::build_regions(water_domain_shape& shape) {
     std::set<std::string_view, ordinal_less> covers;
     for (const auto& cover : input_.authored.covers)
         covers.insert(cover.id);
@@ -451,7 +451,7 @@ void body_compile::build_regions() {
     } else {
         for (const auto space : covers) {
             for (const auto& rect : result_.footprints.at(space).rectangles) {
-                if (auto failed = builder.add(space, rect.footprint_id, rect); failed) {
+                if (auto failed = builder.add(space, rect); failed) {
                     record(builder.take_evidence());
                     fail(status_of(failed->status), label() + ": " + failed->detail, std::move(failed->finding));
                     return;

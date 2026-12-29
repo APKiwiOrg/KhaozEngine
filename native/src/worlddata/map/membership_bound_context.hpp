@@ -35,9 +35,14 @@ struct membership_context_bound {
     std::optional<space_legacy_tag> legacy;
 };
 
+struct membership_compilation_cost {
+    std::size_t faces;
+    std::size_t bytes;
+};
+
 struct membership_context_preparation {
     void* workspace = nullptr;
-    void (*compile)(void*, std::size_t faces, std::size_t bytes) = nullptr;
+    void (*compile)(void*, membership_compilation_cost) = nullptr;
     explicit operator bool() const noexcept { return compile != nullptr; }
 };
 

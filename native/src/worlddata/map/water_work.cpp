@@ -83,8 +83,9 @@ membership_context_preparation scene_bound_preparation(scene_acquisition_admissi
     if (!scene)
         return {};
     return membership_context_preparation{
-        scene, [](void* workspace, std::size_t faces, std::size_t bytes) {
-            static_cast<scene_acquisition_admission::workspace*>(workspace)->reserve_compilation(faces, bytes);
+        scene, [](void* workspace, membership_compilation_cost cost) {
+            static_cast<scene_acquisition_admission::workspace*>(workspace)->reserve_compilation(cost.faces,
+                                                                                                 cost.bytes);
         }};
 }
 

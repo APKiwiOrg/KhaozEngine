@@ -37,18 +37,6 @@ status body_status(water_body_status state) noexcept {
     return status::invalid;
 }
 
-std::string_view count_detail(water_cell_capacity capacity) noexcept {
-    switch (capacity) {
-    case water_cell_capacity::candidates:
-        return "water candidate cells";
-    case water_cell_capacity::storage_owners:
-        return "water storage cells";
-    case water_cell_capacity::vertices:
-        return "water emitted vertices";
-    }
-    return "";
-}
-
 status project_scope_refusal(const refusal& detail) noexcept {
     switch (detail.reason) {
     case reason::out_of_memory:
@@ -89,7 +77,8 @@ class scoped_compiler {
         } catch (const refusal_error& failure) {
             refuse(project_scope_refusal(failure.detail), failure.detail);
         } catch (const water_cell_capacity& capacity) {
-            result_.detail = count_detail(capacity);
+            result_.detail = capacity.what();
+            result_.finding = capacity.finding;
             result_.status = status::capacity_exceeded;
         } catch (const paint::precision_error&) {
             refuse(status::not_representable, refusal(reason::geometry_not_representable));
@@ -100,7 +89,7 @@ class scoped_compiler {
     }
 
   private:
-    void refuse(status value, std::optional<refusal> detail) {
+    void refuse(status value, const std::optional<refusal>& detail) {
         result_.status = value;
         result_.finding = detail;
         if (value == status::capacity_exceeded)
@@ -187,6 +176,11 @@ class scoped_compiler {
                 refuse(body_status(compiled.status), {});
             return false;
         }
+        if (!leaf.workspace || !leaf.limbs) {
+            refuse(status::invalid, refusal(reason::reference_missing).field_path("waterCellPreparation"));
+            return false;
+        }
+        auto& cell_work = *leaf.workspace;
         result_.peak_leaf_limb_bytes = std::max(result_.peak_leaf_limb_bytes, leaf.limbs->peak());
         water_exact_storage geometry(*std::pmr::new_delete_resource());
         const auto extent = water_cell_extent(geometry, grid_, address);
@@ -199,12 +193,12 @@ class scoped_compiler {
             admission_.before_resource("WaterCell", id);
             witnesses_.cell(std::move(id), witness_work_);
             cell.digest = water_resource_digest(fp_, cell);
-            if (drawn && water_cell_draws(cell, draw, pairs_, *leaf.workspace)) {
+            if (drawn && water_cell_draws(cell, draw, pairs_, cell_work)) {
                 reserve_row(result_.visible);
                 result_.visible.push_back(result_.acquired.size());
             }
             reserve_row(result_.acquired);
-            leaf.workspace->transfer_to(preparation_, water_cell_inventory(cell) - water_cell_storage::cell_bytes);
+            cell_work.transfer_to(preparation_, water_cell_inventory(cell) - water_cell_storage::cell_bytes);
             result_.acquired.push_back(std::move(cell));
         };
         using receiver = decltype(receive);
@@ -212,7 +206,7 @@ class scoped_compiler {
                                        (*static_cast<receiver*>(owner))(std::move(cell));
                                    }};
         publish_water_cell(fp_, compiled, {address, extent, policy_, *result_.storage, preparation_}, pairs_, vertices_,
-                           *leaf.workspace, sink);
+                           cell_work, sink);
         return true;
     }
 

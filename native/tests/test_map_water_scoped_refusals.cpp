@@ -65,9 +65,10 @@ void empty_answer(const open_map& map, const scene_acquisition_result& scene, wa
         }
         if (expected.capacity.empty()) {
             CHECK_FALSE(result.capacity);
+        } else if (const auto& capacity = result.capacity; capacity) {
+            CHECK(capacity->budget().view() == expected.capacity);
         } else {
-            REQUIRE(result.capacity);
-            CHECK(result.capacity->budget().view() == expected.capacity);
+            FAIL("the scoped refusal has no capacity finding");
         }
         if (expected.after_cells) {
             auto published = false;

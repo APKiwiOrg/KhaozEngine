@@ -72,6 +72,7 @@ std::string answer(const body_case& row, std::string_view patch_digest) {
     const auto patch = patch_storage::retain_view({floor, {0, 0, 1, 1}, heights, cells, presence, {}, {}, rows});
     const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, patch_digest}};
     std::vector<space_record_read> witness;
+    witness.reserve(rows.size());
     for (const auto& record : rows)
         witness.push_back({{record.id, floor}, {}});
     const std::string semantic(64, 'a');

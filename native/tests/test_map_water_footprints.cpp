@@ -66,8 +66,15 @@ void add(std::ostream& rows, std::string_view name, const ground_frame& frame, s
     rows << '\n';
 }
 
-void add_scoped(std::ostream& trace, std::string_view name, std::string_view space, bool missing_lattice,
-                std::int32_t limit) {
+struct scoped_footprint {
+    std::string_view name;
+    std::string_view space;
+    bool missing_lattice;
+    std::int32_t limit;
+};
+
+void add_scoped(std::ostream& trace, const scoped_footprint& test) {
+    const auto& [name, space, missing_lattice, limit] = test;
     constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
     constexpr patch_key_view floor{"floor", 0, 0};
     constexpr patch_key_view other{"other-floor", 0, 0};
@@ -152,10 +159,10 @@ std::string trace() {
         std::array{footprint("east", {1, 0}, east_cells), footprint("west", {0, 0}, west_cells)});
     add(rows, "missing-next-row", positive, std::array{footprint("detached", {-1, -1}, detached_cells)});
     add(rows, "no-cells", positive, std::array{footprint("empty", {0, 0}, {})});
-    add_scoped(rows, "scoped-owner", "sea", false, 10);
-    add_scoped(rows, "scoped-alias", "alias", false, 10);
-    add_scoped(rows, "scoped-first-refusal", "sea", false, 2);
-    add_scoped(rows, "scoped-unplaced-lattice", "sea", true, 10);
+    add_scoped(rows, {"scoped-owner", "sea", false, 10});
+    add_scoped(rows, {"scoped-alias", "alias", false, 10});
+    add_scoped(rows, {"scoped-first-refusal", "sea", false, 2});
+    add_scoped(rows, {"scoped-unplaced-lattice", "sea", true, 10});
     return rows.str();
 }
 

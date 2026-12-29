@@ -9,13 +9,13 @@ namespace {
 
 using intervals = std::map<exact_value, membership_occupied_part>;
 
-bool before(const std::optional<exact_value>& upper, exact_value lower) { return upper && *upper <= lower; }
+bool before(const membership_occupied_part& part, exact_value lower) { return part.upper && *part.upper <= lower; }
 
 auto first_possible(auto& parts, exact_value lower) {
     auto start = parts.upper_bound(lower);
     if (start != parts.begin()) {
         auto earlier = std::prev(start);
-        if (!before(earlier->second.upper, lower))
+        if (!before(earlier->second, lower))
             return earlier;
     }
     return start;
@@ -26,7 +26,7 @@ template <typename Emit> bool subtract_bands(const membership_occupied_part& raw
     auto floor = raw.floor;
     for (auto row = first_possible(bands, cursor); row != bands.end(); ++row) {
         const auto& band = row->second;
-        if (before(raw.upper, band.lower))
+        if (before(raw, band.lower))
             break;
         if (cursor < band.lower) {
             auto part = raw;
@@ -42,7 +42,7 @@ template <typename Emit> bool subtract_bands(const membership_occupied_part& raw
         cursor = *band.upper;
         floor = band.ceiling;
     }
-    if (before(raw.upper, cursor))
+    if (before(raw, cursor))
         return true;
     auto part = raw;
     part.lower = cursor;
@@ -52,7 +52,7 @@ template <typename Emit> bool subtract_bands(const membership_occupied_part& raw
 
 bool add_occupied(intervals& occupied, membership_occupied_part part) {
     auto row = first_possible(occupied, part.lower);
-    while (row != occupied.end() && !before(part.upper, row->first)) {
+    while (row != occupied.end() && !before(part, row->first)) {
         const auto& other = row->second;
         if (other.owner != part.owner)
             return false;

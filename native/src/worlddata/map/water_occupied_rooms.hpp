@@ -10,8 +10,12 @@ namespace khaoz::worlddata::map {
                                                                    const map_effective_view& view,
                                                                    std::string_view owner, std::string_view role);
 
-[[nodiscard]] bool water_space_ancestor(const map_effective_view& view, std::string_view ancestor,
-                                        std::string_view child);
+struct water_space_relation {
+    std::string_view ancestor;
+    std::string_view child;
+};
+
+[[nodiscard]] bool water_space_ancestor(const map_effective_view& view, water_space_relation relation);
 [[nodiscard]] water_domain_shape prepare_water_prism_domain(const fp::FpScope& scope, const map_effective_view& view,
                                                             const topology_record& record);
 

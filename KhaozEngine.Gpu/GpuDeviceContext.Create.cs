@@ -213,7 +213,13 @@ namespace KhaozEngine.Gpu
             {
                 GpuBackendKind replacement = GpuBackendSelector.NativeReplacementFor(
                     backend, GpuBackendSelector.DetectOS());
-                throw new GpuBackendRetiredException(backend, replacement);
+                throw new GpuBackendRetiredException(GpuBackendRetiredRefusal.BackendRetired,
+                    GpuBackendRetiredException.BuildMessage(backend, replacement))
+                {
+                    Backend = backend,
+                    Replacement = replacement,
+                    RetirementVersion = GpuBackendSelector.RetirementVersionOf(backend),
+                };
             }
 
             if (!GpuBackendProviders.TryGet(backend, out provider) || provider is null)

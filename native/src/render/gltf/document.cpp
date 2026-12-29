@@ -101,6 +101,9 @@ void read_root(json_node root, const khaoz::fp::FpScope& fp, file_access access,
         if (!known_extension(required))
             refuse(refusal_reason::required_extension_unknown, json_root, position);
         document.tables.quantized = document.tables.quantized || required == "KHR_mesh_quantization";
+        document.tables.required_dds = document.tables.required_dds || required == "MSFT_texture_dds";
+        document.tables.required_webp = document.tables.required_webp || required == "EXT_texture_webp";
+        document.tables.required_ktx2 = document.tables.required_ktx2 || required == "KHR_texture_basisu";
         ++position;
     }
     read_context context{number_reader{fp}, sizes_of(root), access, document};

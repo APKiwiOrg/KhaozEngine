@@ -47,6 +47,11 @@ and the emissive factor as float bits. The rows come from the loader's own `Chan
 line that starts with `#` and is read again without validation, so that the loader's rule for each image is still on
 record.
 
+The comparison lists are frozen. An optional DDS, WebP or Basis Universal image the engine cannot decode yields to
+a usable core image. All extension images in the recorded models start with a PNG signature, so their recorded
+material rows still apply. `render.Cpu.GltfAbi` covers the fallback and its required-extension and unavailable-core
+cases separately.
+
 The models in `material-models/` cover what no model of the repository has: each texture override in its order, an
 emissive map beside a factor of zero, a material without `pbrMetallicRoughness`, an unused material with a map before
 a used one, images from a view, a data URI, a file and both at once, an escaped path and one through `..`, BLEND and

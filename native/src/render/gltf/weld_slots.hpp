@@ -11,21 +11,9 @@
 
 namespace khaoz::render::gltf {
 
-// The vertices that all meshes of one geometry call keep.
-class weld_budget {
-  public:
-    void add_vertex() {
-        require_within(limits::welded_vertices, vertices_ + 1, {});
-        ++vertices_;
-    }
-
-  private:
-    std::uint64_t vertices_ = 0;
-};
-
 class weld_slots {
   public:
-    weld_slots(work_count& work, weld_budget& budget) : work_(work), budget_(budget) {}
+    explicit weld_slots(work_count& work) : work_(work) {}
 
     template <class Equal>
     [[nodiscard]] std::uint32_t resolve(std::uint32_t hash, std::uint32_t next, const Equal& equal) {
@@ -35,7 +23,7 @@ class weld_slots {
         if (cell->index != empty)
             return cell->index;
 
-        budget_.add_vertex();
+        work_.keep_vertices(1, {});
         if (next >= slots_.size() / 2) {
             grow();
             cell = &locate(slots_, hash, no_match);
@@ -76,7 +64,6 @@ class weld_slots {
 
     std::vector<slot> slots_;
     work_count& work_;
-    weld_budget& budget_;
 };
 
 } // namespace khaoz::render::gltf

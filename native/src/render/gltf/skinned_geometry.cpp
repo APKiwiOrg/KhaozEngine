@@ -87,9 +87,12 @@ bool append_vertices(skinned_part& part, const skinned_use& use, const loaded_do
         const auto& value = corner.value;
         const auto joint = joints.vector_at(vertex);
         const auto weight = weights.vector_at(vertex);
+        const auto normalized = normalized_weights(weight);
+        if (!finite(normalized))
+            refuse(refusal_reason::arithmetic_overflow, {gltf_table::primitives, use.ordinal}, vertex);
         observe(joint, weight);
         part.vertices.push_back({value.position, corner.has_normal ? value.normal : frame_vec3{0, 1, 0}, value.color,
-                                 value.uv, joint, normalized_weights(weight), value.tangent});
+                                 value.uv, joint, normalized, value.tangent});
     }
     append_indices(part.indices, use, stream.triangles, work);
     return stream.tangent.shape != nullptr;

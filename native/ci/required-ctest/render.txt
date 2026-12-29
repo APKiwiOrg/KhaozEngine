@@ -38,6 +38,7 @@ render.Cpu.InteriorCut
 render.Cpu.Foliage
 render.Cpu.FoliageShadows
 render.Cpu.Animation
+render.Cpu.GltfAbi
 render.Cpu.GltfAccessors
 render.Cpu.GltfAnimations
 render.Cpu.GltfContainer

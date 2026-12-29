@@ -80,6 +80,7 @@ struct primitive_stream {
     accessor_stream tangent;
     accessor_stream color;
     triangle_stream triangles;
+    subject at{};
     frame_vec4 base_color{};
 
     [[nodiscard]] mesh_corner untransformed(std::uint32_t vertex) const;
@@ -90,7 +91,8 @@ struct primitive_stream {
                                               frame_vec4 base_color);
 
 template <class Emit> void for_triangles(const triangle_stream& stream, Emit&& emit) {
-    if (stream.count < 3)
+    // A zero-filled index accessor cannot draw a triangle.
+    if (stream.count < 3 || (stream.index.shape && !stream.index.shape->view))
         return;
 
     if (stream.mode == 4) {

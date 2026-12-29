@@ -15,8 +15,8 @@ public sealed class RendererPerfRehearsalClassesTests
         bool full = preset == "rehearsal-full";
         JsonObject json = RendererPerfProtocolTests.ManifestJson(full ? "full" : "pilot", leg);
         json["preset"] = preset;
-        json["execution"]!["runner"] = leg == "linux-vulkan" ? "ubuntu-24.04" : "windows-2025-vs2026";
-        json["execution"]!["adapterPolicy"] = leg == "linux-vulkan" ? "mesa-lavapipe-software" : "microsoft-warp-software";
+        json["execution"]!["runner"] = "ubuntu-24.04";
+        json["execution"]!["adapterPolicy"] = "mesa-lavapipe-software";
         json["execution"]!["lockedGraphicsClockMHz"] = null;
         json["limits"]!["unitSeconds"] = full ? 19800 : 5400;
         json["limits"]!["frameMilliseconds"] = 60000;
@@ -68,13 +68,13 @@ public sealed class RendererPerfRehearsalClassesTests
         JsonObject original = ManifestJson(preset, leg);
         foreach ((string section, string key, JsonNode? value) in new (string, string, JsonNode?)[]
         {
-            ("execution", "runner", JsonValue.Create(leg == "linux-vulkan" ? "windows-2025-vs2026" : "ubuntu-24.04")),
+            ("execution", "runner", JsonValue.Create("windows-2025-vs2026")),
             ("execution", "runner", JsonValue.Create("windows-latest")),
             ("execution", "runner", JsonValue.Create("gpu-t4-linux")),
             ("execution", "runner", JsonValue.Create("gpu-t4-windows")),
-            ("execution", "adapterPolicy", JsonValue.Create(leg == "linux-vulkan" ? "microsoft-warp-software" : "mesa-lavapipe-software")),
+            ("execution", "adapterPolicy", JsonValue.Create("microsoft-warp-software")),
             ("execution", "adapterPolicy", JsonValue.Create("nvidia-t4-hardware")),
-            ("execution", "backend", JsonValue.Create(leg == "linux-vulkan" ? "d3d11" : "vulkan")),
+            ("execution", "backend", JsonValue.Create("metal")),
             ("execution", "leg", JsonValue.Create("windows-vulkan")),
             ("limits", "unitSeconds", JsonValue.Create(preset == "rehearsal" ? 19800 : 5400)),
             ("limits", "jobMinutes", JsonValue.Create(preset == "rehearsal" ? 350 : 120)),

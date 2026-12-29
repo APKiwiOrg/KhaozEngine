@@ -11,7 +11,7 @@ public interface IGpuResourceMemoryDiagnostics
 
 /// <summary>Independent memory facts with source and units on every field. Logical payload and backing heaps
 /// describe different accounting domains and must not be added together. History and scratch are categories
-/// within logical payload, not extra copies of it. Metal unified memory and D3D11 unavailable residency are
+/// within logical payload, not extra copies of it. Metal unified memory and unavailable residency are
 /// never relabeled dedicated VRAM. A backend reports unavailable values explicitly.</summary>
 /// <param name="LogicalBufferBytes">Requested live buffer payload.</param>
 /// <param name="LogicalTextureBytes">Requested live texture payload, including mips, layers and samples.</param>

@@ -12,8 +12,8 @@ admissible. A failure requires scoped correction and fresh approval, never an au
 The measurement implementation now comes from
 [Renderer.Perf.Tooling.Tests](../../Renderer.Perf.Tooling.Tests/README.md), which also owns its
 headless contract tests. The free tooling prerequisite must pass at the requested authorization SHA
-and trusted workflow SHA before `renderer-bench` can allocate. It validates the tooling on lavapipe,
-WARP and Metal and grants no measurement authorization. Historical receipts and authorized manifest
+and trusted workflow SHA before `renderer-bench` can allocate. It validates the tooling on lavapipe
+and Metal, runs its headless tests on Windows, and grants no measurement authorization. Historical receipts and authorized manifest
 hashes retain their original artifact identity. Every later campaign records its own new assembly
 identity and needs its normal exact approval.
 
@@ -34,16 +34,14 @@ approvals, limits and correctness verdict. The same reference's
 per-leg job caps, cleanup billing allowance and the campaign envelope. Every execution class requires
 usable timestamps, complete compiler evidence and certified publication. Partial artifacts survive failures.
 
-The trusted free `legs` job admits paid `water-optics-v2` and `water-optics-v3` only on `linux-vulkan` or `windows-d3d11`,
+The trusted free `legs` job admits paid `water-optics-v2` and `water-optics-v3` only on `linux-vulkan` or `windows-vulkan`,
 with the full T4 job caps of 35 and 50 minutes. It checks every paid campaign maximum before a paid
 runner is allocated. The cap must cover `budget.maximumCostUsd` and stay at or below USD 7.382 for
 each water optics campaign, or USD 22 for v1 `pilot` and `full`. The
 [water optics contract](../../../docs/RENDERER-PERFORMANCE.md#water-optics-campaign) owns the schedules.
-`rehearsal-water-optics-v2` selects only Linux lavapipe on `ubuntu-24.04`, while
-`rehearsal-water-optics-v2-single` selects only Windows D3D11 WARP on `windows-2025-vs2026`. Both retain
-19,800 unit seconds and 350 job minutes, with zero unit cost and zero campaign maximum. Opposite
-legs and Windows Vulkan refuse these rehearsals. V3 uses `rehearsal-water-optics-v3` for Linux
-lavapipe and `rehearsal-water-optics-v3-single` for Windows WARP, with the same schedules and caps.
+`rehearsal-water-optics-v2` and `rehearsal-water-optics-v3` select only Linux lavapipe on
+`ubuntu-24.04`. Both retain 19,800 unit seconds and 350 job minutes, with zero unit cost and zero
+campaign maximum. Windows Vulkan refuses these rehearsals.
 V3 measures OFF to M5 ON and M5 ON to M3 ON in village and outdoors. M3 enables caustics at the
 approved River strength 4. The outdoors pool uses the village procedural swell because FFT bodies
 never receive caustics. Frozen v1 and v2 recipe identities remain unchanged.

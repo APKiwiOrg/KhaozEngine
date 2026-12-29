@@ -117,7 +117,7 @@ public sealed partial class RendererPerfConstructionTests
         int completion = RendererPerfPublicationAccount.CompletionBytes(RendererPerfProtocolTests.CompleteReport(), inventory);
         Assert.True(completion < RendererPerfPublicationAccount.CompletionReserve);
         // The evidence audit budgets 100 MiB for full raw frames and 1 MiB for the other scene/control
-        // descriptors. Even 127 fixed-size D3D11 read reservations fit beside this larger capture.
+        // descriptors. Even 127 fixed-size 1 MiB read reservations fit beside this larger capture.
         long combined = 104857600L + 1048576 + encoded.Length + RendererPerfPublicationAccount.CompletionReserve + 127L * 1048576;
         Assert.True(combined <= RendererPerfReportJson.MaximumBytes);
         _output.WriteLine("full schedule operations=43 factory=9804 pipelines=4042 recipes=120 sourceBytes=1807168 inventoryBytes={0} completionBytes={1} durationMs={2}",

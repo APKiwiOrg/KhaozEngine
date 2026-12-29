@@ -83,9 +83,9 @@ public sealed partial class RendererPerfColdLifecycleTests
         {
             if (stage != "frame" || transient) return;
             transient = true;
-            using var allocation = rig.Production.Memory.TrackBuffer(new(4096, GpuBufferUsage.VertexBuffer), 1);
+            using var allocation = rig.Production.Memory.TrackBuffer(new(4096, GpuBufferUsage.VertexBuffer));
         };
-        using var huge = rig.Diagnostic.Memory.TrackBuffer(new(900000, GpuBufferUsage.VertexBuffer), 1);
+        using var huge = rig.Diagnostic.Memory.TrackBuffer(new(900000, GpuBufferUsage.VertexBuffer));
         var outcome = rig.Run();
         Assert.Empty(outcome.Failures);
         var memory = Assert.Single(outcome.Report!.Memory.Observations, o => o.Stage == "unit-final");
@@ -169,7 +169,7 @@ public sealed partial class RendererPerfColdLifecycleTests
             CompilerApi = new RendererPerfColdLifecycleFixture.ExecutableApi
             { Stages = Silk.NET.Vulkan.ShaderStageFlags.VertexBit | Silk.NET.Vulkan.ShaderStageFlags.FragmentBit }
         };
-        using var context = new GpuDeviceContext(diagnostic, null, null,
+        using var context = new GpuDeviceContext(diagnostic,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null), true);
         int commits = 0;
         var cold = RendererPerfColdCollector.Collect(inventory, RendererPerfSchedules.For("pilot"), context, production.Configuration,

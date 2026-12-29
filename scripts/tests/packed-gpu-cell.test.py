@@ -335,7 +335,6 @@ class PackedCellTests(unittest.TestCase):
                         self.assertEqual(2, failure.exception.identifiers["exit"])
 
 
-GAP = ("win-x64", "aot")
 
 
 class StockCellTests(unittest.TestCase):
@@ -380,31 +379,14 @@ class StockCellTests(unittest.TestCase):
             for mode in ("jit", "aot"):
                 with self.subTest(rid=rid, mode=mode):
                     launches, loaders, cell, saved = self.run_cell(rid, mode)
-                    receipts = ["headless"] if (rid, mode) == GAP else ["headless", "stock"]
+                    receipts = ["headless", "stock"]
                     self.assertEqual([*receipts, "wrong-provider"], list(launches))
                     self.assertEqual(saved["cell"], cell)
                     self.assertEqual([saved[name]["packed"]["windowsVulkan"] for name in receipts]
                                      if rid == "win-x64" else [], loaders)
-                    if (rid, mode) == GAP:
-                        continue
                     stock, pinned = launches["stock"], launches["headless"]
                     self.assertFalse([key for key in stock if key.endswith("_PROVIDER") or key == "KE_GRAPHICS_BACKEND"])
                     self.assertEqual(pinned, stock | {"KE_GRAPHICS_BACKEND": pinned["KE_GRAPHICS_BACKEND"]})
-
-    def test_only_windows_native_aot_is_built_without_the_stock_start(self):
-        built = {}
-        for rid in LIBRARIES:
-            for mode in ("jit", "aot"):
-                def restore(dotnet, command, *_):
-                    built[rid, mode] = "-p:KhaozPackedGpuWithoutStock=true" in command
-                    raise CellRefusal("STOPPED")
-
-                args = SimpleNamespace(rid=rid, mode=mode, window=None, refusals=None, sdk_version=None)
-                with (patch.multiple(CELL, sdk_run=restore, prepare_project=lambda *_: ("project", "config"), find_sdk=lambda *_: "sdk"),
-                      self.assertRaises(CellRefusal)):
-                    CELL.build_cell(args, Path("work"), Path("feed"), dict(version=VERSION), {}, "e" * 64, "dotnet")
-        self.assertEqual({GAP}, {cell for cell, without in built.items() if without})
-        self.assertEqual(8, len(built))
 
     def test_a_cell_fails_on_its_stock_receipt(self):
         for reason, change in (

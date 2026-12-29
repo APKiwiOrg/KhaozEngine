@@ -18,8 +18,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// until the GPU had finished with the staging buffer being recycled. Only a write covering the whole buffer
     /// from offset 0 takes the cheap <c>UpdateSubresource</c> path. So a four-plane frame was four CPU/GPU sync
     /// points in the middle of the water encode, and it is one <c>UpdateSubresource</c> now. Metal and Vulkan have
-    /// no such split and are simply issued fewer commands. The engine's own native D3D11 backend routes every
-    /// uniform write through <c>D3D11UniformRing</c> and never had the stall to begin with.
+    /// no such split and are simply issued fewer commands.
     /// </para>
     /// <para>
     /// BYTE-IDENTICAL WHERE IT IS READ. A drawn plane's slot <c>i</c> holds exactly the bytes the per-plane write

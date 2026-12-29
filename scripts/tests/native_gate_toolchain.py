@@ -233,7 +233,9 @@ def build_slot():
 
 def main():
     with open(os.environ["FIXTURE_CALLS"], "a") as calls:
-        calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS}) + "\n")
+        cache = os.environ.get("DIRHELPER_USER_DIR_SUFFIX")
+        own = cache is not None and (Path(os.environ["HOME"]) / cache).is_dir()
+        calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS, "caches": [os.environ.get("KE_GPU_TESTS") == "1", own]}) + "\n")
     {"cmake": cmake, "ctest": ctest, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
 
 

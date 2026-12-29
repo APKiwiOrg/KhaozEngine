@@ -43,7 +43,7 @@ public sealed class RefusalCollectionSnapshotTests
     public void ShaderRepairPathsCannotBeChangedThroughTheirSourceOrExposedList()
     {
         string[] paths = ["ShaderSources.Shadow.cs", "Shaders/ground/splat.slang"];
-        var refusal = new ShaderValidationException(ShaderValidationRefusal.D3D11UserSemanticHole, "refused")
+        var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "refused")
         {
             RepairSourcePaths = paths,
         };

@@ -46,7 +46,7 @@ namespace KhaozEngine.Tests.Showcase
         public void SessionInfo_NamesTheShowcaseAndTheBackendThatRan()
         {
             TelemetrySessionInfo info = ShowcaseTelemetry.SessionInfo(
-                Selection(GpuBackendKind.Metal, GpuBackendSource.OsProbe), "Apple M2 Max", null, null);
+                Selection(GpuBackendKind.Metal, GpuBackendSource.OsProbe), "Apple M2 Max", null);
 
             Assert.Equal("KhaozEngine Showcase", info.AppName);
             Assert.False(string.IsNullOrWhiteSpace(info.AppVersion));
@@ -61,7 +61,7 @@ namespace KhaozEngine.Tests.Showcase
             // The reading that voids a gate capture: a header naming the incumbent when the run asked for the
             // native backend means the override did not take. Both halves have to be legible in the file.
             TelemetrySessionInfo info = ShowcaseTelemetry.SessionInfo(
-                Selection(GpuBackendKind.MetalNative, GpuBackendSource.EnvironmentOverride), "Apple M2 Max", null, null);
+                Selection(GpuBackendKind.MetalNative, GpuBackendSource.EnvironmentOverride), "Apple M2 Max", null);
 
             Assert.Equal("MetalNative", info.GpuBackend);
             Assert.Equal("EnvironmentOverride", info.GpuBackendSource);
@@ -73,7 +73,7 @@ namespace KhaozEngine.Tests.Showcase
             // The showcase has no durables of its own to record. An empty game section is the correct output,
             // not an oversight: everything a capture of the testbed needs is engine identity.
             TelemetrySessionInfo info = ShowcaseTelemetry.SessionInfo(
-                Selection(GpuBackendKind.Metal, GpuBackendSource.OsProbe), null, null, null);
+                Selection(GpuBackendKind.Metal, GpuBackendSource.OsProbe), null, null);
 
             Assert.Empty(info.GameValues);
         }

@@ -61,9 +61,8 @@ The graphics seam, the three engine-owned backends and the window that drives th
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Vortice.Direct3D11) | Game2D, Game3D |
+| [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives | Game2D, Game3D |
 | [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute on macOS, the default there. The backend is C++ in KhaozEngine.Native. | Gpu, Diagnostics, Native | Game2D, Game3D |
-| [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows for games and players that choose it, with adapter selection, DXBC caching, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
 | [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute on Windows and Linux, the default on both. The backend is C++ in KhaozEngine.Native. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
 | [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 
@@ -201,7 +200,7 @@ Windows x64. The updater and SFX tools are managed-only.
 | [KhaozEngine.Localization.Analyzers](../KhaozEngine.Localization.Analyzers/README.md) | Checks player-facing localization usage and generates typed string keys from neutral resource files. | None at runtime | Game2D, Game3D |
 | [KhaozEngine.CodeHealth.Analyzers](../KhaozEngine.CodeHealth.Analyzers/README.md) | Enforces file-size and test-health ratchets against recorded baselines, with report-only loop-assertion review, and the opt-in KEFP001 subnormal float constant rule. | None at runtime | Every umbrella |
 | [KhaozEngine.Localization.TestKit](../KhaozEngine.Localization.TestKit/README.md) | Checks localization completeness and format placeholders across neutral resources and shipped languages. | App | Opt-in |
-| [KhaozEngine.Gpu.TestKit](../KhaozEngine.Gpu.TestKit/README.md) | GPU availability checks and golden-image comparisons for a game's tests without requiring a particular test framework. | Gpu, Gpu.D3D11, Gpu.Vulkan, Gpu.Metal, Imaging | Opt-in |
+| [KhaozEngine.Gpu.TestKit](../KhaozEngine.Gpu.TestKit/README.md) | GPU availability checks and golden-image comparisons for a game's tests without requiring a particular test framework. | Gpu, Gpu.Vulkan, Gpu.Metal, Imaging | Opt-in |
 | [KhaozEngine.Updates.Tool](../KhaozEngine.Updates.Tool/README.md) | Generates, signs, and verifies update manifests from publish pipelines. | Updates | Opt-in |
 | [KhaozEngine.Sfx.Tool](../KhaozEngine.Sfx.Tool/README.md) | Generates sound effects from manifests and bakes encoded assets while skipping unchanged entries. | Serialization | Opt-in |
 | [KhaozEngine.PropSurface.Tool](../KhaozEngine.PropSurface.Tool/README.md) | Bakes prop collision shapes and walkable heightmaps from kit manifests. | Render3D, Physics | Opt-in |

@@ -21,9 +21,7 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("GpuBackendProvidersSerial")]
     public sealed class GpuBackendProvidersTests
     {
-        // The appended member itself, which decision I1 reserved ordinal 4 for and which now exists. Used ONLY in
-        // the read-only assertions here: once KhaozEngine.Gpu.D3D11 ships, registering a fake provider under this
-        // kind would fight the real one the test assembly registers for it.
+        // An appended member, used only in read-only assertions.
         const GpuBackendKind AppendedKind = GpuBackendKind.Direct3D11Native;
 
         // A value no GpuBackendKind member will plausibly ever take, for every test that REGISTERS something. It
@@ -417,16 +415,14 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>
-        /// The whole seam in one call: the registry supplies the provider, the provider supplies the device and
-        /// its threading diagnostics, and the context adopts all three. Nothing here loads a driver, so the wiring
-        /// this backend needs is pinned on every machine that runs the suite, not only on a Windows one.
+        /// The registry supplies the provider, the provider supplies the device and the context adopts it, with no
+        /// driver loaded.
         /// </summary>
         [Fact]
         public void CreateForWindow_AdoptsTheDeviceTheProviderBuilt()
         {
             var device = new FakeGpuDevice(SentinelKind);
-            var caps = new GpuThreadingCaps(DriverCommandLists: true, DriverConcurrentCreates: false);
-            var provider = new FakeBackendProvider(SentinelKind) { Device = device, ThreadingCaps = caps };
+            var provider = new FakeBackendProvider(SentinelKind) { Device = device };
 
             using (Registered(SentinelKind, provider))
             {
@@ -436,7 +432,6 @@ namespace KhaozEngine.Tests.Gpu
 
                 Assert.Same(device, ctx.GpuDevice);
                 Assert.Equal(SentinelKind, ctx.Backend);
-                Assert.Equal(caps, ctx.ThreadingCaps);
                 // Named outright, so it is not probed first, exactly as on the Veldrid path.
                 Assert.Equal(0, provider.SupportProbes);
 
@@ -452,7 +447,7 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>
         /// The context owns a provider-built device exactly as it owned a Veldrid one, so disposing the context is
-        /// what destroys it. A provider path that left the device alive would leak a real D3D11 device per created
+        /// what destroys it. A provider path that left the device alive would leak a real device per created
         /// context.
         /// </summary>
         [Fact]
@@ -466,7 +461,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 ctx.Dispose();
 
-                Assert.Equal(new[] { "MarkDeviceDisposed", "Dispose" }, device.Calls);
+                Assert.Equal(new[] { "Dispose" }, device.Calls);
             }
         }
 
@@ -555,9 +550,6 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>The device to hand back, or null for a fresh <see cref="FakeGpuDevice"/> per call.</summary>
         internal IGpuDevice? Device { get; set; }
 
-        internal GpuThreadingCaps? ThreadingCaps { get; set; }
-        internal string? ThreadingProbeFailure { get; set; }
-
         internal int SupportProbes { get; private set; }
         internal int WindowedCreations { get; private set; }
         internal int HeadlessCreations { get; private set; }
@@ -589,7 +581,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (CreationThrows != null) throw CreationThrows;
             if (ReturnsNothing) return default;
-            return new GpuProviderDevice(Device ?? new FakeGpuDevice(_backend), ThreadingCaps, ThreadingProbeFailure);
+            return new GpuProviderDevice(Device ?? new FakeGpuDevice(_backend));
         }
     }
 }

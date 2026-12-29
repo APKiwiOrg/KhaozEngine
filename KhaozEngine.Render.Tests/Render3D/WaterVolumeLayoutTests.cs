@@ -382,8 +382,6 @@ public sealed class WaterVolumeLayoutTests
     {
         Assert.Equal(4, default(GpuCapabilities).MaxFragmentStorageBuffers);
         Assert.Equal(4, new GpuCapabilities(false, true).MaxFragmentStorageBuffers);
-        Assert.Equal(128, KhaozEngine.Gpu.D3D11.Internal.D3D11CapabilityRead.Assemble("device", 1,
-            supportsShadowMaps: true, supportsCompletionFences: true).MaxFragmentStorageBuffers);
         Assert.Equal(31, KhaozEngine.Gpu.Metal.Internal.MetalCapabilityRead.Assemble("device", 1)
             .MaxFragmentStorageBuffers);
     }

@@ -207,9 +207,7 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
         profile = base.copy()
         output = directory / f"{scenario}.json"
         args = [*command, "probe", scenario, manifest["version"], output]
-        if scenario == "warp":
-            profile.update(KE_GRAPHICS_BACKEND="direct3d11-native", KE_D3D11_ADAPTER="warp")
-        elif scenario == "missing-loader":
+        if scenario == "missing-loader":
             profile["KHAOZ_NATIVE_VULKAN_LOADER"] = str(work / "absent-loader")
         elif scenario in MISSING_DRIVER:
             profile["VK_DRIVER_FILES"] = str(work / "absent-icd.json")

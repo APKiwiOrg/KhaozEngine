@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -9,32 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE <c>CopyBuffer</c> OFFSET CONTRACT, ON ALL FOUR BACKENDS AT ONCE, DEVICE-FREE
-    /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/684">#684</see>, which resolves
-    /// <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/602">#602</see>). Both offsets must be
-    /// multiples of four and an offset that is not is refused, identically, whichever backend the caller
-    /// happens to be running on.
-    ///
-    /// <para><b>WHY THIS IS ONE FILE RATHER THAN A ROW IN EACH BACKEND'S OWN SUITE.</b> The claim is not "Metal
-    /// refuses" or "Vulkan refuses". It is that the backends AGREE, and a claim about agreement can only be
-    /// asserted where they are side by side. Each backend's own transfer suite still owns everything else about its
-    /// copy, and <c>MetalTransferPathTests</c> keeps the two rows that pin the side-naming, because naming the
-    /// wrong end sends a caller to inspect the buffer that was fine.</para>
-    ///
-    /// <para><b>THE INCUMBENT WAS IN THE TABLE ON PURPOSE, AND THAT WAS THE PART WITH A SHELF LIFE.</b> Veldrid,
-    /// native Vulkan and native Direct3D 11 all TOOK an unaligned offset before this landed, and only native
-    /// Metal refused, because macOS requires the alignment of
-    /// <c>copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:</c>. Tightening the seam instead of
-    /// loosening Metal is the direction that cannot silently return the wrong bytes, and doing it while the
-    /// incumbent was still here is what made a green suite evidence that nothing in the engine ever leaned on
-    /// the tolerant behaviour. The incumbent went in 18.0.0 and took its two rows with it, and the rest
-    /// stay.</para>
-    ///
-    /// <para><b>WHAT A RED RUN MEANS.</b> Either a backend stopped enforcing the rule, or one of them named the
-    /// wrong parameter or offset, or the rule stopped being four bytes on one side of the seam and not the
-    /// other, or an aligned copy stopped being recorded at all.</para>
-    /// </summary>
+    /// <summary>Both CopyBuffer offsets are multiples of four, refused alike by every backend, device-free.</summary>
     public sealed class CopyBufferOffsetContractTests : IDisposable
     {
         const uint Unaligned = 3;
@@ -67,11 +41,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.False(GpuCopyAlignment.IsAligned(Unaligned));
         }
 
-        /// <summary>
-        /// EVERY BACKEND REFUSES AN UNALIGNED SOURCE OFFSET WITH THE SAME PARAMETER AND VALUE. The name is the
-        /// seam's own <c>srcOffsetBytes</c> on all four, so a caller catching the exception reads one name
-        /// whichever machine reported it.
-        /// </summary>
+        /// <summary>Every backend refuses an unaligned source offset with the same parameter and value.</summary>
         [Fact]
         public void EveryBackend_RefusesAnUnalignedSourceOffset_InTheSameWords()
         {
@@ -115,16 +85,9 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        /// <summary>
-        /// AND THE SMALLEST ALIGNED OFFSET IS STILL TAKEN, on each of the three backends whose copy can be
-        /// recorded without a device. The refusal is a four-byte rule and not a rounding to something wider, so a
-        /// guard that hardened into "only zero" or "only a multiple of sixteen" is red here rather than
-        /// discovered by a consumer. The incumbent's accept side needed a real
-        /// <c>Veldrid.CommandList</c> under it and was covered by <c>CopyBufferOffsetGpuTests</c> on the two
-        /// incumbent CI legs.
-        /// </summary>
+        /// <summary>The smallest aligned offset is still taken.</summary>
         [Fact]
-        public void TheThreeNativeBackends_RecordACopyAtTheSmallestAlignedOffset()
+        public void TheNativeBackends_RecordACopyAtTheSmallestAlignedOffset()
         {
             MetalCommandList metal = NewMetalList();
             MetalBuffer metalSource = _metal.NewBuffer(256, GpuBufferUsage.StructuredBufferReadWrite);
@@ -144,13 +107,6 @@ namespace KhaozEngine.Tests.Gpu
             vulkanList.CopyBuffer(vulkanSource, SmallestAligned, vulkanDestination, SmallestAligned, CopyBytes);
             Assert.Equal(SmallestAligned,
                 (uint)Assert.Single(vulkan.TransferSink.BufferCopies).Region.SrcOffset);
-
-            var fixtures = new D3D11RecordingDriverTests.Fixtures();
-            using D3D11CommandRecorder<D3D11StreamEmitter> d3d11 = D3D11CommandDrivers.CreateDeferred();
-            d3d11.Begin();
-            int before = d3d11.Emitter.Stream.Count;
-            d3d11.CopyBuffer(fixtures.Uniforms, SmallestAligned, fixtures.Staging, SmallestAligned, CopyBytes);
-            Assert.Equal(before + 1, d3d11.Emitter.Stream.Count);
         }
 
         /// <summary>
@@ -201,11 +157,7 @@ namespace KhaozEngine.Tests.Gpu
             => Assert.Throws<GpuCopyAlignmentException>(
                 () => GpuReadback.ReadBuffer<uint>(null!, null!, 0, Unaligned));
 
-        // ---- The four backends, as one table -------------------------------------------------------------
-
-        // Each entry copies CopyBytes with the two offsets it is handed, on a command list of its own, through
-        // the real seam implementation. The string is a fragment of the "what" that backend names itself with,
-        // so a refusal really did come from the backend the row claims.
+        // The string is a fragment of what that backend names itself with, so a refusal is known to be its own.
         IEnumerable<(string Backend, Action<uint, uint> Copy)> EveryBackend()
         {
             yield return ("Metal", (src, dst) =>
@@ -226,15 +178,6 @@ namespace KhaozEngine.Tests.Gpu
                 IGpuBuffer destination = VulkanBuffer(fixture, GpuBufferUsage.Staging);
                 list.Begin();
                 list.CopyBuffer(source, src, destination, dst, CopyBytes);
-            }
-            );
-
-            yield return ("Direct3D 11", (src, dst) =>
-            {
-                var fixtures = new D3D11RecordingDriverTests.Fixtures();
-                using D3D11CommandRecorder<D3D11StreamEmitter> list = D3D11CommandDrivers.CreateDeferred();
-                list.Begin();
-                list.CopyBuffer(fixtures.Uniforms, src, fixtures.Staging, dst, CopyBytes);
             }
             );
         }

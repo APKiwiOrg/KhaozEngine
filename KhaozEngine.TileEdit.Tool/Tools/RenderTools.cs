@@ -19,7 +19,7 @@ namespace KhaozEngine.TileEdit.Tools;
 /// (18, 8, -12).</para>
 ///
 /// <para>Meshes are greybox boxes sized from each archetype's footprint and collision kind, so a render reads as
-/// structure rather than as art. Both verbs need a real headless GPU device (Metal, D3D11 or Vulkan) and fail
+/// structure rather than as art. Both verbs need a real headless GPU device (Metal or Vulkan) and fail
 /// with a precise error on a machine without one.</para></summary>
 [McpServerToolType]
 public sealed class RenderTools(RenderService render)

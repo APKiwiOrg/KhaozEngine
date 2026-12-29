@@ -63,8 +63,8 @@ flowchart TD
 
     subgraph back["Engine-owned backend, chosen at runtime"]
         MTL["KhaozEngine.Gpu.Metal (macOS)"]
-        D3D["KhaozEngine.Gpu.D3D11 (Windows)"]
-        VK["KhaozEngine.Gpu.Vulkan (Linux and everything else)"]
+
+        VK["KhaozEngine.Gpu.Vulkan (Windows and Linux)"]
     end
 
     subgraph hw["GPU"]
@@ -85,8 +85,8 @@ flowchart TD
     SB --> DEV
     SEL --> DEV
     CAP --> DEV
-    DEV --> MTL & D3D & VK
-    MTL & D3D & VK --> VS
+    DEV --> MTL & VK
+    MTL & VK --> VS
     VS --> RAS --> FS --> FB --> SCREEN
     LOOP -. Present() .-> FB
 ```
@@ -119,7 +119,7 @@ flowchart LR
     SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded graphics and compute bundle<br/>SPIR-V + MSL + HLSL + bindings<br/>Workgroup size for compute"]
     BUNDLE -->|SPIR-V| BSPV["VkShaderModule (Vulkan)"]
     BUNDLE -->|Compile MSL| BMSL["MTLLibrary (Metal)"]
-    BUNDLE -->|Compile HLSL with FXC| BHLSL["DXBC (D3D11)"]
+
 ```
 
 ## The same path in words
@@ -156,9 +156,9 @@ flowchart LR
 5. `GpuBackendSelector` picked the backend at startup (`KE_GRAPHICS_BACKEND` override, then the game's stored
    user preference, then the OS probe, with a fallback if that backend cannot create a device), and `GpuCapabilities`
    /`GpuClip` fold per-backend clip-Y and depth-range differences in so the renderers stay backend-agnostic.
-6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Bundled
-   programs load the backend payload from the owning assembly. Vulkan consumes SPIR-V directly, Metal compiles
-   the bundled MSL and Direct3D 11 compiles the bundled HLSL with FXC.
+6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.Vulkan`). Bundled
+   programs load the backend payload from the owning assembly. Vulkan consumes SPIR-V directly and Metal compiles
+   the bundled MSL.
 7. The GPU runs the vertex shader (world x view x proj), rasterizes to triangles + fragments, runs the fragment
    shader (lit / cel / textured), and writes the framebuffer. `AppWindow` calls `Present()` to put the
    swapchain image on screen.
@@ -567,7 +567,7 @@ unreachable and the old dry frame unchanged.
 Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned receivers, 7 for GPU-skinned,
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
-Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
+
 Bundled models, ground, foliage and pulled coverage use `khaoz.watervolumes` for these reads across their variants.
 Their visibility output uses the same `sampleKeyShadow` result as lighting.
 Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
@@ -756,7 +756,7 @@ for the fallback and retry policy, and [point shadow resource lifecycle](design/
 for how atlas and face storage are staged.
 
 Effect and decal replacements and required model pipelines reach device readiness before publication.
-Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
+The check keeps a usable set bound until its replacements are
 ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner
 can retire if that join is refused. An AO replacement requires coverage readiness before publication.
 AO also prepares its extended graphics pipelines and blob pipeline before publishing the AO framebuffer.
@@ -802,6 +802,6 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 | Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
-| Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |
+| Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.Vulkan/` |
 | Shader source | [Slang manifests and program sources](SHADERS.md#engine-programs) |
 | Geometry sources | `KhaozEngine.Render3D/MeshPrimitives.cs`, `MeshBuilder.cs`, `GltfLoader` |

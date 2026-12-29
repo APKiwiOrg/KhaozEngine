@@ -147,10 +147,6 @@ def matrix(row, archives, identity, metal_stage):
         counts = shard_counts(row, archives, api + "-native", scope)
     if api == "metal":
         return metal(directory, row, scope, metal_stage if provider == "candidate" else None)
-    if api == "direct3d11":
-        require(counts["passed"] > 0 and not counts["failed"], "WARP_RESULTS")
-        return dict(counts=dict(counts), device=None, driver=None,
-                    gap="The WARP job records test results without a per-shard adapter or driver witness.")
     source = identity["source"]
     digest = identity["libraries"][row.platform]["sha256"]
     if api == "windows-vulkan":
@@ -177,18 +173,18 @@ def portability(reference, logs, committed):
     for path in logs:
         for line in path.read_text(encoding="utf-8-sig").splitlines():
             match = re.fullmatch(r"(.+) worst=(\d+(?:\.\d{1,4})?)", line)
-            require(match is not None, "WARP_DELTA")
+            require(match is not None, "PORTABILITY_DELTA")
             name, value = match.groups()
             deltas[name] = max(deltas.get(name, Decimal(0)), Decimal(value))
     scenes = {path.name.removesuffix(".vulkan-native.txt") for path in reference.glob("*.vulkan-native.txt")}
-    require(scenes and scenes == deltas.keys(), "WARP_CENSUS")
+    require(scenes and scenes == deltas.keys(), "PORTABILITY_CENSUS")
     bounds = {}
     for name in sorted(scenes):
         vk = grid(reference / f"{name}.vulkan-native.txt")
-        warp = grid(committed / f"{name}.direct3d11-native.txt")
+        metal_grid = grid(committed / f"{name}.metal-native.txt")
         # GoldenDeltaLog and the frozen Vulkan grid each round to four decimal places.
-        bound = max(abs(a - b) for a, b in zip(vk, warp)) + deltas[name] + Decimal("0.0001")
-        require(deltas[name] <= Decimal("0.01") and bound <= Decimal("0.20"), "WARP_PORTABILITY")
+        bound = max(abs(a - b) for a, b in zip(vk, metal_grid)) + deltas[name] + Decimal("0.0001")
+        require(deltas[name] <= Decimal("0.01") and bound <= Decimal("0.20"), "PORTABILITY_BOUND")
         bounds[name] = str(bound)
     return bounds
 
@@ -205,9 +201,10 @@ def reference(row, archives, identity):
     if row.platform == "win-x64":
         require((evidence / "loader-witness.log").stat().st_size > 0, "LOADER_WITNESS")
     if row.route == "vulkan-headless-windows":
-        logs = [archives.get("all", f"golden-deltas-direct3d11-native-render-{shard}") /
-                "golden-deltas.direct3d11-native.txt" for shard in (3, 4)]
-        result["warp_channel_upper_bounds"] = portability(root / "grids", logs, EVIDENCE["RENDER"] / "goldens")
+        logs = [archives.get("all", f"golden-deltas-metal-native-control-{scope}") /
+                "golden-deltas.metal-native.txt" for scope in SHARDS["shards"]("metal-native")
+                if scope.startswith("render-")]
+        result["metal_channel_upper_bounds"] = portability(root / "grids", logs, EVIDENCE["RENDER"] / "goldens")
     return frozen, dict(**result, reference_sha256=frozen[1], bake_sha256=frozen[2], profile=record["profile"],
                         grids=len(record["grids"]))
 

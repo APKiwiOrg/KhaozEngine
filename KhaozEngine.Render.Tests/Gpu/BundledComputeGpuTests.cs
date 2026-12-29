@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
 
@@ -134,15 +133,6 @@ public sealed class BundledComputeGpuTests
         using IGpuComputeShader shader = factory.CreateComputeShader(Program());
         Assert.Equal(((uint)GroupWidth, (uint)GroupHeight, (uint)GroupDepth),
             (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
-        if (OperatingSystem.IsWindows() && device.Backend == GpuBackendKind.Direct3D11Native)
-        {
-            var d3d11 = Assert.IsType<D3D11ComputeShader>(shader);
-            string listing = D3D11FxcValidationTests.Disassemble(d3d11.Bytecode.Span);
-            Assert.Contains("store_uav_typed", listing);
-            Assert.DoesNotContain("ld_uav_typed", listing);
-            Assert.Matches(@"(?m)^[ \t]*(?:\d+:[ \t]*)?sync(?:_u(?:group|global))?_g_t\b", listing);
-        }
-
         using IGpuTexture output = factory.CreateTexture(GpuTextureDescription.Texture2DArray(
             Width, Height, Format, GpuTextureUsage.Storage, Layers, mipLevels: 1));
         using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(

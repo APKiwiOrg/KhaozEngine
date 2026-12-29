@@ -77,7 +77,7 @@ namespace KhaozEngine.Tests.Render3D
                 TemporalVisibilityFrozenDClosure.Lock.Ordered);
             Assert.Equal(prime, materialized);
             if (role is not (TemporalVisibilityFrozenDClosure.Role.Prepare or TemporalVisibilityFrozenDClosure.Role.DepthStore))
-                AssertFxcSourcePin(program, materialized);
+                AssertSourcePin(program, materialized);
             int helpers = Count(prime, ShaderSources.TemporalLockReleaseGlsl);
             Assert.Equal(helpers, Count(shipped, TemporalVisibilityFrozenD.LockReleaseGlsl));
             Assert.Equal(prime.Replace(ShaderSources.TemporalLockReleaseGlsl, TemporalVisibilityFrozenD.LockReleaseGlsl,
@@ -122,17 +122,9 @@ namespace KhaozEngine.Tests.Render3D
                 TemporalVisibilityFrozenDClosure.Decision);
         }
 
-        [Fact]
-        public void TheMaterializedFxcDecisionMatchesItsHistoricalCompilerInput()
+        static void AssertSourcePin(string program, string materialized)
         {
-            string frozen = TemporalVisibilityFrozenDClosure.FxcDecision;
-            Assert.Equal(D3D11FxcValidationTests.DHelperProgram.Replace("\r\n", "\n", StringComparison.Ordinal), frozen);
-            AssertFxcSourcePin("DecisionHelper", frozen);
-        }
-
-        static void AssertFxcSourcePin(string program, string materialized)
-        {
-            string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-dxbc", program + ".d.glsl.sha256");
+            string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-source-pins", program + ".d.glsl.sha256");
             Assert.Equal(File.ReadAllText(path).Trim(), TemporalVisibilityFrozenD.Sha256(materialized));
         }
 

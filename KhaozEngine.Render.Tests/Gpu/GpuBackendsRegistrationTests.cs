@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Windowing;
@@ -29,7 +28,7 @@ namespace KhaozEngine.Tests.Gpu
     {
         static readonly GpuBackendKind[] _natives =
         {
-            GpuBackendKind.MetalNative, GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative,
+            GpuBackendKind.MetalNative, GpuBackendKind.VulkanNative,
         };
 
         /// <summary>A native this platform does not default to is registered beside the default when a stored preference or the environment asks for it.</summary>
@@ -39,11 +38,9 @@ namespace KhaozEngine.Tests.Gpu
         public void ItRegistersTheRequestedNative_BesideThePlatformDefault(bool byVariable)
         {
             GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-            (GpuBackendKind foreign, string token) = OperatingSystem.IsWindows()
-                ? (GpuBackendKind.Direct3D11Native, "d3d11-native")
-                : OperatingSystem.IsMacOS()
-                    ? (GpuBackendKind.VulkanNative, "vulkan-native")
-                    : (GpuBackendKind.MetalNative, "metal-native");
+            (GpuBackendKind foreign, string token) = OperatingSystem.IsMacOS()
+                ? (GpuBackendKind.VulkanNative, "vulkan-native")
+                : (GpuBackendKind.MetalNative, "metal-native");
             Assert.NotEqual(platform, foreign);
 
             using var _ = new RegistryScope(_natives);
@@ -60,7 +57,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void ThePlatformDefault_IsTheCppProvider_AndRegistersNoDirect3D11()
+        public void ThePlatformDefault_IsTheCppProvider_AndRegistersNoOtherNative()
         {
             GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
             using var _ = new RegistryScope(_natives);
@@ -70,7 +67,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.IsType(platform == GpuBackendKind.MetalNative ? typeof(CppMetalProvider) : typeof(CppVulkanProvider),
                 GpuBackendProviders.Require(platform));
-            Assert.False(GpuBackendProviders.IsRegistered(GpuBackendKind.Direct3D11Native));
+            Assert.All(_natives, kind => Assert.Equal(kind == platform, GpuBackendProviders.IsRegistered(kind)));
         }
 
         [Fact]
@@ -83,7 +80,6 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.IsType<CppMetalProvider>(GpuBackendProviders.Require(GpuBackendKind.MetalNative));
             Assert.IsType<CppVulkanProvider>(GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
-            Assert.IsType<D3D11BackendProvider>(GpuBackendProviders.Require(GpuBackendKind.Direct3D11Native));
         }
 
         /// <summary>
@@ -142,20 +138,19 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>
         /// The platform guard, stated as the mapping it has to keep: Vulkan is registerable everywhere because
-        /// its package is not OS-specific, the other two only on their own platform, and a RETIRED kind nowhere.
-        /// A guard that answered true off-platform would seat a provider that refuses everything and turn an
-        /// honest "there is no Direct3D 11 on this machine" into a machine-capability answer.
+        /// its package is not OS-specific, Metal only on its own platform, and a RETIRED kind nowhere.
+        /// A guard that answered true off-platform would seat a provider that refuses everything.
         /// </summary>
         [Fact]
         public void CanRegisterHere_IsTrueForVulkanEverywhere_AndOtherwiseOnlyForThisPlatformsOwn()
         {
             Assert.True(GpuBackends.CanRegisterHere(GpuBackendKind.VulkanNative));
             Assert.Equal(OperatingSystem.IsMacOS(), GpuBackends.CanRegisterHere(GpuBackendKind.MetalNative));
-            Assert.Equal(OperatingSystem.IsWindows(), GpuBackends.CanRegisterHere(GpuBackendKind.Direct3D11Native));
 
             foreach (GpuBackendKind retired in new[]
             {
                 GpuBackendKind.Metal, GpuBackendKind.Vulkan, GpuBackendKind.Direct3D11, GpuBackendKind.OpenGL,
+                GpuBackendKind.Direct3D11Native,
             })
             {
                 Assert.False(GpuBackends.CanRegisterHere(retired));

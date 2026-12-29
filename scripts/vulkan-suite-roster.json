@@ -453,13 +453,6 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "The running backend is vulkan-native, so this Direct3D 11 timestamp guarantee does not apply.",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
       "provider": "control",
       "reason": "Requires the C++ Metal or C++ Vulkan provider.",
       "methods": [
@@ -704,14 +697,6 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "FXC runs on Windows.",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.BundledOutlineLinksFxcVaryingsAndTargets",
-        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.Skinned_program_keeps_the_complete_seven_element_vertex_signature"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
       "reason": "The system names the data folder here, not HOME.",
       "methods": [
         "KhaozEngine.Tests.Gpu.GpuCacheHomeTests.AnAccountWithoutAUsableHomeGetsOneWarningPerCache",
@@ -720,35 +705,14 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "The hosted Windows foliage dump is opt-in.",
+      "reason": "Requires the weekly managed renderer receipt.",
       "methods": [
-        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly"
+        "KhaozEngine.Tests.Gpu.ManagedRendererReceiptTests.WeeklyRowFinishesAFrameWithTheManagedRenderer"
       ]
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "These mutations target the bundled HLSL compiled by Direct3D 11.",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "the visibility DXBC dump needs FXC, which runs on Windows only",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "set KE_DUMP_VISIBILITY_DXBC=1 to print the visibility DXBC",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "lavapipe with LLVM 21.1.4 on Windows compiles the two temporal entry points further apart than the software rule measured on Linux allows. The Linux vulkan-native leg runs this case under that rule. The metal-native and direct3d11-native legs compare it bit for bit.",
+      "reason": "lavapipe with LLVM 21.1.4 on Windows compiles the two temporal entry points further apart than the software rule measured on Linux allows. The Linux vulkan-native leg runs this case under that rule. The metal-native leg compares it bit for bit.",
       "windows_compiler": "LLVM 21.1.4",
       "cases": [
         "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_on_every_frame(preset: Native)",
@@ -1235,7 +1199,6 @@
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
-        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_host_state_names_what_the_window_shows",
         "KhaozEngine.Tests.Windowing.AppWindowReplayTests.A_frame_that_reaches_no_window_is_held_to_the_rate_of_the_display",
         "KhaozEngine.Tests.Windowing.AppWindowReplayTests.Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library",

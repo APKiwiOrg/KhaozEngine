@@ -24,7 +24,7 @@ public sealed class RendererPerfProfilePublicationTests : IClassFixture<Renderer
     {
         string suffix = reverse ? "-reversed" : "";
         var linux = _fixture.Create("linux-vulkan", "v3-linux" + suffix, "water-optics-v3", 38);
-        var windows = _fixture.Create("windows-d3d11", "v3-windows" + suffix, "water-optics-v3", 53);
+        var windows = _fixture.Create("windows-vulkan", "v3-windows" + suffix, "water-optics-v3", 53);
         var old = _fixture.ProfileLegs();
         var request = new RendererPerfProfileRequest("khaozengine.renderer-profile-request/1", _fixture.Output(),
             reverse ? [old[0], windows] : [linux, old[1]]);
@@ -38,13 +38,13 @@ public sealed class RendererPerfProfilePublicationTests : IClassFixture<Renderer
     }
 
     [Fact]
-    public void Single_rehearsal_compares_every_profile_pair_in_both_layouts()
+    public void A_rehearsal_compares_every_profile_pair_in_both_layouts()
     {
-        var rehearsal = _fixture.Create("windows-d3d11", "profile-single-rehearsal", "rehearsal-water-optics-v2-single", 1);
+        var rehearsal = _fixture.Create("linux-vulkan", "profile-rehearsal", "rehearsal-water-optics-v2", 1);
         var summary = RendererPerfAnalysis.ReadDirectory(rehearsal.Directory, rehearsal.ReportName);
         Assert.False(summary.PromotionEligible);
         var rows = RendererPerfProfileComparison.Compare(summary);
-        Assert.Equal(16, rows.Length);
+        Assert.Equal(32, rows.Length);
         foreach (var (baseline, candidate, label) in new[]
         {
             ("S0", "S1", "village OFF to M2 ON"), ("S1", "S2", "village M2 ON to M5 ON"),
@@ -129,7 +129,7 @@ public sealed class RendererPerfProfilePublicationTests : IClassFixture<Renderer
     {
         var request = Request();
         var files = RendererPerfProfilePublisher.Publish(request);
-        Assert.Equal(new[] { "linux-vulkan-profiles-linux.md", "windows-d3d11-profiles-windows.md",
+        Assert.Equal(new[] { "linux-vulkan-profiles-linux.md", "windows-vulkan-profiles-windows.md",
             "profiles-profiles-linux-profiles-windows.md", "index-profiles-linux-profiles-windows.md" }, files);
         foreach (string name in files)
         {
@@ -188,7 +188,7 @@ public sealed class RendererPerfProfilePublicationTests : IClassFixture<Renderer
         if (fault == "rehearsal") leg = _fixture.Create("linux-vulkan", "profile-refused-rehearsal", "rehearsal-water-optics-v2", 1);
         if (fault == "foreign") leg = leg with { ManifestSha256 = new('f', 64) };
         if (fault == "run-url") leg = leg with { RunUrl = "https://github.com/foreign/repo/actions/runs/123/attempts/1" };
-        if (fault == "leg") leg = leg with { Leg = "windows-d3d11" };
+        if (fault == "leg") leg = leg with { Leg = "windows-vulkan" };
         if (fault == "linux-billing") leg = leg with { BilledMinutes = 39 };
         if (fault == "zero-billing") leg = leg with { BilledMinutes = 0 };
         if (fault == "negative-billing") leg = leg with { BilledMinutes = -1 };
@@ -202,7 +202,7 @@ public sealed class RendererPerfProfilePublicationTests : IClassFixture<Renderer
 
     [Theory]
     [InlineData("linux-vulkan-profiles-linux.md")]
-    [InlineData("windows-d3d11-profiles-windows.md")]
+    [InlineData("windows-vulkan-profiles-windows.md")]
     [InlineData("profiles-profiles-linux-profiles-windows.md")]
     [InlineData("index-profiles-linux-profiles-windows.md")]
     public void Existing_output_refuses_before_any_file_is_written(string existingName)

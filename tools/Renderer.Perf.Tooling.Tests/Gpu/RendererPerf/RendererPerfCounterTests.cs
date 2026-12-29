@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Primitives;
@@ -193,11 +192,8 @@ public sealed class RendererPerfCounterTests
         Assert.IsAssignableFrom<IGpuSwapchainCapture>(device);
         Assert.IsAssignableFrom<IGpuFencedReadback>(device);
         Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device);
-        Assert.IsAssignableFrom<IGpuDeviceLifecycle>(device);
-        Assert.IsAssignableFrom<ID3D11RemovedReason>(device);
         Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands);
         Assert.IsAssignableFrom<IVulkanRenderingScope>(commands);
-        Assert.IsAssignableFrom<ID3D11SwapchainBindTracking>(commands);
         native.Commands.EventCount = 0;
         submission.Begin(); recorder.BeginFrame(0, 0, 0, submission);
         commands.Begin(); commands.ClearColorTarget(0, Color.Black); commands.End();
@@ -297,7 +293,7 @@ public sealed class RendererPerfCounterTests
     [Fact]
     public void Optional_capabilities_are_never_invented_and_forward_the_native_result()
     {
-        TestDeviceBase[] profiles = [new(), new TestDevice(), new CaptureDevice(), new ReadbackDevice(), new MemoryDevice(), new LifecycleDevice(), new RemovedDevice()];
+        TestDeviceBase[] profiles = [new(), new TestDevice(), new CaptureDevice(), new ReadbackDevice(), new MemoryDevice()];
         foreach (var native in profiles)
         {
             using (native)
@@ -306,9 +302,6 @@ public sealed class RendererPerfCounterTests
                 Assert.Equal(native is IGpuSwapchainCapture, device is IGpuSwapchainCapture);
                 Assert.Equal(native is IGpuFencedReadback, device is IGpuFencedReadback);
                 Assert.Equal(native is IGpuResourceMemoryDiagnostics, device is IGpuResourceMemoryDiagnostics);
-                Assert.Equal(native is IGpuDeviceLifecycle, device is IGpuDeviceLifecycle);
-                Assert.Equal(native is ID3D11RemovedReason, device is ID3D11RemovedReason);
-                if (device is ID3D11RemovedReason removed) Assert.Equal(17, removed.GetDeviceRemovedReason());
                 if (device is IGpuSwapchainCapture capture)
                 {
                     capture.SwapchainCopySourceRequested = true;
@@ -319,17 +312,14 @@ public sealed class RendererPerfCounterTests
                     Assert.Equal(new IntPtr(123), readback.MapForRead(new FakeTexture(4, 4, 1, 1, GpuPixelFormat.R8G8B8A8UNorm), device.Factory.CreateFence()).Data);
                 if (device is IGpuResourceMemoryDiagnostics memory)
                     Assert.Same(native.MemoryFailure, Assert.Throws<NotSupportedException>(() => memory.ReadMemorySnapshot()));
-                if (device is IGpuDeviceLifecycle lifecycle) { lifecycle.MarkDeviceDisposed(); Assert.Equal(42, native.Commands.Events[0]); }
             }
         }
         var recorder = Recorder();
         var plain = RendererPerfCommandList.Wrap(new TestCommands(), recorder);
         Assert.False(plain is IGpuCommandListTimestampEnd);
         Assert.False(plain is IVulkanRenderingScope);
-        Assert.False(plain is ID3D11SwapchainBindTracking);
         var nativeCommands = new TailCommands();
         var wrapper = RendererPerfCommandList.Wrap(nativeCommands, recorder);
-        Assert.True(((ID3D11SwapchainBindTracking)wrapper).BoundSwapchainFramebuffer);
         ((IVulkanRenderingScope)wrapper).EndActiveRendering();
         Assert.Equal(41, nativeCommands.Events[0]);
         nativeCommands.EventCount = 0;
@@ -404,11 +394,10 @@ public sealed class RendererPerfCounterTests
         public void Dispose() { }
     }
 
-    sealed class TailCommands : TestCommands, IGpuCommandListTimestampEnd, IVulkanRenderingScope, ID3D11SwapchainBindTracking
+    sealed class TailCommands : TestCommands, IGpuCommandListTimestampEnd, IVulkanRenderingScope
     {
         bool _armed;
         uint _tail;
-        public bool BoundSwapchainFramebuffer => true;
         public void EndActiveRendering() => Event(41);
         public override void Begin() { base.Begin(); _armed = false; }
         public void FinishTimestampsOnEnd(IGpuTimestampPool pool, uint finalIndex)
@@ -447,8 +436,6 @@ public sealed class RendererPerfCounterTests
         public void CopySwapchainColor(IGpuCommandList commands, IGpuTexture destination) => commands.CopyTexture(destination, destination);
         public MappedData MapForRead(IGpuTexture staging, IGpuFence fence) => new(new IntPtr(123), 16, 64);
         public GpuResourceMemorySnapshot ReadMemorySnapshot() => throw MemoryFailure;
-        public void MarkDeviceDisposed() => Commands.Event(42);
-        public int GetDeviceRemovedReason() => 17;
         public void Submit(IGpuCommandList commands) { LastSubmitted = commands; }
         public void Submit(IGpuCommandList commands, IGpuFence completion) => Submit(commands, [completion]);
         public void Submit(IGpuCommandList commands, ReadOnlySpan<IGpuFence> completions)
@@ -485,12 +472,10 @@ public sealed class RendererPerfCounterTests
         public void Dispose() => _inner.Dispose();
     }
 
-    sealed class TestDevice : TestDeviceBase, IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle, ID3D11RemovedReason;
+    sealed class TestDevice : TestDeviceBase, IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics;
     sealed class CaptureDevice : TestDeviceBase, IGpuSwapchainCapture;
     sealed class ReadbackDevice : TestDeviceBase, IGpuFencedReadback;
     sealed class MemoryDevice : TestDeviceBase, IGpuResourceMemoryDiagnostics;
-    sealed class LifecycleDevice : TestDeviceBase, IGpuDeviceLifecycle;
-    sealed class RemovedDevice : TestDeviceBase, ID3D11RemovedReason;
 
     sealed class TestComputePipeline : IGpuComputePipeline { public void Dispose() { } }
 }

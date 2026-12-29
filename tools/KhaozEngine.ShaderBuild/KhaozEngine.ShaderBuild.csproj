@@ -4,11 +4,26 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>KhaozEngine.ShaderBuild</AssemblyName>
     <RootNamespace>KhaozEngine.ShaderBuild</RootNamespace>
-    <!-- SlangStageCache keys on the MVID. Keep the checkout's revision and folder from changing it. -->
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <EnableSourceLink>false</EnableSourceLink>
-    <PathMap>$(MSBuildProjectDirectory.Replace(',', ',,').Replace('=', '=='))=/_/tools/KhaozEngine.ShaderBuild</PathMap>
   </PropertyGroup>
+  <!-- SlangStageCache keys on these hashes. A module version ID would change with the SDK, which differs between runner images. -->
+  <Target Name="KhaozRecordToolSources" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <_KhaozToolSource Include="@(Compile)" Exclude="$(BaseIntermediateOutputPath)**/*" />
+      <_KhaozToolSource>
+        <ToolName>$([System.String]::Copy('%(_KhaozToolSource.Identity)').Replace('\', '/'))</ToolName>
+      </_KhaozToolSource>
+    </ItemGroup>
+    <GetFileHash Files="@(_KhaozToolSource)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_KhaozHashedToolSource" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyMetadata Include="KhaozToolSources" Value="@(_KhaozHashedToolSource->'%(ToolName)=%(FileHash)', '|')" />
+    </ItemGroup>
+  </Target>
+  <Target Name="KhaozRefuseToolLibraries" AfterTargets="ResolveReferences">
+    <Error Condition="'@(ReferenceCopyLocalPaths)' != ''"
+           Text="The shader stage cache does not key on libraries of its tool. Add @(ReferenceCopyLocalPaths) to KhaozToolSources first." />
+  </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.ShaderBuild.Tests" />
   </ItemGroup>

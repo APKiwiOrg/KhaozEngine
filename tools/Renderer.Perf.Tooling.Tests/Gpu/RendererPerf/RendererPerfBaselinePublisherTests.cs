@@ -20,11 +20,11 @@ public sealed class RendererPerfBaselinePublisherTests : IClassFixture<RendererP
     {
         var request = _fixture.Request();
         var paths = RendererPerfBaselinePublisher.Publish(request);
-        Assert.Equal(new[] { "linux-vulkan-full-linux.md", "windows-d3d11-full-windows.md", "index-full-linux-full-windows.md" }, paths);
+        Assert.Equal(new[] { "linux-vulkan-full-linux.md", "windows-vulkan-full-windows.md", "index-full-linux-full-windows.md" }, paths);
         Assert.Equal("# Renderer baseline index\n\nFormat khaozengine.renderer-baseline/1. Separate series, no cross-backend deltas.\n\n"
             + "| Leg | Unit | Summary | Actual billed minutes |\n| --- | --- | --- | --- |\n"
             + "| linux-vulkan | full-linux | [summary](linux-vulkan-full-linux.md) | 17 |\n"
-            + "| windows-d3d11 | full-windows | [summary](windows-d3d11-full-windows.md) | 23 |\n",
+            + "| windows-vulkan | full-windows | [summary](windows-vulkan-full-windows.md) | 23 |\n",
             File.ReadAllText(Path.Combine(request.OutputDirectory, paths[2])));
         foreach (string name in paths.Take(2))
         {
@@ -93,7 +93,7 @@ public sealed class RendererPerfBaselinePublisherTests : IClassFixture<RendererP
         Assert.Equal("Identity", Assert.Throws<RendererPerfBaselineException>(() => RendererPerfBaselinePublisher.Publish(invalid)).Code);
         Assert.False(Directory.Exists(request.OutputDirectory));
         Directory.CreateDirectory(request.OutputDirectory);
-        string existing = Path.Combine(request.OutputDirectory, "windows-d3d11-full-windows.md");
+        string existing = Path.Combine(request.OutputDirectory, "windows-vulkan-full-windows.md");
         File.WriteAllText(existing, "immutable prior evidence");
         Assert.Equal("Exists", Assert.Throws<RendererPerfBaselineException>(() => RendererPerfBaselinePublisher.Publish(request)).Code);
         Assert.Equal(new[] { existing }, Directory.GetFiles(request.OutputDirectory));
@@ -199,7 +199,7 @@ public sealed class RendererPerfBaselinePublisherTests : IClassFixture<RendererP
             leg = _fixture.Variant(fault);
         if (fault == "foreign") leg = leg with { ManifestSha256 = new('f', 64) };
         if (fault == "run-url") leg = leg with { RunUrl = "https://github.com/foreign/repo/actions/runs/123/attempts/1" };
-        if (fault == "leg") leg = leg with { Leg = "windows-d3d11" };
+        if (fault == "leg") leg = leg with { Leg = "windows-vulkan" };
         if (fault == "billing") leg = leg with { BilledMinutes = 39 };
         if (fault == "negative-billing") leg = leg with { BilledMinutes = -1 };
         request = request with { Legs = fault == "pair" ? [leg] : [leg, request.Legs[1]] };

@@ -36,7 +36,7 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     public void ActiveVulkanChecksRejectChangedReadsOrRelease(VulkanMutation mutation)
     {
         string id = mutation == VulkanMutation.FusedRidgeEdgeGate ? "temporal.resolve" : "temporal.accumulate";
-        var program = TemporalDxbcCapture.Program(id, "checked");
+        var program = TemporalShippedPrograms.Program(id, "checked");
         byte[] original = program.Fragment.Spirv.ToArray();
         Assert.Empty(TemporalBundledSpirv.Inspect(program, original));
         var instructions = TemporalLockReleaseSpirv.Instructions(original).ToArray();

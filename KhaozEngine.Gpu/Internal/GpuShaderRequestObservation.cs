@@ -50,8 +50,6 @@ internal static class GpuShaderRequestObservation
                 GpuDiagnosticIdentityEncoding.Bytes(code.Spirv.Span, "khaozengine.bundle-spirv/1")),
             GpuBackendKind.MetalNative => new(stage, code.EntryPoint,
                 GpuDiagnosticIdentityEncoding.Text(code.Msl, "khaozengine.bundle-msl/1")),
-            GpuBackendKind.Direct3D11Native => new(stage, code.EntryPoint,
-                GpuDiagnosticIdentityEncoding.Text(code.Hlsl, "khaozengine.bundle-hlsl/1")),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
         };
 }

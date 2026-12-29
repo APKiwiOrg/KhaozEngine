@@ -54,6 +54,7 @@ class scene_acquisition_admission {
         void release(std::uint64_t bytes) noexcept;
         void keep(std::uint64_t bytes);
         void transfer_to(workspace& destination, std::uint64_t bytes) noexcept;
+        [[nodiscard]] std::uint64_t bytes() const noexcept { return held_; }
         [[nodiscard]] workspace subscope() const { return workspace(control_); }
         [[nodiscard]] std::shared_ptr<const retention> publish(std::uint64_t bytes);
 

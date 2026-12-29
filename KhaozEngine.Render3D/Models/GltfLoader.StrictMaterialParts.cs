@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Render2D;
 using static KhaozEngine.Native.Interop.khaoz_gltf_kind;
 
 namespace KhaozEngine.Render3D;
@@ -11,7 +12,7 @@ public static partial class GltfLoader
         GltfDecodeBudget budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
-        var admission = GltfDecodeAdmission.Measure(glb, budget, identity, out var owned);
+        var admission = GltfDecodeAdmission.MeasureSnapshot(glb, budget, identity, out var owned);
         return StrictMaterialParts(glb, identity, budget, admission, owned);
     }
 
@@ -38,6 +39,10 @@ public static partial class GltfLoader
                 parts[i] = new(geometry.Rigid(i), surfaces.StrictMaps(geometry.Parts[i].material, budget, admission));
             success = true;
             return parts;
+        }
+        catch (ImageDecodeException ex) when (ex.Status == ImageDecodeStatus.BackendUnavailable)
+        {
+            throw new GltfDecodeRefusal(ex);
         }
         finally
         {

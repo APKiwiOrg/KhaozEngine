@@ -4637,9 +4637,9 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Path overloads read
   embedded GLB images and external image files. A material with no textures, or an image that is absent or holds
   corrupt or unsupported data, yields an absent map and falls back to the renderer defaults (`maps.IsEmpty` when
-  every map is absent). An unavailable or incompatible native image library is not image data. The loader then
-  throws `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record, see
-  [visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding). The default
+  every map is absent). An unavailable or incompatible native model reader or image codec raises
+  `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record.
+  The default
   explicit-`SurfaceMaps` path is unchanged, so this is purely a convenience on top.
   For a GLB snapshot, use `LoadSkinnedWithMaterial(glb, identity)` and
   [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).
@@ -12814,7 +12814,7 @@ out-of-range source corner contained during HLOD building, including repeated pl
 identifies malformed source content even when containment keeps the live client running. At authoring ingress,
 `GltfLoader` rejects invalid indices with `MeshIndexStateException`,
 `MeshIndexRefusal.SourceIndexOutsideVertexCount` and raw `Identity`, `Index` and `VertexCount` members.
-`PropLoader` asset loads wrap the original refusal in `PropLoadStateException` with
+`PropLoader` asset loads wrap content refusals in `PropLoadStateException` with
 `PropLoadRefusal.AssetLoadFailed`, `EntryId` and `Path`. The inner mesh refusal also preserves `EntryId`.
 Direct `Normalize` and `NormalizeParts` throw the mesh refusal directly with `Identity = "prop"` and null
 `EntryId`, and `NormalizeParts` includes the zero-based `PartIndex`. Rebase failures use
@@ -12824,16 +12824,22 @@ Other model refusals use `GltfImportStateException` and `GltfImportRefusal` for 
 no usable skin, too many skin joints or an influence outside the skin joint count. Each carries raw `Identity`,
 and joint refusals also carry the counts or the vertex's `BoneIndices`, `VertexIndex` and `PartIndex`.
 Consumers that used SharpGLTF types through Render3D must add their own `SharpGLTF.Core` package reference.
-Path loads report malformed models through the same engine exceptions as byte loads. Missing external files retain their I/O exceptions.
+Path loads report malformed models through the same engine exceptions as byte loads. A missing model or external file
+raises `FileNotFoundException` or `DirectoryNotFoundException`. Null raises `ArgumentNullException` and empty or
+whitespace raises `ArgumentException`, both with parameter name `path`.
 The reader refuses nonfinite accessor values and results of geometry or transform arithmetic that are nonfinite.
 Malformed models carry `GltfImportRefusal.MalformedModel`, the raw `Identity` and a reader diagnostic as
 `InnerException`. Reader limits use `GltfImportRefusal.LimitExceeded` with `Found` and `Bound`.
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
-and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the
-codec's `BackendFailure` record when the native image library is unavailable or incompatible. The ordinary
-material-reading overloads keep corrupt or unsupported image data as an absent map, and throw
-`ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and the same record for that library failure.
+and `GltfDecodeStatus.Invalid`. The ordinary material-reading overloads keep corrupt or unsupported image
+data as an absent map.
+
+Loading a model requires the native library with the `render` domain. The library ships for `win-x64`, `linux-x64`,
+`linux-arm64` and `osx-arm64`. An unavailable or incompatible library makes ordinary loads, including geometry-only
+loads, throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and a `NativeImageBackendFailure`
+record. Strict loads throw `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable` and the same record.
+
 `PropLoader` normalization uses `PropLoadRefusal.DeclaredHeightOutsideRange`, `NoMeasurableHeight` or
 `ScaleOutsideRange` with the declared or measured values and validation bounds. Empty material parts use
 `PropLoadArgumentException`, `PropLoadRefusal.MaterialPartsEmpty`, `PartCount` and `ParamName`.

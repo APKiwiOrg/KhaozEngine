@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 
@@ -38,7 +39,7 @@ internal sealed class ArchetypeMeshHeights(string root)
                     top = MathF.Max(top, vertex.Position.Y);
             return (top, null);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
         {
             return (null, ex.Message);
         }

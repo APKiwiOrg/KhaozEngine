@@ -56,12 +56,6 @@ internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf
             row.alpha_cutoff, emissive: null, Emissive(row));
     }
 
-    internal uint StrictImage(uint material, khaoz_gltf_material_channels channel)
-    {
-        var row = materials[material];
-        return ImageIndex(row, channel);
-    }
-
     DecodedImage? StrictDecode(in khaoz_gltf_material row, khaoz_gltf_material_channels channel, GltfDecodeBudget budget,
         GltfDecodeAdmission admission)
     {

@@ -1938,18 +1938,22 @@ golden bake requires the managed renderer.
 - Path and byte loads report malformed glTF as `GltfImportDataException` with
   `GltfImportRefusal.MalformedModel`, raw `Identity` and the reader diagnostic as `InnerException`.
   Validation and reader limits use `GltfImportStateException`. Limit refusals carry `Found` and `Bound`.
-  Missing external files still raise an I/O exception. Byte overloads require a nonblank identity, and
+  A missing model or external file raises `FileNotFoundException` or `DirectoryNotFoundException`.
+  For every path overload, null raises `ArgumentNullException` and empty or whitespace raises
+  `ArgumentException`, with parameter name `path`. Byte overloads require a nonblank identity, and
   strict metadata admission can refuse earlier with `GltfDecodeRefusal`.
   External resources use bounded reads of regular files. Their image identity is the normalized
   absolute request path, including when the request goes through a symbolic link.
   The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
   flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
-  renders without it. An unavailable or incompatible native image library is not image data. Those overloads
-  then throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record
-  (reason, runtime identifier, expected ABI and actual ABI), so a stale install never yields untextured
-  models. Loads joined to the same in-flight image decode receive the same exception, and the failure is not
-  remembered. The strict overload reports it as `GltfDecodeRefusal`, see
-  [strict decoder capacity](#strict-decoder-capacity).
+  renders without it.
+
+  Loading a model requires the native library with the `render` domain. The library ships for
+  `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. An unavailable or incompatible library
+  makes ordinary loads, including geometry, clips and skeletons, throw `ImageDecodeException` with
+  `ImageDecodeStatus.BackendUnavailable` and a `NativeImageBackendFailure` record. The record carries
+  the reason, runtime identifier, expected ABI and actual ABI. Strict loads throw `GltfDecodeRefusal`
+  with `GltfDecodeStatus.BackendUnavailable` and the same record.
   `GltfImportDataException` derives from `MalformedDataException` in Primitives. Catch the base to handle
   malformed data across engine families, or the concrete type to inspect `GltfImportRefusal`.
   Strict validation, missing triangles, missing skins and invalid skin joints carry `GltfImportRefusal` on
@@ -2935,16 +2939,18 @@ Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` pa
 limit name, aggregate requested amount and allowance without charging the reservation.
 `GltfDecodeAdmission.Capacity` and `GltfDecodeRefusal.Capacity` retain byte, vertex, index and image
 refusals as `GltfDecodeCapacity`. Keep the input bytes unchanged until
-`LoadPartsWithMaterialsStrict` returns. Admission reads the caller's memory, and the model loader
-borrows array-backed input or makes one copy for its stream when the input has no backing array.
-Strict admission returns `Invalid` for duplicate JSON property names before model or image decode.
+`LoadPartsWithMaterialsStrict` returns. `Measure` borrows the input and scans the JSON chunk and
+the encoded image metadata it points to. It returns `Invalid` for duplicate JSON property names.
+The strict loader checks the metadata allowance, snapshots the input and measures that copy.
+After reserving the measured native and managed peak, it opens the native model once, builds
+geometry and decodes maps from the snapshot.
+
 Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
-from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
+from the same snapshot. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
 `MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
-An unavailable or incompatible native image library returns `GltfDecodeStatus.BackendUnavailable`.
-`GltfDecodeRefusal.BackendFailure` then carries the image codec's `NativeImageBackendFailure` with its
-reason, runtime identifier, expected ABI and actual ABI, and the image refusal is the inner exception.
-The loader never switches to the managed codec for that load.
+An unavailable model reader or native image codec returns `GltfDecodeStatus.BackendUnavailable`.
+`GltfDecodeRefusal.BackendFailure` carries the reason, runtime identifier, expected ABI and actual ABI.
+The loader never switches to the managed codec after a backend refusal.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite

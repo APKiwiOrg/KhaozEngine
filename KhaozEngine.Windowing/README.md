@@ -770,6 +770,10 @@ when the size did not change. The host registers SDL text clipboard transport wh
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that
 window still owns it.
 
+During a macOS full screen entry, the C++ Metal backend can render into a private target while AppKit holds the
+window's drawables. `AppWindow` keeps updates paced while those frames skip the present. The backend refreshes
+window metrics when the transition ends, or after two seconds if AppKit misses the completion notification.
+
 ## Frame capture taps
 
 An `IFrameCaptureTap` reads the frame the game just rendered, for a screenshot or a rolling clip. Register one

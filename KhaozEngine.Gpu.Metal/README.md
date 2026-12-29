@@ -138,10 +138,11 @@ Cocoa publishes backing pixels and availability on main. The owner applies queue
 requests at the present boundary. The swapchain extent starts at the host's backing pixels, and
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
-render into a private target and submit. Only the present is skipped. That holds while AppKit reports the
-window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window. Such a
-frame skips the wait for the display, so `AppWindow` holds the loop to the refresh rate, and a host with a loop of its
-own has to pace it.
+render into a private target and submit. Only the present is skipped. Metal skips acquisition while AppKit reports the
+window hidden or fully covered, and while macOS takes it into full screen. At the end of the entry, Metal refreshes the
+window's metrics before acquiring again. If AppKit never reports the end, a frame boundary refreshes the metrics once
+two seconds have passed since the most recent entry notification. `SwapchainCopyable` is false during these frames.
+With no wait for the display, `AppWindow` holds the loop to the refresh rate, and a host with its own loop has to pace it.
 Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
 owner a retryable close outcome. A lost device fails neither the drain nor the close. The log and
@@ -1298,7 +1299,8 @@ to give. The incumbent's framebuffer then reported itself unrenderable, every dr
 discarded, and nothing was logged or counted. Here the framebuffer is repointed at a device-owned ORPHAN TARGET
 at the current size, the frame records, submits and completes exactly like any other, only its PRESENT is
 skipped, and it counts into `GpuDeviceCounters.FramesBegun` because a skipped present is not a skipped frame.
-The first one WARNs once per device. A minimised window is the ordinary cause and it recovers by itself.
+The first one WARNs once per device. A minimised window or a macOS full screen entry can take the same path
+without asking the layer for a drawable.
 
 **The drawable acquire is measured.** `-nextDrawable` BLOCKS when every drawable is still in flight, and Metal
 offers no zero-timeout probe, no semaphore form and no readiness query, so the stall is not removable. It is

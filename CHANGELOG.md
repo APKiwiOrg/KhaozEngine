@@ -226,6 +226,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
   by up to 57/255. Near and middle water keep the same appearance.
 
+- Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
+
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.

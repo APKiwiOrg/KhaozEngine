@@ -22413,8 +22413,8 @@ live too: `GpuDeviceContext.CreateForWindow` builds a real one over a Cocoa `NSW
 refusing member left either.
 
 **The swapchain was built to behave like the deleted Veldrid Metal backend's in configuration and unlike it in
-four places, all of them visible from your frame loop.** A frame whose drawable came back nil (a minimised or zero-sized window is
-the ordinary cause) renders into a device-owned ORPHAN TARGET at the current size and is submitted and completed
+four places, all of them visible from your frame loop.** A frame with no drawable renders into a device-owned
+ORPHAN TARGET at the current size and is submitted and completed
 like any other frame with only its PRESENT skipped, so it counts into `GpuDeviceCounters.FramesBegun` and the
 first skip WARNs once per device. The incumbent instead reports its framebuffer unrenderable and silently
 discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
@@ -22423,8 +22423,11 @@ on a machine outside that set. `ResizeSwapchain` and a `SyncToVerticalBlank` wri
 next `Present` after a drain, so they take no lock, make no native call and are safe from any thread, and a
 burst of thirty size events between two presents costs one apply. And the drawable acquire is counted and timed
 into `AcquireWaitCount` and `AcquireWaitMs`, one entry per acquired frame, because `-nextDrawable` BLOCKS and
-Metal offers no zero-timeout probe. Acquisition happens at the first swapchain framebuffer bind, including a
-cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
+Metal offers no zero-timeout probe. The C++ Metal backend skips acquisition on windows with no drawable,
+including while macOS takes a window into full screen. It refreshes the window metrics when the entry ends or,
+if the completion notification is missing, two seconds after the latest entry notification. `AppWindow` keeps the
+loop paced while rendering into the private target. Acquisition happens at the first swapchain framebuffer bind,
+including a cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
 With `RendererInitializesSwapchain` enabled, offscreen rendering can precede acquisition at final composition.
 Repeated binds reuse the resolved frame, including nil.
 Construction publishes metadata only, and `Present` leaves the next frame unresolved. A present-only call
@@ -22691,8 +22694,8 @@ work or an earlier deferred write touches the same bytes, and that can be the cu
 write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
 drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
 acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
-minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
-attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
+minimised window or one entering full screen asks for no drawable, so `AcquireWaitCount` stands still.
+Each return from minimised presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.

@@ -31,7 +31,8 @@ public sealed partial class TileWorldDocument
     public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header); } } = 1;
 
     readonly TileRegionTable _regions = new();
-    readonly Dictionary<long, TileRegion> _objectIndex = new();
+    readonly Dictionary<long, TileRegion> _objectIndex = new(TileFileKeyHash.Instance);
+    internal IEqualityComparer<long> ObjectIdComparer => _objectIndex.Comparer;
 
     /// <summary>Makes an empty document with the default header.</summary>
     public TileWorldDocument()

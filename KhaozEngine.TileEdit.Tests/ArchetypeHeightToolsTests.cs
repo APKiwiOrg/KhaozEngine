@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Text;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileEdit.Tools;
@@ -41,7 +42,8 @@ public class ArchetypeHeightToolsTests
             Tools = new ArchetypeHeightTools(new ArchetypeHeightService(Session));
         }
 
-        public string CatalogPath(string name) => Path.Combine(World, name);
+        public string CatalogPath(string name) =>
+            Session.CatalogPaths.Single(path => Path.GetFileName(path) == Path.GetFileName(name));
 
         public void Dispose() => Temp.Dispose();
     }
@@ -94,10 +96,11 @@ public class ArchetypeHeightToolsTests
     }
 
     [Fact]
-    public void MeasureReportsAMissingMeshAsAnError()
+    public void MeasureReportsMissingAndOutOfKitMeshesAsErrors()
     {
-        using var f = new Fixture(("props.json", Props));
+        using var f = new Fixture(("props.json", Props.Replace("kit/pit.glb", "../outside.glb", StringComparison.Ordinal)));
         WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: 2.75f);
+        WriteTriangleGlb(Path.Combine(f.Kit, "..", "outside.glb"), minY: 0f, maxY: 2f);
 
         MeasureHeightsResult result = f.Tools.MeasureHeights(f.Kit);
 
@@ -106,6 +109,21 @@ public class ArchetypeHeightToolsTests
         Assert.Null(tree.Height);
         Assert.NotNull(tree.Error);
         Assert.Contains("kit/tree.glb", tree.Error, StringComparison.Ordinal);
+        MeasuredArchetypeHeight outside = result.Archetypes.Single(a => a.Id == "pit");
+        Assert.Null(outside.Height);
+        Assert.NotNull(outside.Error);
+        Assert.Equal(2.75f, result.Archetypes.Single(a => a.Id == "wall").Height);
+    }
+
+    [Fact]
+    public void Measure_refuses_a_backslash_mesh_reference_when_the_nested_glb_exists()
+    {
+        using var f = new Fixture(("props.json", Props.Replace("kit/pit.glb", @"kit\\wall.glb", StringComparison.Ordinal)));
+        WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: 2.75f);
+
+        MeasureHeightsResult result = f.Tools.MeasureHeights(f.Kit);
+
+        Assert.Null(result.Archetypes.Single(a => a.Id == "pit").Height);
         Assert.Equal(2.75f, result.Archetypes.Single(a => a.Id == "wall").Height);
     }
 
@@ -328,11 +346,10 @@ public class ArchetypeHeightToolsTests
     // A file the disk refuses fails alone: the file written before it stays reported as changed and refreshes the
     // session, and only the refused file's entries become errors. The refused file's directory is made read-only
     // after the world opens, so it still loads and prepares but its temporary file cannot be created.
-    [Fact]
+    [PosixWriteDenialFact]
+    [UnsupportedOSPlatform("windows")]
     public void AFailedWriteKeepsTheFilesThatLandedBeforeIt()
     {
-        // Windows governs a directory through its ACL, not a POSIX mode.
-        if (OperatingSystem.IsWindows()) return;
         using var f = new Fixture(("ground.json", Ground), ("locked/props.json", Props));
         string locked = Path.GetDirectoryName(f.CatalogPath("locked/props.json"))!;
         byte[] props = File.ReadAllBytes(f.CatalogPath("locked/props.json"));
@@ -340,8 +357,7 @@ public class ArchetypeHeightToolsTests
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            // A user that ignores directory modes (root) can write anyway, so there is no failure to observe.
-            if (CanCreateFileIn(locked)) return;
+            Assert.Throws<UnauthorizedAccessException>(() => File.WriteAllBytes(Path.Combine(locked, "probe"), []));
 
             CollisionHeightsResult result = f.Tools.SetCollisionHeights(
                 new[] { new ArchetypeHeight("rock", 1.5f), new ArchetypeHeight("tree", 4.5f) });
@@ -366,19 +382,11 @@ public class ArchetypeHeightToolsTests
         }
     }
 
-    static bool CanCreateFileIn(string directory)
+    sealed class PosixWriteDenialFactAttribute : FactAttribute
     {
-        string probe = Path.Combine(directory, "probe");
-        try
-        {
-            File.WriteAllBytes(probe, Array.Empty<byte>());
-            File.Delete(probe);
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
+        public PosixWriteDenialFactAttribute() =>
+            Skip = OperatingSystem.IsWindows() ? "This check requires POSIX directory permissions."
+                : Environment.IsPrivilegedProcess ? "A privileged POSIX process bypasses directory write permissions." : null;
     }
 
     /// <summary>Writes position-only GLB triangles, with a second material when a second top is supplied.</summary>

@@ -15034,13 +15034,13 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
 the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-is used only for comparisons, including streaming reconstruction, ordered catalog loads,
+also supports comparisons for streaming reconstruction, ordered catalog loads,
 scheme 2 world, catalog and combined identities, and the
 [derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
 water and clearance.
 Games continue to read and edit the managed document, and every public query answers from it. The
-[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
-written or loaded needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
+[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so loading a world or
+allocating a layer needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
 and [migration from arrays](#migrate-tile-layers-from-arrays).
 [Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
@@ -15165,6 +15165,19 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
+You can create a world in memory without the native library. Opening or saving a world folder requires its
+worlddata domain, including for worlds without tile layers. Each open captures the
+manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
+`ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
+A null hash stays null as written in the manifest, and reading a file with that hash refuses with
+`RegionHashMismatch`. A full load retries once after a region
+read or hash failure if the manifest changed, which can run migration callbacks again. A stream uses the
+directory resolved at open and the source's current hash for each region. A native region read attaches its
+blocks for the next handover. `UsedStagedRegion` becomes true once the source attaches a region from staging
+or the raw view returns staged bytes. Loading, streaming and reading the raw view leave the world folder untouched.
+Call `TileWorldFiles.FinishSave(dir)` before copying or committing a world that used staging.
+
 These refusals keep the exact `TileWorldException` type. Inspect `Reason` as a `TileWorldRefusal`, with
 `RegionMissing` for a required region that does not exist, `RegionNotLoaded` for a known but unloaded region,
 and `RegionDirty` for an attempted unload with unsaved changes. `Region` is the refused planar coordinate.
@@ -15179,14 +15192,16 @@ for duplicate rows. `Open` also carries the manifest path in `SourceName`. The h
 and `Reason` is null only for such an externally constructed instance.
 
 World-file I/O and manifest admission also retain `TileWorldException`. `ManifestReadFailed` and
-`RegionReadFailed` carry the refused file path in `SourceName` and the original cause in `InnerException`.
+`RegionReadFailed` carry the refused file path in `SourceName` and a projected file-read cause in `InnerException`.
 `RegionReadFailed` also carries `Region`. A save that cannot delete a stale region uses
 `WorldStaleRegionDeleteFailed` with `SourceName`, `Region` and the original cause. It still leaves dirty
 regions dirty until the new manifest lands.
 
 Manifest parsing uses `ManifestNotObject` for a non-object JSON root and `ManifestJsonMalformed` for parse
-or deserialization errors, with `SourceName`, the parser's nullable JSON path in `Field` and the original
-`JsonException` in `InnerException`. A null deserialization result uses `ManifestEmpty` and `SourceName`.
+or deserialization errors, with `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
+in `InnerException`. Duplicate root keys, invalid root encoding, null rows and null marker names use
+`ManifestJsonMalformed` with an `ArgumentException`, `InvalidOperationException`, `NullReferenceException`
+or `ArgumentNullException` cause, respectively. A null deserialization result uses `ManifestEmpty` and `SourceName`.
 `ManifestFormatVersionMissing` and `ManifestFormatVersionNotInteger` carry `SourceName` and
 `Field = "formatVersion"`. `ManifestFormatVersionUnsupported` carries `SourceName`, the requested
 `FormatVersion` and `SupportedFormatVersion`. `ManifestMigrationMissing` carries `SourceName`, the
@@ -15213,8 +15228,10 @@ still checks the destination region first. Use `RebuildObjectIndex` after bulk l
 
 `RegionCoordinateMismatch` carries the manifest's expected `Region`, the file's `ActualRegion` and
 `SourceName`. `RegionFileEmpty` carries `SourceName` for JSON that deserializes to no region.
-`RegionJsonMalformed` carries `SourceName`, the parser's JSON path in nullable `Field`, and the original
-`JsonException` in `InnerException`. Use these members rather than message wording. The
+`RegionJsonMalformed` carries `SourceName`, the nullable JSON path in `Field` and a projected cause
+in `InnerException`. A null row keeps its `NullReferenceException`. A placement whose region edge exceeds
+the signed 32-bit coordinate range keeps its `InvalidOperationException`. Both identify the `Region`.
+A region marker with a null name loads and is refused when saved. The
 [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals) lists the identifiers for each reason.
 
 Region and prefab dense layers share `LayerBase64Malformed` and `LayerByteCountMismatch`. Both carry
@@ -15227,7 +15244,7 @@ with `ResourceName` if its embedded catalog schema is absent.
 
 Catalog admission keeps `TileWorldException` and uses the `Catalog*` reasons in the
 [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals). `CatalogJsonMalformed` and
-`CatalogReadFailed` carry `SourceName` and the original cause, with the parser path in nullable `Field` for
+`CatalogReadFailed` carry `SourceName` and the corresponding cause, with the parser path in nullable `Field` for
 malformed JSON. Duplicate reasons add `FirstSourceName` and the material or archetype id. Semantic walk-surface
 and collision-height refusals carry `SourceName`, `ArchetypeId` and their typed field, index and value members.
 `CatalogSchemaMismatch` carries owned read-only `SchemaFields` (distinct JSON Pointer instance locations) and
@@ -15320,6 +15337,9 @@ form. Pass `includeDerivedHeights: false` to `TilePrefabs.Extract` when an unaut
 deriving its height from the destination ground. Explicit height layers remain authored, even when their
 values happen to match the derived surface. The default includes derived heights for compatibility.
 
+`TilePrefabFile.Load` requires native worlddata and returns an editable prefab. A prefab corner grid
+over 16,777,216 samples per plane returns `PrefabFootprintTooLarge` with its dimensions, count and limit.
+
 Prefab admission retains `TileWorldException` and uses `PrefabSizeNonPositive`, `PrefabPlaneCountMismatch`,
 `PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for the same shape rules in a file or a
 hand-built stamp. `PrefabName` is the authored name, which can be empty. File admission also supplies
@@ -15329,11 +15349,15 @@ refusals carry `ActualPlaneCount` and `ExpectedPlaneCount`, and object/marker pl
 
 `Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`, and `PrefabObjectOutsideBounds`
 or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative `Tile`, `Width` and `Height`.
+Turning a prefab uses `PrefabObjectOutsideBounds` without `SourceName` when the turn would put an anchor
+outside the coordinate range, with the `Tile` as it was before the turn.
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`
-and no known `PrefabName`. Malformed JSON also carries the parser's nullable path in `Field` and the original
-`JsonException` in `InnerException`. A read failure retains its original cause in `InnerException`.
+and no known `PrefabName`. Malformed JSON carries the parser path in `Field` when available and the
+corresponding parser or placement exception in `InnerException`. A `JsonException` includes the line
+and byte position when a bounded reread confirms the same failure. A read failure carries the
+corresponding I/O exception in `InnerException`.
 Use these members and the [refusal table](../KhaozEngine.TileWorld/README.md#refusals) instead of message text.
 
 A stamp is additive per layer, so clear the rect first if you want a replace. Full API summary: the
@@ -15506,7 +15530,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
+| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.
@@ -15522,6 +15546,25 @@ region.Dirty = true;
 
 Keep the null outside of the constructor. A null array makes a layer of length zero, and that is not the same as a layer
 that is not authored. The [TileWorld README](../KhaozEngine.TileWorld/README.md#layers) has the rules of a layer.
+
+### Migrate tile world files
+
+`TileWorldFile`, `TileWorldSource`, `TilePrefabFile` and `TileWorldCatalogs` read their files in C++. Files that loaded
+before load with the same values, and code that opens its own worlds with its own catalog paths needs no change.
+
+| Change | What to do |
+| --- | --- |
+| The native library | A tool or server that only reads worlds needs `khaoz_native` for its system now. A publish for a supported RID brings it. A save needs it too, also for a world without layers |
+| A `catch` of `ArgumentException`, `NullReferenceException` or `InvalidOperationException` around a load | Catch `TileWorldException` and look at `Reason`. The old exception is in `InnerException`. A missing library is still an `InvalidOperationException` |
+| Catalog names in a world from somebody else | Call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)` and give its result to `TileWorldCatalogs.Load`. The content folder has to hold the world and the shared catalogs. `Load` itself opens whatever path it gets |
+| `ke-tileedit` with catalogs or models beside the world folder | Start it with `--content-root <directory>`, the folder that holds both, or give `contentRoot` to `world_open` and `world_create` |
+| An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
+| Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
+| Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
+| Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
+| `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
+| A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
+| Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |
 
 ---
 
@@ -16054,10 +16097,14 @@ var options = new TileWorldViewOptions { GroundMaterials = TileGroundMaterials.B
 using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 ```
 
-Three rules the loader enforces. A RELATIVE `texture` resolves against the directory of the catalog FILE that
-declared it, through `TileWorldCatalogs.MaterialSource(id)`, so the catalogs have to have come from
-`TileWorldCatalogs.Load(paths)`: one built by `LoadJson`, `Merge` or `Greybox` has no directory and a relative
-texture on it throws. Every textured file must be the same pixel size, because the set is one texture array, and
+Catalog file loading requires native worlddata. Use `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`
+to resolve manifest references before loading them, including sibling catalogs that are inside the chosen root.
+The resolved paths follow links within the root and preserve manifest order.
+
+Three rules the loader enforces. A relative `texture` resolves against the directory of the catalog file that
+declared it, through `TileWorldCatalogs.MaterialSource(id)`. `Merge` retains that directory for entries loaded from files.
+A relative texture throws if its entry has no file provenance, as with `LoadJson` or `Greybox`.
+Every textured file must be the same pixel size, because the set is one texture array, and
 the first textured material fixes it. And every layer costs that size whether it carries a texture or not (a flat
 colour layer is a full-size fill), so a 1024 texture makes each untextured material in the same catalog a 4 MB
 layer. 256 is plenty at this grain. Leave `GroundMaterials` null and the view builds the all-flat set itself,
@@ -16362,21 +16409,17 @@ A source run needs a native library, and renders need its gpu domain. The comman
 [tool's README](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
-`TileEditingDocument`, the directory it came from, and the catalog paths it resolved. The world is
-self-describing, so `world_open(path)` is one argument, and there is no dirty guard, since the client's git
-diff is the safety net and `world_summary` reports the dirty flag. ONE VERB IS ONE UNDO STEP: the session
-seals the gesture after every command, because over MCP each call is a discrete instruction rather than one
-sample of a held mouse button, and two `object_move` calls that quietly became one undo step would leave a
-client unable to step back through its own edits. Collision is rebaked over each edit's dirty rects before the
-next query reads it.
+`TileEditingDocument`, the directory it came from, and the catalog paths it resolved. `world_open` replaces
+the open world and `world_summary` reports the dirty flag. Each edit call seals its undo step. Collision is
+rebaked over each edit's dirty rects before the next query reads it.
 
-**Catalog paths, and every other path argument, resolve against the WORLD directory**, never the process
-working directory, because an MCP server is started by a client whose working directory is its own business.
-The two verbs that OPEN a world (`world_open`, `world_create`) are the exception, since there is no world to be
-relative to yet: pass them an absolute path.
+**Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use
+`contentRoot` on `world_open` or `world_create`, or set the startup default with `--content-root <directory>`.
+The world directory is the fallback root. Relative directory arguments to `world_open`, `world_create` and
+`world_finish_save` use the process working directory, as does a relative `contentRoot`.
 
-**Verb families (55 tools).** World lifecycle, catalogs, regions and history (`world_open`, `world_create`,
-`world_save`, `world_summary`, `world_validate`, `catalog_list`, `region_create`, `region_delete`,
+**Verb families (56 tools).** World lifecycle, catalogs, regions and history (`world_open`, `world_create`,
+`world_save`, `world_finish_save`, `world_summary`, `world_validate`, `catalog_list`, `region_create`, `region_delete`,
 `region_list`, `undo`, `redo`), tiles (`tile_get`, `tile_set`, `tiles_fill`, `tiles_get_rect`), heights
 (`height_set`, `height_raise`, `height_flatten`, `height_smooth`, `height_get_rect`, `height_import`), objects
 (`object_place`, `object_move`, `object_rotate`, `object_remove`, `object_set_tags`, `object_get`,
@@ -16458,7 +16501,8 @@ undoable height command and north-first row orientation.
 A short authoring run:
 
 ```text
-world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere", ["../../catalogs/ground.json"])
+world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere",
+             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"], contentRoot: "/abs/path/assets")
 tiles_fill(0, 0, 64, 64, 0, underlay: 2)       # grass over the starter region
 height_raise(20, 20, 13, 13, 0, 220, 0.8)      # a hill, faded out at its edge ring
 height_flatten(8, 8, 7, 7, 0)                  # flat ground for a building

@@ -288,24 +288,31 @@ khaoz_status parse_catalog(const fp::FpScope& scope, const catalog_source& sourc
     }
 
     catalog_data data;
-    const auto append = [&](auto& entries, auto add) {
+    const auto append = [&](auto& entries, auto add, std::string_view member_path) {
         if (!entries)
             return true;
-        for (auto& entry : *entries) {
+        for (std::size_t i = 0; i < entries->size(); ++i) {
+            auto& entry = (*entries)[i];
             if (!entry) {
                 refusal.untyped = refusal_detail::untyped_failure::null_reference;
+                if (!source.store_row_sources)
+                    refusal.field = std::string(member_path) + "[" + std::to_string(i) + "]";
                 return false;
             }
-            entry->source_name = std::string(source.name);
+            if (source.store_row_sources)
+                entry->source_name = std::string(source.name);
             entry->is_file = source.is_file;
             if (!add(data, std::move(*entry), refusal))
                 return false;
         }
         return true;
     };
-    if (!append(materials, add_material) || !append(archetypes, add_archetype) ||
-        !validate_materials(scope, data, refusal))
+    if (!append(materials, add_material, "$.materials") || !append(archetypes, add_archetype, "$.archetypes") ||
+        !validate_materials(scope, data, refusal)) {
+        if (!source.store_row_sources && refusal.reason)
+            refusal.source_name = source.name;
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    }
     result.rows_ = std::move(data);
     result.origin_ = catalog_block::origin::validated;
     return KHAOZ_OK;

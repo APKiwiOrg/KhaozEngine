@@ -1,4 +1,7 @@
 worlddata.Store
+worlddata.FileRead
+worlddata.FolderRead
+worlddata.FolderWrite
 worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
@@ -93,6 +96,10 @@ worlddata.TilesHandles
 worlddata.TilesWire
 worlddata.TilesLayout
 worlddata.TilesManifest
+worlddata.TilesWorldFile
+worlddata.TilesRegionFile
+worlddata.TilesDetachedFile
+worlddata.TilesSaveRecovery
 worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema
@@ -229,3 +236,4 @@ worlddata.MapTerrainPartitionAllocations
 worlddata.MapTerrainWindow
 worlddata.MapTerrainWindowAllocations
 worlddata.MapRoomDoors
+worlddata.TilesTextHash

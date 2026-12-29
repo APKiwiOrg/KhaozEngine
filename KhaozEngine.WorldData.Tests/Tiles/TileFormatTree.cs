@@ -73,6 +73,7 @@ internal sealed record TileFormatTree(string Root, TileFormatFile[] Files)
     internal static TileFormatTree Capture(string root, bool worldOnly = false)
     {
         string[] names = FilesUnder(root).Select(file => Relative(root, file))
+            .Where(name => name != ".tileworld-save.lock")
             .Where(name => !worldOnly || name == "world.json" || name.StartsWith("regions/", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal).ToArray();
         Assert.Contains("world.json", names);

@@ -14,7 +14,7 @@ public static class GroundMaterialReliefRules
     static Finding? FindProblem(GroundMaterial material)
     {
         ArgumentNullException.ThrowIfNull(material);
-        string at = $"material {material.Id} ('{material.Name}')";
+        string at = $"material {material.Id} ('{TileRefusalDetails.Preview(material.Name)}')";
         if (material.HeightBlendSharpness is { } sharpness)
         {
             if (string.IsNullOrWhiteSpace(material.HeightTexture))
@@ -48,7 +48,7 @@ public static class GroundMaterialReliefRules
         {
             GroundMaterial material = catalogs.Materials[id];
             if (FindProblem(material) is { } problem)
-                throw new TileWorldException(problem.Reason, $"{source}: {problem.Message}")
+                throw new TileWorldException(problem.Reason, $"{TileRefusalDetails.Location(source)}: {problem.Message}")
                 {
                     SourceName = source,
                     MaterialId = material.Id,

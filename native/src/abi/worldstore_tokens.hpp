@@ -12,6 +12,7 @@
 namespace khaoz::worlddata {
 
 enum class token_kind : uint64_t {
+    tile_save_lock = 0x5700007000000000ULL,
     document = 0x5700008000000000ULL,
     lease = 0x5700009000000000ULL,
     detail = 0x570000a000000000ULL,
@@ -22,6 +23,7 @@ enum class token_kind : uint64_t {
     map_document = 0x4d00008000000000ULL,
     map_lease = 0x4d00009000000000ULL,
     map_refusal = 0x4d0000a000000000ULL,
+    tile_file = 0x570000f000000000ULL,
 };
 
 struct token_emplace {

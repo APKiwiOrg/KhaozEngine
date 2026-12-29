@@ -92,8 +92,23 @@ public static class CatalogWriter
     public static byte[]? Prepare(string path, IReadOnlyDictionary<string, float> heights)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return PrepareAbsolute(path, Path.GetFullPath(path), heights);
+    }
+
+    private static byte[]? PrepareAbsolute(string path, string destination, IReadOnlyDictionary<string, float> heights)
+    {
         byte[] before;
-        try { before = File.ReadAllBytes(path); }
+        try
+        {
+            using var stream = File.OpenRead(destination);
+            long length = stream.Length;
+            if (length > TileWriteBudget.CatalogBytes)
+                throw TileWriteBudget.Limit(path, "bytes", length, TileWriteBudget.CatalogBytes);
+            before = new byte[(int)length];
+            stream.ReadExactly(before);
+            if (stream.ReadByte() != -1)
+                throw new IOException("The catalog grew while it was being read.");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new TileWorldException(TileWorldRefusal.CatalogEditReadFailed,
@@ -105,6 +120,7 @@ public static class CatalogWriter
         catch (TileWorldException ex) { throw ex.WithSourceName(path); }
         if (after.AsSpan().SequenceEqual(before)) return null;
 
+        TileWriteBudget.Check(after, TileWriteBudget.CatalogBytes, path);
         // The loader reads the file as text, a byte order mark dropped, so the check reads it the same way.
         int start = after.AsSpan().StartsWith(Bom) ? Bom.Length : 0;
         TileWorldCatalogs.LoadJson(Encoding.UTF8.GetString(after, start, after.Length - start), path);
@@ -116,9 +132,11 @@ public static class CatalogWriter
     /// <exception cref="TileWorldException">As <see cref="Prepare"/>. Nothing is written then.</exception>
     public static bool WriteCollisionHeights(string path, IReadOnlyDictionary<string, float> heights)
     {
-        byte[]? after = Prepare(path, heights);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string destination = Path.GetFullPath(path);
+        byte[]? after = PrepareAbsolute(path, destination, heights);
         if (after is null) return false;
-        File.WriteAllBytes(path, after);
+        TileWorldFile.WriteAtomic(destination, after, shortScratchName: true);
         return true;
     }
 

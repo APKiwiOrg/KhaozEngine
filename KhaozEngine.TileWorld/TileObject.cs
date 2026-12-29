@@ -113,7 +113,7 @@ public sealed class TileMarker : ITileListKeeper<string>
         if (ReferenceEquals(tags, values.Tags?.List)) _values = values;
     }
 
-    private void BeforeWrite() => Place?.Region.BeforeWrite();
+    private void BeforeWrite() => Place?.BeforeWrite();
 
     void ITileListKeeper<string>.BeforeWrite() => BeforeWrite();
 

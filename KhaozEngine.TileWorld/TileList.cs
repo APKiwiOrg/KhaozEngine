@@ -119,14 +119,13 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(match);
         List<int>? hits = null;
-        bool nested = _calling;
-        _calling = true;
+        bool nested = EnterCall();
         try
         {
             for (int i = 0; i < _count; i++)
                 if (match(_items[i])) (hits ??= []).Add(i);
         }
-        finally { _calling = nested; }
+        finally { LeaveCall(nested); }
         if (hits is null) return 0;
         ThrowIfCalling();
 
@@ -223,10 +222,9 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         if (_count < 2) return;
         T[] order = ToArray();
-        bool nested = _calling;
-        _calling = true;
+        bool nested = EnterCall();
         try { Array.Sort(order, comparer); }
-        finally { _calling = nested; }
+        finally { LeaveCall(nested); }
         Reorder(order);
     }
 
@@ -309,9 +307,8 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     // What the caller hands to AddRange, read to its end before anything changes.
     private T[] Collect(IEnumerable<T> items)
     {
-        bool nested = _calling;
+        bool nested = EnterCall();
         int version = _version;
-        _calling = true;
         try
         {
             if (items is ICollection<T> collection)
@@ -331,7 +328,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         }
         finally
         {
-            _calling = nested;
+            LeaveCall(nested);
             _version = version;
         }
     }
@@ -354,6 +351,20 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     }
 
     internal bool IsCalling => _calling;
+
+    private bool EnterCall()
+    {
+        bool nested = _calling;
+        _calling = true;
+        if (!nested) Keeper?.Calling(true);
+        return nested;
+    }
+
+    private void LeaveCall(bool nested)
+    {
+        _calling = nested;
+        if (!nested) Keeper?.Calling(false);
+    }
 
     internal void ThrowIfCalling()
     {
@@ -436,6 +447,9 @@ internal interface ITileListKeeper<T> where T : class
     void TakeFresh(ReadOnlySpan<T> items) => Take(items);
 
     void BeforeWrite() { }
+
+    /// <summary>The list starts or ends running code of the caller.</summary>
+    void Calling(bool entered) { }
 
     /// <summary>Reserves what a running step needs before an item can leave.</summary>
     void BeforeRelease(T item) { }

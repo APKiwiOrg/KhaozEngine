@@ -137,6 +137,7 @@ internal sealed class TileWorldStep : IDisposable
         var region = start.Region;
         if (region.NeedsRollback(start)) region.PutBack(start.Mark, _items);
         region.PutBackTimes(start, world);
+        if (region.Markers.Count != 0) _document.MarkerDirectory.Stale(region.Coord);
     }
 }
 

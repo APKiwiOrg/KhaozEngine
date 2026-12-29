@@ -132,6 +132,7 @@ public sealed partial class TileWorldDocument
         NoteJoining(region, arrival);
         _regions.AddReserved(region);
         region.SetWorld(this, arrival);
+        if (region.Markers.Count != 0) MarkerDirectory.Stale(region.Coord);
         _regionChanges.Add(change);
         UnloadedRegionHashes.Arrived(region.Coord, known);
         if (memory is not null) EditMemory!.Apply(memory);

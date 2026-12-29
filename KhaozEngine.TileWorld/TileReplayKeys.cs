@@ -39,11 +39,11 @@ internal sealed class TileReplayKeys<TKey> where TKey : notnull
         else count = new(region);
     }
 
-    internal void Retain(TKey id, RegionCoord region)
+    internal void Retain(TKey id, RegionCoord region, int occurrences = 1)
     {
         ref var count = ref CollectionsMarshal.GetValueRefOrNullRef(_incoming, id);
         if (System.Runtime.CompilerServices.Unsafe.IsNullRef(ref count)) return;
-        count.Retained++;
+        count.Retained += occurrences;
         count.Region = region;
     }
 

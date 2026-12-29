@@ -40,8 +40,13 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
     internal void ChangedAt(int slot) => Invalidate(slot, slot + 1);
 
+    public virtual void Calling(bool entered) { }
+
+    private protected virtual void Wrote() { }
+
     private void Invalidate(int first, int end)
     {
+        Wrote();
         _first = Math.Min(_first, first);
         _end = Math.Max(_end, end);
         if (!IsMarked) return;
@@ -70,7 +75,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         foreach (var item in items) Place(item);
     }
 
-    public void BeforeWrite() => Region.BeforeWrite();
+    public virtual void BeforeWrite() => Region.BeforeWrite();
 
     public void BeforeRelease(T item) => Region.World?.NoteLeaving(item);
 
@@ -134,6 +139,22 @@ internal sealed class TileObjectRows(TileRegion region) : TileRowKeeper<TileObje
 
 internal sealed class TileMarkerRows(TileRegion region) : TileRowKeeper<TileMarker>(region)
 {
+    [ThreadStatic]
+    private static int _calling;
+
+    /// <summary>True while a marker list of this thread runs code of the caller.</summary>
+    internal static bool AnyCalling => _calling != 0;
+
+    public override void Calling(bool entered) => _calling += entered ? 1 : -1;
+
+    public override void BeforeWrite()
+    {
+        Wrote();
+        base.BeforeWrite();
+    }
+
+    private protected override void Wrote() => Region.World?.MarkerDirectory.Stale(Region.Coord);
+
     private protected override TileNativeBlock Write(TileRowWriter writer) => writer.Write(List.Items);
     private protected override TileMarkerRows? GetPlace(TileMarker item) => item.Place;
     private protected override TileWorldException AlreadyPlaced(TileMarker item, RegionCoord region) =>

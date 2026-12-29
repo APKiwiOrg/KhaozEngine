@@ -55,7 +55,8 @@ class page_lookup {
         bool leaf;
     };
 
-    std::size_t build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x);
+    std::size_t build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x,
+                           std::size_t& next_node);
     [[nodiscard]] std::optional<refusal> visit(std::span<const directory_page_ref> refs, std::size_t index,
                                                surface_slot_rect slots, surface_page_budget* budget,
                                                const covering_surface_page& visitor) const;

@@ -142,7 +142,14 @@ namespace surface_detail {
 void page_lookup::build(std::span<const directory_page_ref> sorted) {
     if (sorted.empty())
         return;
-    nodes_.reserve(sorted.size() * 2 - 1);
+    // Each extra page on a surface adds one branch to its tree.
+    auto node_count = sorted.size();
+    for (std::size_t i = 1; i < sorted.size(); ++i)
+        if (sorted[i].surface_id == sorted[i - 1].surface_id)
+            ++node_count;
+    nodes_.resize(node_count);
+
+    std::size_t next_node = 0;
     std::vector<std::size_t> order;
     for (std::size_t first = 0; first < sorted.size();) {
         auto end = first + 1;
@@ -151,26 +158,27 @@ void page_lookup::build(std::span<const directory_page_ref> sorted) {
         order.clear();
         for (auto i = first; i < end; ++i)
             order.push_back(i);
-        roots_.emplace(sorted[first].surface_id, build_node(sorted, order, true));
+        roots_.emplace(sorted[first].surface_id, build_node(sorted, order, true, next_node));
         first = end;
     }
 }
 
-std::size_t page_lookup::build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x) {
+std::size_t page_lookup::build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x,
+                                    std::size_t& next_node) {
     if (order.size() == 1) {
         const auto index = order.front();
-        nodes_.push_back({refs[index].covers, index, 0, true});
-        return nodes_.size() - 1;
+        nodes_[next_node] = {refs[index].covers, index, 0, true};
+        return next_node++;
     }
     sort_lookup_axis(
         order, 2 * static_cast<std::size_t>(std::bit_width(order.size())), [&](std::size_t a, std::size_t b) {
             return by_x ? refs[a].covers.min_x < refs[b].covers.min_x : refs[a].covers.min_z < refs[b].covers.min_z;
         });
     const auto mid = order.size() / 2;
-    const auto left = build_node(refs, order.first(mid), !by_x);
-    const auto right = build_node(refs, order.subspan(mid), !by_x);
-    nodes_.push_back({enclosing(nodes_[left].bounds, nodes_[right].bounds), left, right, false});
-    return nodes_.size() - 1;
+    const auto left = build_node(refs, order.first(mid), !by_x, next_node);
+    const auto right = build_node(refs, order.subspan(mid), !by_x, next_node);
+    nodes_[next_node] = {enclosing(nodes_[left].bounds, nodes_[right].bounds), left, right, false};
+    return next_node++;
 }
 
 std::optional<refusal> page_lookup::covering(std::span<const directory_page_ref> sorted, std::string_view surface,

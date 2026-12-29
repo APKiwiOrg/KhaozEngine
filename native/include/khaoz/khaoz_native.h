@@ -7,6 +7,7 @@
 #include "khaoz_checkpoint.h"
 #include "khaoz_core.h"
 #include "khaoz_dynamics.h"
+#include "khaoz_gltf.h"
 #include "khaoz_gpu.h"
 #include "khaoz_image.h"
 #include "khaoz_platform.h"

@@ -43,6 +43,8 @@ add_library(khaoz_render_objects OBJECT
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp
+    gltf/gltf_abi.cpp
+    gltf/gltf_abi_layout.cpp
     gltf/accessor_layout.cpp
     gltf/accessor_scans.cpp
     gltf/accessor_values.cpp

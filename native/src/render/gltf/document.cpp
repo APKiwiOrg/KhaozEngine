@@ -179,7 +179,8 @@ byte_source external_source(std::string_view uri, read_context& context, subject
         refuse(refusal_reason::external_without_files, at);
     const auto [kept, added] = context.requested.try_emplace(path.path, context.document.requests.size());
     if (added)
-        context.document.requests.push_back({std::move(path.path), path.levels_up, at.table, at.index});
+        context.document.requests.push_back(
+            {std::string(uri), std::move(path.path), path.levels_up, at.table, at.index});
     byte_source source;
     source.origin = byte_origin::external;
     source.request = kept->second;
@@ -205,7 +206,7 @@ opened_document open_document(std::span<const std::byte> file, file_access acces
     return document;
 }
 
-loaded_document load_document(opened_document opened, std::span<const std::span<const std::byte>> files,
+loaded_document load_document(opened_document&& opened, std::span<const std::span<const std::byte>> files,
                               work_count& work) {
     if (files.size() != opened.requests.size())
         throw std::invalid_argument("One span of bytes for each file the document asks for");

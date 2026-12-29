@@ -2476,8 +2476,8 @@ zero, the shader returns before sampling it.
 
 ### Model files (glTF)
 
-`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
-engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+`src/render/gltf/` reads a glTF or GLB model into checked tables. The [glTF ABI](include/khaoz/khaoz_gltf.h) owns
+a token per document. The engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
 
 A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
 `open_document` walks the container and the JSON text and returns the tables and the files the model names, each

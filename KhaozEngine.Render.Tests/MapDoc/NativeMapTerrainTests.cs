@@ -113,6 +113,23 @@ public sealed class NativeMapTerrainTests
     }
 
     [Fact]
+    [Trait("Issue", "2439")]
+    public void WallRefusalKeepsTheChainIdOnTheAlreadyReadSourcePatch()
+    {
+        var (closure, ids) = NativeRenderAssetFixtures.TexturelessMaterials(3);
+        using var fixture = Fixture("terrain", closure);
+        MapRecordRef upper = NativeSceneFixtures.AddWallWithOutsideUpperVertex(fixture.Document.Surfaces);
+        var scene = Acquire(fixture);
+        using var input = Input(closure, ids);
+
+        var refusal = Assert.Throws<MapDocumentException>(() => NativeMapTerrain.Prepare(scene, input, Materials));
+
+        Assert.Equal(MapDocumentRefusal.SpaceChainUnresolved, refusal.Reason);
+        Assert.Equal(upper.Id, refusal.RecordId);
+        Assert.Equal(upper.Anchor, refusal.Patch);
+    }
+
+    [Fact]
     public void ConflictingEqualPriorityPaint_KeepsReleasedRefusal()
     {
         var (closure, _) = NativeRenderAssetFixtures.TexturelessMaterials(3);

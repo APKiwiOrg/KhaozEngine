@@ -439,6 +439,9 @@ Refinement capacity findings name `MaxSourceFacesPerBound`, `MaxPairChecks`, `Ma
 `ActualCount` and the inclusive `Limit`. Source-face findings identify the failed `lower` or `upper` input.
 An unrepresentable measured count leaves `ActualCount` null rather than substituting a truncated value.
 Declared seam and strip vertex sequences stay strict. Refinement never waives a matching subdivision.
+Terrain preparation, support bounds and complete coverage validation read each boundary source patch
+once per operation. Seam edge checks use the vertices along the requested range of that patch. A later
+reference to an invalid source reports the same geometry refusal at its own point in the operation.
 
 `MapPrismCoverage.ValidateFindings(view, limits)` and
 `MapSpaceCoverageValidator.ValidateFindings(view, limits?)` return complete ordered read-only snapshots.

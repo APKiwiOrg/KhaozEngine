@@ -33,7 +33,7 @@ public static class MapBoundaryGeometry
 
     internal static MapChainResolution ResolveChain(MapBoundaryChain chain, MapScopedSurfaces view,
         Func<MapPatchKey, MapBoundarySurface?>? preparedSource,
-        Func<string, MapExactPoint, MapExactPoint>? worldPoint = null)
+        Func<string, MapExactPoint, MapExactPoint>? worldPoint = null, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(chain);
         ArgumentNullException.ThrowIfNull(view);
@@ -46,7 +46,8 @@ public static class MapBoundaryGeometry
             if (chain.SourcePatch is { } key)
             {
                 string? detail = null;
-                source = preparedSource is null ? Read(key, view, out detail) : preparedSource(key);
+                if (preparedSource is not null) source = preparedSource(key);
+                else source = sources is null ? Read(key, view, out detail) : sources.Read(key, out detail);
                 if (source is null) return Failure(MapResolveStatus.MissingGeometry, detail ?? $"unresolved surface patch '{key}'");
             }
             var points = new List<MapExactPoint>(chain.Vertices.Count);
@@ -95,7 +96,7 @@ public static class MapBoundaryGeometry
     internal static MapSurfaceRef? Surface(MapScopedSurfaces view, string id) =>
         view.Surfaces.FirstOrDefault(surface => surface.Id == id);
 
-    internal static MapBoundarySurface? Read(MapPatchKey key, MapScopedSurfaces view, out string? detail)
+    internal static MapBoundarySurface? Read(MapPatchKey key, MapScopedSurfaces view, out string? detail, bool compact = false)
     {
         MapSurfaceRef? surface = Surface(view, key.SurfaceId);
         if (!view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out MapPatchStatus status) ||
@@ -105,32 +106,35 @@ public static class MapBoundaryGeometry
             return null;
         }
         detail = null;
-        return new(surface, patch);
+        return new(surface, patch, compact);
     }
 }
 
 /// <summary>Source vertices use the compiler's corner, legacy midpoint and subdivision operations.</summary>
 internal sealed class MapBoundarySurface
 {
-    readonly MapPatchKey _patch;
+    [ThreadStatic] static long t_patchWalks;
+
+    internal static long ThreadPatchWalks => t_patchWalks;
     internal MapSurfaceRef Surface { get; }
-    internal Dictionary<MapLatticeAddress, MapExactPoint> Vertices { get; } = new();
+    internal IReadOnlyDictionary<MapLatticeAddress, MapExactPoint> Vertices { get; }
 
-    internal MapBoundarySurface(MapSurfaceRef surface, MapSurfacePatch patch)
-        : this(new MapValidatedSurfacePatch(surface, patch)) { }
+    internal MapBoundarySurface(MapSurfaceRef surface, MapSurfacePatch patch, bool compact = false)
+        : this(new MapValidatedSurfacePatch(surface, patch), compact: compact) { }
 
-    internal MapBoundarySurface(MapValidatedSurfacePatch validated, MapSlotCellMask? mask = null)
+    internal MapBoundarySurface(MapValidatedSurfacePatch validated, MapSlotCellMask? mask = null, bool compact = false)
     {
         MapSurfaceRef surface = validated.Surface;
         MapSurfacePatch patch = validated.Patch;
         Surface = surface;
-        _patch = patch.Key;
+        var vertices = new Dictionary<MapLatticeAddress, MapExactPoint>();
         var builder = new MapSurfaceVertexBuilder(surface, patch, MapSurfaceCompiler.Anchor(surface, patch));
         var subdivisions = new int[patch.Cells.Length * 4];
         foreach (MapEdgeSubdivision edge in patch.EdgeSubdivisions)
             subdivisions[4 * (edge.CellZ * patch.Width + edge.CellX) + (int)edge.Edge] = edge.Segments;
         Span<MapLatticeTriangle> parents = stackalloc MapLatticeTriangle[4];
         Span<MapSurfaceVertex> boundary = stackalloc MapSurfaceVertex[MapSurfaceCompiler.MaxChildrenPerParent];
+        t_patchWalks++;
         for (int z = 0; z < patch.Depth; z++)
             for (int x = 0; x < patch.Width; x++)
             {
@@ -145,16 +149,22 @@ internal sealed class MapBoundarySurface
                 ReadOnlySpan<int> segments = subdivisions.AsSpan(4 * (z * patch.Width + x), 4);
                 for (int p = 0; p < count; p++)
                 {
-                    int vertices = MapSubdividedTriangle.Boundary(builder, x, z, parents[p], segments, boundary);
-                    for (int i = 0; i < vertices; i++) Add(boundary[i]);
+                    int boundaryCount = MapSubdividedTriangle.Boundary(builder, x, z, parents[p], segments, boundary);
+                    for (int i = 0; i < boundaryCount; i++) Add(boundary[i]);
                 }
             }
+        Vertices = compact ? new MapBoundaryVertexIndex(vertices, surface.Frame.RowDirection) : vertices;
+
+        void Add(MapSurfaceVertex vertex)
+        {
+            if (vertices.TryGetValue(vertex.Address, out MapExactPoint point))
+                MapSurfaceGeometryAdmission.RequireSharedVertexHeight(point, vertex, patch.Key);
+            vertices[vertex.Address] = vertex.Exact;
+        }
     }
 
-    void Add(MapSurfaceVertex vertex)
-    {
-        if (Vertices.TryGetValue(vertex.Address, out MapExactPoint point))
-            MapSurfaceGeometryAdmission.RequireSharedVertexHeight(point, vertex, _patch);
-        Vertices[vertex.Address] = vertex.Exact;
-    }
+    internal IEnumerable<KeyValuePair<MapLatticeAddress, MapExactPoint>> Along(MapExactXz first, MapExactXz last) =>
+        Vertices is MapBoundaryVertexIndex indexed && (first.X == last.X || first.Z == last.Z)
+            ? indexed.Along(first, last)
+            : Vertices;
 }

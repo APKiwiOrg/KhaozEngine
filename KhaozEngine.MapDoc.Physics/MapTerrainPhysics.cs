@@ -148,6 +148,8 @@ public static class MapTerrainPhysics
         admission?.ReserveBytes(checked(256L + 96L * view.Surfaces.Count + 32L * view.Witness.Present.Count));
         var surfaces = view.Surfaces.ToDictionary(s => s.Id, StringComparer.Ordinal);
         var chunker = new Chunker(policy.MaxTrianglesPerChunk, preparation);
+        var sources = new MapBoundarySources(view);
+        sources.Plan<MapWallStrip>();
         int skipped = 0;
         string owner = "the view";
         MapPatchKey? ownerPatch = null;
@@ -177,9 +179,10 @@ public static class MapTerrainPhysics
                     ownerPatch = key;
                     ownerRecord = strip.Id;
                     MapCompiledStrip compiled = MapWallStripCompiler.Compile(strip,
-                        Chain(view, strip, strip.LowerChain), Chain(view, strip, strip.UpperChain));
+                        Chain(view, sources, strip, strip.LowerChain), Chain(view, sources, strip, strip.UpperChain));
                     admission?.ReserveBytes(checked(512L + 256L * compiled.Faces.Count + 32L * Encoding.UTF8.GetByteCount(strip.Id)));
                     chunker.AddStrip(strip.Id, compiled.ExactVertices, compiled.Faces);
+                    sources.Finish(strip);
                 }
             }
         }
@@ -195,14 +198,14 @@ public static class MapTerrainPhysics
         return result;
     }
 
-    static MapChainResolution Chain(MapScopedSurfaces view, MapWallStrip strip, MapRecordRef reference)
+    static MapChainResolution Chain(MapScopedSurfaces view, MapBoundarySources sources, MapWallStrip strip, MapRecordRef reference)
     {
         if (!view.TryRecord(reference, out MapTopologyRecord? record, out MapPatchStatus status) ||
             record is not MapBoundaryChain chain)
             throw new MapDocumentException(MapDocumentRefusal.PhysicsWallChainUnresolved,
                 $"unresolved chain '{reference.Id}' for wall strip '{strip.Id}': no boundary chain in '{reference.Anchor}' ({status})")
             { RecordId = reference.Id, RelatedRecordId = strip.Id, Patch = reference.Anchor, PatchStatus = status };
-        MapChainResolution resolved = MapBoundaryGeometry.ResolveChain(chain, view);
+        MapChainResolution resolved = sources.Resolve(chain);
         if (resolved.Status != MapResolveStatus.Resolved)
             throw resolved.Refuse(
                 $"unresolved chain '{chain.Id}' for wall strip '{strip.Id}' ({resolved.Status}): {resolved.Detail}", reference,

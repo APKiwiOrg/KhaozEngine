@@ -31,11 +31,12 @@ public sealed class NativeMapTerrainSeamAdmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SuccessfulSeamValidation_ReleasesItsWorkspace(bool subdivided)
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [Trait("Issue", "2439")]
+    public void SuccessfulSeamValidation_ReleasesItsWorkspace(bool subdivided, int seams)
     {
-        var (view, partitions) = Fixture(subdivided);
+        var (view, partitions) = Fixture(subdivided, seams);
         int geometryEntries = 0;
         MapSceneAdmission? admission = null;
         admission = new(new(MaxPreparedBytes: 100_000_000), stage =>
@@ -52,13 +53,13 @@ public sealed class NativeMapTerrainSeamAdmissionTests
             // Each full patch has 4225 stored corners, before subdivision and validation edge storage.
             Assert.True(admission.PeakBytes >= 2L * (4225 * 64 + 4096 * 16));
             Assert.True(admission.PeakBytes > admission.RetainedBytes);
-            Assert.Equal(1, geometryEntries);
+            Assert.Equal(seams, geometryEntries);
         }
         Assert.Equal(0, admission.WorkspaceBytes);
         Assert.Equal(0, admission.RetainedBytes);
     }
 
-    static (MapScopedSurfaces View, IReadOnlyList<MapTerrainPartition> Partitions) Fixture(bool subdivided)
+    static (MapScopedSurfaces View, IReadOnlyList<MapTerrainPartition> Partitions) Fixture(bool subdivided, int seams = 1)
     {
         using var fixture = NativeSceneFixtures.Create("terrain-feather");
         var surfaces = fixture.Document.Surfaces;
@@ -82,8 +83,9 @@ public sealed class NativeMapTerrainSeamAdmissionTests
         var pairs = Enumerable.Range(0, segments + 1).Select(z =>
             (First: new MapLatticeVertex("ground", MapLatticeAddress.Create(64L * segments, z, segments)),
              Second: new MapLatticeVertex("adjoining", MapLatticeAddress.Create(64L * segments, z, segments)))).ToArray();
-        first.Records.Add(new MapSurfaceSeam("seam", new(first.Key, pairs[0].First, pairs[^1].First),
-            new(second.Key, pairs[0].Second, pairs[^1].Second), pairs));
+        for (int i = 0; i < seams; i++)
+            first.Records.Add(new MapSurfaceSeam(FormattableString.Invariant($"seam-{i}"),
+                new(first.Key, pairs[0].First, pairs[^1].First), new(second.Key, pairs[0].Second, pairs[^1].Second), pairs));
         var view = MapScopedSurfaces.CompleteView(surfaces);
         Assert.Empty(MapSeamValidator.Validate(Assert.IsType<MapSurfaceSeam>(first.Records[0]), view));
         var compiled = MapSurfaceCompiler.Compile(surfaces.Refs[0], first);

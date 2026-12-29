@@ -10,7 +10,7 @@ namespace KhaozEngine.MapDoc.Spaces;
 internal static class MapRelationApertures
 {
     internal static MapPortalFact Compile(MapScopedSurfaces view, MapRecordRef reference,
-        MapRecordRef from, MapRecordRef to, MapRecordRef? link)
+        MapRecordRef from, MapRecordRef to, MapRecordRef? link, MapBoundarySources? sources = null)
     {
         MapTopologyRecord record = MapSpaceGeometry.Record<MapTopologyRecord>(view, reference);
         var provenance = new List<MapRecordRef> { reference };
@@ -96,7 +96,7 @@ internal static class MapRelationApertures
         IReadOnlyList<MapExactPoint> Chain(MapRecordRef source)
         {
             MapBoundaryChain chain = MapSpaceGeometry.Record<MapBoundaryChain>(view, source);
-            MapChainResolution resolved = MapBoundaryGeometry.ResolveChain(chain, view);
+            MapChainResolution resolved = (sources ??= new(view)).Resolve(chain);
             if (resolved.Status != MapResolveStatus.Resolved)
                 throw resolved.Refuse($"{(resolved.Status == MapResolveStatus.Invalid ? "invalid" : "missing geometry")}: chain '{source.Id}' {source.Anchor} ({resolved.Detail})",
                     source, diagnosticStatus: resolved.Status);

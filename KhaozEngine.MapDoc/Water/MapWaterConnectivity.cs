@@ -33,6 +33,7 @@ internal sealed class MapWaterConnectivityWork
 internal sealed class MapWaterConnectivity
 {
     readonly MapScopedSurfaces _view;
+    readonly MapBoundarySources _boundarySources;
     readonly List<Edge> _edges = new();
     readonly Dictionary<string, List<int>> _byOwner = new(StringComparer.Ordinal);
     readonly List<int> _unresolved = new();
@@ -42,6 +43,7 @@ internal sealed class MapWaterConnectivity
     internal MapWaterConnectivity(MapScopedSurfaces view, MapWaterConnectivityWork? work = null)
     {
         _view = view;
+        _boundarySources = new(view);
         foreach (MapRecordRef reference in view.Witness.Records.OrderBy(r => r.Id, StringComparer.Ordinal).ThenBy(r => r.Anchor))
         {
             if (!view.TryRecord(reference, out MapTopologyRecord? record, out _, borrow: true)) continue;
@@ -187,7 +189,7 @@ internal sealed class MapWaterConnectivity
         edge.Compiled = true;
         try
         {
-            MapPortalFact fact = MapRelationApertures.Compile(_view, edge.Aperture, edge.From.Owner!, edge.To.Owner!, edge.Link);
+            MapPortalFact fact = MapRelationApertures.Compile(_view, edge.Aperture, edge.From.Owner!, edge.To.Owner!, edge.Link, _boundarySources);
             edge.BottomY = MapRelationApertures.BottomOf(fact);
             edge.Provenance = fact.Geometry.Provenance;
         }

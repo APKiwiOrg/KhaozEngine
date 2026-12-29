@@ -86,8 +86,9 @@ public sealed class MapSpaceRelations
                         var path = new List<Edge>();
                         for (MapRecordRef node = target; node != start; node = parents[node].From) path.Add(parents[node]);
                         path.Reverse();
+                        var sources = new MapBoundarySources(_view);
                         MapPortalFact[] facts = path.Select(step => MapRelationApertures.Compile(_view,
-                            step.Record, step.From, step.To, step.Link)).ToArray();
+                            step.Record, step.From, step.To, step.Link, sources)).ToArray();
                         return Resolved(facts.Any(f => f.Kind == MapPortalKind.HorizontalOpening)
                             ? MapGeometricRelation.ConnectedThroughVerticalLink : MapGeometricRelation.ConnectedThroughPortals, facts);
                     }

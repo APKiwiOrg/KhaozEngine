@@ -11,23 +11,29 @@ public static class MapSeamValidator
     public static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view) => Validate(seam, view, null);
 
     /// <summary>Returns seam refusals in the same order as the string validator.</summary>
-    public static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view)
+    public static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view) =>
+        ValidateFindings(seam, view, null);
+
+    internal static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view,
+        MapBoundarySources? sources)
     {
         var findings = new List<MapDocumentFinding>();
-        Validate(seam, view, findings);
+        Validate(seam, view, findings, sources);
         return findings.AsReadOnly();
     }
 
-    internal static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view, List<MapDocumentFinding>? typedFindings)
+    internal static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view,
+        List<MapDocumentFinding>? typedFindings, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(seam);
         ArgumentNullException.ThrowIfNull(view);
         var findings = new List<string>();
         try
         {
-            MapBoundarySurface? first = MapBoundaryGeometry.Read(seam.First.Patch, view, out string? firstDetail);
+            sources ??= new(view);
+            MapBoundarySurface? first = sources.Read(seam.First.Patch, out string? firstDetail);
             MapBoundarySurface? second = seam.First.Patch == seam.Second.Patch ? first
-                : MapBoundaryGeometry.Read(seam.Second.Patch, view, out _);
+                : sources.Read(seam.Second.Patch, out _);
             if (first is null) Add(new(MapDocumentRefusal.PatchUnavailable, firstDetail!)
             { Patch = seam.First.Patch, FieldPath = "First.Patch" });
             if (second is null) Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved seam second patch '{seam.Second.Patch}'")
@@ -111,15 +117,19 @@ public static class MapSeamValidator
         ValidateCornerDependencies(patch, view, null);
 
     /// <summary>Returns corner-owner refusals in the same order as the string validator.</summary>
-    public static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view)
+    public static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view) =>
+        ValidateCornerDependencyFindings(patch, view, null);
+
+    internal static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view,
+        MapBoundarySources? sources)
     {
         var findings = new List<MapDocumentFinding>();
-        ValidateCornerDependencies(patch, view, findings);
+        ValidateCornerDependencies(patch, view, findings, sources);
         return findings.AsReadOnly();
     }
 
     internal static IReadOnlyList<string> ValidateCornerDependencies(MapSurfacePatch patch, MapScopedSurfaces view,
-        List<MapDocumentFinding>? typedFindings)
+        List<MapDocumentFinding>? typedFindings, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(patch);
         ArgumentNullException.ThrowIfNull(view);
@@ -135,16 +145,12 @@ public static class MapSeamValidator
             }
             MapSurfaceCompiler.Validate(surface, patch);
             var builder = new MapSurfaceVertexBuilder(surface, patch, MapSurfaceCompiler.Anchor(surface, patch));
-            var owners = new Dictionary<MapPatchKey, MapBoundarySurface?>();
+            sources ??= new(view);
             int index = -1;
             foreach (MapCornerDependency dependency in patch.CornerDependencies)
             {
                 index++;
-                if (!owners.TryGetValue(dependency.Owner.Patch, out MapBoundarySurface? owner))
-                {
-                    owner = MapBoundaryGeometry.Read(dependency.Owner.Patch, view, out _);
-                    owners.Add(dependency.Owner.Patch, owner);
-                }
+                MapBoundarySurface? owner = sources.Read(dependency.Owner.Patch, out _);
                 if (owner is null)
                 {
                     Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved corner owner patch '{dependency.Owner.Patch}'")
@@ -206,7 +212,7 @@ public static class MapSeamValidator
         if (from == to || (from.X != to.X && from.Z != to.Z))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamEdgeInvalid, "seam position: edge must be a nonzero lattice edge")
             { RecordId = seamId, Patch = edge.Patch, SurfaceId = source.Surface.Id, FieldPath = side };
-        var vertices = source.Vertices.Where(vertex => OnEdge(vertex.Value, from, to))
+        var vertices = source.Along(from, to).Where(vertex => OnEdge(vertex.Value, from, to))
             .ToDictionary(vertex => vertex.Key, vertex => vertex.Value);
         bool missingFrom = !vertices.ContainsKey(edge.From.Address);
         if (missingFrom || !vertices.ContainsKey(edge.To.Address))

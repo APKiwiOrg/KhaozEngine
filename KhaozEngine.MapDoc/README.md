@@ -362,7 +362,8 @@ A complete result owns its cell payloads and their preparation receipt. A refusa
 for the work already admitted.
 During one compile, neighboring cells can reuse complete native patch queries against the same captured
 scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
-write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
+write time. The managed stamp charges the map-relative filename and references the pinned source's shared root.
+A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
 the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
 time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
 first read. Any later read of that file can still refuse. Each canonical cell acquires its own effective

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Water;
@@ -51,6 +52,34 @@ public sealed class MapWaterDependencyReuseTests
         Assert.Equal(side * side, result.Cells.Count);
         Assert.Equal(scene.SurfaceView.Witness.Present.Count, reads);
         Assert.Equal(1, resolutions);
+    }
+
+    [Fact]
+    public void TiledWorkspacePeakIsIndependentOfStorageDirectory()
+    {
+        using var fixture = FullSquare();
+        string root = NativeSceneFixtures.TempDirectory();
+        fixture.StorageDirectories.Add(root);
+
+        Assert.Equal(PeakIn("map"), PeakIn("same-map-in-a-longer-directory"));
+
+        long PeakIn(string name)
+        {
+            string directory = Path.Combine(root, name);
+            MapDocumentFile.SaveTiled(fixture.Document, directory);
+            using var source = MapDocumentSource.OpenTiled(directory);
+            var captured = MapSceneSource.Capture(source, fixture.Assets);
+            var ready = Assert.IsType<MapSceneSource>(captured.Source);
+            var scene = Assert.IsType<MapScopedScene>(ready.Acquire(NativeSceneFixtures.WaterWindow()).Scene);
+            using var sceneOwner = scene.PreparationOwnership;
+            var admission = new MapSceneAdmission(new());
+            using var entered = admission.Enter();
+            using var peak = admission.ObservePeak();
+            using var result = MapWaterScopedCompiler.Compile(scene, .5f);
+            Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+            Assert.NotEmpty(result.Cells);
+            return peak.WorkspaceBytes;
+        }
     }
 
     [Fact]

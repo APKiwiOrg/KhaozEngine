@@ -3995,6 +3995,16 @@ inventory names its separate descriptor, diagnostic text, digest and legacy doma
 Published queries look up spatial groups and fragment IDs in sorted arrays. Scoped cells
 and occupied geometry pack their retained text before releasing the temporary lookup tables.
 
+A point read uses its exact height in the resolved occupied part. A column gives portal bands
+precedence, then merges overlapping intervals of one owner and returns the wet intervals in height
+order. If a column piece overlaps two owners, the refusal names the first owner kept by the
+membership walk and the candidate owner. Unavailable geometry, body refusals and wet intervals that
+cannot be represented at the published resolution carry their typed status.
+
+`MapWaterQuerySeeds` compares whole, tiled and shaped point and column answers. `MapWaterQueryFindings`
+checks typed refusals and the C# refusal digest from a cropped turned cave. `MapWaterQueryAdmissionSeeds`
+checks staged byte refusals. `MapWaterScopedAllocations` interrupts publication and checks held bytes.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
@@ -4123,10 +4133,14 @@ combines complete rows that fit the per-read allowance and splits an oversized r
 A face-free run keeps its compatibility read for the legacy recipe. Five additional bound-source
 trace rows check the chunked reads and the retained counts on a refusal.
 
-Occupied water prepares bound contexts across the acquired footprints, then plans each included
-cell again when reading its faces. Both passes charge the water meter at the reference sites.
-Room pieces preserve the parent path and canonical boundary at equal heights.
-`worlddata.MapWaterOccupied` compares five directed occupied partitions against C#.
+Occupied water skips refused cell plans while gathering bound contexts across the acquired
+footprints. It reads both bounds for an included cell before reporting a bound refusal. The
+region phase retries an unavailable occupied partition with the same meter and evidence.
+Room pieces preserve the parent path and canonical boundary at equal heights. Wet polygons
+are split into free, closed and unresolved regions. Closed contours retain ceiling contact
+along exact fragment edges, including boundaries around holes.
+`worlddata.MapWaterOccupied` compares five directed partitions, and the seeded body trace
+exercises slopes, roofs, nested and posed rooms, and low allowances.
 
 **Standalone resource transforms**
 

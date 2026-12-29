@@ -92,10 +92,10 @@ std::string trace() {
     rows << "elbow-ownership\t" << owned(elbow) << '\n';
     rows << "square-ownership\t" << owned(square) << '\n';
     rows << "edge-directions\t";
-    for (std::size_t i = 0; i < square.size(); ++i)
-        rows << water::edge_owns(square[i], square[(i + 1) % square.size()]);
+    for (const auto& point : std::array{xz(2, 0), xz(4, 2), xz(2, 4), xz(0, 2)})
+        rows << water::ring_contains(square, point);
     rows << '\n';
-    rows << "collinearity\t" << water::is_collinear(straight) << '\n';
+    rows << "collinearity\t" << (water::signed_area(storage, straight).sign() == 0) << '\n';
     rows << "area\t" << map_wide_tests::describe(water::signed_area(storage, diagonal)) << '\n';
     rows << "area-reversed\t" << map_wide_tests::describe(water::signed_area(storage, reversed)) << '\n';
     rows << "clip-rational\t" << ring(water::clip_to_rect(storage, diagonal, box)) << '\n';

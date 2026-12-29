@@ -118,11 +118,6 @@ std::string boundary_digest(const map_effective_view& view, std::string_view own
     return std::move(std::get<std::string>(calculated));
 }
 
-std::string fragment_id(const water_occupied_part& piece) {
-    return occupied_fragment(
-        {piece.space, {}, {}, {}, piece.lower.identity, piece.upper.identity, piece.path, piece.parent, false});
-}
-
 void write_fragments(form_writer& out, const map_effective_view& view, const water_body_geometry& result) {
     struct fragment {
         const water_occupied_part* piece;
@@ -136,7 +131,7 @@ void write_fragments(form_writer& out, const map_effective_view& view, const wat
             covered.insert(cover.id);
         for (const auto& part : result.occupied->parts)
             if (covered.contains(part.space))
-                parts.push_back({&part, fragment_id(part), parts.size()});
+                parts.push_back({&part, water_fragment_identity(part), parts.size()});
     }
     auto& memory = *std::pmr::new_delete_resource();
     paint::arithmetic math(memory);

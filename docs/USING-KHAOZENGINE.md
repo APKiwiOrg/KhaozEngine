@@ -12190,7 +12190,7 @@ For a replay on another RID or build, retain the portable ordered input recipe a
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
-Restore only trusted snapshots emitted by the same engine build. Build and schema checks establish
+Restore only trusted snapshots from a build with that identity. Build and schema checks establish
 compatibility, and unkeyed integrity checks detect corruption. The host establishes provenance and
 keeps untrusted network, content and save inputs out of restore.
 

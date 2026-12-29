@@ -17,6 +17,27 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapMembershipDoorLimitTests
 {
+    [Fact]
+    [Trait("Issue", "2436")]
+    public void PreparationPrismOwnerLookupsGrowWithTheWindow()
+    {
+        using var fixture = NativeSceneFixtures.Create("empty");
+        long small = Measure(16);
+        long large = Measure(32);
+        Assert.InRange(large, 1, 3 * small);
+
+        long Measure(int rooms)
+        {
+            var view = MapOccupiedPartitionRefusalTests.View(MapOccupiedPartitionRefusalTests.Scene(rooms));
+            var scene = Scene(fixture, view);
+            long before = MapMembershipPreparation.ThreadParentProbes;
+            Assert.Equal(MapSceneStatus.CompleteForScope, MapMembershipPreparation.Measure(scene, out var demand, out _));
+            Assert.Equal(rooms, demand.Prisms);
+            Assert.Null(demand.QueryRefusal);
+            return MapMembershipPreparation.ThreadParentProbes - before;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

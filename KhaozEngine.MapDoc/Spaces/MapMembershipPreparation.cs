@@ -10,6 +10,10 @@ namespace KhaozEngine.MapDoc.Spaces;
 internal readonly record struct MapMembershipPreparation(long Bytes, long Faces, int Cells, int Records,
     int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null)
 {
+    [ThreadStatic] static long t_parentProbes;
+    internal static long ThreadParentProbes => t_parentProbes;
+    internal static void CountParentProbe() => t_parentProbes++;
+
     internal static MapSceneStatus Measure(MapScopedScene scene, out MapMembershipPreparation demand, out string? detail)
     {
         var view = scene.SurfaceView;
@@ -17,13 +21,15 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
         if (!scene.Witness.CompleteForScope || view.Status != MapAcquireStatus.Complete)
         { detail = "Membership preparation requires complete scoped geometry."; return MapSceneStatus.Invalid; }
         {
+            using var window = new MapMembershipPreparationRecords(view);
+            window.Read();
             int footprints = 0, prisms = 0;
             long prismVertices = 0;
             Int128 identityBytes = 0;
             for (int i = 0; i < view.Witness.Records.Count; i++)
             {
-                if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true)) continue;
-                identityBytes = checked(identityBytes + 4096 + 16L * record!.Id.Length);
+                if (window[i] is not { } record) continue;
+                identityBytes = checked(identityBytes + 4096 + 16L * record.Id.Length);
                 if (record is MapSpaceFootprint) footprints++;
                 if (record is MapPrismDomain prism)
                 {
@@ -41,25 +47,11 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 return MapSceneStatus.CompleteForScope;
             }
             long partCount = Math.Clamp((long)footprints * ((long)prisms + 1), 1, MapMembershipWorkLimit.Parts);
-            // Distinct prisms can alias the same owner. Each such group multiplies the possible parent paths.
-            // With unique owners, every prism contributes at most one interval per root footprint.
-            for (int i = 0; i < view.Witness.Records.Count; i++)
-            {
-                if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true) || record is not MapPrismDomain prism) continue;
-                if (prism.PayloadVersion != 1 || !float.IsFinite(prism.LowerY) || !float.IsFinite(prism.UpperY) || prism.LowerY >= prism.UpperY)
-                { detail = "Invalid prepared prism payload."; return MapSceneStatus.Invalid; }
-                string? owner = Owner(view, prism.Space);
-                if (owner is null) { detail = "Invalid prepared prism owner."; return MapSceneStatus.Invalid; }
-                int aliases = 0; bool earlier = false;
-                for (int j = 0; j < view.Witness.Records.Count; j++)
-                    if (view.TryRecord(view.Witness.Records[j], out var peer, out _, borrow: true) && peer is MapPrismDomain other && Owner(view, other.Space) == owner)
-                    { aliases++; earlier |= j < i; }
-                if (earlier || aliases < 2) continue;
-                partCount = Math.Min(partCount * aliases, MapMembershipWorkLimit.Parts);
-            }
+            if (prisms != 0 && window.ScaleParts(ref partCount) is { } invalid)
+            { detail = invalid; return MapSceneStatus.Invalid; }
             int parts = (int)partCount;
             int cells = 0;
-            if (footprints != 0 || prisms != 0 || HasIndoor(view) || HasPortal(view))
+            if (footprints != 0 || prisms != 0 || HasIndoor(view) || window.HasPortal())
                 for (int p = 0; p < view.Witness.Present.Count; p++)
                 {
                     var key = view.Witness.Present[p].Key;
@@ -89,16 +81,6 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
             return MapSceneStatus.CompleteForScope;
         }
     }
-    static string? Owner(MapScopedSurfaces view, MapRecordRef reference)
-    {
-        for (int i = 0; i <= view.Witness.Records.Count; i++)
-        {
-            if (!view.TryRecord(reference, out var record, out _, borrow: true) || record is not MapSpaceDoc space) return null;
-            if (space.AliasOf is null) return space.Id;
-            reference = space.AliasOf;
-        }
-        return null;
-    }
     static MapSceneStatus Capacity(out string? detail)
     {
         detail = "Membership preparation capacity cannot be admitted.";
@@ -116,12 +98,6 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                     if (intent.RoofGroups[j].Id == link.Groups[g].Id) bytes = checked(bytes + intent.RoofGroups[j].Rooms.Count * 64L);
         }
         return bytes;
-    }
-    static bool HasPortal(MapScopedSurfaces view)
-    {
-        for (int i = 0; i < view.Witness.Records.Count; i++)
-            if (view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true) && record is MapCavePortal) return true;
-        return false;
     }
     static bool HasIndoor(MapScopedSurfaces view)
     {

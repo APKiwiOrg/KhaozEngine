@@ -7,11 +7,9 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
 {
     private readonly List<TileRegionChange> _regions = [];
     private readonly TileRecordedRows<TileObject, TileObjectValues, long, (int, int, int, long)> _objects =
-        new(static row => row.Id, TileEditRows.ObjectKey, TileEditRows.Same, static item => item.MarkValues());
+        new(static row => row.Id, TileEditRows.ObjectKey, TileEditRows.Same);
     private readonly TileRecordedRows<TileMarker, TileMarkerValues, string, (int, int, int, string)> _markers =
-        new(static row => TileFileText.Spelling(row.Name), TileEditRows.MarkerKey, TileEditRows.Same, static item => item.MarkValues());
-    private TileOrderedGroups<TileObject, TileObjectValues, (int, int, int, long)>? _objectGroups;
-    private TileOrderedGroups<TileMarker, TileMarkerValues, (int, int, int, string)>? _markerGroups;
+        new(static row => TileFileText.Spelling(row.Name), TileEditRows.MarkerKey, TileEditRows.Same);
     private readonly List<TileChangedArea> _areas = [];
 
     internal static TileWorldChange Record(TileWorldDocument world, TileWorldStart start,
@@ -29,13 +27,13 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
 
         var objects = _objects.Finish();
         var markers = _markers.Finish();
-        var objectGroups = _objectGroups?.Finish() ?? [];
-        var markerGroups = _markerGroups?.Finish() ?? [];
+        var objectGroups = _objects.Groups();
+        var markerGroups = _markers.Groups();
         var parts = TileChangeParts.Record(world, start);
         if (start.Header.PlaneCount != world.PlaneCount) TileChangeParts.ValidateRecordedPlanes(world);
         AddObjectAreas(objects);
         foreach (var group in objectGroups)
-            _areas.Add(new(RegionArea(group.Region), group.Before[0].Plane, true));
+            _areas.Add(new(RegionArea(group.Region), (group.Before.Length == 0 ? group.After : group.Before)[0].Plane, true));
         if (parts is not null) TileChangeParts.AddAreas(world, parts, _areas);
         return new()
         {
@@ -82,19 +80,10 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
     {
         TileLayerChange[] layers = TileLayerRecorder.Record(before, region, start.Header.PlaneHeight);
         if (!region.ObjectRows.KeptStepMark(before.Objects))
-        {
-            var (old, next) = before.Objects.Items.Length < 2 || region.Objects.Count < 2 ? default :
-                (_objectGroups ??= new(TileEditRows.ObjectKey, static item => item.MarkValues(), TileEditRows.Same))
-                .Find(region.Coord, before.Objects, region.Objects);
-            _objects.Add(region.Coord, before.Objects, region.Objects, old, next);
-        }
+            _objects.Add(region.Coord, before.Objects, region.ObjectRows.MarkForStep(static item => item.MarkValues()),
+                start.UnindexedObjects ? null : world.CanTrustObjectIndex);
         if (!region.MarkerRows.KeptStepMark(before.Markers))
-        {
-            var (old, next) = before.Markers.Items.Length < 2 || region.Markers.Count < 2 ? default :
-                (_markerGroups ??= new(TileEditRows.MarkerKey, static item => item.MarkValues(), TileEditRows.Same))
-                .Find(region.Coord, before.Markers, region.Markers);
-            _markers.Add(region.Coord, before.Markers, region.Markers, old, next);
-        }
+            _markers.Add(region.Coord, before.Markers, region.MarkerRows.MarkForStep(static item => item.MarkValues()));
         if (layers.Length == 0) return;
         _regions.Add(new() { Coord = region.Coord, Layers = layers });
         foreach (var layer in layers)

@@ -50,22 +50,43 @@ internal sealed class TileRollbackItems(Func<TileRegion, bool> owns)
             }
         }
         if (!wholeRegion) return;
-        for (int i = 0; i < mark.Objects.Items.Length; i++)
-            ReserveRow(mark.Objects.Items[i], mark.Objects.Values[i].Tags);
-        for (int i = 0; i < mark.Markers.Items.Length; i++)
-            ReserveRow(mark.Markers.Items[i], mark.Markers.Values[i].Tags);
+        for (int i = 0; i < mark.Objects.Count; i++)
+            ReserveRow(mark.Objects[i].Item, mark.Objects[i].Value.Tags);
+        for (int i = 0; i < mark.Markers.Count; i++)
+            ReserveRow(mark.Markers[i].Item, mark.Markers[i].Value.Tags);
     }
 
     private void ReserveRow(TileRegionMark mark, object thing)
     {
+        object? owner = thing is TileList<string> tagsList ? tagsList.Keeper : thing;
+        if (owner is TileObject item && (uint)item.Slot < (uint)mark.Objects.Count &&
+            ReferenceEquals(mark.Objects[item.Slot].Item, item))
+        {
+            var original = mark.Objects[item.Slot].Value.Tags;
+            if (ReferenceEquals(owner, thing) || ReferenceEquals(original?.List, thing))
+            {
+                ReserveRow(thing, original);
+                return;
+            }
+        }
+        else if (owner is TileMarker marker && (uint)marker.Slot < (uint)mark.Markers.Count &&
+            ReferenceEquals(mark.Markers[marker.Slot].Item, marker))
+        {
+            var original = mark.Markers[marker.Slot].Value.Tags;
+            if (ReferenceEquals(owner, thing) || ReferenceEquals(original?.List, thing))
+            {
+                ReserveRow(thing, original);
+                return;
+            }
+        }
         _rowReservations ??= [];
         if (!_rowReservations.TryGetValue(mark, out var rows))
         {
-            rows = new(mark.Objects.Items.Length + mark.Markers.Items.Length, ReferenceEqualityComparer.Instance);
-            for (int i = 0; i < mark.Objects.Items.Length; i++)
-                IndexRow(rows, mark.Objects.Items[i], mark.Objects.Values[i].Tags);
-            for (int i = 0; i < mark.Markers.Items.Length; i++)
-                IndexRow(rows, mark.Markers.Items[i], mark.Markers.Values[i].Tags);
+            rows = new(mark.Objects.Count + mark.Markers.Count, ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < mark.Objects.Count; i++)
+                IndexRow(rows, mark.Objects[i].Item, mark.Objects[i].Value.Tags);
+            for (int i = 0; i < mark.Markers.Count; i++)
+                IndexRow(rows, mark.Markers[i].Item, mark.Markers[i].Value.Tags);
             _rowReservations.Add(mark, rows);
         }
         if (rows.TryGetValue(thing, out var tags)) ReserveRow(thing, tags);
@@ -120,11 +141,11 @@ internal sealed class TileRollbackItems(Func<TileRegion, bool> owns)
     {
         List<TItem> items = [];
         List<TValue> values = [];
-        for (int i = 0; i < mark.Items.Length; i++)
+        for (int i = 0; i < mark.Count; i++)
         {
-            if (Returns(mark.Items[i])) continue;
-            items.Add(mark.Items[i]);
-            values.Add(change(mark.Values[i]));
+            if (Returns(mark[i].Item)) continue;
+            items.Add(mark[i].Item);
+            values.Add(change(mark[i].Value));
         }
         return new(items.ToArray(), values.ToArray());
     }

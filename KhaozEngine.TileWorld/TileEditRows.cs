@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace KhaozEngine.TileWorld;
@@ -25,6 +26,29 @@ internal static class TileEditRows
     {
         Name = values.Name, X = values.X, Z = values.Z, Plane = values.Plane, Tags = values.Tags?.Items,
     };
+
+    internal static void Apply(TileObject item, TileObjectValues value)
+    {
+        if (item.Id != value.Id) item.Id = value.Id;
+        if (item.ArchetypeId != value.ArchetypeId) item.ArchetypeId = value.ArchetypeId;
+        if (item.X != value.X) item.X = value.X;
+        if (item.Z != value.Z) item.Z = value.Z;
+        if (item.Plane != value.Plane) item.Plane = value.Plane;
+        if (item.Rotation != value.Rotation) item.Rotation = value.Rotation;
+        if (!SameRawTags(item.Tags, value.Tags)) item.Tags = value.Tags?.Items;
+    }
+
+    internal static void Apply(TileMarker item, TileMarkerValues value)
+    {
+        if (item.Name != value.Name) item.Name = value.Name;
+        if (item.X != value.X) item.X = value.X;
+        if (item.Z != value.Z) item.Z = value.Z;
+        if (item.Plane != value.Plane) item.Plane = value.Plane;
+        if (!SameRawTags(item.Tags, value.Tags)) item.Tags = value.Tags?.Items;
+    }
+
+    private static bool SameRawTags(TileList<string>? tags, TileTagValues? values) =>
+        tags is null ? values is null : values is not null && tags.Items.SequenceEqual(values.Items);
 
     internal static (int Plane, int Z, int X, long Id) ObjectKey(TileObject row) => (row.Plane, row.Z, row.X, row.Id);
     internal static (int Plane, int Z, int X, long Id) ObjectKey(TileObjectValues row) => (row.Plane, row.Z, row.X, row.Id);
@@ -69,6 +93,6 @@ internal static class TileEditRows
         return null;
     }
 
-    private static TileMarkerValues[] InReplayOrder(TileMarkerValues[] rows) => rows.OrderBy(MarkerPosition)
+    private static TileMarkerValues[] InReplayOrder(IEnumerable<TileMarkerValues> rows) => rows.OrderBy(MarkerPosition)
         .ThenBy(row => MarkerKey(row).Name, StringComparer.Ordinal).ThenBy(row => row.Name, StringComparer.Ordinal).ToArray();
 }

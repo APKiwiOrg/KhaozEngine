@@ -13,9 +13,38 @@ public sealed partial class TileChangeTableWalkTests
     private readonly record struct FileRow(int X, string Tag, bool SharedKey = true);
 
     [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSavedTablePredictsEditsThatExchangeTiedValuesOrMakeThemEqual(bool exchange)
+    {
+        using var files = new TempDir();
+        string path = files.Sub("tied-values");
+        var world = new TileWorldDocument { Id = "tied-values" };
+        var region = world.GetOrCreateRegion(Home);
+        string[] before = ["east", "west"];
+        string[] after = exchange ? ["west", "east"] : ["west", "west"];
+        foreach (var tag in before) region.Markers.Add(new() { Name = "gate", X = 1, Tags = [tag] });
+        TileWorldFile.Save(world, path);
+        world = TileWorldFile.Load(path);
+        region = world.GetRegion(Home)!;
+        var change = TileWorldChangeTests.Record(world, () =>
+        {
+            for (int i = 0; i < after.Length; i++) region.Markers[i].Tags = [after[i]];
+        });
+        TileWorldFile.Save(world, path);
+        Assert.True(world.Source!.Unload(Home));
+        region = world.Source.EnsureLoaded(Home)!;
+        Assert.Equal(after, region.Markers.Select(row => Assert.Single(row.Tags!)));
+        change.Undo(world);
+        Assert.Equal(before, region.Markers.Select(row => Assert.Single(row.Tags!)));
+        change.Redo(world);
+        Assert.Equal(after, region.Markers.Select(row => Assert.Single(row.Tags!)));
+    }
+
+    [NativeTheory]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public void TheFileTablePredictsUnloadedMembershipAndTheNumberAndRankOfTiedRows(bool markers, bool copyFromAnotherFile)
+    public void TheFileTablePredictsUnloadedMembershipAndTheNumberAndOrderOfTiedRows(bool markers, bool copyFromAnotherFile)
     {
         using var files = new TempDir();
         string path = files.Sub("file-table");
@@ -59,7 +88,7 @@ public sealed partial class TileChangeTableWalkTests
         if (markers) MoveLastToFront(home.Markers);
         else MoveLastToFront(home.Objects);
         FileRow removed = original[1];
-        int rank = original.Take(1).Count(row => row.SharedKey && row.X == removed.X);
+        FileRow[] tiedBefore = original.Where(row => row.SharedKey && row.X == removed.X).ToArray();
         var change = TileWorldChangeTests.Record(world, () => Remove(Home, removed));
         Assert.True(change.HasChanges);
 
@@ -101,9 +130,9 @@ public sealed partial class TileChangeTableWalkTests
             else
             {
                 var rows = table[Home];
-                int slot = rows.Select((row, i) => (row, i))
-                    .Where(entry => entry.row.SharedKey && entry.row.X == removed.X).ElementAt(rank).i;
-                rows.Insert(slot, removed);
+                int slot = rows.FindIndex(row => row.SharedKey && row.X == removed.X);
+                rows[slot] = tiedBefore[0];
+                rows.Add(tiedBefore[1]);
                 change.Undo(world);
             }
             Verify();

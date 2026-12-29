@@ -1,21 +1,27 @@
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace KhaozEngine.TileWorld;
 
 /// <summary>The region of each object id. It notes every write while a step runs.</summary>
 internal sealed class TileObjectIndex
 {
-    private Dictionary<long, TileRegion> _regions = new(TileFileKeyHash.Instance);
+    internal readonly record struct Entry(TileRegion Region, TileObject Item);
+
+    private Dictionary<long, Entry> _regions = new(TileFileKeyHash.Instance);
+    private readonly HashSet<long> _possibleDuplicates = new(TileFileKeyHash.Instance);
     private readonly List<Note> _notes = [];
     private int _depth;
 
-    private readonly record struct Note(long Id, TileRegion? Previous, Dictionary<long, TileRegion>? Table = null);
+    private readonly record struct Note(long Id, Entry? Previous, Dictionary<long, Entry>? Table = null);
 
-    internal TileRegion? Find(long id) => _regions.GetValueOrDefault(id);
+    internal Entry? Find(long id) => _regions.TryGetValue(id, out var entry) ? entry : null;
+    internal bool MayHaveCopies(long id) => _possibleDuplicates.Contains(id);
 
     internal void Reserve(int more)
     {
         _regions.EnsureCapacity(checked(_regions.Count + more));
+        _possibleDuplicates.EnsureCapacity(checked(_possibleDuplicates.Count + more));
         ReserveNotes(more);
     }
 
@@ -24,10 +30,13 @@ internal sealed class TileObjectIndex
         if (_depth != 0) _notes.EnsureCapacity(checked(_notes.Count + more));
     }
 
-    internal void Set(long id, TileRegion region)
+    internal void Set(TileObject item, TileRegion region, bool added)
     {
-        if (_depth != 0) _notes.Add(new(id, Find(id)));
-        _regions[id] = region;
+        long id = item.Id;
+        ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_regions, id, out bool present);
+        if (_depth != 0) _notes.Add(new(id, present ? entry : null));
+        if (added && present && !ReferenceEquals(entry.Item, item)) _possibleDuplicates.Add(id);
+        entry = new(region, item);
     }
 
     internal void Remove(long id)
@@ -40,9 +49,16 @@ internal sealed class TileObjectIndex
     /// <summary>Builds the new index beside the old one and then changes them over.</summary>
     internal void Rebuild(TileRegionTable.Loop regions)
     {
-        var table = new Dictionary<long, TileRegion>(Comparer);
+        var table = new Dictionary<long, Entry>(Comparer);
         foreach (var region in regions)
-            foreach (var item in region.Objects) table[item.Id] = region;
+            foreach (var item in region.Objects)
+            {
+                if (!table.TryAdd(item.Id, new(region, item)))
+                {
+                    _possibleDuplicates.Add(item.Id);
+                    table[item.Id] = new(region, item);
+                }
+            }
         if (_depth != 0) _notes.Add(new(0, null, _regions));
         _regions = table;
     }

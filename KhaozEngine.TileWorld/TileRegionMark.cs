@@ -12,14 +12,6 @@ internal sealed class TileRegionMark
 /// <summary>One plane of a mark. The six slots are in the order of <see cref="TilePlaneData.MarkLayers"/>.</summary>
 internal readonly record struct TilePlaneMark(TilePlaneData Plane, object?[] Layers, TileNativeBlock?[] Blocks);
 
-/// <summary>A list of a mark: the items in their order and the values that each of them had.</summary>
-internal sealed class TileListMark<TItem, TValues>(TItem[] items, TValues[] values) where TItem : class where TValues : class
-{
-    internal TItem[] Items { get; } = items;
-    internal TValues[] Values { get; } = values;
-    internal TileNativeBlock? Rows { get; init; }
-}
-
 /// <summary>The values of an object at one moment. Never changes, and the object keeps it until one of its setters runs.</summary>
 internal sealed record TileObjectValues(long Id, string ArchetypeId, int X, int Z, int Plane, int Rotation, TileTagValues? Tags);
 
@@ -81,10 +73,10 @@ public sealed partial class TileRegion
 
     private void RestoreObjects(TileListMark<TileObject, TileObjectValues> mark, TileRollbackItems items)
     {
-        for (int i = 0; i < mark.Items.Length; i++)
+        for (int i = 0; i < mark.Count; i++)
         {
-            var item = items.Get(mark.Items[i]);
-            var values = mark.Values[i];
+            var item = items.Get(mark[i].Item);
+            var values = mark[i].Value;
             item.PutBack(values, items.PutBackTags(values.Tags));
             ObjectRows.PutBack(item);
         }
@@ -93,10 +85,10 @@ public sealed partial class TileRegion
 
     private void RestoreMarkers(TileListMark<TileMarker, TileMarkerValues> mark, TileRollbackItems items)
     {
-        for (int i = 0; i < mark.Items.Length; i++)
+        for (int i = 0; i < mark.Count; i++)
         {
-            var item = items.Get(mark.Items[i]);
-            var values = mark.Values[i];
+            var item = items.Get(mark[i].Item);
+            var values = mark[i].Value;
             item.PutBack(values, items.PutBackTags(values.Tags));
             MarkerRows.PutBack(item);
         }

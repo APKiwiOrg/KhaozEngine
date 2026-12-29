@@ -12,6 +12,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <memory>
@@ -137,6 +138,39 @@ TEST_SUITE("map_plant_allocations") {
         const auto expected = fresh.evaluate(scope, sample(scope, uncached), x, z, fresh_worker);
         REQUIRE(expected.status == map::plant_status::complete);
         CHECK(same_point(retried, expected));
+    }
+
+    TEST_CASE("a mask target allocation failure leaves the own-cell answer retryable") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("plain");
+        auto layer = *made.view.layer;
+        layer.rules.clear();
+        layer.masks.push_back({"mask",
+                               {},
+                               {map::foliage::support_kind::surface, "floor"},
+                               map::foliage::clearance_kind::solid,
+                               {-2.0F, -2.0F, -1.0F, -1.0F}});
+        const std::array<std::optional<map::plant_owner>, 1> owners{made.view.blockers.front().owner};
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.view.masks_inspected = 1;
+        const auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto cleared = map::plant_clearance::prepare(scope, ground);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+        const auto& clearance = std::get<map::plant_clearance>(cleared);
+        map::plant_worker worker;
+        constexpr float x = 4.25F, z = 4.25F;
+        const auto point = ground.sample(scope, x, z, worker);
+        REQUIRE(point.reason == map::plant_reason::accepted);
+
+        counted::fail_allocation_after(0);
+        const auto failed = clearance.evaluate(scope, point, x, z, worker);
+        counted::cancel_allocation_failure();
+        CHECK(failed.status == map::plant_status::capacity_exceeded);
+        CHECK(failed.refusal == map::refusal_reason::out_of_memory);
+        CHECK(clearance.evaluate(scope, point, x, z, worker).reason == map::plant_reason::solid);
     }
 
     TEST_CASE("an allocation refusal does not become the proved cell decision") {

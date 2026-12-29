@@ -65,14 +65,14 @@ namespace {
 class preparation {
   public:
     [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                       bool cache_cells) noexcept {
+                                       plant_instance_options options) noexcept {
         if (clearance_)
             return plant_status::complete;
-        auto ground = plant_ground::prepare(scope, chunk, cache_cells);
+        auto ground = plant_ground::prepare(scope, chunk, options.cache_cells);
         if (const auto* refused = std::get_if<plant_failure>(&ground))
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
-        auto clearance = plant_clearance::prepare(scope, *ground_);
+        auto clearance = plant_clearance::prepare(scope, *ground_, {.cache_answers = options.cache_clearance});
         if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));
@@ -156,8 +156,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (layer.support.kind == foliage::support_kind::surface)
                 point->owner = layer.support.id;
         } else if (candidate.place == plant_candidate_place::on_raster) {
-            if (const auto status = made.ensure(scope, chunk, options.cache_cells);
-                status.status != plant_status::complete)
+            if (const auto status = made.ensure(scope, chunk, options); status.status != plant_status::complete)
                 return refused_batch(status);
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;
@@ -204,7 +203,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     }
     // The managed digest of a chunk prepares it when no candidate did, and may refuse the whole batch.
     if (!plant_known_off_raster(scope, layer, *rectangle)) {
-        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status.status != plant_status::complete)
+        if (const auto status = made.ensure(scope, chunk, options); status.status != plant_status::complete)
             return refused_batch(status);
     }
     return batch;

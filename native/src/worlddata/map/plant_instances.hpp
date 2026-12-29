@@ -46,6 +46,7 @@ struct plant_decision {
 struct plant_instance_options {
     bool cache_cells = true;
     plant_cell_metrics* cell_metrics = nullptr;
+    bool cache_clearance = true;
 };
 
 /// Tests the affine instance basis with the managed Matrix4x4.Decompose acceptance rule.

@@ -14,6 +14,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <bit>
 #include <charconv>
@@ -92,6 +93,8 @@ constexpr std::string_view cell_columns =
 
 bool cache_cells() { return map_trace::environment("KE_MAP_PLANTS_NO_CELLS").value_or("") != "1"; }
 
+bool cache_clearance() { return map_trace::environment("KE_MAP_PLANTS_EXACT_CLEARANCE").value_or("") != "1"; }
+
 std::string cell_row(std::string_view theme, const map::plant_cell_metrics& metrics) {
     std::string result(theme);
     for (std::size_t i = 1; i < metrics.checks.size(); ++i)
@@ -163,7 +166,7 @@ void batch(map_ground_tests::words& into, const map::plant_batch& of) {
 std::variant<map::plant_clearance, map::plant_failure>
 prepare_clearing(const khaoz::fp::FpScope& scope, const std::variant<map::plant_ground, map::plant_failure>& prepared) {
     if (const auto* ground = std::get_if<map::plant_ground>(&prepared))
-        return map::plant_clearance::prepare(scope, *ground);
+        return map::plant_clearance::prepare(scope, *ground, {.cache_answers = cache_clearance()});
     return std::get<map::plant_failure>(prepared);
 }
 
@@ -408,7 +411,7 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-clearance-cases.tsv", rows);
         compare("plant-clearance-groups.tsv", groups);
-        if (use_cache)
+        if (use_cache && cache_clearance())
             compare("plant-cell-clearance.tsv", cell_rows);
     }
 
@@ -428,7 +431,8 @@ TEST_SUITE("map_plants") {
             const auto name = map_plant_tests::clearance_themes[theme].name;
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
-            const map::plant_instance_options options{.cache_cells = use_cache, .cell_metrics = &metrics};
+            const map::plant_instance_options options{
+                .cache_cells = use_cache, .cell_metrics = &metrics, .cache_clearance = cache_clearance()};
             long long decisions = 0;
             for (int index = 0; index < (map_plant_tests::clearance_themes[theme].posed ? 32 : clearance_cases);
                  ++index) {
@@ -485,7 +489,7 @@ TEST_SUITE("map_plants") {
         compare_rows(instances, rows);
         map_plant_tests::check_instance_boundaries(instances, scope, plain, posed);
         compare("plant-instance-groups.tsv", groups);
-        if (use_cache)
+        if (use_cache && cache_clearance())
             compare("plant-cell-instance.tsv", cell_rows);
     }
 
@@ -551,7 +555,7 @@ TEST_SUITE("map_plants") {
         for (const auto name : map_plant_tests::reviewed_scenes) {
             const map_plant_tests::reviewed_case made(name);
             if (name.starts_with("band-")) {
-                const auto batch = map::plant_instances(scope, made.view);
+                const auto batch = map::plant_instances(scope, made.view, {}, {.cache_clearance = cache_clearance()});
                 map_ground_tests::words words;
                 words.add(static_cast<int>(batch.instances.size()));
                 rows.push_back(std::string(name) + "\t" + std::to_string(static_cast<int>(batch.status)) + "\t-\t" +
@@ -588,6 +592,90 @@ TEST_SUITE("map_plants") {
                            "\t" + words.digest());
         }
         compare("plant-reviewed-cases.tsv", rows);
+    }
+
+    TEST_CASE("mask target selections grow with cells and masks") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("plain");
+        auto layer = *made.view.layer;
+        layer.rules.clear();
+        const std::array<std::string_view, 8> ids{"m-a", "m-b", "m-c", "m-d", "m-e", "m-f", "m-g", "m-h"};
+        std::array<std::optional<map::plant_owner>, ids.size()> owners;
+        owners.fill(made.view.blockers.front().owner);
+        for (const auto id : ids)
+            layer.masks.push_back({id,
+                                   {},
+                                   {map::foliage::support_kind::surface, "z-floor"},
+                                   map::foliage::clearance_kind::solid,
+                                   {-2.0F, -2.0F, 0.0F, -1.0F}});
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.view.masks_inspected = static_cast<std::int64_t>(ids.size());
+
+        auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const std::array<map::float_xz, 8> points{{{4.25F, 4.25F},
+                                                   {5.25F, 4.25F},
+                                                   {4.75F, 4.25F},
+                                                   {5.75F, 4.25F},
+                                                   {4.25F, 4.75F},
+                                                   {5.25F, 4.75F},
+                                                   {4.75F, 4.75F},
+                                                   {5.75F, 4.75F}}};
+        const auto evaluate = [&](bool cached, std::size_t questions) {
+            std::atomic_size_t selections{0};
+            const auto cleared = map::plant_clearance::prepare(
+                scope, ground, {.cache_answers = cached, .target_questions = &selections});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+            const auto& clearance = std::get<map::plant_clearance>(cleared);
+            map::plant_worker worker;
+            map_ground_tests::words answers;
+            for (const auto [x, z] : points) {
+                const auto sample = ground.sample(scope, x, z, worker);
+                const auto answer = clearance.evaluate(scope, sample, x, z, worker);
+                CHECK(answer.status == map::plant_status::complete);
+                CHECK(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(selections.load() == questions);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, points.size() * ids.size());
+        const auto cached = evaluate(true, 2 * ids.size());
+        CHECK(cached == exact);
+    }
+
+    TEST_CASE("a cell clearance answer uses the occupied space of the sample") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("cell-room");
+        auto layer = *made.view.layer;
+        layer.rules.clear();
+        layer.masks.push_back({"mask",
+                               {},
+                               {map::foliage::support_kind::surface, "z-floor"},
+                               map::foliage::clearance_kind::solid,
+                               {-2.0F, -2.0F, -1.0F, -1.0F}});
+        const std::array<std::optional<map::plant_owner>, 1> owners{made.view.blockers.front().owner};
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.view.masks_inspected = 1;
+        const auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto cleared = map::plant_clearance::prepare(scope, ground);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+        const auto& clearance = std::get<map::plant_clearance>(cleared);
+
+        map::plant_worker worker;
+        const auto inside = ground.sample(scope, 4.25F, 4.25F, worker);
+        const auto outside = ground.sample(scope, 4.75F, 4.75F, worker);
+        REQUIRE(inside.reason == map::plant_reason::accepted);
+        REQUIRE(outside.reason == map::plant_reason::accepted);
+        REQUIRE(inside.owner == outside.owner);
+        REQUIRE(inside.space != outside.space);
+        CHECK(clearance.evaluate(scope, inside, 4.25F, 4.25F, worker).reason == map::plant_reason::indoor);
+        CHECK(clearance.evaluate(scope, outside, 4.75F, 4.75F, worker).reason == map::plant_reason::accepted);
     }
 
     TEST_CASE("unrelated material and paint rows leave bounded search work") {

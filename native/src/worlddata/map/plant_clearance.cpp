@@ -242,7 +242,8 @@ struct plant_clearance::builder {
 };
 
 std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::FpScope& scope,
-                                                                      const plant_ground& ground) noexcept try {
+                                                                      const plant_ground& ground,
+                                                                      plant_clearance_options options) noexcept try {
     const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
     if (chunk.mask_owners.size() != layer.masks.size() ||
@@ -262,7 +263,7 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
                       outward(static_cast<double>(static_cast<float>(rectangle->max_x)) + reach, false),
                       outward(static_cast<double>(static_cast<float>(rectangle->max_z)) + reach, false)};
 
-    plant_clearance made(ground);
+    plant_clearance made(ground, options);
     builder build{made};
     if (const auto status = build.rules(); status != plant_status::complete)
         return status;
@@ -283,22 +284,91 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
         });
         for (auto& row : made.entries_)
             row.ordinal = ordinal_of(ordinals, row.seated);
-        made.grid_ordinals_.reserve(ground.grids_.size());
+        made.grids_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
-            made.grid_ordinals_.push_back(ordinal_of(ordinals, grid.surface->ground.id));
+            made.grids_.push_back({ordinal_of(ordinals, grid.surface->ground.id)});
     }
     std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
-    if (layer.edge_fade > 0) {
+    if (layer.edge_fade > 0 && options.cache_answers) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
             made.cardinals_.push_back(
                 grid.rows.empty() ? nullptr : std::make_unique<std::atomic<std::uint32_t>[]>(grid.rows.size()));
     }
+    made.prepare_cell_answers();
     return made;
 } catch (const std::bad_alloc&) {
     return plant_allocation_failure();
 } catch (const std::length_error&) {
     return plant_status::capacity_exceeded;
+}
+
+std::optional<plant_clearance::tile>
+plant_clearance::cell_answer::read(std::optional<std::string_view> space) noexcept {
+    if (busy_.test_and_set(std::memory_order_acquire))
+        return {};
+    const auto result = present_ && space_ == space ? std::optional{value_} : std::nullopt;
+    busy_.clear(std::memory_order_release);
+    return result;
+}
+
+void plant_clearance::cell_answer::publish(std::optional<std::string_view> space, tile value) noexcept {
+    if (busy_.test_and_set(std::memory_order_acquire))
+        return;
+    space_ = space;
+    value_ = value;
+    present_ = true;
+    busy_.clear(std::memory_order_release);
+}
+
+void plant_clearance::prepare_cell_answers() {
+    if (!options_.cache_answers || std::ranges::none_of(entries_, [](const entry& row) {
+            return row.target != nullptr && row.kind != clearance_kind::door;
+        }))
+        return;
+
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < grids_.size(); ++i) {
+        grids_[i].first_cell = bytes / sizeof(cell_answer);
+        const auto cells = ground_->grids_[i].rows.size();
+        if (cells > (std::numeric_limits<std::size_t>::max() - bytes) / sizeof(cell_answer))
+            return;
+        bytes += cells * sizeof(cell_answer);
+    }
+    if (bytes != 0) {
+        try {
+            own_answers_ = std::make_unique<cell_answer[]>(bytes / sizeof(cell_answer));
+        } catch (const std::bad_alloc&) {
+            own_answers_.reset();
+        }
+    }
+}
+
+plant_clearance::tile plant_clearance::own_tile_reason(const fp::FpScope& scope, const plant_surface_point& point,
+                                                       float x, float z, std::optional<std::int32_t>& ordinal) const {
+    const auto exact = [&] { return tile_reason(scope, point, x, z, &ordinal); };
+    if (!own_answers_ || !point.face)
+        return exact();
+    const auto grid = std::ranges::find_if(
+        ground_->grids_, [&](const auto& row) { return row.surface->ground.id == point.face->patch.surface_id; });
+    if (grid == ground_->grids_.end() || point.owner != grid->surface->ground.id)
+        return exact();
+
+    const auto at = grid->coordinates.locate({x, z});
+    const auto cell = grid->find(at.column, at.row);
+    if (!cell)
+        return exact();
+    const auto& info = grids_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
+    auto& answer = own_answers_[info.first_cell + *cell];
+    if (const auto seen = answer.read(point.space)) {
+        ordinal = info.ordinal;
+        return *seen;
+    }
+    const auto found = exact();
+    const auto* status = std::get_if<plant_status>(&found);
+    if (status == nullptr || *status != plant_status::capacity_exceeded)
+        answer.publish(point.space, found);
+    return found;
 }
 
 std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& scope, const entry& of,
@@ -319,6 +389,8 @@ std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& sco
     exact_xz at;
     if (exact_value::from_single(x, at.x) != exact_status::ok || exact_value::from_single(z, at.z) != exact_status::ok)
         return plant_status::not_representable;
+    if (options_.target_questions != nullptr)
+        options_.target_questions->fetch_add(1, std::memory_order_relaxed);
     const auto target = ground_->space_.target(scope, *of.target, at);
     if (target.status != plant_status::complete)
         return target.status;
@@ -350,9 +422,8 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
     if (const auto* error = std::get_if<plant_status>(&centre))
         return *error;
     const auto [centre_x, centre_z] = *std::get_if<float_xz>(&centre);
-    const auto ordinal = grid_ordinals_.empty()
-                             ? std::nullopt
-                             : grid_ordinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
+    const auto ordinal =
+        grids_.empty() ? std::nullopt : grids_[static_cast<std::size_t>(grid - ground_->grids_.begin())].ordinal;
     if (accepted_ordinal != nullptr)
         *accepted_ordinal = ordinal;
     auto reason = plant_reason::accepted;
@@ -398,7 +469,8 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
         ground_->grids_, [&](const auto& row) { return row.surface->ground.id == point.face->patch.surface_id; });
     if (grid == ground_->grids_.end())
         return 1.0F;
-    auto& words = cardinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
+    auto* words =
+        cardinals_.empty() ? nullptr : cardinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())].get();
     const auto at = grid->coordinates.locate({x, z});
     const float cell = grid->coordinates.world_cell_size();
     const float fx = at.tx - static_cast<float>(at.column), fz = at.tz - static_cast<float>(at.row);
@@ -414,12 +486,13 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
             {{column, row}, {column + 1, row}, {column - 1, row}, {column, row + 1}, {column, row - 1}}};
         std::atomic<std::uint32_t>* word = nullptr;
         std::uint32_t shift = 0;
-        for (std::uint32_t i = 0; i < owners.size(); ++i)
-            if (const auto index = grid->find(owners[i].first, owners[i].second)) {
-                word = &words[*index];
-                shift = 4 * i;
-                break;
-            }
+        if (words != nullptr)
+            for (std::uint32_t i = 0; i < owners.size(); ++i)
+                if (const auto index = grid->find(owners[i].first, owners[i].second)) {
+                    word = &words[*index];
+                    shift = 4 * i;
+                    break;
+                }
         auto outcome = word == nullptr ? 0U : (word->load(std::memory_order_relaxed) >> shift) & 15U;
         if (outcome == 0) {
             const auto centre = grid->coordinates.centre(scope, {column, row});
@@ -463,7 +536,7 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
         return result;
     };
     std::optional<std::int32_t> ordinal;
-    const auto reason = tile_reason(scope, point, x, z, &ordinal);
+    const auto reason = own_tile_reason(scope, point, x, z, ordinal);
     if (const auto* status = std::get_if<plant_status>(&reason))
         return plant_refused(*status);
     const auto clearance_reason = *std::get_if<plant_reason>(&reason);

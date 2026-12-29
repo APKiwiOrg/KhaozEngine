@@ -68,6 +68,23 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
             alias = map::record_ref{"gone", {id, 0, 0}};
         storage->records.push_back({"room", map::space_record{map::space_kind::room, {}, alias, {}, {}, {}, {}}});
     }
+    if (scene == "cell-room") {
+        static constexpr map::patch_key_view room_patch{"floor", 0, 0};
+        static constexpr map::record_ref outside{"outside", room_patch}, room{"room", room_patch};
+        static constexpr std::array<std::int32_t, 1> room_cells{4 * 64 + 4};
+        static constexpr std::array<map::lattice_address, 3> triangle{{{4, 4, 1}, {5, 4, 1}, {4, 5, 1}}};
+        static constexpr std::array<map::water_ring, 1> rings{{triangle}};
+        storage->records.push_back({"outside", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
+        storage->records.push_back({"room", map::space_record{map::space_kind::room, outside, {}, {}, {}, {}, {}}});
+        storage->records.push_back({"floor-area", map::space_footprint{outside,
+                                                                       room_patch,
+                                                                       room_cells,
+                                                                       {map::bound_kind::support_floor, "floor", {}},
+                                                                       {map::bound_kind::open_top, {}, {}}}});
+        storage->records.push_back(
+            {"room-area",
+             map::prism_domain{room, outside, "instance", "storey", {frame.lattice, {}, rings}, 0.0F, 2.0F}});
+    }
     if (id == "floor" && scene.starts_with("band-"))
         storage->records.push_back({"room", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
     if (id == "floor" && (scene == "opening-elsewhere" || scene == "opening-after-budget"))
@@ -126,6 +143,12 @@ reviewed_case::reviewed_case(std::string_view scene) {
     effective.scope.minimum = {0.0F, 0.0F};
     effective.scope.maximum = {64.0F, 64.0F};
 
+    if (scene == "cell-room") {
+        static constexpr std::array<map::space_storey, 1> storeys{{{"storey", "instance", 1}}};
+        effective.building.storeys = storeys;
+        effective.has_effective_context = true;
+        layer_.exclude_indoors = true;
+    }
     const float origin = 4.0F;
     full_.fill(std::byte{255});
     layer_.support = {foliage::support_kind::surface, "floor"};

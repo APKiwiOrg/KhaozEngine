@@ -230,20 +230,18 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
         return refuse(project(failure->status()), {}, failure->reason());
     }
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
+    const auto face_limit =
+        scene.shared ? static_cast<std::uint64_t>(scene.shared->limits().prepared_faces) : scene.limits.prepared_faces;
+    membership_face_allowance face_allowance(face_limit, scene.shared);
     if (require_complete_policy && header->prisms != 0) {
-        auto validated = validate_prism_coverage(fp, preparation, counts, remaining, bytes, scene.shared);
-        if (bytes)
-            return byte_refusal(counts, filled(bytes), byte_limit);
-        if (validated) {
-            const auto& detail = validated->detail;
-            if (detail.reason == refusal_reason::work_capacity_exceeded &&
-                detail.budget().view() == "MaxPreparedFaces") {
-                const roof_capacity failure{roof_capacity_limit::prepared_faces,
-                                            static_cast<std::uint64_t>(detail.actual_count()),
-                                            static_cast<std::uint64_t>(detail.limit())};
-                return refuse_capacity(counts, failure, std::move(validated));
-            }
-            return refuse(invalid, counts, std::move(validated));
+        try {
+            auto validated = validate_prism_coverage(fp, preparation, counts, remaining, bytes, face_allowance);
+            if (bytes)
+                return byte_refusal(counts, filled(bytes), byte_limit);
+            if (validated)
+                return refuse(invalid, counts, std::move(validated));
+        } catch (const prism_compilation_error& error) {
+            return refuse_compilation(counts, error.detail, bytes, byte_limit);
         }
     }
     const auto covered = static_cast<std::size_t>(header->bytes) - intent_bytes;
@@ -252,9 +250,6 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     preparation.admit_scene_bytes(remaining, bytes);
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
-    const auto face_limit =
-        scene.shared ? static_cast<std::uint64_t>(scene.shared->limits().prepared_faces) : scene.limits.prepared_faces;
-    membership_face_allowance face_allowance(face_limit, scene.shared);
     if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     const auto space_bytes = preparation.spaces().spaces().size() * charge::space;

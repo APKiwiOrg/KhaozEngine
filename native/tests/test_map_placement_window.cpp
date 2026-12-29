@@ -130,7 +130,7 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
         const auto managed_peak = number(fields[4]);
-        const bool saturate = fields[2] == "cluster-budget";
+        const bool saturate = fields[2].ends_with("-budget");
         map::scene_acquisition_limits limits;
         limits.prepared_faces = static_cast<std::int32_t>(number(fields[3]));
         limits.demand.prepared_bytes = static_cast<std::int64_t>(managed_peak);
@@ -142,8 +142,10 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         const bool cluster = fields[2].starts_with("cluster");
         const auto layers = cluster ? std::span<const map::placement_layer_routing>(clustered)
                                     : std::span<const map::placement_layer_routing>{};
+        const auto animated = fields[2] == "cluster-animated-budget" ? std::span<const std::string_view>(tree)
+                                                                     : std::span<const std::string_view>{};
         const auto result =
-            map::prepare_placement_window(*captured.document, captured.window, {layers, {}}, &admission);
+            map::prepare_placement_window(*captured.document, captured.window, {layers, animated}, &admission);
         CHECK(serialized(result) == fields[8]);
         const auto counts = admission.counts();
         CHECK(counts.peak_bytes <= managed_peak);

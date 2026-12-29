@@ -4677,7 +4677,9 @@ the completed geometry counts. Posed prism sweeps admit their temporary storage 
 allowance. Portals that name the same anchored band share its prepared segments. Complete-policy roof
 preparation validates each prism against its parent's exact occupied pieces before planning membership.
 It charges the scoped validation workspace, checks vertical separation, and checks unrelated pieces
-for positive-volume overlap. Temporary validation storage is released before membership rows are built.
+for positive-volume overlap. Validation and membership construction spend one face allowance.
+The first refusal includes faces already admitted and the producer's geometry identifiers. Temporary
+validation storage is released before membership rows are built.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4687,7 +4689,7 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofSeeds` compares 802 admission, validation and observation rows over 72 scenes,
+same update setting. `worlddata.MapRoofSeeds` compares 905 admission, validation and observation rows over 89 scenes,
 including preparation counts and the four channels in every mode. The strict cases cover concave and
 nested rooms, a prepared-byte refusal, peer overlap, parent containment and vertical separation.
 The posed cases cover a roof link over a
@@ -4723,7 +4725,7 @@ ordinary rows first, then cells in layer and grid order with members in placemen
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
 contains that placement. `worlddata.MapPlacementWindowSeeds` compares
-15 window and routing combinations, including stable cell stamps across overlapping
+16 window and routing combinations, including stable cell stamps across overlapping
 windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
 after allocation failure while preparing window rows.
 

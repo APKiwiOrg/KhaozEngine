@@ -5,6 +5,8 @@
 #include "map_trace_environment.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_acquisition_admission.hpp"
 
 #include <doctest/doctest.h>
 
@@ -70,6 +72,56 @@ void scope_from(map::map_effective_view& view, const std::array<std::string, 18>
     view.scope.minimum = {bits(10), bits(11)};
     view.scope.maximum = {bits(12), bits(13)};
     view.witness = {fields[14], fields[15], view.scope.frame, number<std::int32_t>(fields[16]), fields[17] == "1"};
+}
+
+void strict_limits(map::space_query_limits& limits, std::string_view fault) {
+    if (fault == "complete-policy-depth")
+        limits.record_depth = 0;
+    else if (fault == "complete-policy-refinement-faces")
+        limits.refinement = map::space_refinement_limits{.faces = 2};
+    else if (fault == "complete-policy-context-faces")
+        limits.refinement = map::space_refinement_limits{.context_faces = 1};
+    else if (fault == "complete-policy-source-faces")
+        limits.refinement = map::space_refinement_limits{.source_faces_per_bound = 0};
+    else if (fault == "complete-policy-pairs-1")
+        limits.refinement = map::space_refinement_limits{.pair_checks = 1};
+    else if (fault == "complete-policy-pairs-2")
+        limits.refinement = map::space_refinement_limits{.pair_checks = 2};
+    else if (fault == "complete-policy-parent-order")
+        limits.refinement = map::space_refinement_limits{.faces = 3};
+}
+
+std::string finding_row(int index, const map::space_refusal& reason) {
+    const auto& detail = reason.detail;
+    const auto field = [&](map::refusal_field name, const map::refusal_text& text, std::string_view absent = "-") {
+        return detail.has(name) ? text.view() : absent;
+    };
+    std::ostringstream row;
+    row << index << "\tfinding\t" << static_cast<int>(detail.reason) << ','
+        << field(map::refusal_field::budget, detail.budget()) << ',';
+    if (detail.has(map::refusal_field::actual_count))
+        row << detail.actual_count();
+    row << ',';
+    if (detail.has(map::refusal_field::limit))
+        row << detail.limit();
+    row << ',';
+    if (reason.refinement_status)
+        row << static_cast<int>(*reason.refinement_status);
+    row << ',' << field(map::refusal_field::record_id, detail.record_id()) << ',' << reason.space_id.value_or("-")
+        << ',' << field(map::refusal_field::surface_id, detail.surface_id()) << ',';
+    if (detail.has(map::refusal_field::patch)) {
+        const auto& patch = detail.patch();
+        row << patch.surface_id.view() << '/' << patch.slot_x << '/' << patch.slot_z;
+    } else {
+        row << '-';
+    }
+    row << ',' << reason.related_record_id.value_or("-") << ','
+        << field(map::refusal_field::field_path, detail.field_path()) << ',';
+    if (reason.patch_status)
+        row << static_cast<int>(*reason.patch_status);
+    row << ',' << field(map::refusal_field::record_type, detail.record_type()) << ','
+        << reason.expected_record_type.value_or("-");
+    return row.str();
 }
 
 std::string counts_row(const map::roof_preparation_counts& counts) {
@@ -229,6 +281,7 @@ TEST_SUITE("map_roofs") {
             map_space_tests::prepared_roof_fixture fixture(number<int>(fields[1]), fields[2], fault);
             auto& view = fixture.spaces.view;
             scope_from(view, fields);
+            strict_limits(view.scope.limits, fault);
             map::roof_scene scene{view,
                                   fixture.intent(),
                                   {number<std::uint64_t>(fields[4]), number<std::uint64_t>(fields[5])},
@@ -246,6 +299,17 @@ TEST_SUITE("map_roofs") {
             const auto bytes = transform_limit ? bytes_before_transform(scene) : transformed_budget{};
             if (transform_limit)
                 scene.limits.prepared_bytes = bytes.requested - 1;
+            std::optional<map::scene_acquisition_admission> shared;
+            if (fault.starts_with("complete-policy-shared-")) {
+                map::scene_acquisition_limits limits;
+                limits.prepared_faces = static_cast<std::int32_t>(scene.limits.prepared_faces);
+                shared.emplace(limits);
+                if (fault == "complete-policy-shared-prior") {
+                    auto prior = shared->begin();
+                    prior.reserve_compilation(7, 0);
+                }
+                scene.shared = &*shared;
+            }
             const auto result = map::roof_evaluation_buffer::prepare(scene, fault.starts_with("complete-policy"));
             if (transform_limit) {
                 CHECK(result.status() == map::roof_prepare_status::capacity_exceeded);
@@ -265,6 +329,20 @@ TEST_SUITE("map_roofs") {
                     << validation.validation_vertices << ',' << validation.peak_validation_candidates << ','
                     << validation.peak_validation_uncovered;
                 add(row.str());
+            }
+            if (shared || (fault.starts_with("complete-policy-faces-") && result.capacity)) {
+                const auto used = shared ? shared->counts().prepared_faces : map::filled(result.capacity).used;
+                if (shared && result.capacity)
+                    CHECK(map::filled(result.capacity).used == used);
+                add(std::to_string(index) + "\tadmitted-faces\t" + std::to_string(used));
+            }
+            if (fault == "complete-policy-refinement-faces" || fault == "complete-policy-context-faces" ||
+                fault == "complete-policy-source-faces" || fault == "complete-policy-depth" ||
+                fault == "complete-policy-cycle" || fault == "complete-policy-opening" ||
+                fault == "complete-policy-pairs-1" || fault == "complete-policy-parent-order") {
+                CHECK(result.status() == map::roof_prepare_status::invalid);
+                if (result.reason())
+                    add(finding_row(index, map::filled(result.reason())));
             }
             if (fault == "complete-policy-peers" || fault == "complete-policy-outside" ||
                 fault == "complete-policy-separation") {

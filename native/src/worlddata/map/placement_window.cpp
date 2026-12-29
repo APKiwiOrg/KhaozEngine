@@ -280,9 +280,9 @@ placement_window_result prepare_placement_window(const open_map& document, const
             shared = &isolated.emplace(primary.limits());
         auto admission = shared->begin();
         auto routing = shared->begin();
+        const auto routes = demand(route_placements(primary, policy));
         routing.reserve(256);
         const effective_annotation_frames poses(product.transforms());
-        const auto routes = demand(route_placements(primary, policy));
         routing.keep(routes.size() * route_row_bytes);
         const auto cluster_count =
             static_cast<std::size_t>(std::ranges::count(routes, placement_route::cluster, &routed_placement::route));

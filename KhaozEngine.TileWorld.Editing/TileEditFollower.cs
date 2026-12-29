@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace KhaozEngine.TileWorld.Editing;
 
@@ -20,6 +19,8 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
         TileCollisionMapHold.Hold(editing.Collision, true);
     }
 
+    public IReadOnlyList<TileDirtyRect> PreparedAreas => _areas.Ordered;
+
     public void Prepare(IReadOnlyList<TileDirtyRect> named, TileEditRecord record, TileEditRecord? previous = null)
     {
         if (_areas.Ordered.Count == 0)
@@ -33,11 +34,18 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
         AddRecord(record);
         if (previous is not null && !ReferenceEquals(record, previous)) AddRecord(previous);
 
-        if (_areas.Ordered.Count == 0) return;
-        _draft = new(_editing.Collision, [.. _areas.Ordered.Select(area => (area.Rect, area.Plane))]);
+        var ordered = _areas.Ordered;
+        if (ordered.Count == 0) return;
+        var dirty = new (TileRect Rect, int Plane)[ordered.Count];
+        for (int i = 0; i < dirty.Length; i++)
+        {
+            TileDirtyRect area = ordered[i];
+            dirty[i] = (area.Rect, area.Plane);
+        }
+        _draft = new(_editing.Collision, dirty);
         _draft.Rebake(_editing.Document, _editing.Catalogs);
         _draft.Reserve();
-        _pending.EnsureCapacity(checked(_pending.Count + _areas.Ordered.Count));
+        _pending.EnsureCapacity(checked(_pending.Count + ordered.Count));
     }
 
     void AddRecord(TileEditRecord record)
@@ -48,8 +56,12 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
             return;
         }
 
-        foreach (TileChangedArea area in change.Areas(_editing.Document))
+        var areas = change.Areas(_editing.Document);
+        for (int i = 0; i < areas.Count; i++)
+        {
+            TileChangedArea area = areas[i];
             AddArea(area.Objects ? area.Rect.Expand(RegionMargin()) : area.Rect, area.Plane);
+        }
         foreach (var row in change.Objects)
         {
             if (row.Before is { } before && row.RegionBefore is RegionCoord from) AddObject(before, from);

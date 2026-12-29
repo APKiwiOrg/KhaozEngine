@@ -39,10 +39,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   value edit replays at the layer's current position, and an order edit checks the recorded relative
   order. A snapshot also undoes its writes beyond the declared rect.
 - Compared with the previous editor, rotating one object in a region with 1,000 objects takes 1.7 µs
-  versus 0.6 µs, and placing 4,000 objects individually takes 30 ms versus 4.4 ms. Undoing a drag of
-  200 moves takes 0.6 ms versus 0.05 ms. Redo takes 0.11 ms versus 0.06 ms for 1,000 placements and
-  2.4 ms versus 0.64 ms for 10,000. Undoing 10,000 placements takes 2.2 ms versus 98 ms. These are
-  medians from five alternating runs on one Mac.
+  versus 0.6 µs, and placing 4,000 objects individually takes 30 ms versus 4.4 ms. In a history-only
+  fixture, applying drags of 200 and 1,000 moves takes 0.56 and 7.47 ms versus 1.49 and 8.37 ms.
+  Undo of those drags takes 46.1 and 18.8 µs versus 10.6 and 4.8 µs, respectively. Redo takes
+  0.11 ms versus 0.06 ms for 1,000 placements and 2.4 ms versus 0.64 ms for 10,000. Undoing
+  10,000 placements takes 2.2 ms versus 98 ms. These are medians from five alternating runs on one Mac.
 
 - **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
   Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.

@@ -506,6 +506,49 @@ public class CompositeAndSnapshotTests
         Assert.Equal(TileCollisionFlags.None, ed.Collision.Get(20, 20, 0));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2300")]
+    public void Undo_rebuilds_the_footprint_last_baked_before_a_catalog_shrink(bool grewOnRedo)
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        var beam = catalogs.Archetype("beam")!;
+        var editor = new TileEditingDocument(doc, catalogs);
+        if (grewOnRedo)
+        {
+            beam.SizeX = 1;
+            editor.Execute(new PlaceObjectCommand(catalogs, "beam", 63, 10, 0, 0));
+            Assert.True(editor.Undo());
+            beam.SizeX = 3;
+            Assert.True(editor.Redo());
+        }
+        else
+            editor.Execute(new SnapshotRectCommand("Place beam", new(4, 4, 1, 1), [0],
+                d => d.AddObject("beam", 63, 10, 0, 0)));
+
+        CheckFreshBake();
+        for (int x = 63; x <= 65; x++)
+            Assert.Contains(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(x, 10));
+        editor.AcknowledgeRebuilds();
+        beam.SizeX = 1;
+
+        Assert.True(editor.Undo());
+
+        CheckFreshBake();
+        for (int x = 63; x <= 65; x++)
+            Assert.Contains(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(x, 10));
+
+        void CheckFreshBake()
+        {
+            var fresh = TileCollisionBaker.Bake(doc, catalogs);
+            Assert.Equal(fresh.Regions, editor.Collision.Regions);
+            foreach (RegionCoord coord in fresh.Regions)
+                Assert.Equal(fresh.Planes(coord)![0], editor.Collision.Planes(coord)![0]);
+        }
+    }
+
     [Fact]
     [Trait("Issue", "2300")]
     public void A_snapshot_rebuilds_the_placed_objects_footprint_outside_its_declared_rect()

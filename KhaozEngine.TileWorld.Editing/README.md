@@ -86,7 +86,9 @@ again so they can produce the full gesture.
 
 ## `TileEditHistory` and `TileEditingDocument`
 
-The history groups moves of the same object into one gesture while keeping each move's record. Call
+The history groups moves of the same object into one gesture. It folds uninterrupted single-row moves
+into one change from the first origin to the final destination when that preserves row order. Other
+moves in the gesture keep their individual records. Call
 `SealGesture()` on release or focus loss. `MarkSaved()` and any attempt to undo or redo an existing step
 also end the gesture. Standalone history works without an editor or collision map. Failed undo and redo
 attempts keep both stacks.
@@ -94,6 +96,8 @@ attempts keep both stacks.
 `TileEditingDocument` derives collision and renderer work from the rects the command reports and the
 recorded areas it changed. Object edits use both recorded footprints as applicable, resolved from the current
 catalogs. Unknown archetypes and changes to region membership use whole regions.
+Replay also rebuilds the areas previously baked for that history entry, including the footprints queued during
+a drag. After changing an archetype's size, create a new editing document to rebake its other instances.
 Replaying ground heights also rebuilds upper floors that now follow the
 ground there. `PendingRebuilds` is a read-only view. Consume it and call
 `AcknowledgeRebuilds()` outside a command. The collision map keeps the plane count it had at construction.
@@ -152,8 +156,9 @@ replay the record. An engine group nested in a game command also replays its rec
 In a merged game command, redo runs the group's parts again using their previous ids.
 For many placements, use one engine-only composite or place the objects through the document inside
 one snapshot action. Calling individual placement commands in a loop opens a step for each apply.
-Rotation in a populated region, individual placement, drag undo and bulk redo cost more than in the
-previous editor. Bulk undo of 10,000 placements is faster. See the [release measurements](../CHANGELOG.md#2500).
+Measured rotation cost rose at 1,000 objects per region and fell at 4,000. Individual placement and bulk redo
+cost more than in the previous editor. Bulk undo of 10,000 placements is faster.
+See the [release measurements](../CHANGELOG.md#2500).
 
 ## Refusals
 

@@ -80,22 +80,20 @@ public sealed class TileEditHistory
             long catalogWrites = TileCatalogWrites.Count;
             follower?.Prepare(named, record);
 
-            var entry = new TileEditEntry(record, named, Position, new());
             _undo.EnsureCapacity(checked(_undo.Count + 1));
-            bool joined = false;
-            if (!_mergeBarrier && CanUndo)
-            {
-                TileEditEntry? merged = PrepareMerge(_undo[^1], entry);
-                if (merged is not null && (merged.Record.IsGroup || TopMerges(doc, command)))
-                {
-                    entry = merged;
-                    joined = true;
-                }
-            }
+            TileEditEntry? top = !_mergeBarrier && CanUndo ? _undo[^1] : null;
+            bool joinsMove = top?.Record.Command is MoveObjectCommand first &&
+                command is MoveObjectCommand next && first.ObjectId == next.ObjectId;
+            TileEditRecord? game = top is { Record.IsGame: true } ? MergeGame(top.Record, record) : null;
+            if (game is not null && !TopMerges(doc, command)) game = null;
             if (catalogWrites != TileCatalogWrites.Count) follower?.Prepare(named, record);
 
+            var entry = new TileEditEntry(record, follower?.PreparedAreas ?? named, Position, new());
+            if (joinsMove) entry = JoinMove(top!, entry);
+            else if (game is not null) entry = new(game, [.. top!.Areas, .. entry.Areas], top.Before, entry.After);
+
             step.Keep();
-            if (joined) _undo[^1] = entry;
+            if (joinsMove || game is not null) _undo[^1] = entry;
             else _undo.Add(entry);
             _redo.Clear();
             Position = entry.After;
@@ -109,30 +107,36 @@ public sealed class TileEditHistory
         }
     }
 
-    static TileEditEntry? PrepareMerge(TileEditEntry top, TileEditEntry next)
+    static TileEditEntry JoinMove(TileEditEntry top, TileEditEntry next)
     {
-        TileEditRecord old = top.Record, added = next.Record;
-        TileEditRecord joined;
-        if (old.Command is MoveObjectCommand move && added.Command is MoveObjectCommand newer &&
-            move.ObjectId == newer.ObjectId)
+        TileEditRecord first = top.Record;
+        long id = ((MoveObjectCommand)first.Command).ObjectId;
+        TileWorldChange? folded = TileMoveFold.TryFold(first.Change, next.Record.Change, id);
+        List<TileEditRecord>? parts = folded is null ? first.Parts as List<TileEditRecord> ?? [first] : null;
+        parts?.EnsureCapacity(checked(parts.Count + 1));
+        var areas = top.Areas as List<TileDirtyRect> ?? new(top.Areas);
+        areas.EnsureCapacity(checked(areas.Count + next.Areas.Count));
+        IReadOnlyList<TileEditRecord> recorded = parts is null ? [] : parts;
+        var record = new TileEditRecord(first.Command, folded, recorded)
         {
-            IReadOnlyList<TileEditRecord> parts = old.IsGroup ? old.Parts : [old];
-            joined = new(old.Command, null, [.. parts, added]) { IsGroup = true };
-        }
-        else if (old.IsGame)
-        {
-            IReadOnlyList<TileEditRecord> parts = added.IsGame ? added.Parts : [added];
-            joined = old with
-            {
-                Parts = [.. old.Parts, .. parts],
-                Given = [.. old.Given, .. added.Given],
-                Applies = [.. old.Applies, .. added.Applies],
-                AbsorbedFrom = old.AbsorbedFrom ?? old.Parts.Count,
-            };
-        }
-        else return null;
+            IsGroup = parts is not null,
+        };
+        var joined = new TileEditEntry(record, areas, top.Before, next.After);
+        parts?.Add(next.Record);
+        areas.AddRange(next.Areas);
+        return joined;
+    }
 
-        return new(joined, [.. top.Areas, .. next.Areas], top.Before, next.After);
+    static TileEditRecord MergeGame(TileEditRecord old, TileEditRecord added)
+    {
+        IReadOnlyList<TileEditRecord> parts = added.IsGame ? added.Parts : [added];
+        return old with
+        {
+            Parts = [.. old.Parts, .. parts],
+            Given = [.. old.Given, .. added.Given],
+            Applies = [.. old.Applies, .. added.Applies],
+            AbsorbedFrom = old.AbsorbedFrom ?? old.Parts.Count,
+        };
     }
 
     bool TopMerges(TileWorldDocument document, ITileCommand next)
@@ -185,14 +189,16 @@ public sealed class TileEditHistory
             TileEditRecord record = entry.Record;
             if (undo) record.Undo(doc);
             else record = record.Redo(doc);
-            TileDirtyRect[] named = HasGamePart(record)
+            IReadOnlyList<TileDirtyRect> named = HasGamePart(record)
                 ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
                 : entry.Areas;
             follower?.Prepare(named, record, undo ? null : entry.Record);
-            if (!undo) entry = entry with { Record = record, Areas = named };
+            IReadOnlyList<TileDirtyRect> areas = follower?.PreparedAreas ?? named;
             to.EnsureCapacity(checked(to.Count + 1));
 
             step.Keep();
+            if (!undo) entry.Record = record;
+            if (!undo || follower is not null) entry.Areas = areas;
             from.RemoveAt(from.Count - 1);
             to.Add(entry);
             Position = undo ? entry.Before : entry.After;

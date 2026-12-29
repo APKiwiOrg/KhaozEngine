@@ -7708,6 +7708,20 @@ an older stage without a count. GPU qualification records carry the count from t
 The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
 Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
 
+### Object cache of Product CI
+
+The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
+or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
+The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
+restore compiles everything without the cache. Every other event compiles everything, and no pull request
+or merge group saves. Windows and macOS have no object cache.
+
+An open issue with the label `native-object-cache-off` turns reuse off for the platforms its title names,
+such as `linux-x64`. A title that names none turns off both. Only people with write access can set the
+label. `Scope` reads it in each run, and a run that cannot read it compiles everything. Closing the issue
+turns reuse on again.
+
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`
 beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so

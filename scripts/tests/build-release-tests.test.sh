@@ -288,13 +288,14 @@ directory=${project%/*}
 run_build "$directory"
 grep -qxF "dotnet build $directory -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'transitive world-data builds, including project directories, require the stage and preserve explicit properties\n'
-render=KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj
-export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
+render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
+python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
+export FIXTURE_STAGE_FLAGS='--host --render --allow-ci-build'
 run_build "$render"
-unset FIXTURE_STAGE_FLAGS
 grep -qxF "dotnet build $render -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'a transitive Render3D build requests the render stage\n'
 
+export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
 : > .testhealth-baseline
 : > "$PREREQUISITE_COMMANDS"
 export PREREQUISITE_FIRST_COMMAND=91

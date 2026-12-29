@@ -23,7 +23,7 @@ public sealed class NativeMapTerrainOutlineTraceTests
     {
         var rows = new List<string>();
         for (int size = 0; size < 4; size++)
-        for (int kind = 0; kind < (size == 0 ? 11 : 9); kind++)
+        for (int kind = 0; kind < (size == 0 ? 13 : 9); kind++)
         {
             var (view, partitions, seam) = Create(size, kind);
             string prefix = FormattableString.Invariant($"{size}\t{kind}");
@@ -71,14 +71,14 @@ public sealed class NativeMapTerrainOutlineTraceTests
         set.Refs.Add(Surface("a"));
         if (other != "a") set.Refs.Add(Surface(other));
         MapSurfaceSeam? seam = null;
-        if (kind is 2 or 3 or 4 or 8 or 9 or 10)
+        if (kind is 2 or 3 or 4 or 8 or 9 or 10 or 11 or 12)
         {
             var first = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 0));
             var last = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 1));
             var firstOther = first with { SurfaceId = other };
             var lastOther = last with { SurfaceId = other };
             var middle = new MapLatticeVertex("a", MapLatticeAddress.Create(128, 1, 2));
-            seam = new("join", new(low, first, last), new(high, firstOther, lastOther), kind == 9
+            seam = new("join", new(low, kind == 11 ? middle : first, last), new(high, firstOther, lastOther), kind is 9 or 11 or 12
                 ? [(first, firstOther), (middle, middle with { SurfaceId = other }), (last, lastOther)]
                 : [(first, firstOther), kind == 3 ? (first, lastOther) : kind == 8 ? (last with { SurfaceId = "wrong" }, lastOther) : (last, lastOther)]);
             left.Records.Add(seam);

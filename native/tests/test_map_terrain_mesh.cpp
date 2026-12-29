@@ -88,7 +88,7 @@ class mesh_case {
     terrain_coverage_view partition_{};
 };
 
-void compare(std::span<const std::string_view, 10> row) {
+void compare(std::span<const std::string_view, 11> row) {
     const mesh_case fixture({.size = integer<std::int64_t>(row[0]), .shape = integer<int>(row[1])});
     const auto input = fixture.input();
     const terrain_mesh_view inputs(std::span{&input, 1});
@@ -103,10 +103,12 @@ void compare(std::span<const std::string_view, 10> row) {
         const auto outlines = build_terrain_outlines(scope, {}, {&partition, 1}, admission, memory);
         const auto workspace = terrain_mesh_workspace(count);
         admission.reserve(workspace);
+        terrain_feather_work edge_work;
         const auto result =
-            build_terrain_mesh(scope, inputs, input.face->anchor, outlines, {}, count, memory, &admission);
+            build_terrain_mesh(scope, inputs, input.face->anchor, outlines, {}, count, memory, &admission, &edge_work);
         REQUIRE(row[4] == "OK");
         CHECK(result.triangles.size() == integer<std::size_t>(row[5]));
+        CHECK(edge_work.charged() == integer<std::uint64_t>(row[10]));
         CHECK(scene.counts().prepared_faces == integer<std::uint64_t>(row[6]));
         CHECK(scene.counts().peak_bytes <= limit);
         CHECK(map_terrain_mesh_trace::mesh_digest(result.vertices, result.indices, result.triangles) == row[9]);
@@ -159,7 +161,7 @@ TEST_CASE("terrain mesh rows match managed bits, winding and first capacity refu
         if (line.ends_with('\r'))
             line.pop_back();
         CAPTURE(line);
-        compare(columns<10>(line, '\t'));
+        compare(columns<11>(line, '\t'));
     }
     CHECK(count == 42);
 }
@@ -184,4 +186,60 @@ TEST_CASE("terrain mesh preserves a NaN feather distance" * doctest::test_suite(
     const auto mesh = build_terrain_mesh(scope, inputs, input.face->anchor, outlines, {}, count, memory);
     REQUIRE_FALSE(mesh.vertices.empty());
     CHECK(std::ranges::all_of(mesh.vertices, [](const auto& vertex) { return std::isnan(vertex.blend); }));
+}
+
+TEST_CASE("terrain feather tables and the inclusive work limit match the managed trace" *
+          doctest::test_suite("map_terrain_mesh")) {
+    std::ifstream fixture("fixtures/map/terrain-feather-work.tsv");
+    REQUIRE(fixture.good());
+    const khaoz::fp::FpScope scope;
+    auto& memory = *std::pmr::get_default_resource();
+    const auto point = [](int x, int z) -> exact_xz { return {number(x, 256), number(z, 256)}; };
+    std::array<terrain_outline_edge, 128> diagonals;
+    for (int i = 0; i < static_cast<int>(diagonals.size()); ++i)
+        diagonals[static_cast<std::size_t>(i)] = {point(i % 8, i / 8), point(i % 8 + 384, i / 8 + 384)};
+    std::array<terrain_outline_edge, 512> crowded;
+    for (int i = 0; i < static_cast<int>(crowded.size()); ++i)
+        crowded[static_cast<std::size_t>(i)] = {point(i % 16, i / 16), point(i % 16 + 1, i / 16)};
+    std::string line;
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(static_cast<bool>(std::getline(fixture, line)));
+        if (line.ends_with('\r'))
+            line.pop_back();
+        const auto row = columns<4>(line, '\t');
+        REQUIRE(row[0] == "index");
+        const auto available = integer<std::uint64_t>(row[1]);
+        terrain_feather_workspace selection;
+        const auto first = selection.select(scope, diagonals, available, memory);
+        if (!first) {
+            FAIL("the first outline fits the feather workspace");
+            return;
+        }
+        CHECK(first->bytes() / terrain_byte_sizes::feather_cell == integer<std::uint64_t>(row[2]));
+        const auto second = selection.select(scope, crowded, available - first->bytes(), memory);
+        if (!second) {
+            FAIL("the second outline fits after the first table");
+            return;
+        }
+        CHECK(second->bytes() / terrain_byte_sizes::feather_cell == integer<std::uint64_t>(row[3]));
+    }
+
+    REQUIRE(static_cast<bool>(std::getline(fixture, line)));
+    if (line.ends_with('\r'))
+        line.pop_back();
+    const auto row = columns<5>(line, '\t');
+    REQUIRE(row[0] == "work");
+    terrain_feather_work budget;
+    budget.charge(integer<std::size_t>(row[4]));
+    CHECK(budget.charged() == terrain_feather_work::default_limit);
+    try {
+        budget.charge(1);
+        FAIL("the next edge exceeds the inclusive budget");
+    } catch (const refusal_error& failure) {
+        CHECK(static_cast<unsigned>(failure.detail.reason) == integer<unsigned>(row[1]));
+        CHECK(failure.detail.budget().view() == row[2]);
+        CHECK(failure.detail.actual_count() == integer<std::int64_t>(row[3]));
+        CHECK(failure.detail.limit() == integer<std::int64_t>(row[4]));
+    }
+    CHECK(fixture.peek() == std::char_traits<char>::eof());
 }

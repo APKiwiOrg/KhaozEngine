@@ -761,9 +761,11 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-polygons.tsv" COPYONLY)
     set_tests_properties(worlddata.MapWaterPolygon PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp")
-    khaoz_add_doctest(worlddata.MapWaterDomain 1 --test-suite=map_water_domain)
+    khaoz_add_doctest(worlddata.MapWaterDomain 2 --test-suite=map_water_domain)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-domains.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-domains.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-footprint-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-footprint-work.tsv" COPYONLY)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterDomain PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -824,7 +826,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    foreach(fixture water-cell-union.tsv water-scoped-cells.tsv water-scoped-generated.tsv water-scoped-files.json water-query.tsv water-query-shaped.tsv water-query-receipts.tsv water-query-shaped-receipts.tsv water-scoped-receipts.tsv water-scoped-generated-receipts.tsv water-scoped-missing-dependency.json)
+    foreach(fixture water-cell-union.tsv water-scoped-cells.tsv water-scoped-generated.tsv water-scoped-files.json water-query.tsv water-query-shaped.tsv water-query-refusals.tsv water-query-order.tsv water-query-receipts.tsv water-query-shaped-receipts.tsv water-scoped-receipts.tsv water-scoped-generated-receipts.tsv water-scoped-missing-dependency.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -1545,7 +1547,7 @@ if(BUILD_TESTING)
     set(terrain_outline_test "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_outlines.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${terrain_outline_test}")
     set_property(SOURCE "${terrain_outline_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapTerrainOutlines 4 --test-suite=map_terrain_outlines)
+    khaoz_add_doctest(worlddata.MapTerrainOutlines 5 --test-suite=map_terrain_outlines)
     set_tests_properties(worlddata.MapTerrainOutlines PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-outlines.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/terrain-outlines.tsv" COPYONLY)
@@ -1556,10 +1558,12 @@ if(BUILD_TESTING)
     set(terrain_mesh_test "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_mesh.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${terrain_mesh_test}")
     set_property(SOURCE "${terrain_mesh_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapTerrainMesh 2 --test-suite=map_terrain_mesh)
+    khaoz_add_doctest(worlddata.MapTerrainMesh 3 --test-suite=map_terrain_mesh)
     set_tests_properties(worlddata.MapTerrainMesh PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-mesh-rows.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/terrain-mesh-rows.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-feather-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/terrain-feather-work.tsv" COPYONLY)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/terrain_window.cpp)

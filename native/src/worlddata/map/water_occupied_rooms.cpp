@@ -131,10 +131,6 @@ std::pair<exact_value, exact_value> room_heights(const fp::FpScope& scope, const
     return {low, high};
 }
 
-bool overlaps(paint::arithmetic& math, const water_geometry::bounds& a, const water_geometry::bounds& b) {
-    return paint::overlaps(math, {a.minimum, a.maximum}, {b.minimum, b.maximum});
-}
-
 water_geometry::bounds extent(paint::arithmetic& math, std::span<const wide_xz> polygon) {
     const auto box = paint::polygon_bounds(math, polygon);
     return {box.minimum, box.maximum};
@@ -250,7 +246,7 @@ class rooms {
             const auto box = extent(math, parent.polygon);
             for (const auto i : near.overlapping(box))
                 for (const auto& part : domain.pieces[i].convex_parts(scope_, pairs_))
-                    if (overlaps(math, box, part.extent))
+                    if (water_geometry::overlaps(math, box, part.extent))
                         intersect_water_room(raw_, parent, {owner, prism.parent, {lo, lower}, {hi, upper}, part.ring},
                                              pairs_);
         }

@@ -9,6 +9,7 @@
 #include <map>
 #include <memory_resource>
 #include <optional>
+#include <set>
 
 namespace khaoz::worlddata::map {
 
@@ -36,20 +37,23 @@ class terrain_boundary_frontier {
 };
 
 [[nodiscard]] std::size_t terrain_boundary_walks() noexcept;
+[[nodiscard]] std::size_t terrain_boundary_lookup_steps() noexcept;
 
 using terrain_boundary_vertices = std::pmr::map<lattice_address, exact_point, terrain_address_less>;
+using terrain_boundary_addresses = std::pmr::set<lattice_address, terrain_address_less>;
+
+[[nodiscard]] terrain_boundary_addresses terrain_edge_addresses(const membership_patch_geometry& geometry,
+                                                                lattice_address first, lattice_address last,
+                                                                std::pmr::memory_resource& memory);
+
+[[nodiscard]] std::optional<exact_point> terrain_boundary_point(const membership_patch_geometry& geometry,
+                                                                lattice_address address);
 
 /// Bounds the native rows used to resolve a patch's stored boundary vertices.
 [[nodiscard]] std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept;
 
 /// Checks all shared vertices without keeping the checked boundary.
 void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory);
-
-/// Resolves the vertices along an axis-aligned segment of a checked source.
-[[nodiscard]] terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry,
-                                                               lattice_address first, lattice_address last,
-                                                               exact_xz from, exact_xz to,
-                                                               std::pmr::memory_resource& memory);
 
 class terrain_wall_sources {
   public:

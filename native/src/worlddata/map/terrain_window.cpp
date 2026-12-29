@@ -235,8 +235,8 @@ class optional_indices {
                 continue;
             attempted_[*index] = true;
             try {
-                auto built = terrain_feather_index::create(scope, outlines_.edges[*index],
-                                                           terrain_bytes_remaining(scene_), memory, &admission_);
+                auto built = selection_.select(scope, outlines_.edges[*index], terrain_bytes_remaining(scene_), memory,
+                                               &admission_);
                 if (built)
                     indices_[*index].emplace(std::move(*built));
             } catch (const refusal_error& error) {
@@ -257,6 +257,7 @@ class optional_indices {
     scene_acquisition_admission::workspace admission_;
     std::pmr::vector<std::optional<terrain_feather_index>> indices_;
     std::pmr::vector<bool> attempted_;
+    terrain_feather_workspace selection_;
     bool active_ = true;
 };
 
@@ -433,16 +434,18 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, con
             workspace.reserve(outlines.edges.size() * 32U);
             const auto outline_hashes = terrain_outline_stamps(outlines, memory);
             optional_indices optional(outlines, scene, workspace, memory);
+            terrain_feather_work feather_budget;
             for (const auto& group : groups) {
                 const auto order = std::span(ordered).subspan(group.first, group.size);
                 const terrain_mesh_view inputs(input.canonical.rows, input.coverage, order);
                 const auto key = key_of(order.front());
                 auto scratch = admission.subscope();
+                const auto before_part = feather_budget;
                 const auto build = [&] {
                     scratch.reserve(terrain_mesh_workspace(group.triangles));
                     optional.prepare(scope, inputs, memory);
                     return build_terrain_mesh(scope, inputs, key.anchor, outlines, optional.rows(), group.triangles,
-                                              memory, &scratch);
+                                              memory, &scratch, &feather_budget);
                 };
                 const auto mesh = [&] {
                     try {
@@ -453,6 +456,7 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, con
                             throw;
                         scratch.keep(0);
                         optional.discard();
+                        feather_budget = before_part;
                         return build();
                     }
                 }();

@@ -5,6 +5,7 @@
 #include "refusal_error.hpp"
 #include "surface_records.hpp"
 #include "water_diagnostics.hpp"
+#include "water_footprint_overlap.hpp"
 
 #include <array>
 #include <memory_resource>
@@ -45,14 +46,14 @@ bool meets_occupied(const fp::FpScope& scope, std::span<const water_occupied_out
     return false;
 }
 
-bool meets_rectangle(const fp::FpScope& scope, const water_footprint_rect& rectangle, water_domain_shape& shape,
+bool meets_rectangle(const fp::FpScope& scope, const water_footprint_rect& rectangle, water_footprint_overlap& overlap,
                      water_pair_budget& pairs, std::pmr::memory_resource& memory) {
     const auto& bounds = rectangle.cells;
     const std::array rects{water_rect{bounds.min_x, bounds.min_z, bounds.max_x, bounds.max_z}};
     water_pair_budget valid;
     auto result = compile_water_domain(scope, {rectangle.frame.lattice, rects, {}}, nullptr, valid, memory);
     if (auto* footprint = std::get_if<water_domain_shape>(&result))
-        return water_domains_overlap(scope, {shape, *footprint}, pairs, memory);
+        return overlap.meets(scope, *footprint, pairs, memory);
     const auto& refusal = std::get<water_domain_failure>(result).findings.front();
     throw refusal_error(refusal);
 }
@@ -101,9 +102,12 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
             } else if (!unavailable) {
                 auto finding = cover_failure(reason::patch_unavailable, body, cover);
                 finding.patch_status = match.status;
-                unavailable.emplace(water_relation_failure{
-                    std::move(finding), "cover '" + std::string(cover.id) + "' " + water_patch_name(cover.anchor) +
-                                            " is " + std::string(water_patch_status(match.status))});
+                auto detail = "cover '" + std::string(cover.id) + "'";
+                if (effective)
+                    detail += " " + water_patch_name(cover.anchor);
+                detail += " is ";
+                detail += water_patch_status(match.status);
+                unavailable.emplace(water_relation_failure{std::move(finding), std::move(detail)});
             }
             continue;
         }
@@ -161,6 +165,7 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
     if (effective && covered.size() > 1 && !joined())
         return;
     auto& memory = *std::pmr::new_delete_resource();
+    water_footprint_overlap overlap(shape, work);
     bool meets = false;
     bool complete_footprints = true;
     for (const auto space : covered) {
@@ -174,7 +179,7 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
         const auto& footprint = geometry.footprints(space);
         complete_footprints &= footprint.complete;
         for (const auto& rectangle : footprint.rectangles) {
-            meets = meets_rectangle(scope, rectangle, shape, pairs, memory);
+            meets = meets_rectangle(scope, rectangle, overlap, pairs, memory);
             if (meets)
                 break;
         }

@@ -5,18 +5,25 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
-/// The part bounds and their exact limbs outlive the index.
+class water_domain_piece;
+
+/// Borrowed part bounds or authored pieces and their exact limbs outlive the index.
 class water_bounds_index {
   public:
     explicit water_bounds_index(std::span<const water_geometry::bounds> bounds,
                                 scene_acquisition_admission::workspace* work = nullptr);
-    [[nodiscard]] std::vector<std::size_t> overlapping(const water_geometry::bounds& query,
-                                                       water_pair_budget* budget = nullptr) const;
+    explicit water_bounds_index(std::span<const water_domain_piece> pieces,
+                                scene_acquisition_admission::workspace* work = nullptr);
+    [[nodiscard]] std::vector<std::uint32_t> overlapping(const water_geometry::bounds& query,
+                                                         water_pair_budget* budget = nullptr,
+                                                         scene_acquisition_admission::workspace* work = nullptr) const;
 
   private:
     struct node {
@@ -27,9 +34,12 @@ class water_bounds_index {
         std::size_t right;
     };
 
-    [[nodiscard]] water_geometry::bounds extent(const node& value) const noexcept;
+    using sources = std::variant<std::span<const water_geometry::bounds>, std::span<const water_domain_piece>>;
+    void build_table(scene_acquisition_admission::workspace* work);
+    [[nodiscard]] water_geometry::bounds box(std::size_t rank) const;
+    [[nodiscard]] water_geometry::bounds extent(const node& value) const;
     class build;
-    std::span<const water_geometry::bounds> bounds_;
+    sources source_;
     std::vector<std::size_t> order_;
     std::vector<node> nodes_;
 };

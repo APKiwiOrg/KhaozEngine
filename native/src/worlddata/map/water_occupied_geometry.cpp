@@ -45,18 +45,11 @@ class occupied_geometry {
         : memory_(*std::pmr::new_delete_resource()), math_(memory_, work), heights_(memory_, work), work_(work),
           clips_(clips) {}
 
-    wide_rational at(const water_part_boundary& boundary, const wide_xz& point) {
-        if (const auto& height = boundary.height; height) {
-            if (const auto* plane = std::get_if<exact_value>(&*height))
-                return wide_rational::from(*plane);
-            return water_wide_height(heights_, std::get<surface_triangle>(*height), point);
-        }
-        throw paint::precision_error{};
-    }
-
     auto difference(const water_part_boundary& upper, const water_part_boundary& lower) {
-        return
-            [this, &upper, &lower](const wide_xz& point) { return math_.subtract(at(upper, point), at(lower, point)); };
+        return [this, &upper, &lower](const wide_xz& point) {
+            return math_.subtract(water_boundary_height(heights_, upper, point),
+                                  water_boundary_height(heights_, lower, point));
+        };
     }
 
     template <typename Distance> polygon clip(std::span<const wide_xz> input, Distance distance) {
@@ -155,6 +148,21 @@ class occupied_geometry {
 };
 
 } // namespace
+
+std::string water_fragment_identity(const water_occupied_part& part) {
+    return occupied_fragment(
+        {part.space, {}, {}, {}, part.lower.identity, part.upper.identity, part.path, part.parent, false});
+}
+
+wide_rational water_boundary_height(water_exact_storage& storage, const water_part_boundary& boundary,
+                                    const wide_xz& point) {
+    if (const auto& height = boundary.height; height) {
+        if (const auto* plane = std::get_if<exact_value>(&*height))
+            return wide_rational::from(*plane);
+        return water_wide_height(storage, std::get<surface_triangle>(*height), point);
+    }
+    throw paint::precision_error{};
+}
 
 void water_occupied_collector::append(water_occupied_part description, std::span<const wide_xz> normalized) {
     const auto count = vertices_ + static_cast<std::int64_t>(normalized.size());

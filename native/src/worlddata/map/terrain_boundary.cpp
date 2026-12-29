@@ -22,6 +22,7 @@ namespace {
 using reason = refusal_reason;
 namespace charge = terrain_byte_sizes;
 thread_local std::size_t boundary_walks = 0;
+thread_local std::size_t boundary_lookup_steps = 0;
 static_assert(sizeof(terrain_boundary_vertices::value_type) <= charge::seam_vertex);
 
 refusal unresolved(record_ref chain) {
@@ -267,6 +268,8 @@ std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept {
 
 std::size_t terrain_boundary_walks() noexcept { return boundary_walks; }
 
+std::size_t terrain_boundary_lookup_steps() noexcept { return boundary_lookup_steps; }
+
 void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory) {
     ++boundary_walks;
     terrain_boundary_vertices vertices(&memory);
@@ -281,33 +284,103 @@ void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr:
         });
 }
 
-terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry, lattice_address first,
-                                                 lattice_address last, exact_xz from, exact_xz to,
-                                                 std::pmr::memory_resource& memory) {
-    terrain_boundary_vertices vertices(&memory);
-    const auto& patch = geometry.patch();
+namespace {
+
+struct terrain_lattice_range {
+    std::pair<exact_value, exact_value> x;
+    std::pair<exact_value, exact_value> z;
+};
+
+exact_xz lattice_coordinates(lattice_address address) {
+    exact_xz result;
+    require(exact_value::make(address.x, address.denominator, result.x));
+    require(exact_value::make(address.z, address.denominator, result.z));
+    return result;
+}
+
+terrain_lattice_range lattice_range(lattice_address first, lattice_address last) {
+    const auto from = lattice_coordinates(first), to = lattice_coordinates(last);
+    return {{from.x, to.x}, {from.z, to.z}};
+}
+
+patch_rectangle cells_for(const surface_patch_view& patch, const terrain_lattice_range& range) {
     const auto& rect = patch.rectangle;
     const auto origin_x = signed_product(patch.key.slot_x, slot_cells_per_side) + int128{rect.min_x};
     const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side) + int128{rect.min_z};
-    std::pair<exact_value, exact_value> across, along;
-    require(exact_value::make(first.x, first.denominator, across.first));
-    require(exact_value::make(last.x, last.denominator, across.second));
-    require(exact_value::make(first.z, first.denominator, along.first));
-    require(exact_value::make(last.z, last.denominator, along.second));
-    const auto [x0, x1] = touching_cells(across, origin_x, rect.width);
-    const auto [z0, z1] = touching_cells(along, origin_z, rect.depth);
-    const bool vertical = from.x == to.x;
-    const auto inside = [](exact_value value, exact_value a, exact_value b) {
-        return std::min(a, b) <= value && value <= std::max(a, b);
+    const auto [x0, x1] = touching_cells(range.x, origin_x, rect.width);
+    const auto [z0, z1] = touching_cells(range.z, origin_z, rect.depth);
+    return {x0, z0, x1 - x0 + 1, z1 - z0 + 1};
+}
+
+bool contains_address(std::pair<exact_value, exact_value> ends, exact_value value) noexcept {
+    return std::min(ends.first, ends.second) <= value && value <= std::max(ends.first, ends.second);
+}
+
+} // namespace
+
+terrain_boundary_addresses terrain_edge_addresses(const membership_patch_geometry& geometry, lattice_address first,
+                                                  lattice_address last, std::pmr::memory_resource& memory) {
+    terrain_boundary_addresses result(&memory);
+    const auto range = lattice_range(first, last);
+    const auto cells = cells_for(geometry.patch(), range);
+    const auto add = [&](lattice_address address) {
+        const auto point = lattice_coordinates(address);
+        if (contains_address(range.x, point.x) && contains_address(range.z, point.z))
+            result.insert(address);
     };
-    walk_geometry(
-        geometry, {x0, z0, x1 - x0 + 1, z1 - z0 + 1}, [](int) {},
-        [&](const membership_patch_geometry&, const ground_vertex& vertex, bool) {
-            if (vertical ? vertex.exact.x == from.x && inside(vertex.exact.z, from.z, to.z)
-                         : vertex.exact.z == from.z && inside(vertex.exact.x, from.x, to.x))
-                vertices.try_emplace(vertex.address, vertex.exact);
-        });
-    return vertices;
+    for (auto z = cells.min_z; z < cells.min_z + cells.depth; ++z)
+        for (auto x = cells.min_x; x < cells.min_x + cells.width; ++x)
+            if (!geometry.visit_addresses({x, z}, add))
+                throw not_exact(exact_status::overflow);
+    return result;
+}
+
+std::optional<exact_point> terrain_boundary_point(const membership_patch_geometry& geometry, lattice_address address) {
+    const auto denominator = address.denominator;
+    if (denominator < 1 || denominator > 64)
+        return std::nullopt;
+    const auto& patch = geometry.patch();
+    const auto& rect = patch.rectangle;
+    const auto span = std::int64_t{slot_cells_per_side} * denominator;
+    const auto across =
+        int128{address.x} - signed_product(patch.key.slot_x, span) - signed_product(rect.min_x, denominator);
+    const auto along =
+        int128{address.z} - signed_product(patch.key.slot_z, span) - signed_product(rect.min_z, denominator);
+    if (across.negative() || along.negative() || across > signed_product(rect.width, denominator) ||
+        along > signed_product(rect.depth, denominator))
+        return std::nullopt;
+
+    const auto x = low_int64(across), z = low_int64(along);
+    const auto column = static_cast<std::int32_t>(x / denominator);
+    const auto row = static_cast<std::int32_t>(z / denominator);
+    if (denominator == 1) {
+        ++boundary_lookup_steps;
+        ground_vertex corner{};
+        if (!geometry.corner({column, row}, corner))
+            throw not_exact(exact_status::overflow);
+        return corner.exact;
+    }
+    const auto fraction_x = static_cast<std::int32_t>(x % denominator);
+    const auto fraction_z = static_cast<std::int32_t>(z % denominator);
+    if (fraction_x != 0 && fraction_z == 0) {
+        if (row > 0)
+            if (auto point = geometry.edge_point({{column, row - 1}, cell_edge::north, fraction_x, denominator},
+                                                 boundary_lookup_steps))
+                return point;
+        if (row < rect.depth)
+            return geometry.edge_point({{column, row}, cell_edge::south, fraction_x, denominator},
+                                       boundary_lookup_steps);
+    }
+    if (fraction_z != 0 && fraction_x == 0) {
+        if (column > 0)
+            if (auto point = geometry.edge_point({{column - 1, row}, cell_edge::east, fraction_z, denominator},
+                                                 boundary_lookup_steps))
+                return point;
+        if (column < rect.width)
+            return geometry.edge_point({{column, row}, cell_edge::west, fraction_z, denominator},
+                                       boundary_lookup_steps);
+    }
+    return std::nullopt;
 }
 
 namespace {

@@ -32,6 +32,10 @@ struct water_occupied_part {
     std::optional<record_ref> parent;
 };
 
+[[nodiscard]] std::string water_fragment_identity(const water_occupied_part& part);
+[[nodiscard]] wide_rational water_boundary_height(water_exact_storage& storage, const water_part_boundary& boundary,
+                                                  const wide_xz& point);
+
 struct water_room_volume {
     std::string_view space;
     record_ref parent;
@@ -45,12 +49,14 @@ class water_occupied_collector {
     water_occupied_collector(water_exact_storage& storage, const space_refinement_limits& limits,
                              scene_acquisition_admission::workspace* work = nullptr,
                              prism_coverage::occupied_clip_work* clips = nullptr)
-        : storage_(storage), limits_(limits), clips_(clips) {
-        if (work) {
-            work_.emplace(work->subscope());
-            work_->reserve(space_index_bytes);
-        }
-    }
+        : storage_(storage), limits_(limits), clips_(clips),
+          work_([work]() -> std::optional<scene_acquisition_admission::workspace> {
+              if (!work)
+                  return std::nullopt;
+              auto rows = work->subscope();
+              rows.reserve(space_index_bytes);
+              return rows;
+          }()) {}
 
     void append(water_occupied_part description, std::span<const wide_xz> normalized);
     [[nodiscard]] auto parts() const noexcept {

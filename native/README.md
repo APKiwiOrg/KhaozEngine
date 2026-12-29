@@ -3995,6 +3995,16 @@ inventory names its separate descriptor, diagnostic text, digest and legacy doma
 Published queries look up spatial groups and fragment IDs in sorted arrays. Scoped cells
 and occupied geometry pack their retained text before releasing the temporary lookup tables.
 
+A point read uses its exact height in the resolved occupied part. A column gives portal bands
+precedence, then merges overlapping intervals of one owner and returns the wet intervals in height
+order. If a column piece overlaps two owners, the refusal names the first owner kept by the
+membership walk and the candidate owner. Unavailable geometry, body refusals and wet intervals that
+cannot be represented at the published resolution carry their typed status.
+
+`MapWaterQuerySeeds` compares whole, tiled and shaped point and column answers. `MapWaterQueryFindings`
+checks typed refusals and the C# refusal digest from a cropped turned cave. `MapWaterQueryAdmissionSeeds`
+checks staged byte refusals. `MapWaterScopedAllocations` interrupts publication and checks held bytes.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
@@ -4103,10 +4113,18 @@ cell supplies the rectangle owner, including at a duplicate cell. The lowest rep
 lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
 merge sequences and four scoped reads against C#.
 
-Water containment reads cover records in their authored order. Hydraulic connectivity follows
-alias owners to the canonical apertures and joins only where the exact aperture bottom is below
-the level. Unavailable and invalid apertures preserve their order and read facts.
-`worlddata.MapWaterConnectivity` compares six aperture and six cover cases against C#.
+Water containment reads cover records in their authored order. Footprint rectangles outside a
+water body's extent return before their pair work begins. For bodies with more than eight pieces,
+containment shares one exact bounds index across rectangles. It charges visited nodes and sends
+the intersecting candidates to the exact sweep in authored piece order. The rectangles and exact
+sweep use the same pair allowance. The footprint trace checks a disjoint rectangle, a visit at
+the limit, one additional visit and an intersecting rectangle. The synthetic 11,690-piece lake
+fits the native prepared-byte allowance and exceeds the managed allowance.
+
+Hydraulic connectivity follows alias owners to the canonical apertures and joins only where the
+exact aperture bottom is below the level. Unavailable and invalid apertures preserve their order
+and read facts. `worlddata.MapWaterConnectivity` compares six aperture and six cover cases against
+C#.
 
 Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
 coverage areas and separation. It checks source faces before clipping, charges candidate pairs
@@ -4123,10 +4141,14 @@ combines complete rows that fit the per-read allowance and splits an oversized r
 A face-free run keeps its compatibility read for the legacy recipe. Five additional bound-source
 trace rows check the chunked reads and the retained counts on a refusal.
 
-Occupied water prepares bound contexts across the acquired footprints, then plans each included
-cell again when reading its faces. Both passes charge the water meter at the reference sites.
-Room pieces preserve the parent path and canonical boundary at equal heights.
-`worlddata.MapWaterOccupied` compares five directed occupied partitions against C#.
+Occupied water skips refused cell plans while gathering bound contexts across the acquired
+footprints. It reads both bounds for an included cell before reporting a bound refusal. The
+region phase retries an unavailable occupied partition with the same meter and evidence.
+Room pieces preserve the parent path and canonical boundary at equal heights. Wet polygons
+are split into free, closed and unresolved regions. Closed contours retain ceiling contact
+along exact fragment edges, including boundaries around holes.
+`worlddata.MapWaterOccupied` compares five directed partitions, and the seeded body trace
+exercises slopes, roofs, nested and posed rooms, and low allowances.
 
 **Standalone resource transforms**
 
@@ -6217,14 +6239,21 @@ Exact three-dimensional edges connect patches of the same owner or patches
 joined by a validated seam of the same role. A point contact leaves the sheets
 separate. The ordinal-lowest sheet represents each connected component.
 Seam validation checks shared vertices once per source patch during sheet
-connection. Later seams read the cells along their own edges. Between seams,
-the source keeps validation metadata and authored subdivision counts.
+connection. Each seam collects lattice addresses from the cells on its edges,
+then resolves paired vertices directly from the stored corner or its incident cell
+edges. These lookups calculate the subdivision step before checking exact position
+and height. Their work is independent of the edge division count. An undeclared
+endpoint is reported before any pair findings. Between seams, the source keeps
+validation metadata and authored subdivision counts.
 Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
 the preparation. Geometry findings still leave the affected seam disconnected.
 Feather outlines cancel opposing runs of matching visible material, including
-bare coverage, and preserve the source edge order. The optional one-metre
-cell index is admitted before its entries are allocated. A point outside the
-indexed coordinate range uses the complete outline.
+bare coverage, and preserve the source edge order. Index preparation tries
+eighth-, quarter- and half-metre cells in that order. Each fine grid must fit
+the workspace and average at most 32 entries per outline edge. The one-metre
+fallback checks workspace alone. Each earlier table uses part of the optional
+workspace allowance. Samples outside the indexed range use the complete
+outline.
 
 The managed outline trace covers nine arrangements over four sizes and four
 first-demand refusals. It compares the returned edge order and seam findings,
@@ -6236,14 +6265,19 @@ sweep the byte allowance for subdivided and invalid seam sources.
 The mesh pass admits each canonical fan triangle's full refinement before
 building any vertex grid. Hard materials emit the original fan triangles.
 Feathered materials use the managed subdivision grid and smoothstep against
-the sheet outline. Every output triangle carries the canonical face key and
+the sheet outline. Before testing distances, each sample charges the candidate
+cell's edge count or the full outline count. One `MaxTerrainFeatherEdgeChecks`
+allowance of 2,097,152 covers all mesh parts in the window. Every output triangle
+carries the canonical face key and
 numeric material IDs. Vertices carry anchor-relative binary32 positions,
 the canonical normal and the feather weight. The indices follow emitted
 winding and point to consecutive vertices.
 
-The mesh trace compares 24 shape and coordinate arrangements and 18 first
-admission refusals. It includes hard coverage, walls, zero material, collapsed
-binary32 positions, reversed winding and feathered polygons.
+The mesh trace checks feather work alongside geometry for 24 shape and coordinate
+arrangements and 18 first admission refusals. It includes hard coverage, walls,
+zero material, collapsed binary32 positions, reversed winding and feathered
+polygons. The feather index trace compares two workspace limits and the first
+edge refusal after the inclusive allowance.
 
 ### Terrain window product
 

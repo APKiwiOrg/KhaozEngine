@@ -1,6 +1,8 @@
 #include "worlddata/map/ground_lattice.hpp"
 #include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/water_domain.hpp"
+#include "worlddata/map/water_footprint_overlap.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -17,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace {
@@ -218,4 +221,57 @@ TEST_SUITE("map_water_domain") {
         }
         CHECK(actual.peek() == std::char_traits<char>::eof());
     }
+}
+
+TEST_CASE("footprint lookups keep the managed visit order and shared pair allowance" *
+          doctest::test_suite("map_water_domain")) {
+    const khaoz::fp::FpScope fp;
+    auto& memory = *std::pmr::get_default_resource();
+    const auto compile = [&](std::span<const water_rect> rectangles) {
+        water_pair_budget limit;
+        auto result = compile_water_domain(fp, domain(rectangles, {}), nullptr, limit, memory);
+        REQUIRE(std::holds_alternative<water_domain_shape>(result));
+        return std::get<water_domain_shape>(std::move(result));
+    };
+    std::array<water_rect, 16> rectangles;
+    for (std::int64_t i = 0; i < static_cast<std::int64_t>(rectangles.size()); ++i)
+        rectangles[static_cast<std::size_t>(i)] = {2 * i, 0, 2 * i + 1, 1};
+    auto body = compile(rectangles);
+    auto outside = compile(std::array{water_rect{64, 0, 65, 1}});
+    auto gap = compile(std::array{water_rect{1, 0, 2, 1}});
+    auto hit = compile(std::array{water_rect{0, 0, 1, 1}});
+    std::ostringstream actual;
+    auto compare = [&](water_footprint_overlap& overlap, std::string_view label, water_domain_shape& footprint,
+                       water_pair_budget& pairs) {
+        const auto overlaps = overlap.meets(fp, footprint, pairs, memory);
+        actual << label << '\t' << overlaps << '\t' << pairs.charged() << '\n';
+    };
+    const scene_acquisition_admission scene(scene_acquisition_limits{});
+    auto work = scene.begin();
+    {
+        water_footprint_overlap overlap(body, &work);
+        water_pair_budget limited(3, water_budget_mode::compile);
+        compare(overlap, "outside", outside, limited);
+        compare(overlap, "gap-at-limit", gap, limited);
+        try {
+            static_cast<void>(overlap.meets(fp, gap, limited, memory));
+            FAIL("the next indexed rectangle exceeds the shared pair allowance");
+        } catch (const water_work_refusal& refusal) {
+            const auto& finding = refusal.finding;
+            actual << "gap-over-limit\t" << static_cast<unsigned>(finding.reason) << '\t' << finding.budget().view()
+                   << '\t' << finding.actual_count() << '\t' << finding.limit() << '\n';
+        }
+        water_pair_budget standard;
+        compare(overlap, "hit", hit, standard);
+    }
+    CHECK(scene.counts().transient_bytes == 0);
+    std::ifstream fixture("fixtures/map/water-footprint-work.tsv");
+    REQUIRE(fixture.good());
+    std::ostringstream reference;
+    for (std::string line; std::getline(fixture, line);) {
+        if (line.ends_with('\r'))
+            line.pop_back();
+        reference << line << '\n';
+    }
+    CHECK(actual.str() == reference.str());
 }

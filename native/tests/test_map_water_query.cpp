@@ -2,6 +2,7 @@
 #include "map_session_folder.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/water_column.hpp"
 #include "worlddata/map/water_query_prepare.hpp"
 
 #include "common/fp_scope.hpp"
@@ -289,6 +290,187 @@ TEST_CASE("water queries read transformed cave fragments through point and colum
 TEST_CASE("water samples carry typed membership and body failures" * doctest::test_suite("map_water_query_findings")) {
     const khaoz::fp::FpScope fp;
     membership_cold_scratch scratch;
+    SUBCASE("query failures precede later matching bodies") {
+        static constexpr patch_key_view floor{"floor", 0, 0};
+        static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
+        static constexpr std::array heights{-200, -200, -200, -200};
+        static constexpr std::array cells{surface_cell{1, 0, 0, 0, 0, 0}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
+        static constexpr std::array<std::int32_t, 1> slots{0};
+        static constexpr std::array covers{record_ref{"pond", floor}};
+        static constexpr std::array declarations{
+            topology_record{"footprint", space_footprint{covers.front(),
+                                                         floor,
+                                                         slots,
+                                                         {bound_kind::support_floor, "floor", {}},
+                                                         {bound_kind::open_top, {}, {}}}},
+            topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}}};
+        static constexpr std::array witnesses{space_record_read{{"footprint", floor}, {}},
+                                              space_record_read{{"pond", floor}, {}}};
+        const std::string digest(64, 'a');
+        const auto patch =
+            patch_storage::retain_view({floor, {0, 0, 1, 1}, heights, cells, presence, {}, {}, declarations});
+        const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, digest}};
+        const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, digest}};
+        map_effective_view coverage{};
+        coverage.scope.roles = roles;
+        coverage.scope.maximum = {1.F, 1.F};
+        coverage.lists_every_surface = true;
+        coverage.has_effective_context = true;
+        coverage.surfaces = surfaces;
+        coverage.reads = reads;
+        coverage.records = witnesses;
+        coverage.witness.complete = true;
+        const membership_cold_view view(coverage);
+        static constexpr std::array media{water_medium{"water", 0.75F}};
+        static constexpr std::array good{water_rect{0, 0, 1, 1}}, outside{water_rect{-1, 0, 1, 1}};
+        static constexpr std::array transforms{standalone_transform{"WaterBody", "bad", {0, 0, 0, 0, 1}, {}}};
+        const auto reference = map_session::lines_of("fixtures/map/water-query-order.tsv");
+        REQUIRE(reference.size() == 2);
+        for (std::size_t index = 0; index < reference.size(); ++index) {
+            const auto row = columns<2>(reference[index], '\t');
+            const bool posed = index == 1;
+            std::vector<std::string> names;
+            names.reserve(24);
+            std::vector<water_body> bodies;
+            bodies.reserve(25);
+            bodies.push_back({"bad",
+                              posed ? 1.F : std::numeric_limits<float>::denorm_min(),
+                              "water",
+                              "",
+                              {frame.lattice, posed ? std::span(outside) : std::span(good), {}},
+                              covers,
+                              {}});
+            for (std::size_t rank = 0; rank < 24; ++rank) {
+                names.push_back("ready-" + std::to_string(rank));
+                bodies.push_back({names.back(), 1.F, "water", "", {frame.lattice, good, {}}, covers, {}});
+            }
+            const auto prepared =
+                prepare_water_query(fp, view, {bodies, media, {}, std::span(transforms).first(posed ? 1U : 0U)});
+            REQUIRE(std::holds_alternative<water_query>(prepared));
+            const auto sample =
+                std::get<water_query>(prepared).sample_exact({exact("1/2"), exact("-1"), exact("1/2")}, scratch);
+            CAPTURE(row[0]);
+            CHECK(name(sample.status) == row[1]);
+        }
+    }
+    SUBCASE("the earliest kept owner wins when two owners overlap the candidate") {
+        const auto part = [](std::string_view owner, std::array<std::int64_t, 2> heights) {
+            const auto lower = exact(std::to_string(heights[0]));
+            const auto upper = exact(std::to_string(heights[1]));
+            return membership_occupied_part{owner, owner, lower, upper, {}, {}, {}, {}, false};
+        };
+        const std::array rows{part("a", {10, 20}), part("b", {0, 5}), part("c", {0, 20})};
+        const auto result = water_column_parts(rows);
+        REQUIRE(std::holds_alternative<water_column_overlap>(result));
+        const auto& owners = std::get<water_column_overlap>(result).owners;
+        CHECK(owners[0] == "a");
+        CHECK(owners[1] == "c");
+    }
+    SUBCASE("a merged interval retains the outer floor and ceiling identities") {
+        const auto zero = exact("0");
+        const auto five = exact("5");
+        const auto ten = exact("10");
+        const std::array rows{
+            membership_occupied_part{
+                "room", "room", exact("1"), ten, {"inner-floor", {}, {}}, {"outer-ceiling", {}, {}}, {}, {}, false},
+            membership_occupied_part{
+                "room", "room", zero, five, {"outer-floor", {}, {}}, {"inner-ceiling", {}, {}}, {}, {}, false},
+        };
+        const auto result = water_column_parts(rows);
+        REQUIRE(std::holds_alternative<std::vector<membership_occupied_part>>(result));
+        const auto& parts = std::get<std::vector<membership_occupied_part>>(result);
+        REQUIRE(parts.size() == 1);
+        CHECK(parts[0].lower == zero);
+        CHECK(parts[0].upper == ten);
+        CHECK(parts[0].floor.owner == "outer-floor");
+        CHECK(parts[0].ceiling.owner == "outer-ceiling");
+    }
+    SUBCASE("portal bands replace the covered height and supply the cut boundaries") {
+        const auto two = exact("2");
+        const auto four = exact("4");
+        const auto eight = exact("8");
+        std::array rows{
+            membership_occupied_part{"room", "room", {}, eight, {"floor", {}, {}}, {"roof", {}, {}}, {}, {}, false},
+            membership_occupied_part{"door", "door", two, four, {"sill", {}, {}}, {"lintel", {}, {}}, {}, {}, true},
+        };
+        const auto finite = water_column_parts(rows);
+        REQUIRE(std::holds_alternative<std::vector<membership_occupied_part>>(finite));
+        const auto& parts = std::get<std::vector<membership_occupied_part>>(finite);
+        REQUIRE(parts.size() == 3);
+        CHECK(parts[0].upper == two);
+        CHECK(parts[0].ceiling.owner == "sill");
+        CHECK(parts[1].portal);
+        CHECK(parts[2].lower == four);
+        CHECK(parts[2].floor.owner == "lintel");
+
+        rows[1].upper.reset();
+        const auto open = water_column_parts(rows);
+        REQUIRE(std::holds_alternative<std::vector<membership_occupied_part>>(open));
+        const auto& open_parts = std::get<std::vector<membership_occupied_part>>(open);
+        REQUIRE(open_parts.size() == 2);
+        CHECK(open_parts[0].upper == two);
+        CHECK(open_parts[1].portal);
+        CHECK_FALSE(open_parts[1].upper.has_value());
+    }
+    SUBCASE("exact water samples keep the resolution refusal and the dry fragment") {
+        static constexpr patch_key_view floor{"floor", 0, 0};
+        static constexpr ground_frame frame{{{1, 1}, {1, 1'073'741'789}, row_direction::positive_z}};
+        static constexpr std::int32_t almost_one = 1'073'741'788;
+        static constexpr std::array heights{almost_one, almost_one, almost_one, almost_one, almost_one, almost_one};
+        static constexpr surface_cell solid{1, 0, 0, 0, 0, 0};
+        static constexpr std::array cells{solid, solid};
+        static constexpr std::array<std::uint64_t, 1> presence{3};
+        static constexpr std::array<std::int32_t, 1> left{0}, right{1};
+        static constexpr std::array pond{record_ref{"pond", floor}}, bay{record_ref{"bay", floor}};
+        static constexpr bound_ref lower{bound_kind::support_floor, "floor", {}};
+        static constexpr bound_ref upper{bound_kind::open_top, {}, {}};
+        static constexpr std::array records{
+            topology_record{"bay", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
+            topology_record{"bay-footprint", space_footprint{bay.front(), floor, right, lower, upper}},
+            topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
+            topology_record{"pond-footprint", space_footprint{pond.front(), floor, left, lower, upper}},
+        };
+        static constexpr std::array witnesses{
+            space_record_read{record_ref{"bay", floor}, {}},
+            space_record_read{record_ref{"bay-footprint", floor}, {}},
+            space_record_read{record_ref{"pond", floor}, {}},
+            space_record_read{record_ref{"pond-footprint", floor}, {}},
+        };
+        const std::string digest(64, 'a');
+        const auto patch = patch_storage::retain_view({floor, {0, 0, 2, 1}, heights, cells, presence, {}, {}, records});
+        const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, digest}};
+        const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, digest}};
+        map_effective_view coverage{};
+        coverage.scope.roles = roles;
+        coverage.scope.maximum = {2.F, 1.F};
+        coverage.lists_every_surface = true;
+        coverage.has_effective_context = true;
+        coverage.surfaces = surfaces;
+        coverage.reads = reads;
+        coverage.records = witnesses;
+        coverage.witness.complete = true;
+        const membership_cold_view view(coverage);
+        static constexpr std::array media{water_medium{"water", 0.75F}};
+        static constexpr std::array pond_rect{water_rect{0, 0, 1, 1}}, bay_rect{water_rect{1, 0, 2, 1}};
+        const std::array thin_body{water_body{"thin", 1.F, "water", "", {frame.lattice, pond_rect, {}}, pond, {}}};
+        const auto thin = prepare_water_query(fp, view, {thin_body, media});
+        REQUIRE(std::holds_alternative<water_query>(thin));
+        const auto half = exact("1/2");
+        CHECK(std::get<water_query>(thin).sample_exact({half, exact("1073741788/1073741789"), half}, scratch).status ==
+              water_sample_status::not_representable);
+
+        const std::array other_body{water_body{"other", 2.F, "water", "", {frame.lattice, bay_rect, {}}, bay, {}}};
+        static constexpr std::array transforms{standalone_transform{"WaterBody", "other", {0, 0, 0, 0, 1}, {}}};
+        const auto dry = prepare_water_query(fp, view, {other_body, media, {}, transforms});
+        REQUIRE(std::holds_alternative<water_query>(dry));
+        const auto sample = std::get<water_query>(dry).sample_exact({half, exact("3/2"), half}, scratch);
+        CHECK(sample.status == water_sample_status::dry);
+        if (const auto& fragment = sample.fragment; fragment)
+            CHECK(fragment->space == "pond");
+        else
+            FAIL("the uncovered dry part lost its occupied fragment");
+    }
     SUBCASE("ambiguous occupied point") {
         static constexpr patch_key_view floor{"floor", 0, 0};
         static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
@@ -446,8 +628,24 @@ TEST_CASE("water samples carry typed membership and body failures" * doctest::te
             fp, partial_view,
             {partial_water->bodies, partial_water->media, selected.context().water_sources(), selected.transforms()});
         REQUIRE(std::holds_alternative<water_query>(partial_query));
-        CHECK(std::get<water_query>(partial_query).digest() ==
-              "3f707aa6664690a80e9a74c37d932b99f381a2f5c7393e93c1387e03b727c5fd");
+        const auto reference = map_session::lines_of("fixtures/map/water-query-refusals.tsv");
+        REQUIRE(reference.size() == 4);
+        const auto query_receipt = columns<2>(reference.front(), '	');
+        CHECK(query_receipt[0] == "query");
+        CHECK(std::get<water_query>(partial_query).digest() == query_receipt[1]);
+
+        const auto compare_refusal = [&](const water_body_result& actual, std::size_t rank, std::string_view name) {
+            const auto expected = columns<7>(reference[rank], '	');
+            CHECK(expected[0] == name);
+            REQUIRE(std::holds_alternative<water_body_geometry>(actual));
+            const auto& body = std::get<water_body_geometry>(actual);
+            CHECK(water_body_status_name(body.status) == expected[1]);
+            CHECK(body.digest == expected[2]);
+            CHECK(std::bit_cast<std::uint32_t>(body.level) == bits(expected[3]));
+            CHECK(body.work.footprint_cells == number_of<std::int32_t>(expected[4]));
+            CHECK(body.work.bound_slots == number_of<std::int32_t>(expected[5]));
+            CHECK(body.work.bound_cells == number_of<std::int32_t>(expected[6]));
+        };
 
         const auto published = std::ranges::find(partial_water->bodies, std::string_view{"a/lake"}, &water_body::id);
         const auto local = std::ranges::find(selected.context().water_sources(), std::string_view{"a/lake"},
@@ -459,26 +657,13 @@ TEST_CASE("water samples carry typed membership and body failures" * doctest::te
         REQUIRE(transform != selected.transforms().end());
         const resource_pose pose(transform->pose);
         const water_body_input input{**local, partial_water->media, &pose};
-        const auto body = compile_water_body(fp, partial_surface, input, {}, std::nullopt, &*published);
-        REQUIRE(std::holds_alternative<water_body_geometry>(body));
-        const auto& incomplete = std::get<water_body_geometry>(body);
-        CHECK(incomplete.status == water_body_status::incomplete);
-        CHECK(incomplete.work.footprint_cells == 576);
-        CHECK(incomplete.digest == "1e7b349dddb2e6dbc93d5a833fc15ceae0f4fabb54cbec963c7cefa1bd6999a2");
-        const auto limited = compile_water_body(fp, partial_surface, input, {.pieces = 0}, std::nullopt, &*published);
-        REQUIRE(std::holds_alternative<water_body_geometry>(limited));
-        const auto& refused = std::get<water_body_geometry>(limited);
-        CHECK(refused.status == water_body_status::capacity_exceeded);
-        CHECK(std::bit_cast<std::uint32_t>(refused.level) == 0xc1f80001);
-
-        const auto bounds_refused = compile_water_body(
-            fp, scene->surface_view(), input, {.reads = {.source_faces_per_bound = 0}}, std::nullopt, &*published);
-        REQUIRE(std::holds_alternative<water_body_geometry>(bounds_refused));
-        const auto& capacity = std::get<water_body_geometry>(bounds_refused);
-        CHECK(capacity.status == water_body_status::capacity_exceeded);
-        CHECK(capacity.work.bound_slots == 690);
-        CHECK(capacity.work.bound_cells == 2710);
-        CHECK(capacity.digest == "87985ecfe59e97f0e137fff7c940671de0321623092f0d00b841dde0b3ab1b75");
+        compare_refusal(compile_water_body(fp, partial_surface, input, {}, std::nullopt, &*published), 1,
+                        "outside-window");
+        compare_refusal(compile_water_body(fp, partial_surface, input, {.pieces = 0}, std::nullopt, &*published), 2,
+                        "body-piece-limit");
+        compare_refusal(compile_water_body(fp, scene->surface_view(), input, {.reads = {.source_faces_per_bound = 0}},
+                                           std::nullopt, &*published),
+                        3, "source-face-limit");
     }
 }
 

@@ -214,14 +214,16 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
                 CHECK(split.leaves == serial.leaves);
             }
         if (plans == 0) {
-            const auto pressured = observe(plan[1], {padding, 1}, water_work_limits{}.pair_checks, nullptr,
+            constexpr std::size_t cut = 1;
+            const auto pressured = observe(plan[1], {padding, cut}, water_work_limits{}.pair_checks, nullptr,
                                            cache_pressure::between_slices);
+            const auto uncached_leaves = count - cut;
             CHECK(pressured.leaves == serial.leaves);
-            CHECK(pressured.scopes == serial.scopes + 1);
+            CHECK(pressured.scopes == serial.scopes + static_cast<std::int32_t>(uncached_leaves));
             CHECK(pressured.faces == serial.faces);
             CHECK(pressured.resources == serial.resources);
-            CHECK(pressured.native_queries == serial.native_queries + 1);
-            CHECK(pressured.resolutions == serial.resolutions + 1);
+            CHECK(pressured.native_queries == serial.native_queries + uncached_leaves);
+            CHECK(pressured.resolutions == serial.resolutions + uncached_leaves);
         }
         if (plan[1] == "tiled" && padding == 0) {
             const auto changed =

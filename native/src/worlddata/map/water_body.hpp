@@ -44,7 +44,6 @@ struct water_body_input {
     const water_body& authored;
     std::span<const water_medium> media;
     const resource_pose* pose = nullptr;
-    std::optional<std::span<const space_footprint* const>> declared = std::nullopt;
     scene_acquisition_admission::workspace* scene = nullptr;
     std::pmr::memory_resource* limbs = std::pmr::new_delete_resource();
     scene_acquisition_admission::workspace* limb_work = nullptr;
@@ -54,12 +53,8 @@ using water_body_result = std::variant<water_body_geometry, refusal>;
 
 [[nodiscard]] water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
                                                    const water_body_input& input, const water_work_limits& limits,
-                                                   std::optional<water_effective_domain> cell = std::nullopt);
-
-[[nodiscard]] water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
-                                                   const water_body_input& input, const water_work_limits& limits,
-                                                   std::optional<water_effective_domain> cell,
-                                                   const water_body* published);
+                                                   std::optional<water_effective_domain> cell = std::nullopt,
+                                                   const water_body* published = nullptr);
 
 [[nodiscard]] bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view,
                                        const water_body_input& input, water_domain_shape& shape);

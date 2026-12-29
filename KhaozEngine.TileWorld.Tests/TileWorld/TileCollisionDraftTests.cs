@@ -61,6 +61,7 @@ public sealed class TileCollisionDraftTests
     }
 
     [Fact]
+    [Trait("Issue", "2445")]
     public void Install_matches_a_live_rebake_across_planes_and_changed_region_storage()
     {
         RegionCoord home = default, stale = new(-1, 0), added = new(1, 0), outside = new(2, 0);
@@ -68,13 +69,16 @@ public sealed class TileCollisionDraftTests
         var catalogs = TileWorldTestData.EditingCatalogs();
         var map = TileCollisionBaker.Bake(doc, catalogs);
         var expected = TileCollisionBaker.Bake(doc, catalogs);
+        map.Or(135, 14, 1, TileCollisionFlags.ProjectileBlocked);
+        expected.Or(135, 14, 1, TileCollisionFlags.ProjectileBlocked);
         doc.GetOrCreateRegion(added);
         doc.SetUnderlay(added.OriginX, 10, 0, 1);
         doc.DeleteRegion(stale);
         doc.AddObject("beam", 63, 10, 0, 0);
         doc.AddObject("wall", 127, 16, 0, 2);
         doc.SetSettings(13, 14, 1, TileSettings.Blocked);
-        (TileRect Rect, int Plane)[] areas = [(home.Rect, 0), (added.Rect, 0), (home.Rect, 1)];
+        (TileRect Rect, int Plane)[] areas =
+            [(home.Rect, 0), (added.Rect, 0), (home.Rect, 1), (new(140, 14, 1, 1), 1)];
 
         var draft = new TileCollisionDraft(map, areas);
         draft.Rebake(doc, catalogs);
@@ -84,10 +88,36 @@ public sealed class TileCollisionDraftTests
         draft.Install();
         foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(expected, doc, catalogs, rect, plane);
 
+        Assert.True(map.Get(135, 14, 1).HasFlag(TileCollisionFlags.ProjectileBlocked));
         Assert.Equal(expected.Regions.ToArray(), map.Regions.ToArray());
         foreach (var region in expected.Regions)
             for (int plane = 0; plane < expected.PlaneCount; plane++)
                 Assert.Equal(expected.Planes(region)![plane], map.Planes(region)![plane]);
+    }
+
+    [Theory]
+    [InlineData(false, TileCollisionFlags.None)]
+    [InlineData(true, TileCollisionFlags.Blocked)]
+    [Trait("Issue", "2445")]
+    public void An_object_reapplied_outside_the_dirty_tiles_requires_storage_at_that_point(
+        bool addBeforeReapplying, TileCollisionFlags acrossSeam)
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1);
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        var map = TileCollisionBaker.Bake(doc, catalogs);
+        doc.GetOrCreateRegion(new(1, 0));
+        doc.SetUnderlay(64, 10, 0, 1);
+        doc.AddObject("beam", 62, 10, 0, 0);
+        (TileRect Rect, int Plane)[] areas = [(new(61, 10, 1, 1), 0), (new(75, 10, 1, 1), 0)];
+        if (addBeforeReapplying) Array.Reverse(areas);
+
+        var draft = new TileCollisionDraft(map, areas);
+        draft.Rebake(doc, catalogs);
+        draft.Reserve();
+        draft.Install();
+
+        Assert.Equal(TileCollisionFlags.Blocked, map.Get(62, 10, 0));
+        Assert.Equal(acrossSeam, map.Get(64, 10, 0));
     }
 
     [Fact]

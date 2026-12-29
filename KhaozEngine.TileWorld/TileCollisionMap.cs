@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 
 namespace KhaozEngine.TileWorld;
@@ -182,6 +183,36 @@ public sealed class TileCollisionMap
                 if (planes[plane][index] == 0) continue;
                 mirror?.Record(c);
                 WritablePlane(c, planes, plane)[index] = 0;
+            }
+    }
+
+    internal void RebakeGround(RegionCoord region, int plane, TilePlaneData ground, ReadOnlySpan<ulong> rows)
+    {
+        ThrowIfHeld();
+        RequirePlane(plane);
+        if (!_regions.TryGetValue(region, out ushort[][]? planes)) return;
+        ushort[] previous = planes[plane];
+        ushort[]? writable = null;
+        TileLayer<ushort>? underlay = ground.Underlay;
+        TileLayer<byte>? flags = ground.Settings;
+        using var materials = underlay is null ? default : underlay.Read();
+        using var settings = flags is null ? default : flags.Read();
+        ReadOnlySpan<ushort> materialValues = materials.Values;
+        ReadOnlySpan<byte> settingValues = settings.Values;
+        for (int z = 0; z < rows.Length; z++)
+            for (ulong tiles = rows[z]; tiles != 0; tiles &= tiles - 1)
+            {
+                int index = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), z);
+                bool blocked = underlay is null || materialValues[index] == 0 ||
+                    (flags is not null && (settingValues[index] & (byte)TileSettings.Blocked) != 0);
+                ushort baked = blocked ? (ushort)TileCollisionFlags.Blocked : (ushort)0;
+                if ((previous[index] | baked) == 0) continue;
+                if (writable is null)
+                {
+                    _nativeMirror?.Record(region);
+                    writable = WritablePlane(region, planes, plane);
+                }
+                writable[index] = baked;
             }
     }
 

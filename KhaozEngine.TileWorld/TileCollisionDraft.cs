@@ -10,6 +10,14 @@ internal sealed class TileCollisionDraft(TileCollisionMap map, IReadOnlyList<(Ti
 
     internal void Rebake(TileWorldDocument document, TileWorldCatalogs catalogs)
     {
+        int count = dirty.Count;
+        if (count == 1)
+        {
+            var (rect, plane) = dirty[0];
+            TileCollisionBaker.Rebake(_copy, document, catalogs, rect, plane);
+            return;
+        }
+        if (count > 1 && new TileCollisionRebake(_copy, document, catalogs).TryRebake(dirty)) return;
         foreach (var (rect, plane) in dirty)
             TileCollisionBaker.Rebake(_copy, document, catalogs, rect, plane);
     }

@@ -28,6 +28,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
+- Editor collision rebakes use the per-plane union of dirty tiles. Rebaking 7,275 object footprints from a
+  256 by 256 tile scatter fell from 60.40 ms to 1.49 ms on Apple silicon.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
   map refuse with `StepRunning` inside a command. Schedule them after the command returns.
 - **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.

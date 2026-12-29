@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
@@ -91,16 +91,39 @@ public static class TileCollisionBaker
         // Objects are gathered by their ANCHOR's region, so the gather rect has to reach out by the largest
         // footprint the catalogs can produce. Reaching out by a fixed two tiles would miss a 4x4 anchored just
         // over a region border, whose far tiles land inside the cleared rect.
-        int margin = Math.Max(2, catalogs.ArchetypeValues.Select(a => Math.Max(a.SizeX, a.SizeZ)).DefaultIfEmpty(1).Max());
+        int margin = FootprintMargin(catalogs);
+        int farX = clear.X1, farZ = clear.Z1;
         foreach (TileRegion region in doc.RegionsTouching(clear.Expand(margin)))
             foreach (TileObject o in region.Objects)
             {
                 if (o.Plane != plane) continue;
                 TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
                 if (a is null) continue;
-                if (TileFootprint.Of(a, o.X, o.Z, o.Rotation).Expand(1).Intersects(clear)) ApplyObject(map, catalogs, o);
+                if (TouchesClear(TileFootprint.Of(a, o.X, o.Z, o.Rotation), clear, farX, farZ))
+                    ApplyObject(map, a, o);
             }
     }
+
+    static bool TouchesClear(TileRect footprint, TileRect clear, int farX, int farZ)
+    {
+        long x = (long)footprint.X - 1, x1 = (long)footprint.X + footprint.Width + 1;
+        long z = (long)footprint.Z - 1, z1 = (long)footprint.Z + footprint.Height + 1;
+        if (footprint.Width is <= 0 or > int.MaxValue - 2 || footprint.Height is <= 0 or > int.MaxValue - 2 ||
+            x < int.MinValue || z < int.MinValue || x1 > int.MaxValue || z1 > int.MaxValue)
+            return footprint.Expand(1).Intersects(clear);
+        return x < farX && x1 > clear.X && z < farZ && z1 > clear.Z;
+    }
+
+    internal static int FootprintMargin(TileWorldCatalogs catalogs)
+    {
+        int margin = 2;
+        foreach (TileObjectArchetype archetype in catalogs.ArchetypeValues)
+            margin = Math.Max(margin, Math.Max(archetype.SizeX, archetype.SizeZ));
+        return margin;
+    }
+
+    internal static void AddRebakeRegion(TileCollisionMap map, TileWorldDocument doc, RegionCoord coord) =>
+        AddRegionWithGround(map, doc, coord);
 
     /// <summary>The wall bit for one cardinal direction: W to WallW, N to WallN, E to WallE, S to WallS.</summary>
     public static TileCollisionFlags EdgeFlag(TileDirection d) => d switch
@@ -184,35 +207,51 @@ public static class TileCollisionBaker
 
     static void ApplyObject(TileCollisionMap map, TileWorldCatalogs catalogs, TileObject o)
     {
-        TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
-        if (a is null || (uint)o.Plane >= (uint)map.PlaneCount) return;
+        if (catalogs.Archetype(o.ArchetypeId) is { } archetype) ApplyObject(map, archetype, o);
+    }
+
+    internal static void ApplyObject(TileCollisionMap map, TileObjectArchetype a, TileObject o,
+        IReadOnlyDictionary<RegionCoord, int>? addedAt = null, int lastArea = 0)
+    {
+        if ((uint)o.Plane >= (uint)map.PlaneCount) return;
+        var writer = new ObjectWriter(map, addedAt, lastArea);
         switch (a.CollisionKind)
         {
             case TileCollisionKind.Solid:
                 TileRect fp = TileFootprint.Of(a, o.X, o.Z, o.Rotation);
                 for (int z = fp.Z; z < fp.Z1; z++)
-                    for (int x = fp.X; x < fp.X1; x++) map.Or(x, z, o.Plane, TileCollisionFlags.Blocked);
+                    for (int x = fp.X; x < fp.X1; x++) writer.Or(x, z, o.Plane, TileCollisionFlags.Blocked);
                 break;
             case TileCollisionKind.Diagonal:
-                map.Or(o.X, o.Z, o.Plane, TileCollisionFlags.Blocked);
+                writer.Or(o.X, o.Z, o.Plane, TileCollisionFlags.Blocked);
                 break;
             case TileCollisionKind.Wall:
-                ApplyEdge(map, o.X, o.Z, o.Plane, WallFacing(o.Rotation));
+                ApplyEdge(writer, o.X, o.Z, o.Plane, WallFacing(o.Rotation));
                 break;
             case TileCollisionKind.WallCorner:
-                ApplyCorner(map, o);
+                ApplyCorner(writer, o);
                 break;
         }
     }
 
-    static void ApplyEdge(TileCollisionMap map, int x, int z, int plane, TileDirection facing)
+    readonly struct ObjectWriter(TileCollisionMap map, IReadOnlyDictionary<RegionCoord, int>? addedAt, int lastArea)
     {
-        map.Or(x, z, plane, EdgeFlag(facing));
-        (int dx, int dz) = TileDirections.Delta(facing);
-        map.Or(x + dx, z + dz, plane, EdgeFlag(Opposite(facing)));
+        internal void Or(int x, int z, int plane, TileCollisionFlags flags)
+        {
+            if (addedAt is not null && addedAt.TryGetValue(RegionCoord.Of(x, z), out int arrival) && arrival > lastArea)
+                return;
+            map.Or(x, z, plane, flags);
+        }
     }
 
-    static void ApplyCorner(TileCollisionMap map, TileObject o)
+    static void ApplyEdge(ObjectWriter writer, int x, int z, int plane, TileDirection facing)
+    {
+        writer.Or(x, z, plane, EdgeFlag(facing));
+        (int dx, int dz) = TileDirections.Delta(facing);
+        writer.Or(x + dx, z + dz, plane, EdgeFlag(Opposite(facing)));
+    }
+
+    static void ApplyCorner(ObjectWriter writer, TileObject o)
     {
         // rotation 0 NW (W+N), 1 NE (N+E), 2 SE (E+S), 3 SW (S+W)
         (TileDirection first, TileDirection second, TileCollisionFlags own, TileCollisionFlags mirror, int ddx, int ddz) = (o.Rotation & 3) switch
@@ -222,9 +261,9 @@ public static class TileCollisionBaker
             2 => (TileDirection.E, TileDirection.S, TileCollisionFlags.CornerSE, TileCollisionFlags.CornerNW, 1, -1),
             _ => (TileDirection.S, TileDirection.W, TileCollisionFlags.CornerSW, TileCollisionFlags.CornerNE, -1, -1),
         };
-        ApplyEdge(map, o.X, o.Z, o.Plane, first);
-        ApplyEdge(map, o.X, o.Z, o.Plane, second);
-        map.Or(o.X, o.Z, o.Plane, own);
-        map.Or(o.X + ddx, o.Z + ddz, o.Plane, mirror);
+        ApplyEdge(writer, o.X, o.Z, o.Plane, first);
+        ApplyEdge(writer, o.X, o.Z, o.Plane, second);
+        writer.Or(o.X, o.Z, o.Plane, own);
+        writer.Or(o.X + ddx, o.Z + ddz, o.Plane, mirror);
     }
 }

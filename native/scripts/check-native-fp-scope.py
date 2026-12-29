@@ -9,13 +9,18 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
-from native_fp_exceptions import NATIVE, documented_fp_options
+from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
+                                  SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
 FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
 FP_TEST_ENVIRONMENT = NATIVE / "tests/fp_test_environment.hpp"
 FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, FP_TEST_ENVIRONMENT}
+GLTF_FP_HELPERS = {
+    NATIVE / "src/render/gltf" / f"{name}.cpp"
+    for name in ("accessor_scans", "accessor_values", "json_values", "matrix_checks", "node_checks", "primitive_checks")
+}
 FP_DOMAINS = {"physics", "worlddata"}
 SOURCE_FOLDERS = ("include", "src", "tests")
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
@@ -239,7 +244,7 @@ def audit_sources(problems, areas, include_roots):
                 numeric_headers.append(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
                 direct_scope_include = SCOPE_HEADER in headers
-                if source in FP_TESTS or direct_scope_include:
+                if source in FP_TESTS or source in GLTF_FP_HELPERS or direct_scope_include:
                     boundaries.add(source)
                 if not direct_scope_include and (scope := FP_SCOPE_OBJECT.search(text)):
                     line = contents.physical_line(scope.start())
@@ -267,7 +272,8 @@ def configured_boundaries(boundaries, domains, tests, areas):
         if not tests and source.is_relative_to(NATIVE / "tests"):
             continue
         domain = source_domain(source, areas)
-        if domain == "core" or domains is None or domain in domains:
+        enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
+        if "core" in enabled or domains is None or enabled.intersection(domains):
             yield source
 
 

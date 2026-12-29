@@ -1,0 +1,36 @@
+model models/cubic.glb
+tables buffers=1 views=3 accessors=3 meshes=0 primitives=0 nodes=1 skins=0 animations=1 images=0 textures=0 samplers=0 materials=0 scenes=1
+accessor 0 5126 VEC3 0 6 dec4b944a1336d48
+accessor 1 5126 VEC4 0 6 3a25b04cbc58bf85
+accessor 2 5126 SCALAR 0 2 aa7ae932298bb4c8
+model models/external-image.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=1 textures=1 samplers=1 materials=1 scenes=1
+accessor 0 5126 VEC3 0 3 1d3535e07c06fa35
+accessor 1 5126 VEC2 0 3 5665c909bad66615
+material 0 base 3f800000 3f800000 3f800000 3f800000 metallic 3f800000 roughness 3f800000 normal 3f800000 occlusion 3f800000 emissive 00000000 00000000 00000000 strength - cutoff 3f000000
+model models/indices-u32.glb
+tables buffers=1 views=2 accessors=2 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=0 scenes=1
+accessor 0 5126 VEC3 0 3 1d3535e07c06fa35
+accessor 1 5125 SCALAR 0 3 756241e1be8c9396
+model models/normalised.glb
+tables buffers=1 views=3 accessors=3 meshes=0 primitives=0 nodes=2 skins=0 animations=1 images=0 textures=0 samplers=0 materials=0 scenes=1
+accessor 0 5120 VEC4 1 2 41e163069af7b67d
+accessor 1 5122 VEC4 1 2 3e5c4651137a5d7a
+accessor 2 5126 SCALAR 0 2 aa7ae932298bb4c8
+model models/numbers.glb
+tables buffers=1 views=1 accessors=1 meshes=1 primitives=1 nodes=2 skins=0 animations=0 images=0 textures=0 samplers=0 materials=1 scenes=1
+accessor 0 5126 VEC3 0 3 1d3535e07c06fa35
+node 0 translation 3f000001 3dcccccd 3eaaaaab
+node 0 rotation 00000000 00000000 00000000 3f800000
+node 0 scale 3dcccccd 3e4ccccd 3e99999a
+node 0 weights 3f000000
+node 1 matrix 3f800000 00000000 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000 3f800000 00000000 3f000001 3dcccccd 3eaaaaab 3f800000
+mesh 0 weights 3f000000
+material 0 base 3dcccccd 3f000001 3eaaaaab 3f800000 metallic 3f000000 roughness 3dcccccd normal 3f800000 occlusion 3f800000 emissive 3dcccccd 3eaaaaab 3f000001 strength 3f000000 cutoff 3f000000
+model models/sparse.glb
+tables buffers=1 views=8 accessors=5 meshes=1 primitives=1 nodes=1 skins=0 animations=0 images=0 textures=0 samplers=0 materials=0 scenes=1
+accessor 0 5126 VEC3 0 3 1d3535e07c06fa35
+accessor 1 5126 VEC3 0 4 5209b90729ff46b5
+accessor 2 5126 VEC3 0 3 5dd85e4f2027d162
+accessor 3 5125 SCALAR 0 3 890ae35a407279b4
+accessor 4 5126 VEC2 0 5 40d69e0cf0f65c45

@@ -131,6 +131,10 @@ that is the transport's and the game's responsibility.
   cleanly at load instead of indexing past the bone palette mid-frame. A game that loads meshes from an
   untrusted source is still parsing untrusted bytes in managed code (bounded by managed memory-safety,
   but it can throw or produce degenerate geometry); the game owns that decision.
+- **Native glTF reader** (`native/src/render/gltf/`): reads a GLB as hostile input, with constant limits on size,
+  nesting, table lengths, decoded bytes and visited elements, and refuses what it cannot bound or verify. Nothing in
+  the product calls it, so the loader above is still the one a game runs. See
+  [Model files (glTF)](../native/README.md#model-files-gltf).
 
 ### 3. Monetized or leaderboard-scored currency
 

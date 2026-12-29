@@ -6,6 +6,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)AllocationMeasurementException.cs" Link="Shared/AllocationMeasurementException.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AllocationRegion.cs" Link="Shared/AllocationRegion.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AllocationMeasurement.cs" Link="Shared/AllocationMeasurement.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)FrameStepReadout.cs" Link="Shared/FrameStepReadout.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SerializedReportingTestFramework.cs" Link="Shared/SerializedReportingTestFramework.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AllocationIsolationContractTests.cs" Link="Shared/AllocationIsolationContractTests.cs" />
     <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">

@@ -37,23 +37,35 @@ namespace KhaozEngine.Tests.Gpu
             scene.Camera.OrthoSize = 10f;
             MeshHandle box = scene.LoadMesh(MeshPrimitives.Box(1f));
             int n = 0;
+            var readout = new FrameStepReadout("begin", "draw", "prepare", "record", "submit", "record capture",
+                "submit capture", "wait");
 
             void Frame()
             {
+                readout.BeginFrame();
                 scene.Begin();
                 scene.EffectTimeSeconds = n / 60f;
                 scene.Camera.Target = new Vector3(0.05f * n, 0f, 0f);
+                readout.EndStep();
                 scene.Draw(box, Matrix4x4.CreateScale(40f, 0.2f, 40f) * Matrix4x4.CreateTranslation(0f, -0.6f, 0f));
                 scene.Draw(box, Matrix4x4.CreateTranslation(0f, 0.5f, 0f), new Color(3f, 2.5f, 1.5f, 1f));
                 scene.DrawBeam(new Vector3(-4f, 1f, 0f), new Vector3(4f, 1f, 0f), 0.3f, Color.White);
+                readout.EndStep();
                 scene.PrepareFrame();
+                readout.EndStep();
                 using (GpuRecording.Open(gd, cl, nameof(TemporalCountProbeAllocationGpuTests)))
                     scene.RenderInternal(cl, W, H, displayFb);
+                readout.EndStep();
                 gd.Submit(cl);
+                readout.EndStep();
                 using (GpuRecording.Open(gd, cl, nameof(TemporalCountProbeAllocationGpuTests)))
                     scene.RenderInternal(cl, W, H, captureFb);
+                readout.EndStep();
                 gd.Submit(cl);
+                readout.EndStep();
                 gd.WaitForIdle();
+                readout.EndStep();
+                readout.EndFrame();
                 n++;
             }
             void Frames(int count) { for (int i = 0; i < count; i++) Frame(); }
@@ -70,12 +82,15 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(scene.TemporalPostTargetsForTests!.BloomAllocated && scene.BloomAllocated);
             Assert.True(warm.HistoryValid);
 
+            readout.Restart();
             long allocated = AllocationMeasurement.Measure($"{Measured} steady frames without a request",
                 () => Frames(Measured));
             TemporalDiagnostics steady = scene.LastTemporalDiagnostics;
+            string steps = readout.Describe(allocated);
             output.WriteLine($"{Measured} steady resolving frames with a capture each and the probe built: {allocated} "
-                + $"bytes, readbacks {scene.TemporalCountReadbacksForTests}");
-            Assert.True(allocated == 0, $"{Measured} steady frames without a request allocated {allocated} bytes");
+                + $"bytes, readbacks {scene.TemporalCountReadbacksForTests}. {steps}");
+            Assert.True(allocated == 0,
+                $"{Measured} steady frames without a request allocated {allocated} bytes. {steps}");
             Assert.Equal(1, scene.TemporalCountReadbacksForTests);
             Assert.Equal(warm.CountsFrameIndex, steady.CountsFrameIndex);
 

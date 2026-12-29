@@ -59,18 +59,17 @@ void point_caster_index::reset() noexcept {
     oversize_.clear();
     hits_.clear();
     touch_tests_ = 0;
+    sealed_ = false;
+}
+
+void point_caster_index::recycle_bounds(std::vector<mesh_shadow_bounds>& previous) noexcept {
+    bounds_.swap(previous);
+    reset();
 }
 
 void point_caster_index::add(mesh_shadow_bounds sphere) {
-    const auto index = size();
     bounds_.push_back(sphere);
-    const auto coordinates = cell_of(sphere.center);
-    if (sphere.radius <= cell_size && coordinates) {
-        const auto [x, y, z] = *coordinates;
-        added_.push_back({column_key(x, z), y, index});
-    } else {
-        oversize_.push_back(index);
-    }
+    sealed_ = false;
 }
 
 std::size_t point_caster_index::bucket_of(uint64_t column) const noexcept {
@@ -80,6 +79,20 @@ std::size_t point_caster_index::bucket_of(uint64_t column) const noexcept {
 }
 
 void point_caster_index::seal() {
+    if (sealed_)
+        return;
+    added_.clear();
+    oversize_.clear();
+    for (uint32_t index = 0; index < size(); ++index) {
+        const auto& sphere = bounds_[index];
+        const auto coordinates = cell_of(sphere.center);
+        if (sphere.radius <= cell_size && coordinates) {
+            const auto [x, y, z] = *coordinates;
+            added_.push_back({column_key(x, z), y, index});
+        } else {
+            oversize_.push_back(index);
+        }
+    }
     bucket_starts_.assign(std::bit_ceil(added_.size()) + 1, 0);
     for (const auto& item : added_)
         ++bucket_starts_[bucket_of(item.column)];
@@ -94,6 +107,7 @@ void point_caster_index::seal() {
     first_word_ = touched_.size();
     end_word_ = 0;
     hits_.reserve(bounds_.size());
+    sealed_ = true;
 }
 
 void point_caster_index::test(uint32_t index, const point_shadow_shape& shape) {
@@ -118,6 +132,8 @@ void point_caster_index::gather_hits() {
 }
 
 std::span<const uint32_t> point_caster_index::query(const point_shadow_shape& shape) {
+    if (!sealed_)
+        seal();
     for (const auto index : oversize_)
         test(index, shape);
 

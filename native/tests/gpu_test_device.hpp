@@ -1,5 +1,6 @@
 #pragma once
 
+#include "environment.hpp"
 #include "gpu/abi_u32.hpp"
 
 #include <doctest/doctest.h>
@@ -13,23 +14,9 @@
 
 namespace khaoz::gpu::test {
 
-constexpr uint64_t forever = std::numeric_limits<uint64_t>::max();
+using khaoz::test::env_value;
 
-inline std::string env_value(const char* name) {
-#if defined(_WIN32)
-    // MSVC deprecates getenv (C4996), and _dupenv_s is its supported replacement.
-    char* raw = nullptr;
-    std::size_t size = 0;
-    std::string value;
-    if (_dupenv_s(&raw, &size, name) == 0 && raw != nullptr)
-        value = raw;
-    std::free(raw);
-    return value;
-#else
-    const char* raw = std::getenv(name);
-    return raw != nullptr ? std::string(raw) : std::string();
-#endif
-}
+constexpr uint64_t forever = std::numeric_limits<uint64_t>::max();
 
 inline const char* requested_vulkan_device() {
     static const std::string value = env_value("KE_VULKAN_DEVICE");

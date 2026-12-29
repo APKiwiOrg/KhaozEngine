@@ -97,6 +97,8 @@ namespace KhaozEngine.Render3D
             string? source = image.SourcePath;
             if (string.IsNullOrEmpty(source))
                 return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(image.Content.Span));
+            // SharpGLTF reads the file of the decoded name and reports the name as the glb states it.
+            source = Uri.UnescapeDataString(source);
             string full = Path.IsPathRooted(source) || assetDirectory is null
                 ? Path.GetFullPath(source)
                 : Path.GetFullPath(Path.Combine(assetDirectory, source));

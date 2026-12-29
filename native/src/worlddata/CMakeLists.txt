@@ -37,9 +37,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     common/sha256_x86.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
-    json/json_reader.cpp
     json/json_writer.cpp
-    json/token_reader.cpp
     json/utf16_text.cpp
     map/asset_graph.cpp
     map/asset_graph_check.cpp
@@ -400,7 +398,7 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
-    json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
     tiles/lowest_corner.cpp
@@ -522,14 +520,8 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
-add_library(khaoz_yyjson STATIC "${worlddata_vendor}/yyjson/src/yyjson.c")
-set_target_properties(khaoz_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(khaoz_yyjson PUBLIC YYJSON_DISABLE_WRITER=1 YYJSON_DISABLE_UTILS=1)
-target_compile_options(khaoz_yyjson PRIVATE ${worlddata_fp_options})
-target_include_directories(khaoz_yyjson SYSTEM PUBLIC "${worlddata_vendor}/yyjson/src")
 target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE "${worlddata_vendor}/fast_float/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_yyjson)
-target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)
 
 set(hacl_root "${worlddata_vendor}/hacl")
 set(hacl_include_dirs

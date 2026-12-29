@@ -608,7 +608,7 @@ TEST_SUITE("map_spaces") {
         for (const auto& [seed, fault] : cases) {
             map_space_tests::prepared_fixture fixture(seed, fault);
             if (fault == "pair-capacity")
-                fixture.view.scope.limits.inspected_faces = 8192;
+                fixture.view.scope.limits.inspected_faces = 4096;
             fixture.view.scope.minimum = {-1e6F, -1e6F};
             fixture.view.scope.maximum = {1e6F, 1e6F};
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
@@ -629,6 +629,20 @@ TEST_SUITE("map_spaces") {
                         continue;
                     }
                 }
+            }
+            if (fault == "pair-capacity") {
+                REQUIRE(refusal == nullptr);
+                const auto& prepared = std::get<map::membership_prepared_view>(built);
+                map::membership_observer observer(prepared);
+                const auto centre = fixture.centres[0];
+                const auto seen = observer.query(fixture.view, {{}, centre.x.to_single(), 1.5F, centre.z.to_single()});
+                CHECK(seen.status == map::membership_status::capacity_exceeded);
+                REQUIRE(seen.work_refusal);
+                const auto& finding = map::filled(seen.work_refusal);
+                rows.push_back("pair-capacity\t12\tCompleteForScope\tCompleteForScope\tobserved|CapacityExceeded|" +
+                               std::string(finding.budget) + "|" + std::to_string(finding.actual) + "|" +
+                               std::to_string(finding.limit));
+                continue;
             }
             if (fault == "ceiling-other-surface" || fault == "ceiling-other-empty") {
                 REQUIRE(refusal == nullptr);

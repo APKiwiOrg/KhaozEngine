@@ -35,6 +35,16 @@ thread_local std::optional<std::size_t> left_before_failure;
 // The size asked for stands before its block, in a space that keeps the alignment that operator new promises.
 constexpr std::size_t size_space = 16;
 static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ <= size_space && alignof(std::max_align_t) <= size_space);
+
+std::ptrdiff_t counted_bytes(std::size_t bytes) noexcept {
+#ifdef _MSVC_STL_VERSION
+    // MSVC STL adds 39 bytes to align allocations of 4096 bytes or more to 32 bytes.
+    constexpr std::size_t alignment_overhead = 39;
+    if (bytes >= 4096 + alignment_overhead)
+        bytes -= alignment_overhead;
+#endif
+    return static_cast<std::ptrdiff_t>(bytes);
+}
 } // namespace
 
 std::size_t khaoz::test::scalar_allocations() noexcept { return allocations; }
@@ -67,7 +77,7 @@ void* operator new(std::size_t bytes) {
         // Poisoned, so that the address sanitizer still finds a write before the block.
         ASAN_POISON_MEMORY_REGION(memory, size_space);
         ++live;
-        bytes_live += static_cast<std::ptrdiff_t>(bytes);
+        bytes_live += counted_bytes(bytes);
         bytes_peak = std::max(bytes_peak, bytes_live);
         return static_cast<std::byte*>(memory) + size_space;
     }
@@ -91,7 +101,7 @@ void operator delete(void* memory) noexcept {
     std::size_t bytes = 0;
     std::memcpy(&bytes, block, sizeof(bytes));
     --live;
-    bytes_live -= static_cast<std::ptrdiff_t>(bytes);
+    bytes_live -= counted_bytes(bytes);
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this test executable's scalar allocation.
     std::free(block);
 }

@@ -368,11 +368,11 @@ TEST_CASE("terrain part stamps include each mesh row and exact source field" *
     mesh_field("patch Z", patch.slot_z, patch.slot_z - 1);
     mesh_field("patch presence", face.patch, std::nullopt);
     mesh_field("primitive", face.primitive, face.primitive + 1);
-    mesh_field("parent", face.parent, static_cast<std::uint16_t>(face.parent + 1U));
-    mesh_field("child", face.child, static_cast<std::uint16_t>(face.child + 1U));
+    mesh_field("parent", face.parent, static_cast<decltype(face.parent)>(face.parent + 1U));
+    mesh_field("child", face.child, static_cast<decltype(face.child)>(face.child + 1U));
     mesh_field("side", face.side, boundary_side::back);
-    mesh_field("underlay", triangle.underlay, static_cast<std::uint16_t>(triangle.underlay + 1U));
-    mesh_field("overlay", triangle.overlay, static_cast<std::uint16_t>(triangle.overlay + 1U));
+    mesh_field("underlay", triangle.underlay, static_cast<decltype(triangle.underlay)>(triangle.underlay + 1U));
+    mesh_field("overlay", triangle.overlay, static_cast<decltype(triangle.overlay)>(triangle.overlay + 1U));
 
     auto check_row_count = [&](std::string_view field, auto& rows) {
         CAPTURE(field);

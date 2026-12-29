@@ -90,10 +90,10 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, input_case 
     if (input.order) {
         records.front() = {"z-aperture", cave_portal{sea, sink, interval, {"lost-z", floor}, {}}};
         records.push_back({"a-aperture", cave_portal{sea, sink, interval, {"lost-a", later}, {}}});
-        std::ranges::sort(records, [](const auto& a, const auto& b) {
-            if (a.id == "a-aperture" || b.id == "a-aperture")
-                return a.id != "a-aperture" && b.id == "a-aperture";
-            return ordinal_compare(a.id, b.id) < 0;
+        std::ranges::sort(records, [](const auto& left, const auto& right) {
+            if (left.id == "a-aperture" || right.id == "a-aperture")
+                return left.id != "a-aperture" && right.id == "a-aperture";
+            return ordinal_compare(left.id, right.id) < 0;
         });
     }
     const std::array reads{space_patch_read{floor, surface_patch_status::present, nullptr, {}},

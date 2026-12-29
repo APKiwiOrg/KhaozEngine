@@ -88,7 +88,7 @@ TEST_CASE("water cell allocations refuse without publishing a partial result" *
     std::size_t refusals = 0;
     for (std::size_t at = 0; at < attempts; ++at) {
         CAPTURE(at);
-        const auto live = counted::live_allocations();
+        const auto allocations_before = counted::live_allocations();
         const auto bytes = counted::live_bytes();
         {
             scene_acquisition_admission admission(captured.scene->limits());
@@ -119,7 +119,7 @@ TEST_CASE("water cell allocations refuse without publishing a partial result" *
             }
             CHECK(admission.counts().retained_bytes == 0);
         }
-        CHECK(counted::live_allocations() == live);
+        CHECK(counted::live_allocations() == allocations_before);
         CHECK(counted::live_bytes() == bytes);
     }
     CHECK(refusals > 0);

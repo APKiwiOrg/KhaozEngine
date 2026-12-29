@@ -31,9 +31,9 @@ std::uint64_t water_query_entry::compiled_inventory() const noexcept {
                  charge::contour * group.contours.size();
         for (const auto& part : group.parts)
             bytes += charge::wide_point * part.size();
-        for (const auto& row : group.regions) {
-            bytes += charge::triangle * row.triangles.size() + charge::polygon * row.semantic.size();
-            for (const auto& polygon : row.semantic)
+        for (const auto& region_row : group.regions) {
+            bytes += charge::triangle * region_row.triangles.size() + charge::polygon * region_row.semantic.size();
+            for (const auto& polygon : region_row.semantic)
                 bytes += charge::wide_point * polygon.size();
         }
     }

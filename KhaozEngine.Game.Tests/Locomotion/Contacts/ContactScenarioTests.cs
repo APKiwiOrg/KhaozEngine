@@ -41,11 +41,12 @@ public class ContactScenarioTests
                 height, tuning, normal, scene?.Physics, null, null);
             Vector3 feet = next.Position - tuning.CapsuleHalfHeight * Vector3.UnitY;
             float floor = height(feet.X, feet.Z);
-            Assert.True(feet.Y >= floor - HalfSkin, $"the feet ended below the terrain at {floor}: {Show(next)}");
-            Assert.True(float.IsFinite(next.ClimbRate) && float.IsFinite(next.ClimbRateEwma) &&
-                float.IsFinite(next.StepDeltaY), $"a ground signal is not finite: {Show(next)}");
-            Assert.False(next.ClimbRate != 0f && next.StepDeltaY != 0f,
-                $"a climb rate and a step event on one tick: {next.ClimbRate}, {next.StepDeltaY}");
+            if (!(feet.Y >= floor - HalfSkin))
+                Assert.Fail($"the feet ended below the terrain at {floor}: {Show(next)}");
+            if (!(float.IsFinite(next.ClimbRate) && float.IsFinite(next.ClimbRateEwma) && float.IsFinite(next.StepDeltaY)))
+                Assert.Fail($"a ground signal is not finite: {Show(next)}");
+            if (next.ClimbRate != 0f && next.StepDeltaY != 0f)
+                Assert.Fail($"a climb rate and a step event on one tick: {next.ClimbRate}, {next.StepDeltaY}");
             return next;
         }
 
@@ -120,17 +121,17 @@ public class ContactScenarioTests
             s = g.Step(s, Vector2.UnitX, run, true, dt, tuning);
             Vector3 feet = Feet(s);
             if (s.VerticalVelocity == tuning.JumpSpeed) jumps++;
-            Assert.True(!Footed(s) || (Math.Abs(feet.Y) <= HalfSkin && feet.X <= HalfSkin),
-                $"tick {tick} has footing off the floor: {Show(s)}");
-            Assert.True(feet.Y <= ceiling, $"tick {tick} rose past {ceiling}: {Show(s)}");
+            if (Footed(s) && !(Math.Abs(feet.Y) <= HalfSkin && feet.X <= HalfSkin))
+                Assert.Fail($"tick {tick} has footing off the floor: {Show(s)}");
+            if (!(feet.Y <= ceiling)) Assert.Fail($"tick {tick} rose past {ceiling}: {Show(s)}");
             if (tick < Settled) continue;
             if (tick < Half) firstMax = Math.Max(firstMax, feet.Y);
             else secondMax = Math.Max(secondMax, feet.Y);
         }
         // A free hop from the floor lasts 2 JumpSpeed / g. The cycle must at least manage one hop in two.
         double hops = Ticks * dt * tuning.Gravity / (2 * tuning.JumpSpeed);
-        Assert.True(jumps >= hops / 2, $"only {jumps} jumps against {hops:F1} free hops");
-        Assert.True(secondMax <= firstMax + 0.02, $"the cycle ratcheted: first {firstMax}, second {secondMax}");
+        if (!(jumps >= hops / 2)) Assert.Fail($"only {jumps} jumps against {hops:F1} free hops");
+        if (!(secondMax <= firstMax + 0.02)) Assert.Fail($"the cycle ratcheted: first {firstMax}, second {secondMax}");
     }
 
     // ---- #438 phase 3: a held run-jump into a prop face below 60 degrees ----
@@ -169,17 +170,18 @@ public class ContactScenarioTests
             s = g.Step(s, Vector2.UnitX, true, true, dt, Tuning);
             Vector3 feet = Feet(s);
             if (s.VerticalVelocity == Tuning.JumpSpeed) jumps++;
-            Assert.True(!Footed(s) || (feet.X <= start + HalfSkin && feet.X >= -2 * Tuning.CapsuleRadius &&
-                feet.Y <= HalfSkin), $"tick {tick} has footing away from the toe: {Show(s)}");
-            Assert.True(feet.Y >= -Tuning.StepHeight, $"tick {tick} dipped past StepHeight: {Show(s)}");
-            Assert.True(feet.Y <= apex, $"tick {tick} rose past a free jump's apex {apex}: {Show(s)}");
+            if (Footed(s) && !(feet.X <= start + HalfSkin && feet.X >= -2 * Tuning.CapsuleRadius &&
+                feet.Y <= HalfSkin))
+                Assert.Fail($"tick {tick} has footing away from the toe: {Show(s)}");
+            if (!(feet.Y >= -Tuning.StepHeight)) Assert.Fail($"tick {tick} dipped past StepHeight: {Show(s)}");
+            if (!(feet.Y <= apex)) Assert.Fail($"tick {tick} rose past a free jump's apex {apex}: {Show(s)}");
             if (tick < Settled) continue;
             if (tick < Half) firstMax = Math.Max(firstMax, feet.Y);
             else secondMax = Math.Max(secondMax, feet.Y);
         }
         double hops = Ticks * dt * Tuning.Gravity / (2 * Tuning.JumpSpeed);
-        Assert.True(jumps >= hops / 2, $"only {jumps} jumps against {hops:F1} free hops");
-        Assert.True(secondMax <= firstMax + 0.02, $"the cycle ratcheted: first {firstMax}, second {secondMax}");
+        if (!(jumps >= hops / 2)) Assert.Fail($"only {jumps} jumps against {hops:F1} free hops");
+        if (!(secondMax <= firstMax + 0.02)) Assert.Fail($"the cycle ratcheted: first {firstMax}, second {secondMax}");
     }
 
     // ---- #470: a lip onto a steep face ----
@@ -210,20 +212,21 @@ public class ContactScenarioTests
         MoveState s = Standing(new Vector3(g.IsTerrain ? 0 : FootRadius - 0.01f, 0, 0));
 
         s = g.Step(s, Vector2.UnitX, false, true, dt, tuning);
-        Assert.True(Feet(s).X > (g.IsTerrain ? 0 : FootRadius), $"the crossing tick never left the top: {Show(s)}");
-        Assert.False(s.Grounded, $"the crossing tick seated on the face: {Show(s)}");
-        Assert.False(s.SupportGranted, $"the crossing tick granted support on the face: {Show(s)}");
-        Assert.True(s.VerticalVelocity <= 0, $"the crossing tick launched: {Show(s)}");
+        if (!(Feet(s).X > (g.IsTerrain ? 0 : FootRadius)))
+            Assert.Fail($"the crossing tick never left the top: {Show(s)}");
+        if (s.Grounded) Assert.Fail($"the crossing tick seated on the face: {Show(s)}");
+        if (s.SupportGranted) Assert.Fail($"the crossing tick granted support on the face: {Show(s)}");
+        if (!(s.VerticalVelocity <= 0)) Assert.Fail($"the crossing tick launched: {Show(s)}");
 
         for (int tick = 1; tick < 2 * hz; tick++)
         {
             s = g.Step(s, Vector2.UnitX, false, false, dt, tuning);
-            Assert.True(s.VerticalVelocity <= 0, $"tick {tick} launched: {Show(s)}");
-            Assert.True(!Footed(s) || Math.Abs(Feet(s).Y - pitY) <= HalfSkin,
-                $"tick {tick} found footing off the pit: {Show(s)}");
+            if (!(s.VerticalVelocity <= 0)) Assert.Fail($"tick {tick} launched: {Show(s)}");
+            if (Footed(s) && !(Math.Abs(Feet(s).Y - pitY) <= HalfSkin))
+                Assert.Fail($"tick {tick} found footing off the pit: {Show(s)}");
         }
-        Assert.True(s.Grounded, $"the body never reached the pit: {Show(s)}");
-        Assert.True(Feet(s).X > run, $"the body ended on the face or the top: {Show(s)}");
+        if (!s.Grounded) Assert.Fail($"the body never reached the pit: {Show(s)}");
+        if (!(Feet(s).X > run)) Assert.Fail($"the body ended on the face or the top: {Show(s)}");
     }
 
     // The control: the same walk off a 0.35 lip onto a level shelf is a step down within StepHeight, so the first tick
@@ -240,8 +243,8 @@ public class ContactScenarioTests
         for (int tick = 0; tick < hz; tick++)
         {
             s = g.Step(s, Vector2.UnitX, false, false, dt, Tuning);
-            Assert.True(s.Grounded && s.SupportGranted, $"tick {tick} lost footing: {Show(s)}");
-            Assert.True(Math.Abs(Feet(s).Y + Lip) <= HalfSkin, $"tick {tick} is not on the shelf: {Show(s)}");
+            if (!(s.Grounded && s.SupportGranted)) Assert.Fail($"tick {tick} lost footing: {Show(s)}");
+            if (!(Math.Abs(Feet(s).Y + Lip) <= HalfSkin)) Assert.Fail($"tick {tick} is not on the shelf: {Show(s)}");
         }
     }
 
@@ -300,21 +303,24 @@ public class ContactScenarioTests
                 float before = Feet(s).Y;
                 s = g.Step(s, direction, true, true, dt, Tuning);
                 Vector3 feet = Feet(s);
-                string context = $"heading {degrees}, tick {tick}: {Show(s)}";
-                Assert.False(Footed(s), $"footing on the cliff, {context}");
-                Assert.True(s.VerticalVelocity != Tuning.JumpSpeed, $"launched, {context}");
-                Assert.True(feet.Y <= before - HalfSkin, $"did not descend, {context}");
+                if (Footed(s)) Assert.Fail($"footing on the cliff, heading {degrees}, tick {tick}: {Show(s)}");
+                if (s.VerticalVelocity == Tuning.JumpSpeed)
+                    Assert.Fail($"launched, heading {degrees}, tick {tick}: {Show(s)}");
+                if (!(feet.Y <= before - HalfSkin))
+                    Assert.Fail($"did not descend, heading {degrees}, tick {tick}: {Show(s)}");
                 if (Cell(feet) != cell)
                 {
-                    Assert.True(peak <= previousPeak + HalfSkin,
-                        $"crossing {crossings} peaked {peak} above {previousPeak}, {context}");
+                    if (!(peak <= previousPeak + HalfSkin))
+                        Assert.Fail($"crossing {crossings} peaked {peak} above {previousPeak}, " +
+                            $"heading {degrees}, tick {tick}: {Show(s)}");
                     (previousPeak, peak, cell) = (peak, feet.Y, Cell(feet));
                     crossings++;
                 }
                 peak = Math.Max(peak, feet.Y);
             }
-            Assert.True(peak <= previousPeak + HalfSkin, $"heading {degrees}: the last stretch peaked {peak}");
-            Assert.True(crossings >= 2, $"heading {degrees}: only {crossings} crossings, {Show(s)}");
+            if (!(peak <= previousPeak + HalfSkin))
+                Assert.Fail($"heading {degrees}: the last stretch peaked {peak}");
+            if (!(crossings >= 2)) Assert.Fail($"heading {degrees}: only {crossings} crossings, {Show(s)}");
         }
     }
 
@@ -338,15 +344,17 @@ public class ContactScenarioTests
             Vector3 normal = RisingNormal(grade);
             using Ground g = Make(ground, v => RisingFace(v, degrees, 0, 4),
                 (x, _) => x < 0 ? 0 : grade * x, (x, _) => x < 0 ? Vector3.UnitY : normal);
-            string row = $"{degrees} degrees, band {tuning.TractionHysteresisRadians}";
-            Walker(g, hz, tuning, walkerKeeps, row);
-            Lander(g, hz, tuning, grade, row);
+            Walker(g, hz, tuning, walkerKeeps, degrees);
+            Lander(g, hz, tuning, grade, degrees);
         }
     }
 
     const float ProbeX = 1.5f;
 
-    static void Walker(Ground g, int hz, in MoveTuning tuning, bool keeps, string row)
+    static string DescribeBank(float degrees, in MoveTuning tuning) =>
+        $"{degrees} degrees, band {tuning.TractionHysteresisRadians}";
+
+    static void Walker(Ground g, int hz, in MoveTuning tuning, bool keeps, float degrees)
     {
         float dt = 1f / hz;
         MoveState s = Standing(new Vector3(-0.2f, 0, 0));
@@ -354,16 +362,22 @@ public class ContactScenarioTests
         {
             s = g.Step(s, Vector2.UnitX, false, false, dt, tuning);
             if (keeps)
-                Assert.True(s.Grounded && s.SupportGranted, $"{row}: walker tick {tick} lost footing: {Show(s)}");
-            else
-                Assert.True(!Footed(s) || (Math.Abs(Feet(s).Y) <= HalfSkin && Feet(s).X <= HalfSkin),
-                    $"{row}: walker tick {tick} footed on the bank: {Show(s)}");
+            {
+                if (!(s.Grounded && s.SupportGranted))
+                    Assert.Fail($"{DescribeBank(degrees, tuning)}: walker tick {tick} lost footing: {Show(s)}");
+            }
+            else if (Footed(s) && !(Math.Abs(Feet(s).Y) <= HalfSkin && Feet(s).X <= HalfSkin))
+                Assert.Fail($"{DescribeBank(degrees, tuning)}: walker tick {tick} footed on the bank: {Show(s)}");
         }
-        if (keeps) Assert.True(Feet(s).X >= ProbeX, $"{row}: the walker stalled: {Show(s)}");
-        else Assert.True(Feet(s).X <= HalfSkin && s.Grounded, $"{row}: the walker was not held at the toe: {Show(s)}");
+        if (keeps)
+        {
+            if (!(Feet(s).X >= ProbeX)) Assert.Fail($"{DescribeBank(degrees, tuning)}: the walker stalled: {Show(s)}");
+        }
+        else if (!(Feet(s).X <= HalfSkin && s.Grounded))
+            Assert.Fail($"{DescribeBank(degrees, tuning)}: the walker was not held at the toe: {Show(s)}");
     }
 
-    static void Lander(Ground g, int hz, in MoveTuning tuning, float grade, string row)
+    static void Lander(Ground g, int hz, in MoveTuning tuning, float grade, float degrees)
     {
         float dt = 1f / hz;
         var start = new Vector3(ProbeX, grade * ProbeX + 3, 0);
@@ -371,11 +385,11 @@ public class ContactScenarioTests
         for (int tick = 0; tick < 4 * hz; tick++)
         {
             s = g.Step(s, Vector2.Zero, false, false, dt, tuning);
-            Assert.True(!Footed(s) || (Math.Abs(Feet(s).Y) <= HalfSkin && Feet(s).X <= HalfSkin),
-                $"{row}: lander tick {tick} footed on the bank: {Show(s)}");
+            if (Footed(s) && !(Math.Abs(Feet(s).Y) <= HalfSkin && Feet(s).X <= HalfSkin))
+                Assert.Fail($"{DescribeBank(degrees, tuning)}: lander tick {tick} footed on the bank: {Show(s)}");
         }
-        Assert.True(Feet(s).Y < start.Y - 3 - 1, $"{row}: the lander never slid: {Show(s)}");
-        Assert.True(Feet(s).X < ProbeX, $"{row}: the lander slid uphill: {Show(s)}");
+        if (!(Feet(s).Y < start.Y - 3 - 1)) Assert.Fail($"{DescribeBank(degrees, tuning)}: the lander never slid: {Show(s)}");
+        if (!(Feet(s).X < ProbeX)) Assert.Fail($"{DescribeBank(degrees, tuning)}: the lander slid uphill: {Show(s)}");
     }
 
     // The 47 degree bank, inside the band. The walker keeps its footing up the bank and jumps once its feet pass x 0.5.
@@ -407,18 +421,18 @@ public class ContactScenarioTests
         for (int tick = 0; tick < 4 * hz && Feet(s).X < 0.5f; tick++)
         {
             s = g.Step(s, Vector2.UnitX, run, false, dt, Tuning);
-            Assert.True(s.Grounded, $"tick {tick} lost footing on the bank: {Show(s)}");
+            if (!s.Grounded) Assert.Fail($"tick {tick} lost footing on the bank: {Show(s)}");
         }
         s = g.Step(s, Vector2.UnitX, run, true, dt, Tuning);
-        Assert.True(s.VerticalVelocity == Tuning.JumpSpeed, $"the walker did not jump: {Show(s)}");
+        if (s.VerticalVelocity != Tuning.JumpSpeed) Assert.Fail($"the walker did not jump: {Show(s)}");
         float launch = Feet(s).Y;
 
         MoveState next = g.Step(s, Vector2.UnitX, run, false, dt, Tuning);
-        Assert.False(Footed(next), $"the jump stayed on the bank: {Show(next)}");
-        Assert.True(Math.Abs(next.VerticalVelocity - (Tuning.JumpSpeed - Tuning.Gravity * dt)) <= 1e-3,
-            $"the jump lost its speed: {Show(next)}");
+        if (Footed(next)) Assert.Fail($"the jump stayed on the bank: {Show(next)}");
+        if (!(Math.Abs(next.VerticalVelocity - (Tuning.JumpSpeed - Tuning.Gravity * dt)) <= 1e-3))
+            Assert.Fail($"the jump lost its speed: {Show(next)}");
         double rise = (double)Tuning.JumpSpeed * dt - (double)Tuning.Gravity * dt * dt;
-        Assert.True(Feet(next).Y - launch >= rise - HalfSkin, $"the jump did not rise {rise}: {Show(next)}");
+        if (!(Feet(next).Y - launch >= rise - HalfSkin)) Assert.Fail($"the jump did not rise {rise}: {Show(next)}");
     }
 
     // ---- #486: walking at a cliff toe ----
@@ -445,16 +459,18 @@ public class ContactScenarioTests
             for (int tick = 0; tick < 3 * hz; tick++)
             {
                 s = g.Step(s, direction, false, false, dt, Tuning);
-                string context = $"direction {direction}, tick {tick}: {Show(s)}";
-                Assert.True(s.Grounded && s.SupportGranted, $"footing flipped, {context}");
-                Assert.True(Math.Abs(Feet(s).Y) <= HalfSkin, $"left the floor, {context}");
-                Assert.True(Feet(s).X <= HalfSkin, $"passed the toe, {context}");
+                if (!(s.Grounded && s.SupportGranted))
+                    Assert.Fail($"footing flipped, direction {direction}, tick {tick}: {Show(s)}");
+                if (!(Math.Abs(Feet(s).Y) <= HalfSkin))
+                    Assert.Fail($"left the floor, direction {direction}, tick {tick}: {Show(s)}");
+                if (!(Feet(s).X <= HalfSkin))
+                    Assert.Fail($"passed the toe, direction {direction}, tick {tick}: {Show(s)}");
             }
-            Assert.True(Feet(s).X >= stop, $"direction {direction}: stalled short of the toe: {Show(s)}");
+            if (!(Feet(s).X >= stop)) Assert.Fail($"direction {direction}: stalled short of the toe: {Show(s)}");
             if (direction.Y == 0) continue;
             double free = Tuning.WalkSpeed * direction.Y * dt * 3 * hz;
-            Assert.True(Feet(s).Z - start.Z >= free / 2,
-                $"direction {direction}: lost the along-face travel: {Show(s)}");
+            if (!(Feet(s).Z - start.Z >= free / 2))
+                Assert.Fail($"direction {direction}: lost the along-face travel: {Show(s)}");
         }
     }
 }

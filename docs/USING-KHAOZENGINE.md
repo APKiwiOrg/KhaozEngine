@@ -13777,9 +13777,8 @@ Room queries use the following inclusive work budgets.
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
-cell test budget applies during preparation. Membership also checks the window's physical face count
-against `MaxPreparedFaces` before validating patch geometry. Use a smaller window if either is exceeded. A placement cell
-is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
+cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.
+A placement cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
 
 Prism ancestry distinguishes non-Room references, mismatched parents, parent cycles and missing
 parent footprints, retaining the prism `RecordId`, `SpaceId` and `RelatedRecordId`.

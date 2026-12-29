@@ -243,16 +243,7 @@ TEST_SUITE("map_roofs") {
             add(preparation_row(index, result, transform_limit));
             if (fault == "complete-policy")
                 CHECK(result.unbuilt == map::roof_unbuilt_stage::complete_prism_coverage);
-            if (fields[2] == "pose-legacy" && (fault == "faces-at" || fault == "faces-below")) {
-                REQUIRE(result.counts);
-                REQUIRE(result.capacity);
-                const auto& planned = map::filled(result.counts).plan;
-                const auto& refused = map::filled(result.capacity);
-                CHECK(refused.used == 0);
-                CHECK(planned.physical_faces == 0);
-                CHECK(planned.chart_faces == 0);
-                CHECK(refused.demand > refused.allowance);
-            } else if (fault == "faces-at" || fault == "compile-below") {
+            if (fault == "faces-at" || fault == "compile-below") {
                 REQUIRE(result.counts);
                 REQUIRE(result.capacity);
                 const auto& planned = map::filled(result.counts).plan;
@@ -398,8 +389,8 @@ TEST_SUITE("map_roofs") {
         const auto plan_patches = view.reads.size() * charge::rank;
         REQUIRE(plan_patches > 1);
         const auto faces = scene.limits.prepared_faces;
-        for (const auto limits :
-             {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header + plan_patches - 1, faces}}) {
+        for (const auto limits : {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header, 0},
+                                  map::roof_scene_limits{header + plan_patches - 1, faces}}) {
             const auto limited = map::roof_evaluation_buffer::prepare({view, scene.intent, limits, true, false});
             REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
             REQUIRE(limited.capacity);
@@ -409,12 +400,6 @@ TEST_SUITE("map_roofs") {
             CHECK(capacity.demand == header + plan_patches);
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
-        const auto face_limited = map::roof_evaluation_buffer::prepare({view, scene.intent, {header, 0}, true, false});
-        REQUIRE(face_limited.capacity);
-        CHECK(map::filled(face_limited.capacity).limit == map::roof_capacity_limit::prepared_faces);
-        CHECK(map::filled(face_limited.capacity).used == 0);
-        CHECK(map::filled(face_limited.capacity).demand > 0);
-        CHECK(map::filled(face_limited.capacity).allowance == 0);
         const auto& plan = baseline_counts.plan;
         const auto plan_bytes = plan_patches + 2 * charge::patch_demand +
                                 baseline_counts.header.footprints * charge::bound_demand +

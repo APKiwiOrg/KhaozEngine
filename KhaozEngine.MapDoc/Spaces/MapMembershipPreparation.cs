@@ -8,10 +8,8 @@ namespace KhaozEngine.MapDoc.Spaces;
 
 /// <summary>Allocation-free borrowed-input checks and control inventory before sparse planning.</summary>
 internal readonly record struct MapMembershipPreparation(long Bytes, long Faces, int Cells, int Records,
-    int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null, long PreflightFaces = 0)
+    int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null)
 {
-    internal long AdmissionFaces => Math.Max(Faces, PreflightFaces);
-
     internal static MapSceneStatus Measure(MapScopedScene scene, out MapMembershipPreparation demand, out string? detail)
     {
         var view = scene.SurfaceView;
@@ -60,7 +58,6 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 partCount = Math.Min(partCount * aliases, MapMembershipWorkLimit.Parts);
             }
             int parts = (int)partCount;
-            long faces = 0;
             int cells = 0;
             if (footprints != 0 || prisms != 0 || HasIndoor(view) || HasPortal(view))
                 for (int p = 0; p < view.Witness.Present.Count; p++)
@@ -80,7 +77,6 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                             patchFaces += physical;
                             if (patchFaces > MapSurfaceCompiler.MaxFacesPerPatch) return Capacity(out detail);
                         }
-                    faces = checked(faces + patchFaces);
                 }
             // Only the borrowed-input header is known before admitting sparse discovery. Geometry,
             // associations and temporary phase capacities are reserved by their construction owners.
@@ -89,8 +85,7 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 (Int128)view.Witness.Records.Count * view.Witness.Records.Count * 16 +
                 MapMembershipPointScratch.Bytes(parts, prisms) + IntentBytes(scene.CapturedBuildingIntent));
             if (bytes > long.MaxValue) return Capacity(out detail);
-            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, records, footprints, prisms, parts, prismVertices,
-                PreflightFaces: faces);
+            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, records, footprints, prisms, parts, prismVertices);
             return MapSceneStatus.CompleteForScope;
         }
     }

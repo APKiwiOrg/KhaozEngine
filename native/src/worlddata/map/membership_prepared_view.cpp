@@ -147,12 +147,6 @@ membership_preparation::measure(const map_effective_view& view, membership_prepa
 }
 
 std::optional<membership_prepare_failure> membership_preparation::preflight(const fp::FpScope& scope) const {
-    if (inventory_.preflight_faces > limits_.faces) {
-        const membership_count_refusal refusal{"MaxPreparedFaces",
-                                               static_cast<std::int64_t>(inventory_.preflight_faces),
-                                               static_cast<std::int64_t>(limits_.faces)};
-        return membership_prepare_failure{capacity_exceeded, refusal.finding()};
-    }
     return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 

@@ -24,7 +24,6 @@ struct membership_inventory {
     std::size_t footprints = 0;
     std::size_t prism_vertices = 0;
     std::size_t prisms = 0;
-    std::size_t preflight_faces = 0;
     std::optional<membership_count_refusal> query_refusal;
 };
 

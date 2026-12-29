@@ -284,17 +284,33 @@ TEST_SUITE("map_spaces") {
         }
     }
 
-    TEST_CASE("preflight face admission counts the window before preparing geometry") {
-        map_space_tests::prepared_fixture fixture(6);
-        const auto prepared = map::membership_prepared_view::build(fixture.view, {0, std::size_t{64} * 1024 * 1024});
-        const auto* failure = std::get_if<map::membership_prepare_failure>(&prepared);
-        REQUIRE(failure != nullptr);
-        CHECK(failure->status() == map::membership_prepare_status::capacity_exceeded);
-        REQUIRE(failure->reason());
-        const auto& detail = map::filled(failure->reason()).detail;
-        CHECK(detail.budget().view() == "MaxPreparedFaces");
-        CHECK(detail.actual_count() > 0);
-        CHECK(detail.limit() == 0);
+    TEST_CASE("room preparation admits sparse geometry within the face allowance") {
+        const map_space_tests::prepared_fixture fixture(4, "pose-legacy");
+        constexpr std::size_t face_limit = 15;
+        std::size_t window_faces = 0;
+        for (const auto& read : fixture.view.reads) {
+            if (read.status != map::surface_patch_status::present)
+                continue;
+            const auto* surface = fixture.view.surface(read.key.surface_id);
+            REQUIRE(surface != nullptr);
+            REQUIRE(read.payload != nullptr);
+            std::int64_t faces = 0;
+            const auto validated = map::validated_ground::for_membership(surface->ground, *read.payload, faces);
+            REQUIRE(std::holds_alternative<map::validated_ground>(validated));
+            window_faces += static_cast<std::size_t>(faces);
+        }
+        REQUIRE(window_faces > face_limit);
+        const auto bytes = map::membership_prepare_limits{}.bytes;
+        const auto prepared = map::membership_prepared_view::build(fixture.view, {face_limit, bytes});
+        CHECK(std::holds_alternative<map::membership_prepared_view>(prepared));
+
+        const auto scene = map::roof_evaluation_buffer::prepare({fixture.view, {}, {bytes, face_limit}, true, false});
+        CHECK(scene.status() == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(scene.buffer);
+        REQUIRE(scene.counts);
+        const auto& plan = map::filled(scene.counts).plan;
+        CHECK(plan.physical_faces > 0);
+        CHECK(plan.physical_faces + plan.span_faces + plan.chart_faces < face_limit);
     }
 
     TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {

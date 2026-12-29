@@ -31,11 +31,6 @@ public sealed class MapRoofCapacityTests
         Assert.True(result.Capacity.Requested > 0);
         Assert.Contains(name, result.Detail);
         Assert.Contains("allowance 0", result.Detail);
-        if (faces)
-        {
-            Assert.False(result.Counts!.Planner.Root.Observed);
-            Assert.False(result.Counts.Construction.Root.Observed);
-        }
         Assert.Equal(0, admission.RetainedBytes);
         Assert.Equal(0, admission.PreparedFaces);
     }

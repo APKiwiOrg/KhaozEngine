@@ -8,6 +8,8 @@ internal sealed record RendererPerfWaterOpticsCampaign(string Preset,
     ImmutableArray<RendererPerfWaterOpticsProfile> Profiles, ImmutableArray<RendererPerfProfilePair> Pairs,
     decimal MaximumUsd, ImmutableArray<string> Legs)
 {
+    // The offline reader still takes a Windows unit, but no Windows leg is approved for a new water run.
+    internal static ImmutableArray<string> DispatchLegs { get; } = ["linux-vulkan"];
     internal string RehearsalPreset => "rehearsal-" + Preset;
     internal ImmutableArray<string> RecipeIds { get; } = [.. new[] { "village", "outdoors" }
         .SelectMany(scene => Profiles.Select(profile => RendererPerfWaterOptics.RecipeId(scene, profile, Preset)))];

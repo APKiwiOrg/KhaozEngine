@@ -19,6 +19,10 @@ public sealed class RendererPerfColdLimitPolicyTests
         }
     }
 
+    public static IEnumerable<object[]> DispatchClasses() => Classes().Where(entry =>
+        RendererPerfWaterOpticsCampaigns.ForPreset((string)entry[0]) is null
+        || RendererPerfWaterOpticsCampaign.DispatchLegs.Contains((string)entry[1]));
+
     public static IEnumerable<object[]> SoftwareClasses() => Classes().Where(entry =>
         RendererPerfSchedules.For((string)entry[0]).ExecutionClass == RendererPerfExecutionClass.Rehearsal);
 

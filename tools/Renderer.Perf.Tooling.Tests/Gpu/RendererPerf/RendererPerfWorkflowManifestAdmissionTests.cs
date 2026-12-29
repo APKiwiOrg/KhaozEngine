@@ -111,8 +111,8 @@ public sealed class RendererPerfWorkflowManifestAdmissionTests
     }
 
     [Theory]
-    [MemberData(nameof(RendererPerfColdLimitPolicyTests.Classes), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
-    public void Select_accepts_every_managed_valid_execution_class(string preset, string leg)
+    [MemberData(nameof(RendererPerfColdLimitPolicyTests.DispatchClasses), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
+    public void Select_accepts_every_approved_execution_class(string preset, string leg)
     {
         using var fixture = new RendererPerfWorkflowContractTests.WorkflowFixture();
         Prepare(fixture, preset, leg);

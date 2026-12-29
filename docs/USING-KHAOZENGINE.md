@@ -12184,7 +12184,8 @@ only loading goes headless.
 The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint between steps and restore it
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
-state. Restore requires the exact same native build and schema because it includes solver-specific state.
+state. Restore requires the same native build identity and schema because it includes solver-specific state.
+Rebuilding with the same checkpoint source inputs, compiler, target, flags and configuration preserves the identity.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)

@@ -2930,8 +2930,10 @@ ideal box face planes for every authored quarter turn.
 
 ### Checkpoint area
 
-The checkpoint area captures a world between steps for restore by the exact same native build and
-schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
+The checkpoint area captures a world between steps for restore by the same native build identity and
+schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
+configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
 shape and stages its original pose. It checks the saved frame, represented centre and installation audit.

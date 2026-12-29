@@ -305,6 +305,47 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
         entries = {"win-x64": {"notice_inputs": ["third_party/core-math/src/binary32/sin/sinf.c"]}}
         self.assertIn(b"third_party/core-math/LICENSE", render_notices(NATIVE, {"gpu", "render"}, entries))
 
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
+    def test_checkpoint_identity_tracks_build_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            checkpoint = source / "src/physics/checkpoint"
+            checkpoint.mkdir(parents=True)
+            shutil.copy2(NATIVE / "src/physics/checkpoint/CMakeLists.txt", checkpoint)
+            for name in ("checkpoint.cpp", "checkpoint_topology.cpp", "trace_settings.cpp",
+                         "contact_solve_trace.cpp", "trace_retained.cpp"):
+                (checkpoint / name).touch()
+            (source / "src/abi").mkdir()
+            (source / "src/abi/checkpoint_abi.cpp").touch()
+            (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
+project(checkpoint_identity LANGUAGES C CXX)
+add_library(khaoz_native_physics_objects OBJECT)
+add_subdirectory(src/physics/checkpoint)
+""")
+            compiler = shutil.which("c++")
+            for variant in ("first", "second"):
+                driver = root / variant / "c++"
+                driver.parent.mkdir()
+                driver.write_text(f'#!/bin/sh\n# {variant} driver\nexec "{compiler}" "$@"\n')
+                driver.chmod(0o755)
+
+            def configure(name, driver="first", flags="", configuration="Release"):
+                build = root / name
+                subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
+                                f"-DCMAKE_CXX_COMPILER={root / driver / 'c++'}",
+                                f"-DCMAKE_CXX_FLAGS={flags}", f"-DCMAKE_BUILD_TYPE={configuration}"],
+                               check=True, capture_output=True)
+                return (build / f"src/physics/checkpoint/{configuration}/checkpoint_build.hpp").read_text()
+
+            first = configure("first-build")
+            self.assertEqual(first, configure("second-build"))
+            self.assertNotEqual(first, configure("different-flags", flags="-DCHANGED"))
+            self.assertNotEqual(first, configure("different-compiler", driver="second"))
+            self.assertNotEqual(first, configure("different-configuration", configuration="Debug"))
+            (checkpoint / "checkpoint.cpp").write_text("// changed source\n")
+            self.assertNotEqual(first, configure("different-source"))
+
     def test_a_build_with_precompiled_headers_is_never_qualified(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

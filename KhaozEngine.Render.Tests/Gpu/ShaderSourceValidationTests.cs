@@ -1,11 +1,21 @@
+using System.IO;
+using System.Text.RegularExpressions;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>Checks the archived atmosphere shader source.</summary>
+    /// <summary>Checks shader source contracts.</summary>
     public sealed class ShaderSourceValidationTests
     {
+        [Fact]
+        public void WaterFootprintsDoNotUseScreenDerivatives()
+        {
+            string path = Path.Combine(RuntimePackageProject.RepoRoot(), "KhaozEngine.Render3D", "Shaders", "khaoz", "waterfragment.slang");
+            string source = Regex.Replace(File.ReadAllText(path), @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
+            Assert.DoesNotMatch(@"\b(?:fwidth|ddx|ddy)(?:_fine|_coarse)?\s*\(", source);
+        }
+
         [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
         {

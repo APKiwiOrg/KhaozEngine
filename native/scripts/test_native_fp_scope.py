@@ -121,6 +121,27 @@ class NativeFpScopeTests(unittest.TestCase):
         self.entries[source]["command"] = command
         self.assert_rejected(self.run_guard(*selection), source)
 
+    def test_shared_inverse_and_json_reader_are_required_for_either_consumer(self):
+        sources = ("src/common/matrix_inverse.cpp", "src/worlddata/json/json_reader.cpp")
+        entries = {}
+        for source in sources:
+            self.write_source(source, '#include "common/fp_scope.hpp"\n')
+            entries[source] = {
+                "directory": str(self.native),
+                "file": source,
+                "command": f"clang++ -frounding-math -c {source}",
+            }
+        self.assert_passed(self.run_guard("--domains=physics", "--tests"))
+        for domains in ("gpu;render", "worlddata", "render;worlddata"):
+            selection = (f"--domains={domains}", "--no-tests")
+            self.entries.update(entries)
+            self.assert_passed(self.run_guard(*selection))
+            for source in sources:
+                with self.subTest(domains=domains, missing=source):
+                    del self.entries[source]
+                    self.assert_rejected(self.run_guard(*selection), source)
+                    self.entries[source] = entries[source]
+
     def test_physics_without_testing_does_not_require_test_boundaries(self):
         self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}
         self.assert_passed(self.run_guard("--domains=physics", "--no-tests"))
@@ -303,6 +324,18 @@ g" asm("nop"); )tag";
         self.assert_passed(self.run_guard())
         self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include <numeric>\n')
         self.assert_rejected(self.run_guard(), WORKER_POOL)
+
+    def test_numeric_in_nested_headers_follows_only_reachable_includes(self):
+        leaf = "src/physics/world/detail/order.hpp"
+        self.write_source(leaf, '#include "../batch.hpp"\n#include <numeric>\n')
+        self.write_source("src/physics/world/batch.hpp", '#include "detail/order.hpp"\n')
+        self.write_source(ABI_VERSION, '#include "physics/world/batch.hpp"\n')
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n// #include "batch.hpp"\n')
+        self.assert_passed(self.run_guard())
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include "batch.hpp"\n')
+        result = self.run_guard()
+        self.assert_rejected(result, WORKER_POOL)
+        self.assertIn(leaf, result.stderr.replace("\\", "/"))
 
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (

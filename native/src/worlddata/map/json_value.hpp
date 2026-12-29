@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -64,9 +65,9 @@ class json_value {
         json_spans::cursor ends(spans_);
         while (reader.read() == json::token::name) {
             const raw_text name{reader.text(), reader.escaped(), reader.fault()};
-            const json_value value(reader, spans_);
-            skip(reader, ends);
-            visit(name, value);
+            json_value value(reader, spans_);
+            value.keep(skip(reader, ends), reader);
+            visit(name, std::as_const(value));
         }
     }
 
@@ -77,22 +78,32 @@ class json_value {
             return;
         json_spans::cursor ends(spans_);
         for (std::size_t index = 0;; ++index) {
-            auto ahead = reader;
-            if (ahead.read() == json::token::end_array)
+            json_value value(reader, spans_);
+            const auto first = skip(reader, ends);
+            if (first == json::token::end_array)
                 return;
-            const json_value value(reader, spans_);
-            skip(reader, ends);
-            visit(index, value);
+            value.keep(first, reader);
+            visit(index, std::as_const(value));
         }
     }
 
   private:
     friend class json_children;
 
-    static void skip(json::token_reader& reader, json_spans::cursor& ends);
+    /// Reads or steps over one value and gives its first token.
+    static json::token skip(json::token_reader& reader, json_spans::cursor& ends);
+    /// Keeps what the pass has read of the value, so that no question about a scalar reads it again.
+    void keep(json::token first, const json::token_reader& after) noexcept {
+        first_ = first;
+        if (first != json::token::start_object && first != json::token::start_array)
+            scalar_ = {after.text(), after.escaped(), after.fault()};
+    }
+    [[nodiscard]] json_value read() const;
 
     json::token_reader before_;
     const json_spans* spans_;
+    raw_text scalar_;
+    json::token first_ = json::token::none;
 };
 
 /// A cursor over one checked container, for callers that keep their own stack.

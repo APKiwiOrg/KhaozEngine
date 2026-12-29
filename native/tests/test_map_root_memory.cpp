@@ -213,6 +213,15 @@ TEST_CASE("counted bytes are those asked for") {
     constexpr std::align_val_t wide{64};
     void* const aligned = ::operator new(asked, wide);
     ::operator delete(aligned, wide);
+
+    // An array has to be counted under the address sanitizer too, or no sweep there ever fails one.
+    const auto before = test::scalar_allocations();
+    void* const array = ::operator new[](asked);
+    const auto counted = test::scalar_allocations() - before;
+    const auto array_held = test::live_bytes() - live;
+    ::operator delete[](array);
+    CHECK(counted == 1);
+    CHECK(array_held == asked);
     const auto left = test::live_bytes() - live;
     CHECK(left == 0);
 }

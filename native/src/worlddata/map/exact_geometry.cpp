@@ -1,5 +1,7 @@
 #include "exact_affine.hpp"
 
+#include "common/fp_scope.hpp"
+
 namespace khaoz::worlddata::map {
 
 namespace {

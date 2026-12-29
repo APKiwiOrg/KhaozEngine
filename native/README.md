@@ -220,8 +220,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -635,9 +636,11 @@ after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CL
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
 Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
-drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
-restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
-under host control.
+drawables for good, so order it out once the refusal names `CAMetalDrawable.retirement`. They then come back within
+milliseconds. Before that a frame can still be unfinished, and macOS does not give back the drawable of a frame that
+finishes in a hidden window. The close of a lost device waits for no drawable, so its window can be ordered out as soon
+as `driver_result` carries the Metal error. Successful cleanup restores only an engine-installed layer still owned by
+the device. A layer the host has removed or replaced stays under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
@@ -2474,6 +2477,187 @@ materials before their textures. Destroying the renderer drains the device befor
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
 
+### Model files (glTF)
+
+`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
+engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+
+A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
+`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
+path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
+that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
+all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
+carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
+that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
+loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
+index against the vertices once more, so an index that changed after the load is refused.
+
+A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
+Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
+alike.
+
+A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
+refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
+`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
+the part that ran out.
+
+The limits are constants in `limits.hpp`, with no option. Each has its own reason.
+
+| Limit | Most |
+|---|---|
+| Model file, and each external file | 256 MiB |
+| All external files together, each path once | 512 MiB |
+| JSON chunk | 16 MiB |
+| All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
+| JSON nesting, `extras` included | 64 |
+| Entries of any one table | 65,536 |
+| Primitives of all meshes | 65,536 |
+| Attributes of one primitive | 64 |
+| Node depth | 256 |
+| Elements of one accessor, with or without a view | 16,777,216 |
+| Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
+| Elements all checks visit, counted for each use | 268,435,456 |
+| Potential triangle corners of one geometry call | 8,388,608 |
+| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
+| Vertices copied by one skinned geometry call | 4,194,304 |
+| Keys read by one animation call | 8,388,608 |
+| Entries of a sparse part | the accessor's count |
+| Each label, listed extension name or external URI | 4,096 bytes |
+
+The content checks cache the facts from each accessor scan and each paired weight scan, which counts the elements of both. When the facts report an
+out-of-range index, a triangle pass finds the largest drawn index for that accessor and primitive mode. It caches the
+maximum so later primitives can compare it against their own vertex counts. If the maximum is out of range, one final
+pass identifies the first bad drawn corner before refusing the file. Separate output budgets bound instance and
+animation sampler expansion. Duplicate member names are found by sorting. The tests check counts of visited elements
+and compared names.
+
+Numbers from the file go through checked arithmetic and every index is checked once against its table. Integers are
+digits only and fit 32 bits. A float is finite. Node transforms, matrices, base colour and emissive factors are rounded
+to a float once. Weights, accessor `min` and `max` and the other material factors are read as `double` and narrowed,
+which is how `GltfLoader` rounds them.
+
+It refuses, among others:
+
+- A GLB whose first chunk is not JSON, a binary chunk anywhere but second, a chunk that is empty or unpadded, and any
+  byte after the declared length. Other chunks after the first are skipped.
+- JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
+  not know, an extension object missing from `extensionsUsed`, and a primitive or morph target without an attribute.
+- A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
+  outside its accessor's `min` or `max`. An accessor offset has only to be a multiple of its component size. SharpGLTF
+  asks for four in the typed arrays it opens, so it refuses some files that this reader reads.
+- A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
+  not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
+  cannot be decomposed.
+- NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
+  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
+- An image in a view with a GPU target.
+- A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
+  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
+
+An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
+refusal. Names are labels, never joined into a key or a path.
+
+`load_geometry`, `load_groups` and `load_material_parts` turn a checked document into welded meshes. Whole geometry
+uses mesh order, then node order within a mesh. Groups use node order and then unplaced meshes in mesh order.
+Unplaced meshes use the identity matrix. Parts use the first reference to each material, with one shared part for
+primitives without a material. The caller can supply a base colour for every material. `load_named_nodes` returns
+named nodes, including empties, in node order.
+
+A build also refuses a product that is not finite, so nothing it hands out is. `arithmetic_overflow` names the node that
+moves a position past every float, the primitive of a skinned tangent, the material of an emissive factor or no table
+for a welded normal or tangent. `invalid_world_transform` names a node whose own world matrix is not finite.
+
+Each geometry call admits up to 8,388,608 potential corners before allocating output. The reader visit budget
+includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle
+is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
+triangles returns `no_triangles`.
+
+Skinned geometry budgets count every vertex of each eligible primitive, including unindexed vertices. Index-only
+reads charge corners without charging vertices. Animation budgets count the keys of each translation, rotation and
+scale channel with a target node, even when a later channel replaces it. Reusing an accessor or sampler charges
+each use to the output and reader visit budgets.
+
+`load_skinned` flattens eligible primitives into one directly indexed mesh. `load_skinned_part_geometry` groups
+them by material in first use order. A primitive needs positions, joints and weights to contribute to either call.
+The first eligible mesh chooses the first skin attached to it in node order, falling back to the first skin in the
+file. The same skin supplies every part. These calls refuse a missing skin, a selected skin above 128 joints, or
+the first out-of-range joint index in part and vertex order. `load_skinned_part_indices` returns the same rebased
+index lists without reading any vertex or requiring a skin.
+
+Skinned vertices retain their local positions and authored normals. Missing normals use the up axis. The four
+weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
+order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
+
+All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order. Missing
+inverse binds use identity. Supplied matrices keep their stored fourth column. They are read, checked and handed out
+from their base data alone, as SharpGLTF does: a sparse part is ignored, and an accessor without a view is zeros,
+which the matrix rule refuses. Only the joint nodes ask for a world matrix. `load_attachment_skeleton` builds the
+first skin's skeleton without decoding geometry or applying the draw joint cap. The joint set includes every ancestor
+and follows the managed depth sort, including its ordering of ties. Rest poses decompose the local matrix. A
+decomposition failure retains the translation and uses identity rotation and unit scale.
+
+`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order. A
+`KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
+number is read as `int.Parse` reads it. A pointer to a node that the file does not have loads, and only
+`read_animations` refuses it, with `index_out_of_range`. A later channel for the same node and property replaces the
+earlier one, while both contribute to the duration. A rotation sampler over a sparse accessor is refused with
+`animation_sparse_rotation`, as SharpGLTF cannot read one. Morph and other non-pose channels alone produce no track.
+Clip arrays hold the original times and values, with cubic tangents discarded and only step channels marked as step.
+The duration is the maximum of the last time of each contributing channel and zero. A channel's presence is
+independent of its key count.
+
+Material part calls can also return a coverage source record. Each primitive use gives its mesh, ordinal in the mesh,
+node or unplaced marker, part, element range and triangle range. For rigid parts, each surviving corner records its
+source accessor index. The corresponding displayed vertex comes from the part's index list. For skinned parts, each
+source vertex records its joint indices and weights before normalization. Its displayed vertex is in the primitive's
+contiguous vertex range. The triangle range identifies that primitive's surviving triangles in the part's index list.
+Source triangle numbering starts at zero for each primitive use and skips discarded triangles.
+
+An occurrence also carries its baked world matrix, or identity for an unplaced or skinned mesh. Each material part
+carries its source material index and whether its alpha mode is opaque. Skinned coverage requires every eligible
+mesh to resolve to the same skin, with no mesh referencing two distinct skins. Record storage is allocated only when
+requested. Rebuilding and validating coverage topology belongs to the managed caller.
+
+`material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
+metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
+image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
+leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
+cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
+factor of zero leaves the emissive map out. A part without a material has no map and only zeros.
+
+`single_material` picks the material of the loads that give one mesh: the first in file order with a map, else the
+material of the first primitive that has one. `image_of` hands out an image as its encoded bytes where they lie, in
+the model file, in a data URI or in a given file, and for an external file also its URI as the text states it and its
+request. Nothing is decoded or copied. Decoding, the shared image cache and the identity of an image stay with the
+managed caller.
+
+The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
+call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
+loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.
+Positions use the world transform. Normals and tangent directions use the transposed inverse, or the world matrix
+when inversion fails. Identity placements skip the transform step. Welding preserves the first corner for each key.
+Finalization still normalizes usable normals and tangent directions, smooths missing normals and derives missing
+tangents from sums accumulated in triangle order. Probing uses a per-process seed and stops
+with a refusal after 256 probes for a single lookup or insertion.
+
+`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
+that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
+undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
+clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
+no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
+`tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
+`render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and
+repository models with `materials.txt`, which `GltfLoader` wrote. `render.Cpu.GltfRefusalFiles` checks the reason
+for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are tested in `KhaozEngine.Render.Tests`.
+`render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
+arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
+It reports a skip when the root has none. Hosted checks require it to pass.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -3751,11 +3935,11 @@ comparison or an intentional fixture refresh.
 
 `read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
 the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
-no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
-read, which C# does not do. Then it refuses in C#'s order:
+no tree of the file, and no exception leaves it. A file above 128 MiB is refused by its size before it is
+read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
-2. A root that is no object.
+2. A root that is no object, and then more than 4,194,304 objects and lists in the whole file.
 3. Two member names of one object that differ only in case, outer objects first. The ordinal
    comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
    has each name folded once instead, before the names are sorted.
@@ -3876,8 +4060,9 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 64 MiB budget, which the parser has as well.
-C# has no such limit. Like .NET, it resolves
+a file once and checks the size on that handle against the 128 MiB budget, which the parser has as well.
+The rows of the four lists are counted before one is made, and more than 1,048,576 are refused. C# has both
+limits in `MapDocumentLimits`. Like .NET, the loader resolves
 the dot segments of the directory by text before it opens the file, and a refusal keeps the
 path as given.
 A checked read validates the tile and can opt into canonical digest verification.
@@ -4027,7 +4212,9 @@ with input parts, status, exact-path flag and result words. Floating-point resul
 `refusals.tsv` records the managed document refusal names and numeric values.
 The private native map readers use those values and allocate storage only for identifiers that are set.
 A failed allocation reports out of memory, and copying a refusal makes an independent record.
-Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation. A list of
+names, such as the resources of a dependency cycle, keeps every name whole. A check that collects its findings
+returns `findings_refusal`, the first one promoted and all of them in C#'s order.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 
@@ -4112,6 +4299,196 @@ there, for a text diff.
 Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
+
+**Map foliage chunk preparation**
+
+The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
+supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
+entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
+World paint targets come from the acquired surface records. Posed paint is handled by the supplied
+partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+grid locates samples in local cell units and interpolates height and normal in binary32 before applying
+the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
+size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
+refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
+input order by row position. Only the cell proof and cache may fall back to uncached selection on
+allocation failure. All other interruptions report missing memory, including diagnostic storage.
+
+A single unit-metre support grid can share a proved support decision per present cell. The flat array
+records either a constant occupied space or the reason exact selection must continue. Only a matching
+physical face can start a proof. The proof checks the prepared window, touching rooms, aligned
+footprints, other floor faces, the cell's triangles and the height interval in managed order. A posed
+sample grid goes through exact selection. On a plain grid, the proof checks a posed room's bounds and
+rejects cells touching the certified bounds of other posed lattices. Allocation and capacity refusals
+are retryable.
+Both binding kinds and the cardinal fade neighbours use this path.
+
+The plant trace fixtures compare ground, clearance and instance themes against managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
+28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
+sampled on each side of their boundaries.
+The same decision fixtures also run with both implementations' cell caches disabled.
+
+**Ground shapes and answers**
+
+`map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
+`MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
+lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
+memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
+heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
+`map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+Exact arithmetic uses the native wide integer operations where the compiler supplies them. The general divider
+normalizes the divisor and uses two half-word quotient digits when a full word instruction is unavailable.
+MSVC x64 uses its word division intrinsic in the same algorithm. Directed number rows compare that algorithm with
+the bitwise reference, including one and two corrections in the half-word estimates.
+
+`map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
+lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
+parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
+the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
+A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
+Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+of the foliage support grid. Turned and scaled surfaces are not covered.
+
+The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
+`Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
+build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
+options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
+operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
+Pairwise interval bounds keep the first of equal candidates, including their zero sign.
+
+`ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
+the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.
+`ground-groups.tsv` pins for each group the case count, the number of faces or points, the kinds and the SHA-256. The
+shape groups are 9 themes with 21,204 patches, and their kinds are refusal numbers. The point groups are 5 themes times
+9 places with 530,457 points: 0 outside, 1 inside a face, 2 inside a fan, 3 a cell corner, 4 a side that two cells
+share, 5 a side on the outline, 6 a line inside a cell, 7 a vertex on a cell side and 8 a vertex inside a cell. Kind 9
+marks the points put 2^-40 beside a place, which also count under one of the 9. The frame, old tile height and table
+groups have 20,000 cases each.
+
+Both drivers make the seeded surfaces, payloads and points from the same integer generator. To refresh the two files,
+run the managed test with the update setting, rebuild the managed project so that it copies them, reconfigure the
+native build and run both sides without the setting.
+
+```sh
+KE_MAP_GROUND_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapGroundTraceTests'
+ctest --test-dir "$build" -R '^worlddata\.MapGround$'
+```
+
+
+**Map spaces**
+
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
+witness records and the query scope. The effective-context bit is independent of the per-surface and
+per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
+and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+lower-cell classification still use the authored patch and slot.
+
+The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
+planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
+owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
+A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
+allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
+Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
+uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
+Failed bound associations retain
+their point-time status. Footprint cells
+exclude the authored high column and row
+edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
+vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses
+the first closed hit.
+
+`space-primitive-groups.tsv` compares eight observer placements, 38 polygon placements, 33 triangle placements
+and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps the first four seeds readable.
+Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
+refresh the files. Run `worlddata.MapSpaces` and the managed primitive test without that setting to compare. Set
+`KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
+
+`space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
+and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
+and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
+windings and a turned legacy floor. The 33 directed preparation rows include the patch face limit and
+the four-quantum range certificate.
+`MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
+update setting. The C++ prepared comparison runs as `worlddata.MapSpacesSeeds`.
+
+The prepared observer answers points or batches with caller-owned scratch. It queues footprint, portal and
+indoor demands before selecting an interval. Per-query stamps charge each patch, physical cell and opening
+once. The shared point kernel selects portals first, then clips and carves prisms and applies effective
+ancestor pruning. Observation keeps the acquired witness and exact observer point even on a refusal.
+
+`space-observation-groups.tsv` compares 6,789 observations across 73 scenes and all seven membership statuses.
+The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
+the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
+
+The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
+geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
+planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
+are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
+Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
+against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
+before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
+coverage reports a dedicated unavailable stage.
+
+A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
+prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
+and the results. Sorted room and group references let the buffer visit only the links reachable from a
+resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
+Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
+The two explicit modes select the same visible or concealed channels independently of membership.
+
+`MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
+same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
+including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
+uses the storage accounting of each runtime and compares the refusal kind.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
+the first query and scratch reuse across a change of membership.
+
+The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
+physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
+deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
+boundary or prism cache available for a later attempt. Missing memory in a part of a question ends the
+whole question, since the refusal it replaced may have been one that the managed code reads on past. A point budget
+counts only the demanded cells of acquired patches outside the shared context. A portal source patch past
+that budget refuses only when the context is prepared, so an earlier rule still wins, while a footprint cell
+past it refuses at once. The raw
+column preserves portal order and carved room intervals. Reused results keep room paths across outside
+answers, refusals and shorter columns. Support inspects all captured floors, groups
+reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
+
+`space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
+managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
+replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
+text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`. `space-point-refusals.tsv` holds the
+refusal that a point gives first, with every field. `MapSpacePointRefusalTests` refreshes it.
+
+
 
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
@@ -5017,8 +5394,9 @@ one fused step where the processor has one, in `Vector3.Transform` and in the SS
 origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
 matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
 the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
-[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
-managed check does. The cofactor form then stays for every machine.
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. The
+[shared inverse](src/common/matrix_inverse.cpp) keeps both forms available for glTF geometry while it needs to match
+the managed loader.
 
 `plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
 settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is
@@ -5448,6 +5826,21 @@ Each compound value occupies fields in a single row.
 - A placement contains placement ID, asset ID, kind, optional numeric ID,
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
+
+`worlddata.MapResourcePoseSeeds` and the managed pose trace check 200,000 seeded
+poses and points in eight groups. The digest covers validated and composed poses,
+transformed exact points, rotated normals and the fields of any refusal. A present
+pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
+outside the inclusive one-million-metre limit. Height makes the same freeze and
+then passes through binary32.
+
+`worlddata.MapPosedSurfaceSeeds` reuses the ground generator with five poses across
+240 patches. The 108 complete cases cover 432 cell probes. The other cases
+preserve the coordinate and collapsed-triangle refusals. The digest checks the
+turned vertices, normals, cell range, candidate order and sampled legacy and
+indoor span heights. A proved interior uses one candidate. The slow search visits
+nine cells in row and column order and builds the corners before excluding an
+unread patch. Authored edges 1 and 2 are open in either row direction.
 
 #### World-data hash streams
 

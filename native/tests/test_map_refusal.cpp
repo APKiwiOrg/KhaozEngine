@@ -5,10 +5,12 @@
 
 #include <array>
 #include <fstream>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace khaoz::worlddata::map;
 
@@ -91,6 +93,23 @@ TEST_SUITE("map_refusals") {
         CHECK(error.index() == 0);
         CHECK(moved.field_path().view() == "$.name");
         CHECK(moved.index() == 7);
+    }
+
+    TEST_CASE("a refusal keeps whole names in their order and up to two versions") {
+        const std::string longest(refusal_text::capacity + 40, 'n');
+        auto names = std::make_shared<const std::vector<std::string>>(std::vector<std::string>{"b", longest, "a"});
+        const auto error =
+            refusal(refusal_reason::asset_dependency_cycle).resource_ids(names).supported_versions({1, 2});
+        names.reset();
+        auto copy = error;
+        copy.index(3);
+        CHECK_FALSE(error.has(refusal_field::index));
+        REQUIRE(copy.resource_ids() != nullptr);
+        CHECK(*copy.resource_ids() == std::vector<std::string>{"b", longest, "a"});
+        CHECK(copy.space_ids() == nullptr);
+        REQUIRE(copy.supported_versions().size() == 2);
+        CHECK(copy.supported_versions()[1] == 2);
+        CHECK(refusal_versions(7).size() == 1);
     }
 
     TEST_CASE("member name comparisons consume only the prefix needed to decide order") {

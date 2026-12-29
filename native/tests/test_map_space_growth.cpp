@@ -1,0 +1,417 @@
+#include "common/fp_scope.hpp"
+#include "map_grown_scene.hpp"
+#include "worlddata/map/filled.hpp"
+#include "worlddata/map/map_text.hpp"
+#include "worlddata/map/membership_cold_geometry.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
+#include "worlddata/map/support_reach.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <list>
+#include <memory>
+#include <memory_resource>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+using map_space_tests::grown_scene;
+using map_space_tests::numbered;
+
+constexpr std::size_t many = 512;
+
+/// More than any sort needs for so many keys and far less than comparing every pair.
+constexpr std::size_t indexed(std::size_t keys) { return 4 * keys * static_cast<std::size_t>(std::bit_width(keys)); }
+static_assert(indexed(many) < many * (many - 1) / 4);
+
+map::space_record cave(std::optional<map::record_ref> parent = {}, std::span<const std::string_view> tags = {}) {
+    return {map::space_kind::cave, parent, {}, tags, {}, {}, {}};
+}
+
+/// Adds a cave and a footprint of it over the cells of the footprint that is there.
+void add_cave(std::pmr::vector<map::topology_record>& records, grown_scene& scene, std::size_t number,
+              std::optional<map::record_ref> parent) {
+    const auto id = scene.name(numbered("cave-", number));
+    auto footprint = grown_scene::find(records, "footprint");
+    footprint.id = scene.name(numbered("over-", number));
+    std::get<map::space_footprint>(footprint.value).space = scene.at(id);
+    records.push_back({id, cave(parent)});
+    records.push_back(footprint);
+}
+
+/// One floor of flat patches with an opening in the second cell of each.
+struct wide_floor {
+    static constexpr std::int32_t missing = 1;
+
+    explicit wide_floor(std::size_t count) {
+        surfaces.push_back({{"floor", map::imported_metre_centimetre, 0, 0}, {}, {}});
+        references.reserve(count);
+        patches.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const map::patch_key_view key{"floor", static_cast<std::int64_t>(i), 0};
+            constexpr std::size_t side = 64;
+            auto storage =
+                std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 14U);
+            const std::size_t width = i == 0 ? side : 2, depth = i == 0 ? side : 1;
+            const auto used = width * depth, knots = (width + 1) * (depth + 1);
+            auto* heights = storage->allocate<std::int32_t>(knots);
+            auto* rows = storage->allocate<map::surface_cell>(used);
+            auto* presence = storage->allocate<std::uint64_t>((used + 63) / 64);
+            std::fill_n(heights, knots, 0);
+            std::fill_n(rows, used, map::surface_cell{1, 0, 0, 0, 0, 0});
+            std::fill_n(presence, (used + 63) / 64, ~std::uint64_t{0});
+            presence[0] = i == 0 ? ~std::uint64_t{2} : 1;
+            storage->view = {key,
+                             {0, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(depth)},
+                             {heights, knots},
+                             {rows, used},
+                             {presence, (used + 63) / 64},
+                             {},
+                             {},
+                             {}};
+            const std::string_view id = names.emplace_back(numbered("opening-", i));
+            storage->records.push_back({id, map::horizontal_opening{key, slots}});
+            references.push_back({id, key});
+            patches.push_back(map::patch_storage::finish(std::move(storage)));
+            reads.push_back({key, map::surface_patch_status::present, &patches.back(), {}});
+        }
+        view.surfaces = surfaces;
+        view.reads = reads;
+        view.witness.complete = true;
+    }
+    wide_floor(const wide_floor&) = delete;
+
+    std::array<std::int32_t, 1> slots{missing};
+    std::list<std::string> names;
+    std::vector<map::effective_surface> surfaces;
+    std::vector<map::surface_patch> patches;
+    std::vector<map::space_patch_read> reads;
+    std::vector<map::record_ref> references;
+    map::map_effective_view view{};
+};
+
+map::membership_bound_context context_of(const wide_floor& floor, std::span<const map::membership_bound_request> of,
+                                         map::membership_context_limits limits,
+                                         map::membership_patch_validation evidence = {}) {
+    auto made = map::membership_bound_context::prepare(floor.view, of, limits, std::move(evidence));
+    REQUIRE(std::holds_alternative<map::membership_bound_context>(made));
+    return std::move(std::get<map::membership_bound_context>(made));
+}
+
+} // namespace
+
+TEST_SUITE("map_space_growth") {
+
+    TEST_CASE("opposite ceiling rows take linear writes even when every new read comes first") {
+        const khaoz::fp::FpScope scope;
+        map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
+        auto& view = fixture.view;
+        std::vector<map::effective_surface> surfaces(view.surfaces.begin(), view.surfaces.end());
+        surfaces[0].ground.frame.lattice.rows = map::row_direction::positive_z;
+        surfaces[2].ground.frame = map::imported_metre_centimetre;
+        constexpr auto side = static_cast<std::int32_t>(many * 64);
+        surfaces.push_back({{"coarse", {{{side, 1}, {1, 100}, map::row_direction::positive_z}}}, {}, {}});
+        view.surfaces = surfaces;
+        auto& footprint = map_space_tests::edit_record<map::space_footprint>(view, "footprint");
+        constexpr std::array<std::int32_t, 1> slots{1};
+        footprint.lattice = {"coarse", 0, 0};
+        footprint.slot_cells = slots;
+
+        std::vector<map::space_patch_read> reads(view.reads.begin(), view.reads.end());
+        std::vector<map::surface_patch> patches;
+        patches.reserve(2 * many);
+        // GCC 14 copies a constant local array into a lambda that takes its address.
+        static constexpr std::array<std::int32_t, 4> heights{};
+        static constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
+        const auto add = [&](map::patch_key_view key, std::int32_t row) {
+            auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 256U);
+            storage->view = {key, {0, row, 1, 1}, heights, cells, presence, {}, {}, {}};
+            patches.push_back(map::patch_storage::finish(std::move(storage)));
+            reads.push_back({key, map::surface_patch_status::present, &patches.back(), {}});
+        };
+        constexpr auto column = static_cast<std::int64_t>(many);
+        for (std::int64_t z = 0; z < static_cast<std::int64_t>(many); ++z) {
+            add({"ceiling", column, z}, 0);
+            add({"other-ceiling", column, -z - 1}, 63);
+        }
+        std::ranges::sort(reads, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
+        view.reads = reads;
+        auto measured = map::membership_preparation::measure(view, {}, true);
+        REQUIRE(std::holds_alternative<map::membership_preparation>(measured));
+        auto& preparation = std::get<map::membership_preparation>(measured);
+        REQUIRE_FALSE(preparation.preflight(scope));
+        REQUIRE_FALSE(preparation.plan());
+        map::membership_geometry_counts counts;
+        const auto built = std::move(preparation).finish(scope, nullptr, &counts);
+        REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+        const auto& scene = std::get<map::membership_prepared_view>(built);
+        const auto footprints = scene.footprints();
+        REQUIRE(footprints.size() == 1);
+        const auto& upper = footprints.front().bounds[1].by_cell;
+        REQUIRE(upper.size() == many);
+        CHECK(std::ranges::all_of(upper,
+                                  [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
+        CHECK(counts.ceiling_validations == many);
+        CHECK(counts.ceiling_read_writes >= many);
+        CHECK(counts.ceiling_read_writes <= reads.size() + many);
+    }
+
+    TEST_CASE("the bands of one point are found by an index") {
+        const khaoz::fp::FpScope fp;
+        const grown_scene scene(2, [](auto& records, grown_scene& at) {
+            const auto portal = grown_scene::find(records, "portal");
+            const auto band = grown_scene::find(records, "bottom");
+            for (std::size_t i = 0; i < many; ++i) {
+                auto next = portal;
+                next.id = at.name(numbered("portal-", i));
+                auto chain = band;
+                // Every fourth portal stands on the band of the one before.
+                const auto own = i % 4 == 3 ? i - 1 : i;
+                chain.id = at.name(numbered("band-", own));
+                std::get<map::cave_portal>(next.value).band_bottom = at.at(chain.id);
+                records.push_back(next);
+                if (own == i)
+                    records.push_back(chain);
+            }
+        });
+        const map::membership_cold_view cold(scene.view);
+        map::membership_cold_plan plan;
+        REQUIRE(!map::plan_cold_membership(fp, cold, scene.fixture.portal_points[1], {}, nullptr, plan));
+        REQUIRE(plan.portals.size() == many + 1);
+        CHECK(plan.chains.size() == many - many / 4 + 2);
+        for (const auto& portal : plan.portals) {
+            const auto& record = std::get<map::cave_portal>(portal.record->value);
+            CHECK(map::compare_record_ref(plan.chains[portal.lower].reference, record.band_bottom) == 0);
+            CHECK(map::compare_record_ref(plan.chains[map::filled(portal.upper)].reference,
+                                          map::filled(record.band_top)) == 0);
+        }
+        CHECK(plan.bands.comparisons() >= many);
+        CHECK(plan.bands.comparisons() < indexed(2 * many));
+        CHECK(plan.validated.visits() <= 2 * many);
+    }
+
+    TEST_CASE("the validated patches of one plan carry their number") {
+        const wide_floor floor(many);
+        std::vector<map::membership_bound_request> requests;
+        requests.reserve(many);
+        for (std::size_t i = 0; i < many; ++i)
+            requests.push_back({{i, wide_floor::missing}, floor.references[i]});
+        const auto context = context_of(floor, requests, {many, 4 * many});
+        CHECK(context.validation().count() == many);
+        CHECK(context.validation().visits() == many);
+
+        // Evidence that a plan brings along counts against the limit and is not validated again.
+        const auto evidence = [&] {
+            map::membership_patch_validation held;
+            held.reset(many);
+            for (std::size_t i = many / 2; i < many; ++i)
+                REQUIRE(std::holds_alternative<std::size_t>(
+                    map::validate_membership_patch(floor.view, floor.reads[i].key, held, many, "ValidatedPatch")));
+            return held;
+        };
+        const std::span first{requests.data(), many / 2};
+        CHECK(context_of(floor, first, {many, 4 * many}, evidence()).validation().visits() == many);
+        const auto full = map::membership_bound_context::prepare(floor.view, first, {many - 1, 4 * many}, evidence());
+        const auto* failure = std::get_if<map::membership_cold_failure>(&full);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->status() == map::membership_status::capacity_exceeded);
+        CHECK(map::filled(failure->reason()).detail.actual_count() == static_cast<std::int64_t>(many));
+        CHECK(map::filled(failure->reason()).detail.limit() == static_cast<std::int64_t>(many - 1));
+    }
+
+    TEST_CASE("the faces of one point are counted by an index of its cells and openings") {
+        const wide_floor floor(many);
+        const auto context = context_of(floor, {}, {many, 4 * many});
+        std::vector<map::membership_bound_request> demands;
+        map::membership_face_tally tally;
+        for (std::size_t round = 0; round < 2; ++round)
+            for (const auto& reference : floor.references)
+                demands.push_back({{0, wide_floor::missing}, reference});
+        CHECK(!map::count_membership_point_faces(context, demands, 2 * many, tally));
+        CHECK(tally.openings.comparisons() >= 2 * many - 1);
+        CHECK(tally.openings.comparisons() < indexed(2 * many));
+        CHECK(map::count_membership_point_faces(context, demands, 2 * many - 1, tally).has_value());
+
+        demands.clear();
+        for (std::size_t round = 0; round < 2; ++round)
+            for (std::size_t slot = 0; slot < many; ++slot)
+                demands.push_back({{0, static_cast<std::int32_t>(slot)}, {}});
+        CHECK(!map::count_membership_point_faces(context, demands, 2 * (many - 1), tally));
+        CHECK(tally.cells.comparisons() >= 2 * many - 1);
+        CHECK(tally.cells.comparisons() < indexed(2 * many));
+        CHECK(map::count_membership_point_faces(context, demands, 2 * (many - 1) - 1, tally).has_value());
+    }
+
+    TEST_CASE("a deep room names its keys once and in their order") {
+        const khaoz::fp::FpScope fp;
+        const auto chain = [](bool closed) {
+            return [closed](auto& records, grown_scene& at) {
+                std::get<map::space_record>(grown_scene::find(records, "a-cave").value).parent =
+                    at.at(at.name(numbered("deep-", 0)));
+                for (std::size_t i = 0; i < many; ++i) {
+                    const auto parent = i + 1 < many ? std::optional{at.at(at.name(numbered("deep-", i + 1)))}
+                                        : closed     ? std::optional{at.at(at.name(numbered("deep-", 7)))}
+                                                     : std::nullopt;
+                    auto& tags = at.tags.emplace_back();
+                    tags = {at.name(numbered("tag-", i)), "shared", "cave-tag"};
+                    records.push_back({at.name(numbered("deep-", i)), cave(parent, tags)});
+                }
+            };
+        };
+        map::membership_cold_scratch scratch;
+        map::membership_cold_result answer;
+        const auto ask = [&](const grown_scene& scene) {
+            const map::membership_cold_view cold(scene.view);
+            const auto point = scene.centre();
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), point, {}, nullptr,
+                                       false, false, scratch, answer);
+        };
+        const grown_scene open(2, chain(false));
+        ask(open);
+        const auto& seen = answer.observation;
+        REQUIRE(seen.status() == map::membership_status::resolved);
+        std::vector<std::string> expected{"a-cave"};
+        for (std::size_t i = 0; i < many; ++i)
+            expected.push_back(numbered("deep-", i));
+        CHECK(std::ranges::equal(seen.parents, std::span{expected}.subspan(1)));
+        expected.insert(expected.end(), {"cave-tag", numbered("tag-", 0), "shared"});
+        for (std::size_t i = 1; i < many; ++i)
+            expected.push_back(numbered("tag-", i));
+        CHECK(std::ranges::equal(seen.domain_keys, expected));
+        CHECK(scratch.keys.comparisons() < indexed(4 * many + 2));
+        CHECK(scratch.lineage.seen.comparisons() >= many);
+        CHECK(scratch.lineage.seen.comparisons() < indexed(many + 1));
+
+        const grown_scene closed(2, chain(true));
+        ask(closed);
+        CHECK(seen.status() == map::membership_status::invalid);
+        const auto& reason = map::filled(seen.reason());
+        CHECK(reason.detail.reason == map::refusal_reason::space_parent_cycle);
+        CHECK(reason.space_id == numbered("deep-", 7));
+        CHECK(scratch.lineage.seen.comparisons() < indexed(many + 2));
+    }
+
+    TEST_CASE("caves over one point walk the lineage they share once") {
+        const khaoz::fp::FpScope fp;
+        grown_scene scene(2, [](auto& records, grown_scene& at) {
+            for (std::size_t i = 0; i < many; ++i) {
+                add_cave(records, at, i, at.at(at.name(numbered("deep-", 0))));
+                const auto parent =
+                    i + 1 < many ? std::optional{at.at(at.name(numbered("deep-", i + 1)))} : std::nullopt;
+                records.push_back({at.name(numbered("deep-", i)), cave(parent)});
+            }
+            // An ancestor in the middle of the lineage gives way to the caves below it.
+            auto footprint = grown_scene::find(records, "footprint");
+            footprint.id = "over-ancestor";
+            std::get<map::space_footprint>(footprint.value).space = at.at(at.name(numbered("deep-", many / 2)));
+            records.push_back(footprint);
+        });
+        scene.view.has_effective_context = true;
+        // Every ancestor has an indoor surface of its own.
+        std::vector<map::effective_surface> surfaces(scene.view.surfaces.begin(), scene.view.surfaces.end());
+        for (std::size_t i = 0; i < many; ++i) {
+            auto hall = *scene.view.surface("floor");
+            hall.ground.id = scene.name(numbered("hall-", i));
+            hall.indoor = map::space_indoor_span{hall.ground.id, scene.at(scene.name(numbered("deep-", i))), 0, 1, {}};
+            surfaces.push_back(hall);
+        }
+        scene.view.surfaces = surfaces;
+        const map::membership_cold_view cold(scene.view);
+        const auto point = scene.centre();
+        map::membership_cold_scratch scratch;
+        map::membership_cold_result answer;
+        for (int round = 0; round < 2; ++round) {
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), point, {}, nullptr,
+                                       false, false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::ambiguous);
+            CHECK(answer.observation.overlap_owners.size() == many + 1);
+            CHECK(std::ranges::none_of(answer.observation.overlap_owners,
+                                       [](std::string_view owner) { return owner.starts_with("deep-"); }));
+            CHECK(scratch.work.parents >= many);
+            CHECK(scratch.work.parents <= 2 * many);
+
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), {}, {}, nullptr, true,
+                                       false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::resolved);
+            CHECK(answer.column.size() == many + 2);
+            CHECK(scratch.work.parents >= 2 * many);
+            CHECK(scratch.work.parents <= 3 * many + 3);
+            CHECK(scratch.span_reads == many);
+        }
+    }
+
+    TEST_CASE("links that name one portal and one opening ask the point about each once") {
+        const khaoz::fp::FpScope fp;
+        std::vector<map::lattice_vertex> wall;
+        const grown_scene scene(2, [&](auto& records, grown_scene& at) {
+            auto away = grown_scene::find(records, "portal");
+            auto& portal = std::get<map::cave_portal>(away.value);
+            const auto from = portal.interval.front().address;
+            for (std::size_t i = 0; i <= many; ++i)
+                wall.push_back({"floor", {from.x + 100 + static_cast<std::int64_t>(i), from.z, 1}});
+            away.id = "wall";
+            portal.interval = wall;
+            records.push_back(away);
+            static constexpr std::array<std::int32_t, 1> cells{0};
+            records.push_back(
+                {"hatch", map::horizontal_opening{{"ceiling", at.anchor.slot_x, at.anchor.slot_z}, cells}});
+            auto& portals = at.references.emplace_back();
+            portals.push_back(at.at("wall"));
+            auto& openings = at.references.emplace_back();
+            openings.push_back(at.at("hatch"));
+            for (std::size_t i = 0; i < many; ++i)
+                records.push_back({at.name(numbered("link-", i)),
+                                   map::vertical_link{at.at("a-cave"), at.at("c-outside"), openings, portals, {}}});
+        });
+        const map::membership_cold_view cold(scene.view);
+        const auto at = scene.centre();
+        map::support_reach_work work;
+        const auto reached = map::support_reachable(fp, cold, "a-cave", cold.footprints(), {at.x, at.z}, &work);
+        CHECK(reached.size() == 1);
+        CHECK(work.openings == 1);
+        CHECK(work.segments >= many);
+        CHECK(work.segments <= many + 2);
+    }
+
+    TEST_CASE("the owners, cuts and spaces over one point are ordered by a sort") {
+        const khaoz::fp::FpScope fp;
+        for (const bool nested : {false, true}) {
+            CAPTURE(nested);
+            const grown_scene scene(nested ? 6 : 2, [&](auto& records, grown_scene& at) {
+                for (std::size_t i = 0; i < many; ++i)
+                    add_cave(records, at, i, nested ? std::optional{at.at("a-cave")} : std::nullopt);
+            });
+            const map::membership_cold_view cold(scene.view);
+            const auto point = scene.centre();
+            const auto frame = map::cold_presentation(fp, scene.view.scope, point);
+            map::membership_cold_scratch scratch;
+            map::membership_cold_result answer;
+            map::query_cold_membership(cold, frame, point, {}, nullptr, false, false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::ambiguous);
+            CHECK(answer.observation.overlap_owners.size() >= many);
+            CHECK(std::ranges::is_sorted(answer.observation.overlap_owners));
+            CHECK(scratch.work.comparisons >= many);
+            CHECK(scratch.work.comparisons < indexed(nested ? 4 * many : 2 * many));
+
+            map::query_cold_membership(cold, frame, {}, {}, nullptr, true, false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::resolved);
+            CHECK(answer.column.size() >= many);
+            CHECK(scratch.target_groups.comparisons() >= many - 1);
+            CHECK(scratch.target_groups.comparisons() < indexed(2 * many));
+        }
+    }
+}

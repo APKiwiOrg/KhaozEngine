@@ -36,6 +36,8 @@ struct recording_mesh {
 
 class recording_meshes {
   public:
+    recording_meshes() = default;
+    explicit recording_meshes(std::span<const recording_mesh> meshes);
     void resolve(const packed_rigid_instances& rigid, const asset_store& assets);
     [[nodiscard]] const recording_mesh* operator[](std::size_t run) const noexcept {
         const auto& mesh = runs_[run].mesh;

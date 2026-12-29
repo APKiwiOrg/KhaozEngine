@@ -17,10 +17,12 @@ namespace khaoz::render {
 class point_caster_index {
   public:
     void reset() noexcept;
+    void recycle_bounds(std::vector<mesh_shadow_bounds>& previous) noexcept;
     void add(mesh_shadow_bounds sphere);
     void seal();
     [[nodiscard]] uint32_t size() const noexcept { return static_cast<uint32_t>(bounds_.size()); }
-    // Ascending, and valid until the next query.
+    [[nodiscard]] std::span<const mesh_shadow_bounds> bounds() const noexcept { return bounds_; }
+    // Seals on demand. Hits ascend and last until the next query.
     [[nodiscard]] std::span<const uint32_t> query(const point_shadow_shape& shape);
     [[nodiscard]] uint64_t touch_tests() const noexcept { return touch_tests_; }
 
@@ -45,6 +47,7 @@ class point_caster_index {
     std::size_t end_word_{};
     std::vector<uint32_t> hits_;
     uint64_t touch_tests_{};
+    bool sealed_{};
 };
 
 } // namespace khaoz::render

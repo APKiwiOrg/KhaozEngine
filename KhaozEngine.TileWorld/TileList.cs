@@ -40,6 +40,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             T old = this[index];
             if (ReferenceEquals(old, value)) return;
             ThrowIfCalling();
+            Keeper?.BeforeWrite();
             Keeper?.BeforeRelease(old);
             Keeper?.Take(new ReadOnlySpan<T>(in value));
             _items[index] = value;
@@ -67,6 +68,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (added.Length == 0) return;
         ThrowIfCalling();
         MakeRoom(added.Length);
+        Keeper?.BeforeWrite();
         if (fresh) Keeper?.TakeFresh(added);
         else Keeper?.Take(added);
         added.CopyTo(_items.AsSpan(_count));
@@ -81,6 +83,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if ((uint)index > (uint)_count) throw new ArgumentOutOfRangeException(nameof(index));
         ThrowIfCalling();
         MakeRoom(1);
+        Keeper?.BeforeWrite();
         Keeper?.Take(new ReadOnlySpan<T>(in item));
         Array.Copy(_items, index, _items, index + 1, _count - index);
         _items[index] = item;
@@ -102,6 +105,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         T old = this[index];
         ThrowIfCalling();
+        Keeper?.BeforeWrite();
         Keeper?.BeforeRelease(old);
         _count--;
         Array.Copy(_items, index + 1, _items, index, _count - index);
@@ -127,6 +131,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         ThrowIfCalling();
 
         T[] gone = new T[hits.Count];
+        Keeper?.BeforeWrite();
         for (int i = 0; i < hits.Count; i++)
         {
             gone[i] = _items[hits[i]];
@@ -152,7 +157,10 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (count == 0) return;
         ThrowIfCalling();
         if (Keeper is { } keeper)
+        {
+            keeper.BeforeWrite();
             foreach (T item in Items) keeper.BeforeRelease(item);
+        }
         _count = 0;
         for (int i = 0; i < count; i++)
         {
@@ -334,6 +342,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         while (first < order.Length && ReferenceEquals(order[first], _items[first])) first++;
         if (first == order.Length) return;
         ThrowIfCalling();
+        Keeper?.BeforeWrite();
         order.CopyTo(_items, 0);
         Commit(first, _count);
     }
@@ -425,6 +434,8 @@ internal interface ITileListKeeper<T> where T : class
     void Take(ReadOnlySpan<T> items) { }
 
     void TakeFresh(ReadOnlySpan<T> items) => Take(items);
+
+    void BeforeWrite() { }
 
     /// <summary>Reserves what a running step needs before an item can leave.</summary>
     void BeforeRelease(T item) { }

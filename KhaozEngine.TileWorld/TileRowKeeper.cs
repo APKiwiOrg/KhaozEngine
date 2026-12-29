@@ -70,6 +70,8 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         foreach (var item in items) Place(item);
     }
 
+    public void BeforeWrite() => Region.BeforeWrite();
+
     public void BeforeRelease(T item) => Region.World?.NoteLeaving(item);
 
     public void TakeFresh(ReadOnlySpan<T> items)

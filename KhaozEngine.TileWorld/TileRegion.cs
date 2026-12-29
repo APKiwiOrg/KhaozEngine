@@ -27,6 +27,7 @@ public sealed partial class TileRegion
         get;
         set
         {
+            BeforeWrite();
             field = value;
             World?.NoteDirtyWrite();
         }
@@ -89,6 +90,7 @@ public sealed partial class TileRegion
     {
         World = world;
         if (world is null) return;
+        _markedForStep = world.StepMarkVersion;
         JoinedAt = ChangedAt = arrival == TileArrival.Loaded ? world.Tick() : world.TickAuthored();
         EditedAt = arrival == TileArrival.Loaded ? 0 : JoinedAt;
         if (arrival == TileArrival.Loaded)

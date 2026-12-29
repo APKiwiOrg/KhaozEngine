@@ -4,12 +4,12 @@ namespace KhaozEngine.TileWorld;
 
 public sealed partial class TileWorldDocument
 {
-    private TileWorldStart? _lastStepStart;
     private bool _puttingBackStep;
     internal TileWorldMemory? EditMemory { get; private set; }
 
     internal TileWorldStep? Step { get; private set; }
     internal ulong DirtyWrites { get; private set; }
+    internal ulong StepMarkVersion { get; private set; }
 
     internal void SetStep(TileWorldStep? step) => Step = step;
 
@@ -24,7 +24,9 @@ public sealed partial class TileWorldDocument
     {
         if (Step is not { } step) return;
         TileRegion? region = TileRollbackItems.RegionOf(thing);
-        if (region is not null) step.NoteLeaving(region, thing);
+        if (region is null) return;
+        region.BeforeWrite();
+        step.NoteLeaving(region, thing);
     }
 
     internal void ThrowIfStepRuns()
@@ -35,18 +37,15 @@ public sealed partial class TileWorldDocument
 
     internal TileWorldStart MarkForStep()
     {
-        if (_lastStepStart is { } last && last.At == Now && last.DirtyWrites == DirtyWrites) return last;
-        var starts = new TileRegionStart[_regions.Count];
-        int i = 0;
-        foreach (var region in LoadedRegions) starts[i++] = region.CaptureStart();
         var memory = EditMemory ?? TileWorldMemory.Begin(LoadedRegions);
         var mark = new TileWorldStart(
-            Now, AuthoredAt, DirtyWrites, RegionMembershipVersion, NextObjectId, starts,
+            Now, AuthoredAt, DirtyWrites, RegionMembershipVersion, NextObjectId,
             _regions.Capture(), UnloadedRegionHashes.Capture(), Source?.CaptureIndex(),
             (ulong[])_partChangedAt.Clone(), new(Id, DisplayName, TileSize, PlaneCount, PlaneHeight, CatalogPaths.ToArray()),
             _foliageLayers.ToArray(), Clearance, memory.Capture(), _unindexedObjects);
         EditMemory = memory;
-        return _lastStepStart = mark;
+        StepMarkVersion++;
+        return mark;
     }
 
     internal void PutBack(TileWorldStart start, int indexPlace)
@@ -79,6 +78,6 @@ public sealed partial class TileWorldDocument
 
 internal sealed record TileWorldStart(
     ulong At, ulong AuthoredAt, ulong DirtyWrites, ulong RegionMembership, long NextObjectId,
-    TileRegionStart[] Starts, TileRegionTable.Mark Table, TileKnownState Known, TileSourceIndex? Source,
+    TileRegionTable.Mark Table, TileKnownState Known, TileSourceIndex? Source,
     ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory,
     bool UnindexedObjects);

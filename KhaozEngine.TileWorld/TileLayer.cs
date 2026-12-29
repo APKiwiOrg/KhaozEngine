@@ -49,6 +49,7 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
         {
             TileNativeBlock block = _block;
             if ((uint)index >= (uint)block.Slots) ThrowIndex();
+            Plane?.Region?.BeforeWrite();
             bool shared = block.Shared;
             if (shared) block = block.Copy();
             ((T*)block.Data)[index] = value;

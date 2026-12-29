@@ -1638,8 +1638,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        lint, sanitized = (self.workflow_job(workflow, job) for job in ("native-lint", "native-sanitized"))
-        for job in (lint, sanitized):
+        lint, tidy, sanitized = (self.workflow_job(workflow, job) for job in ("native-lint", "native-tidy", "native-sanitized"))
+        for job in (lint, tidy, sanitized):
             self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", job)
             provision = next(step for step in job.split("\n      - ") if "uses: ./.github/actions/native-sanitizer-image" in step)
             self.assertIn("domains: ${{ env.DOMAINS }}", provision)
@@ -1651,7 +1651,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                        for line in image.splitlines() if 'install-linux-build-packages.sh "$DOMAINS" ubuntu' in line)
         install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
-        self.assertIn("bash scripts/build-sanitized.sh", sanitized)
+        self.assertIn(configure, tidy)
+        self.assertIn("bash native/scripts/build-sanitized.sh", sanitized)
         build = (SCRIPTS / "build-sanitized.sh").read_text(encoding="utf-8").replace("\\\n", " ")
         cached = next(line for line in build.splitlines() if line.startswith("cmake --preset "))
 

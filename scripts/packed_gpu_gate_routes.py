@@ -48,6 +48,9 @@ def product():
               steps=("Build", "Test: water-kernel", "Test: water-census"))
     yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="lint",
               steps=("Check native sources offline", "Test: native pack contract", "Check generated bindings"))
+    for part in (1, 2, 3):
+        yield Row("product", f"native-tidy/{part}", f"Test: native-tidy ({part})", "linux-x64", tier="lint",
+                  steps=("Run clang-tidy offline",))
     yield Row("product", "native-sanitized", "Test: native-sanitized-linux-x64", "linux-x64", tier="sanitizers",
               steps=("Build and test with ASan and UBSan offline",))
     for rid in LIBRARIES:

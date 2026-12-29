@@ -81,7 +81,7 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 | --- | --- |
 | `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
 | `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
-| `linux-x64-asan` | The sanitizer job and the lint job |
+| `linux-x64-asan` | The sanitizer job and the lint jobs |
 
 A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
@@ -6372,9 +6372,9 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, clang-tidy, generated bindings and the pack contract.
-[`Test: native-sanitized-linux-x64`](#sanitizer-and-lint-caches) builds the same preset with ASan and UBSan
-beside it and runs CTest.
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
+same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
@@ -6396,28 +6396,23 @@ The manylinux image keeps no layer cache. Landings reuse their merge group's run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
 snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
-[cache workflow](#sanitizer-and-lint-caches) keeps the image layers, so other runs can skip downloads from the Ubuntu
+[cache workflow](#sanitizer-cache) keeps the image layers, so other runs can skip downloads from the Ubuntu
 snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
 and sanitizer jobs allow 90 minutes for the image and the work after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
 
-#### Sanitizer and lint caches
+#### Sanitizer cache
 
-Two results carry over between hosted runs. Neither belongs to anything that ships, and the qualified shipping builds
-compile every source from nothing.
+[`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
+compiler, options and preprocessed source, and never stores a failed compile. It does not use ccache's direct mode,
+which checks the headers of the last compile and so misses a new header that now comes first. Tests always run.
+Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
 
-- [`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
-  compiler, options and preprocessed source, and never stores a failed compile. Tests always run.
-- [`run-clang-tidy.py`](scripts/run-clang-tidy.py) skips a source that gave a clean run before with the same clang-tidy
-  version, configuration, compile commands and bytes of every file the source includes. A finding is never stored, so a
-  source with one fails in every run until it is repaired.
-
-Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves them, on `main` after a change of
-the native tree. Pull requests and merge groups read them. Its daily run ignores both and does all the work again, so
-a wrongly reused result shows within a day. A change to a header that every source includes, such as a new ABI version,
-runs clang-tidy over everything.
+Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
+the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
+tests, so a wrongly reused object shows within a day.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

@@ -299,9 +299,15 @@ void during_metrics_sample(MetricsWindow* host, void (^action)(MetricsWindow*)) 
     notify(host, NSWindowDidChangeOcclusionStateNotification);
 }
 
+struct closed_host {
+    MetricsWindow* host;
+    ~closed_host() { [host close]; }
+};
+
 struct fullscreen_frames {
     MetricsWindow* host = observed_window(true);
     UnavailableMetalLayer* layer = (UnavailableMetalLayer*)host.contentView.layer;
+    closed_host closes_after_the_device{host};
     window_device window;
 
     fullscreen_frames() {
@@ -320,14 +326,6 @@ struct fullscreen_frames {
                         return khaoz::metal::open_cocoa_frame_device(desc.startup.legacy, options, std::move(lease),
                                                                     policy);
                     }) == KHAOZ_OK);
-    }
-
-    ~fullscreen_frames() {
-        if (window.owner != 0) {
-            CHECK(khaoz_gpu_device_destroy(window.owner, nullptr) == KHAOZ_OK);
-            window.owner = 0;
-        }
-        [host close];
     }
 
     void signal(NSNotificationName name) { notify(host, name); }

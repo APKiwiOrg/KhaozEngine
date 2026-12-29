@@ -502,26 +502,28 @@ TEST_SUITE("map_spaces") {
         CHECK(faces->faces.size() == 2);
     }
 
-    TEST_CASE("an admitted posed ring reserves its sweep scratch after its polygon fits") {
+    TEST_CASE("an admitted posed ring takes no memory beside its corners") {
+        namespace charge = map::membership_byte_sizes;
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(6, "concave-room");
         const map::membership_cold_view view(fixture.view);
         const auto& prism = std::get<map::prism_domain>(view.prisms().front()->value);
         const map::resource_pose pose({0.25, 0, 0.5, 0, 1});
         REQUIRE_FALSE(map::check_prism_domain(scope, prism.footprint, &pose));
-        const auto retained =
-            sizeof(map::membership_ring_storage) +
-            prism.footprint.rings.front().size() * (sizeof(map::exact_xz) + sizeof(map::membership_polygon_edge));
+        const auto corners = prism.footprint.rings.front().size() * (charge::exact_xz + charge::polygon_edge);
+        const auto retained = charge::polygon + corners;
         map::membership_byte_refusal bytes;
-        const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
+        const auto made = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
+        REQUIRE(std::holds_alternative<map::membership_prism_rings>(made));
+        CHECK_FALSE(bytes);
+        CHECK(std::get<map::membership_prism_rings>(made).bytes() == retained);
+        const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained - 1, false, &pose, &bytes);
         REQUIRE(std::holds_alternative<map::membership_prepare_failure>(failed));
         CHECK(std::get<map::membership_prepare_failure>(failed).status() ==
               map::membership_prepare_status::capacity_exceeded);
         REQUIRE(bytes);
-        CHECK(map::filled(bytes).remaining == 0);
-        CHECK(map::filled(bytes).asked > 0);
-        const auto cold = map::prepare_prism_rings(scope, prism.footprint, retained, true, &pose);
-        CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
+        CHECK(map::filled(bytes).asked == corners);
+        CHECK(map::filled(bytes).remaining == corners - 1);
     }
 
     TEST_CASE("the ceiling scratch charges one stamp per acquired read before allocation") {

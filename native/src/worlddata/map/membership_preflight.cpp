@@ -249,10 +249,9 @@ preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view
 
     namespace charge = membership_byte_sizes;
     static_assert(sizeof(record_ref) <= charge::record_reference);
-    if (workspace.byte_refusal != nullptr && inventory.prisms != 0 &&
-        !reserve_membership_bytes(view.building.storeys.size(), charge::rank, workspace.bytes, workspace.byte_refusal))
+    if (!reserve_membership_bytes(inventory.prisms, charge::prism_storey, workspace.bytes, workspace.byte_refusal))
         return capacity;
-    const auto storeys = inventory.prisms == 0 ? std::vector<const space_storey*>{} : order_storeys(view);
+    const membership_prism_storeys storeys(view, records, inventory.prisms);
     std::optional<std::set<record_ref, record_reference_less>> checked_chains;
     const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
         constexpr auto node_bytes = charge::record_reference + charge::tree_links;
@@ -289,8 +288,7 @@ preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view
             return bad;
         if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
             const auto space = spaces.anchored(view, prism->space);
-            if (space == no_space || spaces.anchored(view, prism->parent) == no_space ||
-                !prism_has_storey(view, storeys, *prism))
+            if (space == no_space || spaces.anchored(view, prism->parent) == no_space || !storeys.fits(view, *prism))
                 return bad;
             const auto& room = std::get<space_record>(spaces[space].record->value);
             if (room.kind != space_kind::room || !room.parent || !same_record(*room.parent, prism->parent))

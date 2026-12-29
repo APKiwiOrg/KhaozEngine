@@ -3,13 +3,13 @@
 #include "exact_affine.hpp"
 #include "membership_coordinates.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
 namespace khaoz::worlddata::map {
 
 struct membership_polygon_edge {
-    exact_affine equation;
     std::int8_t turn = 0;
     bool owns = false;
 };
@@ -18,13 +18,14 @@ enum class membership_polygon_kind : std::uint8_t { ring, cell };
 
 class membership_polygon {
   public:
-    /// The vertex, edge and coefficient storage must outlive the polygon.
+    /// The vertex and edge storage must outlive the polygon.
     [[nodiscard]] static exact_status prepare(const fp::FpScope& scope, membership_polygon_kind kind,
                                               std::span<const exact_xz> vertices,
                                               std::span<membership_polygon_edge> edges,
-                                              std::span<std::byte> coefficients, membership_polygon& out) noexcept;
+                                              membership_polygon& out) noexcept;
 
     [[nodiscard]] const membership_rect& bounds() const noexcept { return bounds_; }
+    [[nodiscard]] std::size_t corners() const noexcept { return vertices_.size(); }
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 
   private:

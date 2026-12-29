@@ -21,7 +21,7 @@ struct membership_prepared_prism {
     std::size_t parent;
     exact_value lower;
     exact_value upper;
-    std::vector<membership_ring_storage> pieces;
+    membership_prism_rings rings;
 
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 };

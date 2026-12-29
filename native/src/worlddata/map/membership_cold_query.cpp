@@ -256,8 +256,7 @@ class cold_kernel_input {
         const auto& rings = input_.prism_rings(fp_, *input_.prisms()[index]);
         if (const auto* error = std::get_if<membership_prepare_failure>(&rings))
             throw prism_failure(*error);
-        return std::ranges::any_of(std::get<std::vector<membership_ring_storage>>(rings),
-                                   [&](const auto& ring) { return ring.polygon.contains(fp_, point_); });
+        return std::get<membership_prism_rings>(rings).contains(fp_, point_);
     }
 
     std::pair<exact_value, exact_value> prism_heights(std::size_t index) const {

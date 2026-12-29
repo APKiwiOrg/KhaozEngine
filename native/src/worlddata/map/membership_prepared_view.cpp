@@ -26,14 +26,8 @@ static_assert(sizeof(membership_part) <= membership_byte_sizes::membership_part)
 static_assert(sizeof(std::uint8_t) <= membership_byte_sizes::membership_flag);
 static_assert(membership_point_cuts::bytes_per_space <= membership_byte_sizes::point_cut_space);
 
-static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
-static_assert(!membership_byte_sizes::release_container_layout ||
-              sizeof(membership_bound_demand) <= membership_byte_sizes::bound_demand);
-static_assert(sizeof(membership_cell_demand) <= membership_byte_sizes::cell_demand);
-static_assert(!membership_byte_sizes::release_container_layout ||
-              sizeof(membership_ring_storage) <= membership_byte_sizes::ring);
-static_assert(sizeof(exact_xz) <= membership_byte_sizes::exact_xz);
-static_assert(sizeof(membership_polygon_edge) <= membership_byte_sizes::polygon_edge);
+static_assert(sizeof(membership_space) <= membership_byte_sizes::space);
+static_assert(2 * sizeof(std::size_t) <= membership_byte_sizes::record_walk);
 namespace {
 
 using enum membership_prepare_status;
@@ -85,7 +79,7 @@ membership_prepared_view::membership_prepared_view(const map_effective_view& vie
     : source_(&view), records_(std::move(records)), spaces_(std::move(spaces)), cells_(std::move(cells)) {}
 
 bool membership_prepared_prism::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
-    return std::ranges::any_of(pieces, [&](const auto& piece) { return piece.polygon.contains(scope, point); });
+    return rings.contains(scope, point);
 }
 
 std::variant<membership_prepared_view, membership_prepare_failure>
@@ -270,15 +264,12 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
                                          available.byte_refusal);
         if (const auto* failure = std::get_if<membership_prepare_failure>(&rings))
             return *failure;
-        built.pieces = std::get<std::vector<membership_ring_storage>>(std::move(rings));
-        for (const auto& ring : built.pieces) {
-            available.bytes -= membership_byte_sizes::ring + ring.vertices.size() * membership_byte_sizes::exact_xz +
-                               ring.edges.size() * membership_byte_sizes::polygon_edge + ring.coefficients.size();
-            if (counts != nullptr)
-                counts->polygon_corners += ring.vertices.size();
+        built.rings = std::get<membership_prism_rings>(std::move(rings));
+        available.bytes -= built.rings.bytes();
+        if (counts != nullptr) {
+            counts->polygon_corners += built.rings.vertices.size();
+            counts->polygons += built.rings.polygons.size();
         }
-        if (counts != nullptr)
-            counts->polygons += built.pieces.size();
         result.prisms_.push_back(std::move(built));
     }
     result.parts_or_prism_count_ = inventory_.parts;

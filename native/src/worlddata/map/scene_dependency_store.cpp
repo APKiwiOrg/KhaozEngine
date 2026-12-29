@@ -1,0 +1,257 @@
+#include "scene_dependency_store.hpp"
+
+#include "effective_product.hpp"
+#include "scene_generation.hpp"
+#include "scene_preparation_inventory.hpp"
+#include "scoped_acquisition.hpp"
+
+#include <algorithm>
+#include <new>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+
+namespace {
+
+constexpr std::uint64_t stamp_row_bytes = 160;
+constexpr std::uint64_t query_cache_row_bytes = 128;
+
+} // namespace
+
+scene_query_profile scene_query_key(const space_query_limits& limits) noexcept {
+    const auto refine = limits.refinement.value_or(space_refinement_limits{});
+    return {limits.candidate_patches,
+            limits.inspected_faces,
+            limits.support_intersections,
+            limits.page_reads,
+            limits.record_reads,
+            limits.record_depth,
+            limits.refinement.has_value() ? 1 : 0,
+            refine.source_faces_per_bound,
+            refine.pair_checks,
+            refine.faces,
+            refine.vertices,
+            refine.context_patches,
+            refine.context_faces};
+}
+
+scene_dependency_store::scene_dependency_store(const scene_generation& generation,
+                                               scene_acquisition_admission& admission)
+    : generation_(generation), admission_(admission),
+      cache_(admission, this, [](void* context) noexcept { static_cast<scene_dependency_store*>(context)->discard(); }),
+      stored_(!generation.lease().picture().folder.empty()) {
+    const auto& folder = generation.lease().picture().folder;
+    const auto bytes = 128U + 4U * folder.size();
+    if (stored_ && cache_.try_reserve(bytes))
+        try {
+            file_source_.emplace(std::u8string(folder.begin(), folder.end()));
+        } catch (const std::bad_alloc&) {
+            cache_.release(bytes);
+        } catch (...) {
+            cache_.release(bytes);
+        }
+}
+
+scene_dependency_store::payload_capture::payload_capture(scene_dependency_store& store) noexcept
+    : store_(store), valid_(!store.stored_ || store.file_source_.has_value()) {
+    store_.active_capture_ = this;
+}
+
+scene_dependency_store::payload_capture::~payload_capture() {
+    store_.active_capture_ = nullptr;
+    store_.cache_.release(stamp_row_bytes * files_.size());
+}
+
+surface_payload_observer scene_dependency_store::payload_capture::observer() noexcept {
+    if (!store_.stored_ || !valid_)
+        return {};
+    return {this, [](void* context, surface_file_kind kind, std::string_view digest) noexcept {
+                static_cast<payload_capture*>(context)->read(kind, digest);
+            }};
+}
+
+void scene_dependency_store::payload_capture::discard() noexcept {
+    files_.clear();
+    valid_ = false;
+}
+
+void scene_dependency_store::payload_capture::read(surface_file_kind kind, std::string_view digest) noexcept {
+    if (!valid_ || !store_.file_source_)
+        return;
+    const auto invalidate = [&] {
+        store_.cache_.release(stamp_row_bytes * files_.size());
+        discard();
+    };
+    if (digest.size() != 64) {
+        invalidate();
+        return;
+    }
+    const auto stamp = stamp_surface_file(*store_.file_source_, kind, digest);
+    if (!stamp) {
+        invalidate();
+        return;
+    }
+    file_key key{kind, {}};
+    std::ranges::copy(digest, key.digest.begin());
+    if (const auto found = files_.find(key); found != files_.end()) {
+        if (found->second != *stamp)
+            invalidate();
+        return;
+    }
+    if (!store_.cache_.try_reserve(stamp_row_bytes)) {
+        invalidate();
+        return;
+    }
+    try {
+        files_.emplace(key, *stamp);
+    } catch (const std::bad_alloc&) {
+        store_.cache_.release(stamp_row_bytes);
+        invalidate();
+    }
+}
+
+bool scene_dependency_store::matches(const stamps& files) const noexcept {
+    if (files.empty())
+        return true;
+    if (!file_source_)
+        return false;
+    for (const auto& [key, stamp] : files)
+        if (stamp_surface_file(*file_source_, key.kind, std::string_view(key.digest.data(), key.digest.size())) !=
+            stamp)
+            return false;
+    return true;
+}
+
+bool scene_dependency_store::query_order::operator()(const query_key& left, const query_key& right) const noexcept {
+    if (const auto compare = key_compare(left.patch, right.patch); compare != 0)
+        return compare < 0;
+    return left.limits < right.limits;
+}
+
+patch_key_view scene_dependency_store::pinned(patch_key_view key) const noexcept {
+    if (const auto* surface = generation_.lease().surface(key.surface_id))
+        return {surface->ground.id, key.slot_x, key.slot_z};
+    return key;
+}
+
+void scene_dependency_store::discard() noexcept {
+    for (auto& [key, query] : native_)
+        query = {};
+    product_.reset();
+    file_source_.reset();
+    if (active_capture_)
+        active_capture_->discard();
+}
+
+void scene_dependency_store::forget_cached_resolution() noexcept {
+    if (product_) {
+        cache_.release(product_->metadata + product_->bytes + stamp_row_bytes * product_->files.size());
+        product_.reset();
+    }
+}
+
+void scene_dependency_store::begin_native_pass() { queries_.clear(); }
+
+bool scene_dependency_store::admitted(patch_key_view key, const scene_query_profile& limits) const {
+    return native_.contains({key, limits});
+}
+
+void scene_dependency_store::admit(patch_key_view key, const scene_query_profile& limits) {
+    native_.try_emplace({pinned(key), limits});
+    ++work_.admitted_queries;
+}
+
+std::shared_ptr<const scoped_acquisition>
+scene_dependency_store::borrow_query(patch_key_view key, const scene_query_profile& limits,
+                                     scene_acquisition_admission::workspace& workspace) {
+    const auto found = native_.find({key, limits});
+    if (found == native_.end() || !found->second.view)
+        return {};
+    auto& held = found->second;
+    if (!matches(held.files)) {
+        cache_.release(query_cache_row_bytes + held.bytes + stamp_row_bytes * held.files.size());
+        held = {};
+        return {};
+    }
+    if (!admission_.can_reserve(held.bytes))
+        return {};
+    const auto kept = held.view;
+    workspace.reserve(held.bytes);
+    return kept;
+}
+
+void scene_dependency_store::remember_query(patch_key_view key, const scene_query_profile& limits,
+                                            std::shared_ptr<const scoped_acquisition> view, std::uint64_t bytes,
+                                            payload_capture& capture) {
+    ++work_.native_queries;
+    if (auto found = native_.find({key, limits});
+        found != native_.end() && capture.valid_ && cache_.try_reserve(query_cache_row_bytes + bytes)) {
+        if (found->second.view)
+            cache_.release(query_cache_row_bytes + found->second.bytes + stamp_row_bytes * found->second.files.size());
+        found->second = {std::move(view), bytes, std::exchange(capture.files_, {})};
+    }
+}
+
+void scene_dependency_store::record_query(patch_key_view key) { queries_.push_back(pinned(key)); }
+
+bool scene_dependency_store::same_resolution(std::span<const std::string_view> owners,
+                                             std::span<const std::string_view> declared,
+                                             const scene_query_profile& limits) {
+    if (previous_ && previous_->limits == limits && std::ranges::equal(previous_->owners, owners) &&
+        std::ranges::equal(previous_->declared, declared) && std::ranges::equal(previous_->queries, queries_))
+        return true;
+    forget_cached_resolution();
+    previous_.emplace(
+        resolution_key{{owners.begin(), owners.end()}, {declared.begin(), declared.end()}, queries_, limits});
+    ++work_.resolutions;
+    return false;
+}
+
+std::shared_ptr<const effective_product>
+scene_dependency_store::borrow_resolution(scene_acquisition_admission::workspace& workspace) {
+    if (!product_)
+        return {};
+    if (!matches(product_->files)) {
+        forget_cached_resolution();
+        return {};
+    }
+    if (!admission_.can_reserve(product_->bytes))
+        return {};
+    const auto kept = product_->product;
+    workspace.reserve(product_->bytes);
+    return kept;
+}
+
+void scene_dependency_store::break_resolution_run() noexcept {
+    forget_cached_resolution();
+    previous_.reset();
+}
+
+void scene_dependency_store::remember_resolution(std::shared_ptr<const effective_product> product, std::uint64_t bytes,
+                                                 payload_capture& capture) {
+    ++work_.resolved_products;
+    forget_cached_resolution();
+    const auto metadata = resolution_metadata();
+    if (capture.valid_ && cache_.try_reserve(metadata + bytes))
+        product_.emplace(cached_product{std::move(product), bytes, metadata, std::exchange(capture.files_, {})});
+}
+
+std::uint64_t scene_dependency_store::resolution_metadata() const noexcept {
+    if (const auto& key = previous_; key)
+        return 192U + 16U * (key->owners.size() + key->declared.size()) + 32U * key->queries.size();
+    return 0;
+}
+
+std::uint64_t scene_dependency_store::cached_inventory_bytes() const noexcept {
+    std::uint64_t bytes = file_source_ ? 128U + 4U * generation_.lease().picture().folder.size() : 0;
+    for (const auto& [key, query] : native_)
+        if (query.view)
+            bytes +=
+                query_cache_row_bytes + scene_view_inventory(query.view->view()) + stamp_row_bytes * query.files.size();
+    if (const auto& cached = product_; cached)
+        bytes +=
+            resolution_metadata() + scene_product_inventory(*cached->product) + stamp_row_bytes * cached->files.size();
+    return bytes;
+}
+
+} // namespace khaoz::worlddata::map

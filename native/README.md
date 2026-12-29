@@ -3914,6 +3914,11 @@ selects cells, then each leaf acquires the complete cell extent and compiles it 
 work meter. Paired leaves and sliced schedules retain identical dependency witnesses, body digests
 and work in the managed comparison. The leaf owns one arena for retained exact rational limbs.
 
+A scoped water compile admits each native patch and query-limit profile once. Consecutive
+leaves with the same selected owners, declarations and native queries share their resolution.
+The store checks stored payload file stamps before borrowing cached queries or products.
+Required preparation can release the cache while keeping the admitted counters and plan order.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys

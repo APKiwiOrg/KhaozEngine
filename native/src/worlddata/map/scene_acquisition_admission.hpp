@@ -28,6 +28,26 @@ class scene_acquisition_admission {
   public:
     class workspace;
 
+    class optional_workspace {
+      public:
+        optional_workspace(scene_acquisition_admission& admission, void* owner, void (*discard)(void*) noexcept);
+        optional_workspace(const optional_workspace&) = delete;
+        optional_workspace& operator=(const optional_workspace&) = delete;
+        ~optional_workspace();
+
+        [[nodiscard]] bool try_reserve(std::uint64_t bytes);
+        [[nodiscard]] std::uint64_t bytes() const;
+        void release(std::uint64_t bytes) noexcept;
+
+      private:
+        friend class workspace;
+        void revoke() noexcept;
+
+        std::shared_ptr<state> control_;
+        void* owner_;
+        void (*discard_)(void*) noexcept;
+    };
+
     class retention {
       public:
         retention(const retention&) = delete;
@@ -55,6 +75,7 @@ class scene_acquisition_admission {
         void keep(std::uint64_t bytes);
         void transfer_to(workspace& destination, std::uint64_t bytes) noexcept;
         [[nodiscard]] workspace subscope() const { return workspace(control_); }
+        [[nodiscard]] std::uint64_t bytes() const noexcept { return held_; }
         [[nodiscard]] std::shared_ptr<const retention> publish(std::uint64_t bytes);
 
       private:
@@ -75,6 +96,7 @@ class scene_acquisition_admission {
     void before_patch(patch_key_view key);
     [[nodiscard]] workspace begin() const;
     [[nodiscard]] scene_admission_counts counts() const;
+    [[nodiscard]] bool can_reserve(std::uint64_t bytes) const;
 
   private:
     std::shared_ptr<state> control_;

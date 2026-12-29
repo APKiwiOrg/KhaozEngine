@@ -2,6 +2,7 @@
 
 #include "generation_files.hpp"
 #include "membership_coordinates.hpp"
+#include "surface_payload_stamps.hpp"
 
 #include <map>
 #include <memory>
@@ -49,6 +50,7 @@ struct surface_session_options {
     std::optional<std::span<const std::size_t>> discovery_rows;
     bool charge_skipped_rows = true;
     scene_acquisition_admission* scene_admission = nullptr;
+    surface_payload_observer payloads{};
 };
 
 /// One acquisition over one generation, C#'s IMapSurfaceAcquisitionSession, for one thread. A call that ran out of
@@ -106,6 +108,7 @@ class surface_session {
     std::optional<std::vector<std::size_t>> discovery_rows_;
     bool charge_skipped_rows_;
     scene_acquisition_admission* scene_admission_;
+    surface_payload_observer payloads_;
     std::int32_t pages_read_ = 0;
     std::set<surface_page_key, surface_detail::key_less> reserved_;
     std::map<surface_page_key, record_rows, surface_detail::key_less> served_;

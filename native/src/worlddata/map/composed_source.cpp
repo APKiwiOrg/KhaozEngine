@@ -115,7 +115,8 @@ class composed_session final : public acquisition_source {
                 if (!options.discovery_surfaces || selected.contains(data_->lease.picture().surfaces[rank].ground.id))
                     rows.push_back(rank);
             const surface_session_options session_options{budget_, std::span<const std::size_t>(rows),
-                                                          !data_->restricted, options.scene_admission};
+                                                          !data_->restricted, options.scene_admission,
+                                                          options.payloads};
             auto held = std::shared_ptr<const map_lease>(data_, &data_->lease);
             auto result = surface_session::open(map_lease::of(std::move(held)), local, session_options);
             if (const auto* error = std::get_if<refusal>(&result))

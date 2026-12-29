@@ -87,8 +87,12 @@ class preparation_bytes {
     void before_compile(const validated_ground& patch, const cell_mask& cells, std::size_t subdivision_bytes) {
         const auto faces = static_cast<std::size_t>(count_faces(patch, cells));
         const auto bytes = reserve_local(faces, 1280);
-        if (scene_workspace_)
-            scene_workspace_->reserve_compilation(faces, bytes);
+        if (scene_workspace_) {
+            if (scene_faces_->counts_work)
+                scene_workspace_->reserve_compilation(faces, bytes);
+            else
+                scene_workspace_->reserve(bytes);
+        }
         if (scene_faces_) {
             const auto total = scene_faces_->admitted + faces;
             if (total > scene_faces_->limit)

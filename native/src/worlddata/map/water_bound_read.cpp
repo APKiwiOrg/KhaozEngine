@@ -132,8 +132,8 @@ water_bound_read read_water_bound(const fp::FpScope& scope, const map_effective_
             result.patches.push_back(key);
             const auto stop = [](std::int64_t slot) {
                 constexpr auto max = std::numeric_limits<std::int64_t>::max();
-                const auto bound = signed_product(slot + 1, slot_cells_per_side);
-                return fits_int64(bound) ? low_int64(bound) : max;
+                const auto edge = signed_product(slot + 1, slot_cells_per_side);
+                return fits_int64(edge) ? low_int64(edge) : max;
             };
             const lattice_rect inside{std::max(range->min_x, sx * slot_cells_per_side),
                                       std::max(range->min_z, sz * slot_cells_per_side),

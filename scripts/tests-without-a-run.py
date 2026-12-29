@@ -275,19 +275,27 @@ def unlisted_tests(idle, entries):
     return [test for test in idle if not any(covers(entry, test) for entry in entries)]
 
 
+def title_of(entry):
+    return entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
+
+
+def ran_although_listed(evidence, entry):
+    """What to do about an entry that covers a test which ran, or nothing."""
+    ran = sorted(name for project, name in evidence.ran if covers(entry, (project, name)))
+    return [f"{title_of(entry)} is on the list, but {ran[0]} ran. Remove the entry, name the other tests one by one "
+            "or name the project."] if ran else []
+
+
 def judge(evidence, entries):
     """The tests that nothing ran and no entry names, then the entries that say something untrue."""
     idle = sorted(evidence.known - evidence.ran)
     unlisted = unlisted_tests(idle, entries)
     stale = []
     for entry in entries:
-        title = entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
-        ran = sorted(name for project, name in evidence.ran if covers(entry, (project, name)))
-        if ran:
-            stale.append(f"{title} is on the list, but {ran[0]} ran. Remove the entry, name the other tests one by one "
-                         "or name the project.")
+        if untrue := ran_although_listed(evidence, entry):
+            stale += untrue
         elif not any(covers(entry, test) for test in idle):
-            stale.append(f"{title} is on the list, but no test has this name. Remove the entry.")
+            stale.append(f"{title_of(entry)} is on the list, but no test has this name. Remove the entry.")
     return unlisted, stale
 
 
@@ -402,9 +410,12 @@ def check_pull_request(current, landing, entries):
     if gaps:
         report(f"Tests with no run in this pull request or its landing evidence: {len(gaps)}", [
             *(line for test in gaps for line in describe(test, current)), "", *gap_remedies()], True)
-    else:
+    # A landing runs every job of a full pull request run, so it refuses these entries as well.
+    if stale := [line for entry in entries for line in ran_although_listed(current, entry)]:
+        report(f"scripts/{ROSTER.name} is out of date", stale, True)
+    if not gaps and not stale:
         print("No unlisted tests lack landing coverage.")
-    return int(bool(gaps))
+    return int(bool(gaps or stale))
 
 
 def git(*args):
@@ -445,8 +456,7 @@ def review_roster(head, entries):
                 source = git("show", f"{revision}:{name}").decode("utf-8", errors="replace")
                 for entry in remaining[:]:
                     if names_source(entry, path, source):
-                        test = entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
-                        message = (f"{name} changed. {test} is listed in scripts/{ROSTER.name}. "
+                        message = (f"{name} changed. {title_of(entry)} is listed in scripts/{ROSTER.name}. "
                                    f"Reason: {entry['reason']} Runs: {entry['runs']} Does the entry still hold?")
                         print("::notice title=Review test roster entry::" + escaped_annotation(message))
                         remaining.remove(entry)

@@ -234,6 +234,14 @@ class PullRequestJudgementTests(unittest.TestCase):
                 self.assertIn("::error " if expected else "::warning ", output)
                 self.assertIn(self.GPU_FACT, output)
 
+    def test_an_entry_whose_test_ran_in_the_pr_fails_it(self):
+        entry = dict(test=RUNS, reason="Needs a window", runs="By hand")
+        queue = {"Metal render-1": trx(**{LATER: None})}
+        for reason, expected in ((None, 1), ("needs a window", 0)):
+            with self.subTest(reason):
+                status, output = self.compare({"Linux x64 product": trx(**{RUNS: reason, LATER: None})}, queue, [entry])
+                self.assertEqual(expected, status, output)
+
     def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
         queue = {"Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}

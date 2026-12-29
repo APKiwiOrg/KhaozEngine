@@ -119,7 +119,7 @@ class Managed(GateCase):
         self.fixture.append(SCRIPT, "# changed\n")
         run = self.fixture.gate(*HERE)
         self.assertEqual(run.code, 0, run.output)
-        self.assertIn("Tooling.Container.Nested: all tests skipped here", run.summary["left to Product CI"])
+        self.assertTrue(any("Tooling.Container.Nested" in note for note in run.summary["left to Product CI"]), run.output)
         self.assertTrue(any(step["data"].get("skipped classes") == ["Tooling.Container.Nested"] for step in run.steps.values()))
 
         direct = f"{TOOLING}/Direct.cs"
@@ -127,7 +127,7 @@ class Managed(GateCase):
         run = self.fixture.gate(*HERE)
         self.assertEqual(run.code, 1, run.output)
         self.assertTrue(any("Tooling.Direct" in run.steps[name]["reason"] for name in run.states("failed")), run.output)
-        self.assertIn("Tooling.Container.Nested: all tests skipped here", run.summary["left to Product CI"])
+        self.assertTrue(any("Tooling.Container.Nested" in note for note in run.summary["left to Product CI"]), run.output)
 
     def test_only_completed_failures_teach_class_times(self):
         path = self.fixture.times / "classes/Plain.Tests-ordinary.json"

@@ -363,15 +363,18 @@ file is missing or damaged, and the next full one is judged. So a landing can tu
 brought in, and the message says so.
 
 The pull request's `CI passed` also looks for unlisted tests with no run. It compares a full PR run with the newest
-successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered.
-For any other test, a landing job must have results for its project and have passed tests that other jobs skipped
-for the same reason. The job must have no skips for that reason. A new GPU fact can meet this rule when the Metal
-`rest` shard runs its project, even though the PR runs only a subset of the GPU suite. A test that no job of that
-landing ran and that the PR takes off the list produces a warning when it meets the rule, because the PR may have
-removed the condition that kept it from running, and only the landing can show that. An unknown project produces a
-warning too. A job that has not finished, failed or was cancelled, and a result file of the PR run that is missing or
-damaged, are an error, so that an incomplete run never looks like one without gaps. When the landing cannot be read
-instead, the check warns that it did not compare and stays green, because no change of the PR can repair that.
+successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered. For any
+other test, a landing job must have results for its project and have passed tests that other jobs skipped for the same
+reason. The job must have no skips for that reason. A new GPU fact can meet this rule when the Metal `rest` shard runs
+its project, even though the PR runs only a subset of the GPU suite. A test that no job of that landing ran and that
+the PR takes off the list produces a warning when it meets the rule, because the PR may have removed the condition
+that kept it from running, and only the landing can show that. An unknown project produces a warning too. An entry of
+the list whose test ran in the PR fails the check, because a landing runs the same jobs and refuses it. The check
+cannot see a reason that only the Mac of the landing has, such as its virtual GPU, so a new GPU test that skips there
+alone still reaches the landing. A job that has not finished, failed or was cancelled, and a result file of the PR run
+that is missing or damaged, are an error, so that an incomplete run never looks like one without gaps. When the
+landing cannot be read instead, the check warns that it did not compare and stays green, because no change of the PR
+can repair that.
 
 Scope's `pr-full` output tells the PR check when every PR suite was selected. A selective or held PR and a
 label-removal run have an incomplete inventory, so they skip gap detection. When a PR changes a listed test's source file, including on a selective run, the check posts a notice

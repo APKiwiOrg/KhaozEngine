@@ -284,7 +284,8 @@ void planner::inspect_paths() {
         return !unsafe;
     });
     if (const auto* error = std::get_if<files::error>(&root))
-        fail(*error, folder_part::root, result_.manifest_name, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+        require_ok(refuse_file_read(refusal_, *error, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED,
+                                    file_source(request_.directory, {}), false));
     constexpr files::error unsafe_path{io_reason::unsafe_path, files::operation::list, 0, {}, {}};
     if (unsafe)
         fail(unsafe_path, folder_part::root, *unsafe, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);
@@ -429,20 +430,26 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
     const bool retain_home =
         !changed && flag(KHAOZ_TILES_SAVE_HOME) && candidates_agree && (matches_baseline || matches_uncertain);
     const bool retain = !flag(KHAOZ_TILES_SAVE_FORCE) && previous && (canonical_match || retain_home);
+    const bool admitted_home = retain_home && previous && required_row(result_.previous.content).plane_count == planes;
+    std::optional<digest256> retained_digest;
     if (retain || stages_.contains(ordered_key(key))) {
         const auto retained = target_region(key, normal, previous_hash);
-        if (retain && retained && (canonical_match || required_row(result_.previous.content).plane_count == planes)) {
-            rows.hashes.push_back(*previous);
-            record(key, sha256(retained->bytes), canonical);
-            discard_redundant_stage(key);
-            return;
-        }
+        if (retain && retained && (canonical_match || admitted_home))
+            retained_digest = sha256(retained->bytes);
     }
 
-    region_block decoded;
-    const auto path = source(folder_part::regions, normal);
-    require_ok(decode_payload(scope_, bytes, key, planes, path, decoded, refusal_));
-    require_ok(check_saved_region(*find_region(snapshot, key), decoded, path, refusal_));
+    if (!retained_digest || !admitted_home) {
+        region_block decoded;
+        const auto path = source(folder_part::regions, normal);
+        require_ok(decode_payload(scope_, bytes, key, planes, path, decoded, refusal_));
+        require_ok(check_saved_region(*find_region(snapshot, key), decoded, path, refusal_));
+    }
+    if (retained_digest) {
+        rows.hashes.push_back(*previous);
+        record(key, *retained_digest, canonical);
+        discard_redundant_stage(key);
+        return;
+    }
     rows.hashes.push_back({key.rx, key.rz, canonical_hash});
     record(key, canonical, canonical);
     result_.writes.push_back({key, normal, ascii_entry(spelling + '.' + canonical_hash + ".new"),

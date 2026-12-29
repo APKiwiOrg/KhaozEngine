@@ -451,6 +451,21 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+    # Alternate decoder symbols keep the readback probes inside the test executable.
+    add_library(khaoz_native_save_readback_test OBJECT tiles/save_plan.cpp)
+    target_include_directories(khaoz_native_save_readback_test PRIVATE
+        "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(khaoz_native_save_readback_test PRIVATE khaoz_native_warnings)
+    target_compile_options(khaoz_native_save_readback_test PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_save_readback_test PRIVATE /EHsc)
+    endif()
+    target_compile_definitions(khaoz_native_save_readback_test PRIVATE
+        prepare_version_save=prepare_save_with_readback_probe
+        same_save_revision=probe_same_save_revision
+        decode_region_body=probe_readback_region
+        parse_manifest=probe_readback_manifest)
+    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_save_readback_test>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.FolderRead 9 --test-suite=folder_read)
     if(WIN32)
@@ -510,7 +525,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesRegionFile 12 --test-suite=tiles_region_file)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
-    khaoz_add_doctest(worlddata.TilesSavePlan 8 --test-suite=tiles_save_plan)
+    khaoz_add_doctest(worlddata.TilesSavePlan 10 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesSaveCommit 3 --test-suite=tiles_save_commit)
     khaoz_add_doctest(worlddata.TilesSaveModel 10 --test-suite=tiles_save_model)
     add_executable(khaoz_native_save_kill_child "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp")

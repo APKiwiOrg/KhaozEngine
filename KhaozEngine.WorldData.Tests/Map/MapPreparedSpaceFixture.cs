@@ -194,10 +194,10 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 "concave-room" or "pose-prism-later-record" => [Ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
                 "coverage-half-room" => [Ring((0, 0), (4, 0), (4, 4))],
                 "room-hole" => [Strip(0, 0, 4, 1), Strip(0, 3, 4, 4), Strip(0, 1, 1, 3), Strip(3, 1, 4, 3)],
-                "self-cross-room" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
+                "self-cross-room" or "coverage-invalid-payload" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
                 _ => [],
             };
-            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" or "coverage-half-room"
+            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" or "coverage-half-room" or "coverage-invalid-payload"
                 ? [] : [new(lx, lz, lx + (fault == "coverage-outside" ? 3 : 1), lz + 1)];
             var domainFrame = frame;
             if (fault is "pose-prism-edge-order" or "pose-prism-world-order" or "pose-prism-local-order")
@@ -220,7 +220,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 fault == "wrong-parent" ? outside : fault == "prism-cycle" ? back : cave,
                 fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain,
                 belowParent ? -2.0f : shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
-                belowParent ? -1.0f : shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
+                belowParent ? -1.0f : fault == "coverage-invalid-payload" ? 1 : shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
             if (overRoomLimit)
             {
                 var template = (MapPrismDomain)floor.Records[^1];

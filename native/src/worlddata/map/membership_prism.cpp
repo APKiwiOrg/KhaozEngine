@@ -7,6 +7,7 @@
 #include "space_geometry.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <memory_resource>
 #include <utility>
 
@@ -59,6 +60,23 @@ int winding(const fp::FpScope& scope, std::span<const exact_xz> ring) noexcept {
 }
 
 } // namespace
+
+std::optional<refusal> prism_payload_refusal(std::string_view id, const prism_domain& prism) noexcept {
+    const bool lower_finite = std::isfinite(prism.lower_y);
+    const bool both_finite = lower_finite && std::isfinite(prism.upper_y);
+    if (both_finite && prism.lower_y < prism.upper_y)
+        return std::nullopt;
+    auto finding =
+        refusal(both_finite ? refusal_reason::space_prism_separation_invalid : refusal_reason::value_nonfinite)
+            .record_id(id)
+            .space_id(prism.space.id)
+            .resolution_status(invalid_resolution)
+            .field_path(lower_finite ? "UpperY" : "LowerY")
+            .actual_number(static_cast<double>(lower_finite ? prism.upper_y : prism.lower_y));
+    if (both_finite)
+        finding.minimum_number(static_cast<double>(prism.lower_y)).maximum_number(static_cast<double>(prism.upper_y));
+    return finding;
+}
 
 std::size_t prism_vertex_count(const water_domain& domain) noexcept {
     std::size_t total = 4 * domain.rects.size();

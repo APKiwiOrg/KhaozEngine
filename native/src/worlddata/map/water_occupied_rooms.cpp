@@ -78,6 +78,8 @@ std::int64_t quantum(exact_value value) {
 
 water_domain_shape room_domain(const fp::FpScope& scope, const map_effective_view& view, const topology_record& row,
                                const prism_domain& prism, const resource_pose* pose) {
+    if (const auto failure = prism_payload_refusal(row.id, prism))
+        reject(*failure);
     const auto cost = prism_vertex_count(prism.footprint);
     if (cost > static_cast<std::size_t>(view.scope.limits.inspected_faces))
         reject(refusal(reason::work_capacity_exceeded)

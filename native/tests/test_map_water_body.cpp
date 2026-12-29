@@ -42,6 +42,17 @@ enum class body_fixture : std::uint8_t {
     posed_opening
 };
 
+enum class room_fault : std::uint8_t {
+    none,
+    equal_heights,
+    turned_reversed_heights,
+    missing_storey,
+    foreign_storey,
+    wrong_kind,
+    missing_parent,
+    missing_space
+};
+
 struct body_case {
     std::string_view name;
     std::string_view medium = "water";
@@ -57,6 +68,7 @@ struct body_case {
     bool cycle = false;
     body_fixture variant = body_fixture::ordinary;
     bool long_cuts = false;
+    room_fault fault = room_fault::none;
 };
 
 static constexpr std::array<body_case, 15> cases{{
@@ -200,6 +212,17 @@ std::string answer(const body_case& row, std::string_view digests) {
         add_room("volume", {room, covers.front(), "", "storey", {half, extended_rects, {}}, -1.5F, 1.F});
         add_room("nested-volume", {{"nested", floor}, room, "", "storey", {half, nested_rect, {}}, -1.F, 0.5F});
         add_room("peer-volume", {{"peer", floor}, covers.front(), "", "storey", {half, peer_rect, {}}, -1.75F, 0.25F});
+    } else if (row.fault != room_fault::none) {
+        const auto parent = row.fault == room_fault::missing_parent || row.fault == room_fault::missing_space
+                                ? record_ref{"absent-parent", floor}
+                                : covers.front();
+        const auto kind = row.fault == room_fault::wrong_kind ? space_kind::cave : space_kind::room;
+        if (row.fault != room_fault::missing_space)
+            rows.push_back({room.id, space_record{kind, parent, {}, {}, {}, {}, {}}});
+        const auto lower = row.fault == room_fault::turned_reversed_heights ? 1.F : -0.5F;
+        const auto upper = row.fault == room_fault::equal_heights ? lower : 0.5F;
+        rows.push_back(
+            {"volume", prism_domain{room, parent, "", "storey", {frame.lattice, primary_rect, {}}, lower, upper}});
     } else if (row.occupied && row.variant != body_fixture::posed_opening) {
         add_room("volume", {room, covers.front(), "", "storey", {frame.lattice, primary_rect, {}}, -0.5F, 0.5F});
         if (row.over_room_limit) {
@@ -282,6 +305,8 @@ std::string answer(const body_case& row, std::string_view digests) {
         std::optional<space_pose> pose;
         if (seeded && record.id == "nested-volume")
             pose.emplace(0.0625, 0.0625, 0.0625, row.seed % 2 == 0 ? 0.03125 : 0., 1.);
+        if (row.fault == room_fault::turned_reversed_heights && record.id == "volume")
+            pose.emplace(0.0625, 0.25, 0.0625, 0.03125, 1.);
         witness.push_back({{record.id, floor}, pose});
     }
     if (row.variant == body_fixture::posed_opening)
@@ -303,6 +328,7 @@ std::string answer(const body_case& row, std::string_view digests) {
         surfaces.insert(surfaces.begin() + 2, {upper, {}, {}, {}, high_roof_semantic});
     }
     static constexpr std::array storeys{space_storey{"storey", std::nullopt, 1}};
+    static constexpr std::array foreign_storeys{space_storey{"storey", "foreign", 1}};
     map_effective_view view{};
     view.scope.roles = roles;
     view.scope.maximum = row.variant == body_fixture::contour_refusal ? float_xz{4.F, 1.F}
@@ -314,8 +340,8 @@ std::string answer(const body_case& row, std::string_view digests) {
     view.reads = reads;
     view.records = witness;
     view.has_effective_context = row.occupied;
-    if (row.occupied)
-        view.building.storeys = storeys;
+    if (row.occupied && row.fault != room_fault::missing_storey)
+        view.building.storeys = row.fault == room_fault::foreign_storey ? foreign_storeys : storeys;
     view.witness.complete = true;
 
     const auto extent = row.empty ? std::span<const water_rect>{} : std::span<const water_rect>(rects);
@@ -328,7 +354,9 @@ std::string answer(const body_case& row, std::string_view digests) {
     const water_body body{"pool", 0.F, row.medium, "water-mat", {body_lattice, extent, {}}, body_covers, {}};
     const khaoz::fp::FpScope scope;
     const resource_pose identity(effective_transform{0, 0, 0, 0, 1});
-    const auto* pose = row.cycle || row.variant == body_fixture::child_footprint ? &identity : nullptr;
+    const bool posed_fault = row.fault == room_fault::missing_storey || row.fault == room_fault::foreign_storey ||
+                             row.fault == room_fault::wrong_kind || row.fault == room_fault::missing_parent;
+    const auto* pose = row.cycle || row.variant == body_fixture::child_footprint || posed_fault ? &identity : nullptr;
     const auto result = compile_water_body(scope, view, {body, media, pose}, row.limits);
     const auto& compiled = std::get<water_body_geometry>(result);
     std::ostringstream out;
@@ -371,6 +399,23 @@ std::string answer(const body_case& row, std::string_view digests) {
             fragments.append(water_fragment_identity(part));
         }
         out << '\t' << hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(fragments))));
+    }
+    if (row.fault == room_fault::equal_heights || row.fault == room_fault::turned_reversed_heights) {
+        REQUIRE(compiled.finding);
+        const auto& finding = filled(compiled.finding).detail;
+        out << '\t' << finding.record_id().view() << ',' << finding.space_id().view() << ','
+            << finding.field_path().view() << ',';
+        if (finding.has(refusal_field::resolution_status))
+            out << static_cast<unsigned>(finding.resolution_status());
+        out << ',';
+        if (finding.has(refusal_field::actual_number))
+            out << finding.actual_number();
+        out << ',';
+        if (finding.has(refusal_field::minimum_number))
+            out << finding.minimum_number();
+        out << ',';
+        if (finding.has(refusal_field::maximum_number))
+            out << finding.maximum_number();
     }
     if (row.long_cuts) {
         REQUIRE(compiled.requested_capacity);
@@ -432,6 +477,17 @@ TEST_SUITE("map_water_body") {
                       .occupied = true,
                       .seed = 0,
                       .variant = body_fixture::posed_opening},
+            body_case{.name = "room-equal-heights",
+                      .limits = {.footprint_cells = 0},
+                      .occupied = true,
+                      .fault = room_fault::equal_heights},
+            body_case{
+                .name = "room-turned-reversed-heights", .occupied = true, .fault = room_fault::turned_reversed_heights},
+            body_case{.name = "room-missing-storey", .occupied = true, .fault = room_fault::missing_storey},
+            body_case{.name = "room-foreign-storey", .occupied = true, .fault = room_fault::foreign_storey},
+            body_case{.name = "room-wrong-kind", .occupied = true, .fault = room_fault::wrong_kind},
+            body_case{.name = "room-missing-parent", .occupied = true, .fault = room_fault::missing_parent},
+            body_case{.name = "room-missing-space", .occupied = true, .fault = room_fault::missing_space},
         };
         for (const auto& row : additional)
             compare(row);

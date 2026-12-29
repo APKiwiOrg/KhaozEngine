@@ -87,19 +87,23 @@ public sealed partial class TileWorldView
         }
     }
 
-    // What Draw handed to the worker for directly loaded regions comes back, so the call rebuilds it in place.
-    void RecallDirectRebuilds()
+    // The oldest rebuilds that Draw handed to the worker for directly loaded regions come back to the front of the
+    // queue, as many as this call does in place. The others keep their place on the worker.
+    void RecallDirectRebuilds(int count)
     {
         if (_pendingWater.Count == 0 && _changes.Count == 0) return;
+        var handedOver = new List<(long Age, RegionCoord Region, int Plane)>();
         foreach (var (region, handles) in _loaded)
+            for (int plane = 0; plane < _planes && !handles.ProfileManaged; plane++)
+                if (GroundOnItsWay(region, plane, static (_, _) => true))
+                    handedOver.Add((handles.FullGroundGenerations[plane], region, plane));
+        handedOver.Sort(static (a, b) => a.Age.CompareTo(b.Age));
+        for (int i = Math.Min(count, handedOver.Count) - 1; i >= 0; i--)
         {
-            if (handles.ProfileManaged) continue;
-            for (int plane = 0; plane < _planes; plane++)
-            {
-                if (!GroundOnItsWay(region, plane, static (_, _) => true)) continue;
-                InvalidateGround(region, handles, plane);
-                Queue(region, plane);
-            }
+            (_, RegionCoord region, int plane) = handedOver[i];
+            InvalidateGround(region, _loaded[region], plane);
+            if (!_dirty.Add((region, plane))) _dirtyOrder.Remove((region, plane));
+            _dirtyOrder.Insert(0, (region, plane));
         }
     }
 
@@ -211,6 +215,7 @@ public sealed partial class TileWorldView
 
     void PrimeProfileGround(RegionCoord focus, IReadOnlySet<RegionCoord>? regions)
     {
+        SubmitDirtyPrimeRebuilds(regions);
         do
         {
             if (regions is null) _profileBuilds.PrimeForCapture(focus);
@@ -222,22 +227,19 @@ public sealed partial class TileWorldView
         FinishOverlapping();
     }
 
-    // Ground that the last pass left marked goes to the queue again, so the next pass builds it. False when none is.
+    // Ground that is still marked goes to the queue in place of what is on its way, so the next pass builds the newest
+    // document. False when none is.
     bool SubmitDirtyPrimeRebuilds(IReadOnlySet<RegionCoord>? regions)
     {
         if (_dirtyOrder.Count == 0) return false;
-        if (regions is null)
-        {
-            Flush(int.MaxValue);
-            return true;
-        }
+        if (regions is null) Flush(int.MaxValue);
 
         var selected = new List<(RegionCoord Region, int Plane)>();
         foreach (var mark in _dirtyOrder)
-            if (regions.Contains(mark.Region) && _loaded.TryGetValue(mark.Region, out RegionHandles? handles) &&
-                handles.ProfileManaged && handles.Residency == TileRegionResidencyState.Gameplay)
+            if (_loaded.TryGetValue(mark.Region, out RegionHandles? handles) && handles.ProfileManaged &&
+                (regions is null || (regions.Contains(mark.Region) && handles.Residency == TileRegionResidencyState.Gameplay)))
                 selected.Add(mark);
-        if (selected.Count == 0) return false;
+        if (selected.Count == 0) return regions is null;
 
         try
         {

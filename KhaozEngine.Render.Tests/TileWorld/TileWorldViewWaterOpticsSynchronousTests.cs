@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
@@ -137,6 +139,38 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Fill(doc, TileRenderTestData.Water, 59, 11, 63, 14);
         doc.SetUnderlay(70, 12, 1, TileRenderTestData.Grass);
         return doc;
+    }
+
+    [Theory]
+    [Trait("Issue", "2423")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASettlingCallBuildsOnlyTheNewestOfTwoMarks(bool prime)
+    {
+        TileWorldDocument doc = InteriorBesideEast();
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        using var view = View(scene, doc, dispatcher: dispatcher);
+        view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        view.LoadRegion(East, TileRegionResidencyState.Gameplay);
+        view.SettleForCapture(Origin);
+        view.MarkDirty(Origin, 0);
+        view.Draw(Focus);
+        doc.SetCornerHeightCm(60, 12, 0, -200);
+        view.MarkDirty(Origin, 0);
+        int meshes = scene.MeshLoads.Count;
+        if (prime)
+        {
+            var beyond = new RegionCoord(-1, 0);
+            doc.GetOrCreateRegion(beyond);
+            view.LoadRegion(beyond, TileRegionResidencyState.Gameplay);
+            view.FlushProfilePrime(Origin, new HashSet<RegionCoord> { beyond }, new HashSet<RegionCoord>());
+        }
+        else view.SettleForCapture(Origin);
+
+        Assert.Equal(meshes + 1, scene.MeshLoads.Count);
+        WaterPlane plane = Assert.Single(Water(view, scene));
+        Assert.Equal(2f + plane.SurfaceY, FieldDepth(scene, plane, 60f, -12f), 4);
     }
 
     [Fact]

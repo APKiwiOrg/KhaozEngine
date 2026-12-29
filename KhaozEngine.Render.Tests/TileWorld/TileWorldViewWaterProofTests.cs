@@ -164,21 +164,27 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(view.WaterOpticsFailures);
     }
 
-    [Fact]
+    [Theory]
     [Trait("Issue", "2423")]
-    public void AStrokeOverADirectRegionShowsInSteps()
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStrokeShowsInSteps(bool profile, bool flushes)
     {
         TileWorldDocument doc = Interior();
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
         var dispatcher = new ManualTileBuildDispatcher();
         using var view = View(scene, doc, dispatcher: dispatcher);
-        view.LoadRegion(Origin);
+        if (profile) view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        else view.LoadRegion(Origin);
         var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        frames.Settle();
         var shown = new HashSet<TileGroundSurfaceId>();
         for (int frame = 1; frame <= 24; frame++)
         {
             doc.SetCornerHeightCm(11, 11, 0, (short)(-100 - 5 * frame));
             view.MarkDirty(Origin, 0);
+            if (flushes) frames.Call(view.Flush);
             Assert.NotEmpty(frames.Draw());
             shown.Add(view.AcceptedGroundSurface(Origin, 0)!.Id);
             // The worker takes longer than a frame.
@@ -209,6 +215,67 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(2f + plane.SurfaceY, FieldDepth(scene, plane, 11f, -11f), 4);
         WaterOpticsHandle field = plane.Optics.Field;
         Assert.Equal(field, Assert.Single(frames.Settle()).Optics.Field);
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void AFlushWithASmallBudgetLeavesOtherRegionsTheirPlace()
+    {
+        var far = new RegionCoord(5, 0);
+        TileWorldDocument doc = Ponds(Origin, far);
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        TileWorldViewOptions options = Authored();
+        options.MaxRebuildsPerFlush = 1;
+        using var view = View(scene, doc, options, dispatcher);
+        view.LoadRegion(Origin);
+        view.LoadRegion(far);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        TileGroundSurfaceSnapshot before = view.AcceptedGroundSurface(far, 0)!;
+        doc.SetCornerHeightCm(far.OriginX + 11, 11, 0, -200);
+        view.MarkDirty(far, 0);
+        frames.Draw();
+        for (int frame = 1; frame <= 8; frame++)
+        {
+            doc.SetCornerHeightCm(11, 11, 0, (short)(-100 - frame));
+            view.MarkDirty(Origin, 0);
+            frames.Call(view.Flush);
+            frames.Draw();
+            frames.Work();
+        }
+        Assert.NotSame(before, view.AcceptedGroundSurface(far, 0));
+
+        WaterPlane plane = Assert.Single(frames.Settle(), p => p.CenterX < 64f);
+        Assert.Equal(1.08f + plane.SurfaceY, FieldDepth(scene, plane, 11f, -11f), 4);
+    }
+
+    [Fact]
+    [Trait("Issue", "2423")]
+    public void AFlushRebuildsTheOldestAndLeavesTheRestOnTheWorker()
+    {
+        RegionCoord first = new(2, 0), second = new(5, 0);
+        TileWorldDocument doc = Ponds(second, first);
+        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        var dispatcher = new ManualTileBuildDispatcher();
+        TileWorldViewOptions options = Authored();
+        options.MaxRebuildsPerFlush = 1;
+        using var view = View(scene, doc, options, dispatcher);
+        view.LoadRegion(second);
+        view.LoadRegion(first);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        RegionCoord[] edited = [first, second];
+        TileGroundSurfaceSnapshot?[] before = edited.Select(region => view.AcceptedGroundSurface(region, 0)).ToArray();
+        foreach (RegionCoord region in edited)
+        {
+            view.MarkDirty(region, 0);
+            frames.Draw();
+        }
+        frames.Call(view.Flush);
+        Assert.NotSame(before[0], view.AcceptedGroundSurface(first, 0));
+        Assert.Same(before[1], view.AcceptedGroundSurface(second, 0));
+        Assert.Equal((0, 1), (view.PendingRebuilds, view.TrackedProfileBuilds));
+        frames.Settle();
+        Assert.NotSame(before[1], view.AcceptedGroundSurface(second, 0));
     }
 
     [Fact]

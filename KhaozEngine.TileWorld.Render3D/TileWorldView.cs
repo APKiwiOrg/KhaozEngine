@@ -347,7 +347,8 @@ public sealed partial class TileWorldView : IDisposable
             : TileRegionResidencyState.Unloaded;
 
     /// <summary>How many region-planes are queued for a rebuild, including marks on regions that are not loaded
-    /// and will simply be dropped. Non-zero after a flush means the budget deferred work to the next one.</summary>
+    /// and will simply be dropped. Non-zero after a flush means the budget deferred work to the next one, or that with
+    /// an authored bed the ground of an earlier mark has still to land through <see cref="Draw"/>.</summary>
     public int PendingRebuilds => _dirtyOrder.Count;
 
     /// <summary>A snapshot of the loaded regions, in no particular order. A copy rather than a live view, so a

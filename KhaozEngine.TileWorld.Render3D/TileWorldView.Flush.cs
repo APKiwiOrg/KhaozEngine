@@ -24,14 +24,15 @@ public sealed partial class TileWorldView
 
     /// <summary>The same drain against a budget of its own, where <see cref="int.MaxValue"/> settles every mark now.
     /// With an authored bed it proves the water it touches and every waiting change that overlaps with it before it
-    /// returns, which may take long. A region of a residency profile is only submitted to the background queue.</summary>
+    /// returns, which may take long. A region of a residency profile is only submitted to the background queue, and
+    /// with an authored bed its mark waits there for the ground of the mark before it.</summary>
     /// <param name="maxRebuilds">Mesh-producing rebuilds this call may perform, treated as 1 when below 1.</param>
     public void Flush(int maxRebuilds)
     {
         RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var call = EnterExplicitCall();
-        RecallDirectRebuilds();
+        RecallDirectRebuilds(Math.Max(1, maxRebuilds));
         DrainDirty(maxRebuilds);
         FinishOverlapping();
     }
@@ -53,8 +54,8 @@ public sealed partial class TileWorldView
             return;
         }
 
-        // A frame of an authored view hands over what needs a proof, and leaves a mark queued while the ground of the
-        // last one is still on its way, so a stroke shows in steps instead of starting over in every frame.
+        // A frame of an authored view hands over what needs a proof. What goes to the worker leaves its mark queued while
+        // the ground of the last one is still on its way, so a stroke shows in steps instead of starting over each time.
         bool handsOver = GroundSurfaceRequested && _proof is null;
         int budget = Math.Max(1, maxRebuilds);
         int taken = 0, kept = 0, next = 0;
@@ -65,7 +66,8 @@ public sealed partial class TileWorldView
             {
                 RequireSettling(_dirtyOrder[next]);
                 (RegionCoord region, int plane) = _dirtyOrder[next++];
-                if (handsOver && MarkedGroundOnItsWay(region, plane))
+                _loaded.TryGetValue(region, out RegionHandles? handles);
+                if ((handsOver || (GroundSurfaceRequested && handles is { ProfileManaged: true })) && MarkedGroundOnItsWay(region, plane))
                 {
                     _dirtyOrder[kept++] = (region, plane);
                     continue;
@@ -73,7 +75,7 @@ public sealed partial class TileWorldView
                 _dirty.Remove((region, plane));
                 // A mark on a region that is not loaded costs nothing to drop, so it must not spend the budget:
                 // the residency marks eight neighbours per streamed region and most of them are never loaded.
-                if (!_loaded.TryGetValue(region, out RegionHandles? handles)) continue;
+                if (handles is null) continue;
                 if (handles.ProfileManaged)
                 {
                     SubmitRebuild(region, handles, plane);

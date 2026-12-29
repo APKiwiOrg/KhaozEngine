@@ -407,10 +407,11 @@ false. **One look for the whole view** below says what a view does with the answ
 - **Calls that prove in place.** `LoadRegion(region)`, `Flush`, `TileRegionResidency.PrimeAround` and
   `SettleForCapture` prove on the calling thread and also finish every waiting change that overlaps with what they
   changed, so with an authored bed each of them may take long. Call `Flush` after an edit of a directly loaded
-  region to have it at once. A region of a residency profile that `Flush` rebuilds still lands through the worker.
-  Called from a scene callback while a publication is applied, each of them and `Draw` throw
-  `InvalidOperationException` before they change anything. A call whose own uploads keep changing its sources ends
-  with an `InvalidOperationException` that names the region and plane.
+  region to have it at once. `Flush` takes back from the worker only what its budget lets it rebuild, the oldest
+  first, and the rest keeps its place there. A region of a residency profile that `Flush` rebuilds still lands through
+  the worker, and its next mark stays queued until then. Called from a scene callback while a publication is applied,
+  each of them and `Draw` throw `InvalidOperationException` before they change anything. A call whose own uploads keep
+  changing its sources ends with an `InvalidOperationException` that names the region and plane.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
@@ -784,16 +785,17 @@ catalog archetype up front, so a region load is placements alone.
   Active same-plane door clearances extend the ground-cover reach beyond that fixed mesh margin when needed.
   Marks coalesce, so a stroke that touches the same tiles a hundred times remeshes each region-plane once.
 - `Flush()` rebuilds queued region-planes oldest first, up to `MaxRebuildsPerFlush` (default 16) of them, and
-  `PendingRebuilds` counts what the budget deferred to the next call. `Flush(int)` overrides the budget for one
-  call, and `int.MaxValue` is the settle-now form a loading moment wants. The budget bounds UPLOADS, not mesher CPU:
-  a rebuild that produces no mesh does not spend it. A rebuild that THROWS is dropped along with everything
-  completed ahead of it, so that region-plane keeps its previous mesh instead of being retried every frame. These
-  rebuilds run on the calling thread only for a view without a residency profile. A region kept by a three-state
-  profile is never meshed in `Flush`. Each mark submits detached ground to the background queue and spends one unit
-  of budget. A gameplay region also requests its cover once per region per drain, while a decor region submits
-  coarse ground only. The previous mesh and cover keep drawing until their replacements apply. So
-  `Flush(int.MaxValue)` no longer settles profile ground. Only `TileRegionResidency.PrimeAround` and explicit
-  offline `SettleForCapture` calls build profile work on the calling thread.
+  `PendingRebuilds` counts what the budget deferred to the next call, and with an authored bed also the marks that
+  wait for the ground of an earlier mark. `Flush(int)` overrides the budget for one call, and `int.MaxValue` is the
+  settle-now form a loading moment wants. The budget bounds UPLOADS, not mesher CPU: a rebuild that produces no mesh
+  does not spend it. A rebuild that THROWS is dropped along with everything completed ahead of it, so that
+  region-plane keeps its previous mesh instead of being retried every frame. These rebuilds run on the calling thread
+  only for a view without a residency profile. A region kept by a three-state profile is never meshed in `Flush`. Each
+  mark submits detached ground to the background queue and spends one unit of budget. A gameplay region also requests
+  its cover once per region per drain, while a decor region submits coarse ground only. The previous mesh and cover
+  keep drawing until their replacements apply. So `Flush(int.MaxValue)` no longer settles profile ground. Only
+  `TileRegionResidency.PrimeAround` and explicit offline `SettleForCapture` calls build profile work on the calling
+  thread.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.

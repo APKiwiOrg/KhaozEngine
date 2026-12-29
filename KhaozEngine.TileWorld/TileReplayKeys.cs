@@ -13,11 +13,22 @@ internal sealed class TileReplayKeys<TKey> where TKey : notnull
         internal RegionCoord Region = region;
         internal int Unloaded;
         internal RegionCoord UnloadedRegion;
+        internal int Brought;
+        internal int Total => checked(Incoming + Retained + Unloaded);
     }
 
     private readonly Dictionary<TKey, Occupancy> _incoming = [];
 
     internal bool Any => _incoming.Count != 0;
+    internal bool NeedsBrought
+    {
+        get
+        {
+            foreach (var (_, count) in _incoming)
+                if (count.Total > 1) return true;
+            return false;
+        }
+    }
     internal IEnumerable<TKey> Keys => _incoming.Keys;
     internal void Reserve(int count) => _incoming.EnsureCapacity(count);
 
@@ -44,12 +55,18 @@ internal sealed class TileReplayKeys<TKey> where TKey : notnull
         count.UnloadedRegion = region;
     }
 
-    internal void Check(Func<TKey, int> brought, Func<RegionCoord, TKey, TileWorldException> conflict)
+    internal void CountBrought(TKey id)
+    {
+        ref var count = ref CollectionsMarshal.GetValueRefOrNullRef(_incoming, id);
+        if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref count)) count.Brought++;
+    }
+
+    internal void Check(Func<RegionCoord, TKey, TileWorldException> conflict)
     {
         foreach (var (id, count) in _incoming)
         {
-            int total = checked(count.Incoming + count.Retained + count.Unloaded);
-            if (total <= 1 || total <= brought(id)) continue;
+            int total = count.Total;
+            if (total <= 1 || total <= count.Brought) continue;
             throw conflict(count.Unloaded > 0 ? count.UnloadedRegion : count.Region, id);
         }
     }

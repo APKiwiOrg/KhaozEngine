@@ -264,7 +264,7 @@ class acquisition {
         if (input_work) {
             const auto retained = scene_product_inventory(*product);
             input_work->keep(retained);
-            input_work->transfer_to(*workspace_, retained);
+            input_work->transfer_to(*work_of(workspace_), retained);
             input_work.reset();
         }
         auto main = acquire_view(*product, scope_.surfaces, admission, work_of(workspace_));
@@ -288,16 +288,16 @@ class acquisition {
         std::shared_ptr<const scene_foliage_result> retained_foliage;
         if (generation_->foliage_source())
             retained_foliage = std::make_shared<const scene_foliage_result>(std::move(foliage));
-        if (workspace_)
-            workspace_->reserve(scene_publication_index(product->context().source(), main->view()) +
-                                witness_.publication_inventory());
+        if (auto* workspace = work_of(workspace_))
+            workspace->reserve(scene_publication_index(product->context().source(), main->view()) +
+                               witness_.publication_inventory());
         auto published = std::make_shared<const scoped_scene>(generation_, std::move(product), std::move(main),
                                                               std::move(retained_foliage), limits_);
         witness_.publish(value, true, whole);
-        if (workspace_) {
+        if (auto* workspace = work_of(workspace_)) {
             const auto modeled = scene_publication_inventory(*published, value);
             auto retained =
-                std::make_shared<const admitted_scene>(admitted_scene{workspace_->publish(modeled), published});
+                std::make_shared<const admitted_scene>(admitted_scene{workspace->publish(modeled), published});
             published = std::shared_ptr<const scoped_scene>(std::move(retained), published.get());
             result_.work.retained_bytes = modeled;
         } else {

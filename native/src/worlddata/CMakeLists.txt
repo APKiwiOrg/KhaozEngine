@@ -1601,7 +1601,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-bytes-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-bytes-${fixture}.tsv" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_acquisition_allocations)
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

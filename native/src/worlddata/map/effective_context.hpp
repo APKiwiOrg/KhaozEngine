@@ -3,7 +3,8 @@
 #include "effective_children.hpp"
 #include "effective_source_input.hpp"
 
-#include <deque>
+#include <string>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -34,8 +35,8 @@ class effective_context {
     std::shared_ptr<const effective_context> backing_;
     std::shared_ptr<const effective_enumeration> enumeration_;
     std::shared_ptr<const effective_patch_storage> geometry_;
-    std::deque<prefab_surface> native_surfaces_;
-    std::deque<std::string> surface_hashes_;
+    std::vector<prefab_surface> native_surfaces_;
+    std::vector<std::string> surface_hashes_;
     std::vector<effective_surface> surfaces_;
     std::vector<effective_patch_input> patches_;
     std::vector<effective_record_pose> record_poses_;

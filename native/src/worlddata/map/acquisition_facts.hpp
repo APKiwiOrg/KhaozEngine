@@ -3,7 +3,6 @@
 #include "space_effective_view.hpp"
 #include "surface_session.hpp"
 
-#include <deque>
 #include <map>
 #include <set>
 
@@ -28,6 +27,9 @@ class acquisition_facts {
     void empty(std::string_view id, surface_slot_rect slots);
     void unavailable(std::string_view what, patch_key_view anchor, surface_patch_status status);
     [[nodiscard]] const patch_answer* read_at(patch_key_view anchor) const noexcept;
+    [[nodiscard]] std::shared_ptr<const surface_patch> patch_owner(patch_key_view key) const noexcept;
+    [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
+    [[nodiscard]] std::uint64_t excluded_bytes() const noexcept;
     [[nodiscard]] bool has_record(record_ref value) const noexcept;
     [[nodiscard]] bool complete() const noexcept { return unavailable_.empty(); }
     [[nodiscard]] const auto& footprints() const noexcept { return footprints_; }
@@ -46,9 +48,13 @@ class acquisition_facts {
         bool operator()(const space_unavailable& a, const space_unavailable& b) const noexcept;
     };
 
+    struct captured_surface {
+        effective_surface row;
+        std::vector<std::string_view> tags;
+    };
+
     std::set<std::string, ordinal_less> strings_;
-    std::deque<std::vector<std::string_view>> tags_;
-    std::map<std::string_view, effective_surface, ordinal_less> surfaces_;
+    std::map<std::string_view, captured_surface, ordinal_less> surfaces_;
     std::vector<const effective_surface*> capture_order_;
     std::map<patch_key_view, patch_answer, surface_detail::key_less> reads_;
     std::map<std::string_view, patch_key_view, ordinal_less> record_ids_;
@@ -56,7 +62,9 @@ class acquisition_facts {
     std::set<space_empty_range, empty_order> empty_;
     std::set<space_unavailable, unavailable_order> unavailable_;
     std::vector<effective_surface> surface_rows_;
+    std::vector<std::string_view> tag_rows_;
     std::vector<space_patch_read> read_rows_;
+    std::vector<std::shared_ptr<const surface_patch>> patch_owners_;
     std::vector<space_empty_range> empty_rows_;
     std::vector<space_unavailable> unavailable_rows_;
     std::vector<space_record_read> record_rows_;

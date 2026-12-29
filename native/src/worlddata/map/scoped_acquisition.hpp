@@ -76,6 +76,8 @@ class scoped_acquisition {
                                                                   const acquisition_window& window) noexcept;
 
     [[nodiscard]] std::shared_ptr<const surface_patch> patch_owner(patch_key_view key) const noexcept;
+    [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
+    [[nodiscard]] std::uint64_t excluded_bytes() const noexcept;
 
     [[nodiscard]] const map_effective_view& view() const noexcept { return view_; }
     [[nodiscard]] std::int32_t pages_read() const noexcept { return pages_read_; }

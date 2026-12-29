@@ -2,6 +2,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_preparation_inventory.hpp"
 
 #include <doctest/doctest.h>
 
@@ -94,4 +95,23 @@ TEST_CASE("measure one public scene acquisition" * doctest::test_suite("map_scen
     std::printf("scope=%s us=%" PRId64 " metadata=%" PRIu64 " visits=%" PRIu64 " required=%zu patches=%zu\n",
                 whole ? "whole" : "window", static_cast<std::int64_t>(elapsed), answer.work.metadata_rows,
                 answer.work.index_nodes_visited, answer.witness.required.size(), answer.scene->patches().size());
+}
+
+TEST_CASE("resident scenes account for their owned storage over authored patches" *
+          doctest::test_suite("map_scene_acquisition_allocations")) {
+    for (const std::string_view name : {"cave", "river", "shore", "stacked"}) {
+        CAPTURE(name);
+        const test_scene captured(false, name);
+        const auto scope = query(-8, -8, 16, 12);
+        scene_acquisition_admission admission({});
+        auto scene = acquire_scene(*captured.map, captured.generation, scope, {}, {}, &admission).scene;
+        REQUIRE(scene);
+        const auto counts = admission.counts();
+        const auto excluded = scene_publication_excluded_bytes(*scene);
+        const auto live = khaoz::test::live_bytes();
+        scene.reset();
+        CHECK(live - khaoz::test::live_bytes() <= static_cast<std::ptrdiff_t>(counts.retained_bytes + excluded));
+        CHECK(counts.transient_bytes == 0);
+        CHECK(admission.counts().retained_bytes == 0);
+    }
 }

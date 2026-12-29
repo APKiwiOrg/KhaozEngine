@@ -3950,6 +3950,13 @@ then charge the same index metadata. Tile metadata charges the file size before 
 reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
 of each sculpt delta array, which the metadata scan charges in tile Z then X order.
 
+Published scenes keep their descriptors, transforms, storey text and child payloads in counted
+arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+admission charges the owned source rows, published view and lookup storage with fixed native row
+sizes. Generation and asset storage stays shared across scene acquisitions.
+The storage check compares the owned rows with their debit and the modeled cost of copied
+immutable text and fixed owners, which the managed inventory excludes.
+
 | Tile input | Managed reader | Native pinned reader |
 |---|---|---|
 | Missing file | Missing, file exception | Missing, `PinnedContentUnavailable` |

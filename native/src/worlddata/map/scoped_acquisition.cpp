@@ -1,5 +1,7 @@
 #include "scoped_acquisition.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "acquisition_facts.hpp"
 #include "acquisition_window.hpp"
 #include "answer_errors.hpp"
@@ -243,7 +245,7 @@ struct scoped_acquisition::storage {
     std::vector<surface_role> roles;
     std::vector<std::string> space_names;
     std::vector<std::string_view> space_views;
-    std::deque<std::string> storey_text;
+    std::vector<std::string> storey_text;
     std::vector<space_storey> storeys;
     std::string snapshot;
     std::string scope_digest;
@@ -263,6 +265,31 @@ scoped_acquisition::scoped_acquisition(const acquisition_request& request) : dat
 }
 
 scoped_acquisition::~scoped_acquisition() = default;
+
+std::uint64_t scoped_acquisition::retained_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t storey_row = 48;
+    static_assert(sizeof(space_storey) <= storey_row);
+    const auto& data = *data_;
+    return data.roles.size() * sizeof(surface_role) + charge::id * data.space_views.size() +
+           storey_row * data.storeys.size() + charge::rank * (data.space_names.size() + data.storey_text.size()) +
+           (data.facts ? data.facts->retained_bytes() : 0);
+}
+
+std::uint64_t scoped_acquisition::excluded_bytes() const noexcept {
+    namespace charge = membership_byte_sizes;
+    constexpr std::uint64_t base = 800, text_row = 32;
+    static_assert(!charge::release_container_layout ||
+                  sizeof(scoped_acquisition) + sizeof(storage) + charge::shared_control <= base);
+    static_assert(!charge::release_container_layout || sizeof(std::string) <= text_row);
+    const auto& data = *data_;
+    auto bytes = base + data.snapshot.size() + data.scope_digest.size() + data.identity.size() + 48;
+    for (const auto& text : data.space_names)
+        bytes += text_row - charge::rank + text.size() + 16;
+    for (const auto& text : data.storey_text)
+        bytes += text_row - charge::rank + text.size() + 16;
+    return bytes + (data.facts ? data.facts->excluded_bytes() : 0);
+}
 
 class acquisition_run {
   public:
@@ -337,6 +364,9 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
     }
     auto& data = *result_.data_;
     const auto storeys = window.storeys();
+    const auto instances = static_cast<std::size_t>(
+        std::ranges::count_if(storeys, [](const auto& storey) { return storey.instance.has_value(); }));
+    data.storey_text.reserve(storeys.size() + instances);
     data.storeys.reserve(storeys.size());
     for (const auto& storey : storeys) {
         const auto id = std::string_view(data.storey_text.emplace_back(storey.id));
@@ -648,8 +678,7 @@ void acquisition_run::references(const record_payload& payload, std::int64_t dep
 }
 
 std::shared_ptr<const surface_patch> scoped_acquisition::patch_owner(patch_key_view key) const noexcept {
-    const auto* read = data_->facts ? data_->facts->read_at(key) : nullptr;
-    return read ? read->patch : nullptr;
+    return data_->facts ? data_->facts->patch_owner(key) : nullptr;
 }
 
 scoped_acquisition_result scoped_acquisition::acquire(acquisition_source& source,

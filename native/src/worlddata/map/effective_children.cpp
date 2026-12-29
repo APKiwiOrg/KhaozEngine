@@ -77,6 +77,7 @@ struct child_definition {
     const prefab_local_materialization* capture = nullptr;
     const prefab_local_materialized_child* captured_child = nullptr;
     std::string_view digest;
+    std::unique_ptr<const prefab_child> owned{};
 };
 
 struct definition_layout {
@@ -84,7 +85,6 @@ struct definition_layout {
     std::shared_ptr<const reconciled_prefab> reconciled;
     std::vector<child_definition> children;
     std::vector<std::unique_ptr<const prefab_child_product>> split;
-    std::deque<prefab_child> lights;
     std::map<key_pair, std::size_t> positions;
     std::map<std::string_view, const prefab_local_materialization*> frames;
 
@@ -94,7 +94,7 @@ struct definition_layout {
             auto error = refusal(reason::identity_duplicate).subject_kind("implicit child");
             reject(prefab_document::child_entity(error, key));
         }
-        children.push_back(item);
+        children.push_back(std::move(item));
     }
 };
 
@@ -144,10 +144,10 @@ struct effective_layout_cache {
 
 struct effective_enumeration_storage {
     prefab_remap_storage memory;
-    std::deque<definition_layout> layouts;
+    std::vector<std::unique_ptr<definition_layout>> layouts;
     std::vector<std::shared_ptr<const definition_layout>> shared_layouts;
-    std::deque<prefab_child> standalone;
-    std::deque<prefab_child> world;
+    std::vector<prefab_child> standalone;
+    std::vector<std::vector<prefab_child>> world;
 };
 
 namespace {
@@ -181,7 +181,13 @@ class enumeration {
         read_placements(authored.placements);
         if (!output_.metadata_only)
             check_effective_attachments(*output_.root, authored);
-        auto& standalone = storage_.layouts.emplace_back();
+        const auto instances = static_cast<std::size_t>(std::ranges::count_if(
+            *authored.instances, [](const prefab_instance& instance) { return !instance.removed; }));
+        storage_.layouts.reserve(instances + 1);
+        if (!output_.metadata_only)
+            storage_.world.reserve(instances + 1);
+        auto& standalone = *storage_.layouts.emplace_back(std::make_unique<definition_layout>());
+        standalone.children.reserve(storage_.standalone.size());
         suppressions suppressed;
         for (const auto& row : *authored.attachments) {
             suppressed.emplace(row.placement_id, row.kind, row.resource_id);
@@ -193,8 +199,7 @@ class enumeration {
         append_implicit(standalone, suppressed, true);
         binding_table standalone_bindings;
         standalone_bindings.standalone = true;
-        for (const auto& row : standalone.children)
-            emit(row, standalone, standalone_bindings, nullptr);
+        emit_layout(standalone, standalone_bindings, nullptr);
 
         for (const auto& instance : *authored.instances)
             if (!instance.removed)
@@ -253,6 +258,7 @@ class enumeration {
 
     void read_placements(const std::optional<std::span<const prefab_placement>>& override_rows) {
         if (override_rows) {
+            storage_.standalone.reserve(override_rows->size());
             for (const auto& value : *override_rows)
                 retain_placement(value);
             return;
@@ -260,6 +266,7 @@ class enumeration {
         const auto lists = admitted(read_map_document_lists(*output_.root));
         if (!lists.placements)
             reject(refusal(reason::prefab_state_unreadable));
+        storage_.standalone.reserve(lists.placements->size());
         for (const auto& row : *lists.placements) {
             if (!row)
                 reject(refusal(reason::prefab_state_unreadable));
@@ -316,9 +323,10 @@ class enumeration {
                         light.id = key;
                         if (light.owner)
                             light.owner = prefab_reference{"Local", "Placement", owner->key.key};
-                        auto& child =
-                            layout.lights.emplace_back(prefab_child{{"Light", key}, light, identity_pose, {}, "Light"});
-                        layout.append({&child, owner, nullptr, nullptr, nullptr, {}});
+                        auto child = std::make_unique<const prefab_child>(
+                            prefab_child{{"Light", key}, light, identity_pose, {}, "Light"});
+                        const auto* value = child.get();
+                        layout.append({value, owner, nullptr, nullptr, nullptr, {}, std::move(child)});
                     } else if (!opaque) {
                         missing_leaf(assets_, resource, false);
                     }
@@ -339,7 +347,7 @@ class enumeration {
         const auto found = bases_.find(&source);
         if (overrides.empty() && found != bases_.end())
             return *found->second;
-        auto& draft = storage_.layouts.emplace_back();
+        auto& draft = *storage_.layouts.emplace_back(std::make_unique<definition_layout>());
         build_layout(draft, source, overrides);
         if (overrides.empty())
             bases_.emplace(&source, &draft);
@@ -487,8 +495,7 @@ class enumeration {
                 bindings.rows.try_emplace(child_pair(binding.child), &binding);
         capture(draft, bindings, instance);
         const auto& retained = observer_ ? observed_bindings_.emplace_back(std::move(bindings)) : bindings;
-        for (const auto& row : draft.children)
-            emit(row, draft, retained, &instance);
+        emit_layout(draft, retained, &instance);
         const auto& reconciled = *draft.reconciled;
         for (const auto& roof : reconciled.effective.roofs) {
             if (roof.scope != "World" && reconciled.removed.contains({roof.kind, roof.id}))
@@ -567,8 +574,17 @@ class enumeration {
         return rows.empty() ? nullptr : &rows.front();
     }
 
+    void emit_layout(const definition_layout& layout, const binding_table& bindings, const prefab_instance* instance) {
+        std::vector<prefab_child> no_payload;
+        auto& payloads = output_.metadata_only ? no_payload : storage_.world.emplace_back();
+        if (!output_.metadata_only)
+            payloads.reserve(layout.children.size());
+        for (const auto& row : layout.children)
+            emit(row, layout, bindings, instance, payloads);
+    }
+
     void emit(const child_definition& row, const definition_layout& layout, const binding_table& bindings,
-              const prefab_instance* instance) {
+              const prefab_instance* instance, std::vector<prefab_child>& payloads) {
         const auto& child = *row.child;
         const auto key = prefab_child_key{child.key.kind, own(bindings.id(child.key))};
         effective_child result{};
@@ -628,8 +644,7 @@ class enumeration {
         if (result.instance && key.kind == "Storey")
             output_.storey_owners.push_back({key.key, *result.instance});
         if (!output_.metadata_only)
-            result.payload =
-                &storage_.world.emplace_back(world_child(storage_.memory, row, bindings, instance, result));
+            result.payload = &payloads.emplace_back(world_child(storage_.memory, row, bindings, instance, result));
         if (observer_)
             projections_.push_back({&row, &bindings, instance});
         output_.children.push_back(result);

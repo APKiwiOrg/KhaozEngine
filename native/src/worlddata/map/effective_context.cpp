@@ -7,7 +7,6 @@
 
 #include "common/fp_scope.hpp"
 
-#include <deque>
 #include <tuple>
 
 namespace khaoz::worlddata::map {
@@ -156,6 +155,12 @@ struct effective_context_draft {
             if (child->key.kind == "Record")
                 patches.add_record(*child);
         patches.seal_generated();
+        const auto native_surfaces = authored.geometry.selected_surfaces
+                                         ? authored.geometry.selected_surfaces->size()
+                                         : authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();
+        output.surface_hashes_.reserve(surface_ids.size());
+        output.native_surfaces_.reserve(native_surfaces);
+        output.surfaces_.reserve(surface_ids.size() + native_surfaces);
         for (const auto* child : children) {
             const auto& payload = child->payload->value;
             if (const auto* value = std::get_if<prefab_surface_child>(&payload)) {

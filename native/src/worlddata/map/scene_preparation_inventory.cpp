@@ -6,17 +6,35 @@
 #include "scene_witness.hpp"
 #include "scoped_scene.hpp"
 
-#include <type_traits>
-
 namespace khaoz::worlddata::map {
 namespace {
 
 constexpr std::uint64_t surface_row = 192;
 constexpr std::uint64_t patch_row = 56;
-constexpr std::uint64_t read_row = 64;
 constexpr std::uint64_t transform_row = 96;
-constexpr std::uint64_t child_row = 160;
+constexpr std::uint64_t child_row = 304;
+constexpr std::uint64_t payload_row = 448;
+constexpr std::uint64_t native_surface_row = 288;
 constexpr std::uint64_t witness_row = 64;
+
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(effective_child) <= child_row);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(prefab_child) <= payload_row);
+static_assert(sizeof(prefab_surface) <= native_surface_row);
+
+std::uint64_t context_rows(const effective_enumeration& capture) noexcept {
+    const auto native = capture.authored.geometry.selected_surfaces
+                            ? capture.authored.geometry.selected_surfaces->size()
+                            : capture.authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();
+    auto bytes = native_surface_row * native + (child_row + payload_row) * capture.children.size() +
+                 (payload_row + 256) * capture.standalone_ids.size() + 64U * capture.owners.size() +
+                 64U * (capture.digest_parts.size() + capture.roofs.size()) + 32U * capture.storey_owners.size() +
+                 96U * capture.light_frames.size() + 96U * capture.attachments.size();
+    for (const auto& child : capture.children)
+        bytes += 48U * child.dependencies.size();
+    for (const auto& attachment : capture.attachments)
+        bytes += 128U * attachment.children.size();
+    return bytes;
+}
 
 std::uint64_t surfaces_bytes(std::span<const effective_surface> surfaces) noexcept {
     auto bytes = surface_row * surfaces.size();
@@ -37,26 +55,23 @@ std::uint64_t records_bytes(std::span<const topology_record> records) noexcept {
     std::uint64_t bytes = 0;
     for (const auto& record : records) {
         bytes += 256;
-        bytes += std::visit(
-            []<typename Row>(const Row& row) -> std::uint64_t {
-                if constexpr (std::is_same_v<Row, surface_seam>)
-                    return 64U * row.pairs.size();
-                if constexpr (std::is_same_v<Row, boundary_chain>)
-                    return 40U * row.vertices.size();
-                if constexpr (std::is_same_v<Row, cave_portal>)
-                    return 32U * row.interval.size();
-                if constexpr (std::is_same_v<Row, space_footprint> || std::is_same_v<Row, horizontal_opening>)
-                    return 4U * row.slot_cells.size();
-                if constexpr (std::is_same_v<Row, vertical_link>)
-                    return 48U * (row.openings.size() + row.portals.size() + row.geometry_owners.size());
-                if constexpr (std::is_same_v<Row, space_record>)
-                    return 16U * row.domain_tags.size() + 56U * (row.walls.size() + row.portals.size()) +
-                           48U * row.links.size();
-                if constexpr (std::is_same_v<Row, prism_domain>)
-                    return domain_bytes(row.footprint);
-                return 0;
-            },
-            record.value);
+        if (const auto* seam = std::get_if<surface_seam>(&record.value))
+            bytes += 64U * seam->pairs.size();
+        else if (const auto* chain = std::get_if<boundary_chain>(&record.value))
+            bytes += 40U * chain->vertices.size();
+        else if (const auto* portal = std::get_if<cave_portal>(&record.value))
+            bytes += 32U * portal->interval.size();
+        else if (const auto* footprint = std::get_if<space_footprint>(&record.value))
+            bytes += 4U * footprint->slot_cells.size();
+        else if (const auto* opening = std::get_if<horizontal_opening>(&record.value))
+            bytes += 4U * opening->slot_cells.size();
+        else if (const auto* link = std::get_if<vertical_link>(&record.value))
+            bytes += 48U * (link->openings.size() + link->portals.size() + link->geometry_owners.size());
+        else if (const auto* space = std::get_if<space_record>(&record.value))
+            bytes += 16U * space->domain_tags.size() + 56U * (space->walls.size() + space->portals.size()) +
+                     48U * space->links.size();
+        else if (const auto* prism = std::get_if<prism_domain>(&record.value))
+            bytes += domain_bytes(prism->footprint);
     }
     return bytes;
 }
@@ -95,9 +110,7 @@ std::uint64_t remapped_patch_bytes(const surface_patch_view& patch) noexcept {
 } // namespace
 
 std::uint64_t scene_context_workspace(const effective_enumeration& enumeration) noexcept {
-    return 512U + child_row * enumeration.children.size() + transform_row * enumeration.transforms.size() +
-           surface_row *
-               enumeration.authored.geometry.selected_surfaces.value_or(std::span<const root_surface* const>{}).size();
+    return 2048U + context_rows(enumeration) + transform_row * enumeration.transforms.size();
 }
 
 std::uint64_t scene_product_workspace(const effective_source_input& source) noexcept {
@@ -107,17 +120,13 @@ std::uint64_t scene_product_workspace(const effective_source_input& source) noex
     return bytes;
 }
 
-std::uint64_t scene_view_inventory(const map_effective_view& view) noexcept {
-    return 384U + surfaces_bytes(view.surfaces) + read_row * view.reads.size() + 96U * view.records.size() +
-           64U * (view.known_empty.size() + view.unavailable.size());
-}
-
 std::uint64_t scene_product_inventory(const effective_product& product) noexcept {
     const auto source = product.context().source();
-    auto bytes =
-        scene_product_workspace(source) + 768U + transform_row * product.transforms().size() + product_rows(product);
     const auto& capture = product.context().enumeration();
-    bytes += child_row * capture.children.size();
+    auto bytes = scene_product_workspace(source) + context_rows(capture) +
+                 transform_row * (capture.transforms.size() + product.seating().seated_transforms.size()) +
+                 product_rows(product) + 192U * source.patches.size() + 64U * source.record_poses.size() +
+                 48U * source.storeys.size();
     const auto authored = capture.authored.geometry.patches.value_or(std::span<const effective_authored_patch>{});
     auto borrowed = authored.begin();
     for (const auto& row : source.patches) {
@@ -139,13 +148,38 @@ std::uint64_t scene_publication_index(const effective_source_input& source, cons
 
 std::uint64_t scene_publication_inventory(const scoped_scene& scene, const scene_witness& witness) noexcept {
     const auto& view = scene.acquisition().view();
-    auto bytes = scene_product_inventory(scene.product()) + scene_view_inventory(view) + 128U +
-                 8U * scene.surfaces().size() + 32U * scene.patches().size() +
+    const auto source = scene.product().context().source();
+    auto bytes = scene_product_inventory(scene.product()) + scene.acquisition().retained_bytes() +
+                 8U * (source.surfaces.size() + view.surfaces.size()) + 32U * scene.patches().size() +
                  witness_row * (witness.required.size() + witness.present.size() + witness.known_empty.size() +
                                 witness.unavailable.size());
-    if (const auto* foliage = scene.foliage())
+    if (const auto* foliage = scene.foliage()) {
+        bytes += 32U * (foliage->required.size() + foliage->present.size() + foliage->empty.size() +
+                        foliage->unavailable.size());
         for (const auto& layer : foliage->layers)
             bytes += 64U + 8U * layer.advertised.size() + (64U + foliage::density_bytes) * layer.densities.size();
+    }
+    return bytes;
+}
+
+std::uint64_t scene_publication_excluded_bytes(const scoped_scene& scene) noexcept {
+    constexpr std::uint64_t owners = 3456;
+    static_assert(!membership_byte_sizes::release_container_layout ||
+                  sizeof(effective_context) + sizeof(effective_enumeration) + sizeof(effective_product) +
+                          sizeof(scoped_scene) <=
+                      owners);
+    const auto& product = scene.product();
+    const auto& capture = product.context().enumeration();
+    auto bytes = owners + scene.acquisition().excluded_bytes();
+    if (scene.foliage())
+        bytes += 288U;
+    for (const auto& child : capture.children)
+        bytes += 64U + child.key.key.size();
+    for (const auto part : capture.digest_parts)
+        bytes += 16U + part.size();
+    // The authored patch handle and the effective patch index each own their digest text.
+    constexpr std::size_t digest_pair_bytes = 160;
+    bytes += digest_pair_bytes * product.context().source().patches.size();
     return bytes;
 }
 

@@ -5,43 +5,86 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileCollisionRebake(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs)
 {
+    internal const int MinimumAreas = 12;
     const int Size = TileRegion.Size;
 
     readonly record struct RegionPlane(RegionCoord Region, int Plane);
-    readonly record struct ObjectWrite(TileObject Object, TileObjectArchetype Archetype, int LastArea);
-
-    sealed class DirtyPlane
+    readonly record struct RegionWindow(RegionCoord First, RegionCoord Last)
     {
-        internal readonly ulong[] Rows = new ulong[Size];
-        internal readonly int[] LastArea = new int[TileRegion.TileCount];
+        internal long Count => (Last.Rx - First.Rx + 1L) * (Last.Rz - First.Rz + 1L);
 
-        internal void Include(RegionCoord region, TileRect rect, int area)
+        internal static RegionWindow Of(TileRect rect) =>
+            new(RegionCoord.Of(rect.X, rect.Z), RegionCoord.Of(rect.X1 - 1, rect.Z1 - 1));
+    }
+
+    sealed class DirtyPlane(TileRegion? region)
+    {
+        int _x = Size, _z = Size, _farX, _farZ;
+        internal TileRegion? Region => region;
+        internal readonly ulong[] Rows = new ulong[Size];
+
+        internal void Include(RegionCoord coord, TileRect rect)
         {
-            (int x, int z, int farX, int farZ) = LocalBounds(region, rect);
-            int width = farX - x;
-            ulong row = (ulong.MaxValue >> (Size - width)) << x;
+            (int x, int z, int farX, int farZ) = LocalBounds(coord, rect);
+            _x = Math.Min(_x, x);
+            _z = Math.Min(_z, z);
+            _farX = Math.Max(_farX, farX);
+            _farZ = Math.Max(_farZ, farZ);
+            ulong row = Columns(x, farX);
+            for (; z < farZ; z++) Rows[z] |= row;
+        }
+
+        internal RegionWindow GatherWindow(RegionCoord coord, int margin)
+        {
+            var first = RegionCoord.Of((int)((long)coord.OriginX + _x - margin),
+                (int)((long)coord.OriginZ + _z - margin));
+            var last = RegionCoord.Of((int)((long)coord.OriginX + _farX + margin - 1),
+                (int)((long)coord.OriginZ + _farZ + margin - 1));
+            return new(first, last);
+        }
+
+        internal bool Intersects(RegionCoord coord, TileRect footprint)
+        {
+            (int x, int z, int farX, int farZ) = LocalBounds(coord, footprint);
+            ulong columns = Columns(x, farX);
             for (; z < farZ; z++)
-            {
-                Rows[z] |= row;
-                LastArea.AsSpan(TilePlaneData.Index(x, z), width).Fill(area);
-            }
+                if ((Rows[z] & columns) != 0) return true;
+            return false;
         }
     }
 
     readonly Dictionary<RegionPlane, DirtyPlane> _dirty = [];
-    readonly Dictionary<RegionCoord, TileRegion> _gathered = [];
-    readonly HashSet<RegionPlane> _gatheredPlanes = [];
-    readonly Dictionary<RegionCoord, int> _addedAt = [];
-    readonly HashSet<RegionCoord> _removed = [];
-    readonly List<(RegionCoord Coord, bool Add)> _structure = [];
-    readonly List<ObjectWrite> _objects = [];
+    readonly HashSet<int> _planes = [];
+    readonly List<(TileObject Object, TileObjectArchetype Archetype)> _objects = [];
 
-    internal bool TryRebake(IReadOnlyList<(TileRect Rect, int Plane)> areas)
+    internal static bool TryRebake(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs,
+        IReadOnlyList<(TileRect Rect, int Plane)> areas)
     {
         if (doc is null || catalogs is null || doc.PlaneCount != map.PlaneCount) return false;
+        int margin = TileCollisionBaker.FootprintMargin(catalogs);
+        if (margin < Size / 2 && areas.Count < 2L * doc.Regions.Count && !HasConcentratedAreas(areas)) return false;
+        return new TileCollisionRebake(map, doc, catalogs).Rebake(areas, margin);
+    }
+
+    static bool HasConcentratedAreas(IReadOnlyList<(TileRect Rect, int Plane)> areas)
+    {
+        // A small sample spread over the edit can reject sparse work before allocating the union.
+        Span<RegionPlane> sampled = stackalloc RegionPlane[8];
+        for (int i = 0; i < sampled.Length; i++)
+        {
+            var (rect, plane) = areas[(int)((long)i * areas.Count / sampled.Length)];
+            var key = new RegionPlane(RegionCoord.Of(rect.X, rect.Z), plane);
+            if (rect.Width > Size || rect.Height > Size || sampled[..i].Contains(key)) return true;
+            sampled[i] = key;
+        }
+        return false;
+    }
+
+    bool Rebake(IReadOnlyList<(TileRect Rect, int Plane)> areas, int margin)
+    {
         try
         {
-            if (!Collect(areas) || !CollectObjects()) return false;
+            if (!Collect(areas, margin) || !CollectObjects(Gather(margin))) return false;
         }
         catch (ArgumentOutOfRangeException)
         {
@@ -52,23 +95,18 @@ internal sealed class TileCollisionRebake(TileCollisionMap map, TileWorldDocumen
             // Replay malformed coordinates through the single-area path in request order.
             return false;
         }
-        foreach (var (coord, add) in _structure)
-            if (add) TileCollisionBaker.AddRebakeRegion(map, doc, coord);
-            else map.RemoveRegion(coord);
         foreach (var (key, dirty) in _dirty)
-            if (!_addedAt.ContainsKey(key.Region) && doc.GetRegion(key.Region) is { } region)
+            if (dirty.Region is { } region)
                 map.RebakeGround(key.Region, key.Plane, region.Plane(key.Plane), dirty.Rows);
-        var additions = _addedAt.Count == 0 ? null : _addedAt;
-        foreach (var (item, archetype, lastArea) in _objects)
-            // An object restored outside the dirty union could only write to a region already added by that area.
-            TileCollisionBaker.ApplyObject(map, archetype, item, additions, lastArea);
+        foreach (var (item, archetype) in _objects) TileCollisionBaker.ApplyObject(map, archetype, item);
         return true;
     }
 
-    bool Collect(IReadOnlyList<(TileRect Rect, int Plane)> areas)
+    bool Collect(IReadOnlyList<(TileRect Rect, int Plane)> areas, int margin)
     {
-        int margin = TileCollisionBaker.FootprintMargin(catalogs);
-        var pendingAdds = new List<RegionCoord>();
+        int count = 0;
+        long separateSearches = 0;
+        int loaded = doc.Regions.Count;
         for (int i = 0; i < areas.Count; i++)
         {
             var (rect, plane) = areas[i];
@@ -76,89 +114,92 @@ internal sealed class TileCollisionRebake(TileCollisionMap map, TileWorldDocumen
             if ((uint)plane >= (uint)map.PlaneCount) return false;
 
             TileRect clear = rect.Expand(1);
-            RegionCoord lo = RegionCoord.Of(clear.X, clear.Z), hi = RegionCoord.Of(clear.X1 - 1, clear.Z1 - 1);
-            for (int rz = lo.Rz; rz <= hi.Rz; rz++)
-                for (int rx = lo.Rx; rx <= hi.Rx; rx++)
+            var window = RegionWindow.Of(clear);
+            separateSearches += Math.Min(loaded, RegionWindow.Of(clear.Expand(margin)).Count);
+            count++;
+            _planes.Add(plane);
+            for (int rz = window.First.Rz; rz <= window.Last.Rz; rz++)
+                for (int rx = window.First.Rx; rx <= window.Last.Rx; rx++)
                 {
                     var coord = new RegionCoord(rx, rz);
                     var key = new RegionPlane(coord, plane);
                     if (!_dirty.TryGetValue(key, out DirtyPlane? rows))
-                        _dirty.Add(key, rows = new());
-                    rows.Include(coord, clear, i + 1);
-
-                    if (doc.GetRegion(coord) is not { } region)
                     {
-                        if (map.HasRegion(coord) && _removed.Add(coord)) _structure.Add((coord, false));
-                        continue;
+                        var region = doc.GetRegion(coord);
+                        // Storage changes affect which out-of-area object writes survive each rebake.
+                        if (map.HasRegion(coord) != (region is not null)) return false;
+                        if (region is not null && region.Planes.Length != doc.PlaneCount) return false;
+                        _dirty.Add(key, rows = new(region));
                     }
-                    if (region.Planes.Length != doc.PlaneCount) return false;
-                    if (!map.HasRegion(coord) && _addedAt.TryAdd(coord, i + 1))
-                    {
-                        _ = coord.Rect.Z1;
-                        _ = coord.Rect.X1;
-                        pendingAdds.Add(coord);
-                    }
+                    rows.Include(coord, clear);
                 }
-            foreach (RegionCoord coord in pendingAdds) _structure.Add((coord, true));
-            pendingAdds.Clear();
-
-            foreach (TileRegion region in doc.RegionsTouching(clear.Expand(margin)))
-            {
-                _gathered.TryAdd(region.Coord, region);
-                _gatheredPlanes.Add(new(region.Coord, plane));
-            }
         }
-        return true;
+        return count >= 2L * _dirty.Count || separateSearches >= 4L * _dirty.Count;
     }
 
-    bool CollectObjects()
+    IEnumerable<TileRegion> Gather(int margin)
     {
-        foreach (TileRegion region in _gathered.Values)
+        int loaded = doc.Regions.Count;
+        long visits = 0;
+        foreach (var (key, dirty) in _dirty)
+        {
+            visits += dirty.GatherWindow(key.Region, margin).Count;
+            if (visits >= loaded) return doc.Regions.Values;
+        }
+        return GatherNearby(margin);
+    }
+
+    IEnumerable<TileRegion> GatherNearby(int margin)
+    {
+        var visited = new HashSet<RegionCoord>();
+        foreach (var (key, dirty) in _dirty)
+        {
+            var window = dirty.GatherWindow(key.Region, margin);
+            for (int rz = window.First.Rz; rz <= window.Last.Rz; rz++)
+                for (int rx = window.First.Rx; rx <= window.Last.Rx; rx++)
+                {
+                    var coord = new RegionCoord(rx, rz);
+                    if (visited.Add(coord) && doc.GetRegion(coord) is { } region) yield return region;
+                }
+        }
+    }
+
+    bool CollectObjects(IEnumerable<TileRegion> candidates)
+    {
+        foreach (TileRegion region in candidates)
             foreach (TileObject item in region.Objects)
             {
-                if (!_gatheredPlanes.Contains(new(region.Coord, item.Plane)) ||
-                    catalogs.Archetype(item.ArchetypeId) is not { } archetype) continue;
+                if (!_planes.Contains(item.Plane) || catalogs.Archetype(item.ArchetypeId) is not { } archetype) continue;
                 TileRect footprint = TileFootprint.Of(archetype, item.X, item.Z, item.Rotation);
                 // The ordinary gather margin covers every intersecting footprint anchored in its own region.
                 if (footprint.IsEmpty || RegionCoord.Of(item.X, item.Z) != region.Coord) return false;
-                int lastArea = LastTouch(footprint.Expand(1), item.Plane);
-                if (lastArea != 0) _objects.Add(new(item, archetype, lastArea));
+                if (TouchesDirty(footprint.Expand(1), item.Plane)) _objects.Add((item, archetype));
             }
         return true;
     }
 
-    int LastTouch(TileRect footprint, int plane)
+    bool TouchesDirty(TileRect footprint, int plane)
     {
-        int latest = 0;
-        RegionCoord lo = RegionCoord.Of(footprint.X, footprint.Z);
-        RegionCoord hi = RegionCoord.Of(footprint.X1 - 1, footprint.Z1 - 1);
-        long footprintRegions = (hi.Rx - lo.Rx + 1L) * (hi.Rz - lo.Rz + 1L);
-        if (footprintRegions > _dirty.Count)
+        var window = RegionWindow.Of(footprint);
+        if (window.Count > _dirty.Count)
         {
             foreach (var (key, dirty) in _dirty)
-                if (key.Plane == plane && key.Region.Rx >= lo.Rx && key.Region.Rx <= hi.Rx &&
-                    key.Region.Rz >= lo.Rz && key.Region.Rz <= hi.Rz)
-                    latest = LatestInRegion(dirty, key.Region, footprint, latest);
-            return latest;
+                if (key.Plane == plane && key.Region.Rx >= window.First.Rx && key.Region.Rx <= window.Last.Rx &&
+                    key.Region.Rz >= window.First.Rz && key.Region.Rz <= window.Last.Rz &&
+                    dirty.Intersects(key.Region, footprint)) return true;
+            return false;
         }
-        for (int rz = lo.Rz; rz <= hi.Rz; rz++)
-            for (int rx = lo.Rx; rx <= hi.Rx; rx++)
+        for (int rz = window.First.Rz; rz <= window.Last.Rz; rz++)
+            for (int rx = window.First.Rx; rx <= window.Last.Rx; rx++)
             {
                 var coord = new RegionCoord(rx, rz);
-                if (_dirty.TryGetValue(new(coord, plane), out DirtyPlane? dirty))
-                    latest = LatestInRegion(dirty, coord, footprint, latest);
+                if (_dirty.TryGetValue(new(coord, plane), out DirtyPlane? dirty) &&
+                    dirty.Intersects(coord, footprint)) return true;
             }
-        return latest;
+        return false;
     }
 
-    static int LatestInRegion(DirtyPlane dirty, RegionCoord coord, TileRect footprint, int latest)
-    {
-        (int x, int z, int farX, int farZ) = LocalBounds(coord, footprint);
-        for (; z < farZ; z++)
-            foreach (int area in dirty.LastArea.AsSpan(TilePlaneData.Index(x, z), farX - x))
-                latest = Math.Max(latest, area);
-        return latest;
-    }
+    static ulong Columns(int x, int farX) => (ulong.MaxValue >> (Size - (farX - x))) << x;
 
     static (int X, int Z, int FarX, int FarZ) LocalBounds(RegionCoord region, TileRect rect)
     {

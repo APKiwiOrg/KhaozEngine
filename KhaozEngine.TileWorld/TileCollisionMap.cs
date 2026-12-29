@@ -186,11 +186,11 @@ public sealed class TileCollisionMap
             }
     }
 
-    internal void RebakeGround(RegionCoord region, int plane, TilePlaneData ground, ReadOnlySpan<ulong> rows)
+    internal bool RebakeGround(RegionCoord region, int plane, TilePlaneData ground, ReadOnlySpan<ulong> rows, int startZ = 0)
     {
         ThrowIfHeld();
         RequirePlane(plane);
-        if (!_regions.TryGetValue(region, out ushort[][]? planes)) return;
+        if (!_regions.TryGetValue(region, out ushort[][]? planes)) return false;
         ushort[] previous = planes[plane];
         ushort[]? writable = null;
         TileLayer<ushort>? underlay = ground.Underlay;
@@ -202,7 +202,7 @@ public sealed class TileCollisionMap
         for (int z = 0; z < rows.Length; z++)
             for (ulong tiles = rows[z]; tiles != 0; tiles &= tiles - 1)
             {
-                int index = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), z);
+                int index = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), startZ + z);
                 bool blocked = underlay is null || materialValues[index] == 0 ||
                     (flags is not null && (settingValues[index] & (byte)TileSettings.Blocked) != 0);
                 ushort baked = blocked ? (ushort)TileCollisionFlags.Blocked : (ushort)0;
@@ -214,6 +214,7 @@ public sealed class TileCollisionMap
                 }
                 writable[index] = baked;
             }
+        return true;
     }
 
     ushort[] WritablePlane(RegionCoord region, ushort[][] planes, int plane)

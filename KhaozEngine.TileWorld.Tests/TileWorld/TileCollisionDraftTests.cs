@@ -60,31 +60,39 @@ public sealed class TileCollisionDraftTests
         Assert.True(current.SharesPublicationForTests(old));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Issue", "2445")]
-    public void Install_matches_a_live_rebake_across_planes_and_changed_region_storage()
+    public void Install_matches_a_live_rebake_across_planes_and_preserves_flags_between_areas(bool changeStorage)
     {
         RegionCoord home = default, stale = new(-1, 0), added = new(1, 0), outside = new(2, 0);
-        TileWorldDocument doc = TileWorldTestData.FlatWorld(2, stale, home, outside);
+        RegionCoord[] occupied = changeStorage ? [stale, home, outside] : [home, added, outside];
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(2, occupied);
         var catalogs = TileWorldTestData.EditingCatalogs();
         var map = TileCollisionBaker.Bake(doc, catalogs);
         var expected = TileCollisionBaker.Bake(doc, catalogs);
         map.Or(135, 14, 1, TileCollisionFlags.ProjectileBlocked);
         expected.Or(135, 14, 1, TileCollisionFlags.ProjectileBlocked);
-        doc.GetOrCreateRegion(added);
+        if (changeStorage)
+        {
+            doc.GetOrCreateRegion(added);
+            doc.DeleteRegion(stale);
+        }
         doc.SetUnderlay(added.OriginX, 10, 0, 1);
-        doc.DeleteRegion(stale);
         doc.AddObject("beam", 63, 10, 0, 0);
         doc.AddObject("wall", 127, 16, 0, 2);
         doc.SetSettings(13, 14, 1, TileSettings.Blocked);
         (TileRect Rect, int Plane)[] areas =
-            [(home.Rect, 0), (added.Rect, 0), (home.Rect, 1), (new(140, 14, 1, 1), 1)];
+        [
+            (home.Rect, 0), (added.Rect, 0), (home.Rect, 1), (new(140, 14, 1, 1), 1),
+            .. Enumerable.Range(8, 48).Select(x => (new TileRect(x, 22, 1, 1), 0)),
+        ];
 
         var draft = new TileCollisionDraft(map, areas);
         draft.Rebake(doc, catalogs);
         draft.Reserve();
-        Assert.Contains(stale, map.Regions);
-        Assert.DoesNotContain(added, map.Regions);
+        Assert.Equal(occupied, map.Regions.ToArray());
         draft.Install();
         foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(expected, doc, catalogs, rect, plane);
 
@@ -111,7 +119,8 @@ public sealed class TileCollisionDraftTests
         (TileRect Rect, int Plane)[] areas = [(new(61, 10, 1, 1), 0), (new(75, 10, 1, 1), 0)];
         if (addBeforeReapplying) Array.Reverse(areas);
 
-        var draft = new TileCollisionDraft(map, areas);
+        var draft = new TileCollisionDraft(map,
+            [.. areas, .. Enumerable.Range(20, 12).Select(x => (new TileRect(x, 22, 1, 1), 0))]);
         draft.Rebake(doc, catalogs);
         draft.Reserve();
         draft.Install();

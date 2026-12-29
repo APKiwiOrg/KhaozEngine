@@ -241,8 +241,7 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
         });
 
         var water = post.Water;
-        // An Apple GPU did not repeat its pixels at steep crests, probably through the derivatives at mesh edges.
-        // So no crest hides water here and no fade reads the footprint.
+        // Small crests and an unfiltered footprint keep the route comparison focused on composition.
         water.SwellAmplitude = .03f;
         water.SwellWavelength = 3.4f;
         water.WaveScale = .8f;

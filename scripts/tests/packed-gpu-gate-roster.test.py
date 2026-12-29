@@ -133,10 +133,10 @@ class RosterTests(unittest.TestCase):
              {("vulkan-headless-linux-arm64/reference", "job", f"vulkan-headless-linux-arm64 / {reference}"),
               ("vulkan-headless-windows/reference", "job", f"vulkan-headless-windows / {reference}"),
               ("desktop-packed/reference", "job", f"desktop-packed / windows-goldens / {reference}")}),
-            ("managed native job excluded", (product, "native-managed", "needs.native-build.result != 'skipped'",
-                                            "needs.native-build.result == 'skipped'"),
-             {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")
-              for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")}),
+            *(("managed native job excluded", (product, f"native-managed-{rid}",
+               f"needs.native-build-{rid}.result == 'success'", f"needs.native-build-{rid}.result == 'skipped'"),
+               {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")})
+              for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")),
             ("renderer fault part omitted",
              (product, "native-gpu-faults-linux-x64", "part: [1, 2, 3]", "part: [1, 2]"),
              {("product/vulkan-faults/3", "job", "Test: native-gpu-faults-linux-x64 (3)")}),
@@ -294,6 +294,10 @@ jobs:
             (self.root / file).write_text(writer)
         (self.root / "scripts/print.sh").write_text("echo MODE=slow")
         self.assertEqual(["plan", "Build linux-x64", "publish / package"], self.names(self.ENTRY))
+        literal = self.ENTRY.replace("Build ${{ matrix.rid }}", "Build linux-x64")
+        self.assertEqual(["plan", "Build linux-x64", "publish / package"], self.names(literal))
+        with self.assertRaises(Unreadable):
+            self.names(literal.replace("rid: [linux-x64]", "rid: [linux-x64, linux-arm64]"))
         condition, setup, rid = "if: github.event_name == 'workflow_dispatch'", "run: make setup", "rid: [linux-x64]"
         for label, old, new, refused in (
             ("job key", condition, "container: ubuntu", ("entry.yml", "build", "container")),

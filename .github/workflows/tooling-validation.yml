@@ -35,7 +35,7 @@ on:
         type: string
         default: ''
       renderer-platforms:
-        description: JSON array of renderer runner images, empty for every row. A reused merge group asks for macos-26.
+        description: JSON array of renderer runner images, empty for every row.
         type: string
         default: '[]'
 
@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ format('tooling-validation-{0}-{1}', github.run_id, github.run_attempt) }}
+  group: ${{ format('tooling-validation-{0}-{1}-{2}', github.run_id, github.run_attempt, inputs.renderer-platforms) }}
 
 jobs:
   select:

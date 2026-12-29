@@ -2180,6 +2180,12 @@ names it, and the launchers, evidence file names and checks of the gate all foll
 it together with the default in `AppWindow`. A test in `KhaozEngine.Windowing.Tests` fails when the
 two differ.
 
+Product CI uses separate jobs for the four native shipping builds. In a PR or landing, `GPU Metal`
+waits for the macOS ARM64 build, and `GPU` runs the rest of the selected legs after the Linux x64 and
+Windows x64 builds. The two calls share a run ID, so the reusable workflow includes the leg selection
+in its concurrency group to keep both calls active. The distinct call names let `CI passed` audit
+exactly one skipped job for each full-run exception.
+
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
 the native stages and smoke results. Once it passes,

@@ -189,7 +189,7 @@ concurrency:
         format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
-        format('cross-platform-gpu-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
+        format('cross-platform-gpu-{0}-{1}-{2}-{3}', github.event_name, github.run_id, github.run_attempt, inputs.legs) }}
   cancel-in-progress: >-
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
@@ -200,7 +200,7 @@ on:
         type: string
         required: true
       legs:
-        description: 'One backend leg, or "all". A merge group that reuses a PR run asks for metal-native alone.'
+        description: 'One backend leg, "non-metal" for every leg except metal-native, or "all".'
         type: string
         default: all
   # Weekly full suites, paired and required native renderer rows, and both Vulkan validation tiers.
@@ -514,6 +514,8 @@ jobs:
 
           if [ "$WANT" = all ]; then
             picked=$(jq -c '.' <<<"$all")
+          elif [ "$WANT" = non-metal ]; then
+            picked=$(jq -c '[.[] | select(.leg != "metal-native")]' <<<"$all")
           else
             picked=$(jq -c --arg b "$WANT" '[.[] | select(.leg == $b)]' <<<"$all")
             # An empty selection would silently pass the whole workflow with nothing tested, which reads as

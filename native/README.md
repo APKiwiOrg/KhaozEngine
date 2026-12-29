@@ -6732,8 +6732,8 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each `native-managed` row runs the listed projects against the shipping
-library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+project path per line. Each `Test: native-managed-<rid>` waits for its own
+`Build: native-<rid>` and runs the listed projects against that shipping library. The build also uploads the `native-managed-fixtures-<rid>` tar
 with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
 executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
 the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
@@ -6828,8 +6828,8 @@ a cache miss from a successful Product CI run. See
 A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
-shipping library.
+build jobs builds once and runs CTest. Splitting the jobs by RID lets a stage consumer start when its
+own build passes. The shipping package still waits for every stage.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

@@ -437,9 +437,11 @@ class RepositoryTests(unittest.TestCase):
 
     def test_native_result_archives_are_discoverable_by_the_landing_census(self):
         workflow = WORKFLOWS["product-ci.yml"]
-        for job, kind, expected in (("native-build", "native", "ctest*.xml"),
-                                    ("native-managed", "native-managed", "native-results"),
-                                    ("native-physics", "native-physics", "native-results")):
+        rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
+        for job, kind, expected in (
+                *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
+                *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
+                ("native-physics", "native-physics", "native-results")):
             with self.subTest(job=job):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
                 self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])

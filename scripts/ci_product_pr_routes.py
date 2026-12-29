@@ -25,17 +25,17 @@ DESKTOP_PACKED_WINDOW_JOBS = {
     'osx-arm64': ('macos-26', ('cocoa',)),
 }
 # GitHub reports the literal display name of a skipped matrix before expansion.
-FULL_PR_NON_TEST_SKIPS = (
-    'Terrain format / Scope',
-    'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
-    'GPU / Build: Windows x64 native stage', 'GPU / Build: Metal window fixture',
-    'GPU / Verify native stage for the Metal candidate',
-    'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe', 'GPU / metal-window-system-probe',
-    'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
-    'GPU / desktop-packed',
+GPU_CALLS = ('GPU', 'GPU Metal')
+GPU_NON_TEST_SKIPS = (
+    'Build: Linux x64 native stage', 'Build: macOS ARM64 native stage',
+    'Build: Windows x64 native stage', 'Build: Metal window fixture',
+    'Verify native stage for the Metal candidate',
+    'Vulkan sync workflow', 'vulkan-window-system-probe', 'metal-window-system-probe',
+    'vulkan-headless-linux-arm64', 'vulkan-headless-windows', 'metal-packed-macos-15',
+    'desktop-packed',
 )
-UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
-NATIVE_RENDERER_RECEIPT_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}-native-renderer / receipt'
+UNSHARDED_SUITE_SKIP = '${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+NATIVE_RENDERER_RECEIPT_SKIP = '${{ matrix.os }} / ${{ matrix.backend }}-native-renderer / receipt'
 
 
 def desktop_packed_window_matrix():
@@ -44,11 +44,14 @@ def desktop_packed_window_matrix():
 
 
 def full_non_test_skips(event):
-    skips = FULL_PR_NON_TEST_SKIPS
-    if event != 'merge_group':
-        skips += (UNSHARDED_SUITE_SKIP,)
-    if event in ('pull_request', 'merge_group', 'push'):
-        skips += (NATIVE_RENDERER_RECEIPT_SKIP,)
+    skips = ['Terrain format / Scope', 'terrain-pr-macos', 'Terrain format macOS',
+             *(f'Tooling validation macOS / {suite}' for suite in ('items', 'nav', 'coverage', 'physics-trace'))]
+    for call in GPU_CALLS:
+        skips.extend(f'{call} / {job}' for job in GPU_NON_TEST_SKIPS)
+        if call == 'GPU' or event != 'merge_group':
+            skips.append(f'{call} / {UNSHARDED_SUITE_SKIP}')
+        if event in ('pull_request', 'merge_group', 'push'):
+            skips.append(f'{call} / {NATIVE_RENDERER_RECEIPT_SKIP}')
     return skips
 
 
@@ -105,7 +108,7 @@ def group_reuse(plan, vouch):
         return plan
     metal = plan['pr_routes']['gpu']
     tooling = 'renderer' in plan['pr_tooling_suites']
-    required = ['test-secrets', *(['gpu-pr'] if metal else []), *(['tooling-pr'] if tooling else [])]
+    required = ['test-secrets', *(['gpu-pr-metal'] if metal else []), *(['tooling-pr-macos'] if tooling else [])]
     return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
             'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
             'pr_tooling_rids': ['osx-arm64'] if tooling else [],

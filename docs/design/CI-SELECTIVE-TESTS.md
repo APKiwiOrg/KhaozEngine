@@ -157,13 +157,18 @@ tests, without skips. Physics Trace requires at least one executed test in its T
 named `tooling-physics-trace-<sha>` because the native trace comparison in the same run downloads
 every `physics-trace-*` archive. Retries can
 replace evidence from previous attempts. Renderer, Coverage, Items and Navigation require the native
-stage. Physics Trace can still validate if the stage build fails. The primary matrices and test filters match the
-standalone pull request paths they replaced.
+stage. A Physics Trace-only call can validate without a successful stage build. The macOS renderer
+row has its own call and native build dependency. The other tooling call declares both Linux x64
+and Windows x64 dependencies because GitHub evaluates a fixed `needs` list, so Linux-only suites
+can still wait for Windows when both stages are being built. The macOS terrain row has its own
+call so Linux and Windows terrain can start while macOS builds, and it runs when GPU Metal does
+not cover the golden. Each reusable workflow includes the call's selection in its concurrency
+group so sibling calls in the same run can proceed together.
 Every selected lane contributes to `CI passed`.
 
 Scope resolves the Linux x64, macOS ARM64 and Windows x64 parts needed by the calls. If the run
-builds the native matrix, the calls consume its RID artifacts. Otherwise they use qualified retained
-parts for the same native tree, and a missing part selects the full native matrix. A hosted producer
+builds native libraries, the calls consume current RID artifacts. Otherwise they use qualified retained
+parts for the same native tree, and a missing part selects the native build jobs. A hosted producer
 requires a successful Product CI run. Each moved lane verifies the
 producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
 If a recorded artifact has expired on retry, the lane resolves another qualified producer by
@@ -223,9 +228,10 @@ independently of scope and prior-verdict reuse because the same tree can have di
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build runs CTest, the native desktop checks and the linked GPU ABI
-checks, then uploads the shipping stage. Jobs that need the stage can start alongside
-`Test: native-managed-<rid>`, which tests the uploaded library with the managed test fixtures from
-the same build. Linux and Windows run the long physics suites in `Test: native-physics-<rid>`.
+checks, then uploads the shipping stage. Each `Build: native-<rid>` is a separate job so consumers can
+start when their stage is ready. `Test: native-managed-<rid>` needs only its own build and tests its
+stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
+physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
 fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
@@ -323,8 +329,8 @@ The weekly GPU schedule and explicit dispatch run all four full suites.
 The [Windows Vulkan leg](../CROSS-PLATFORM.md#windows-vulkan-leg) holds the Windows place on the landing path,
 because Vulkan is the backend a Windows game opens. The FXC check of the shaders for Direct3D 11 needs no
 device. It has its own job beside the first Windows leg of a run, so neither waits for the other, and the full
-Windows suites leave its tests out. `CI passed` needs the whole called GPU workflow, so every job in it is
-required, and a new one needs no list entry. Each merge-group shard is required by the Metal `full suite`
+Windows suites leave its tests out. `CI passed` needs both GPU calls, so every selected job is
+required. The calls partition the leg table by Metal membership. Each merge-group shard is required by the Metal `full suite`
 summary. See the
 [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
 
@@ -399,8 +405,10 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 - A full group scope must come from a content rule, a path that changes shared files, matches no rule,
   or changes the rules or the workflow. A fallback full scope, such as an unreadable base, refuses
   reuse, because the PR run that saw the same diff may have stayed partial.
-- Every route the group selects (GPU, terrain, tooling or nav) must have run its call wrapper in that
-  attempt, with a passing job and no failed one. A hold label skips the wrapper, so a held PR run
+- Every route the group selects (GPU, terrain, tooling or nav) must have run its required calls in that
+  attempt, with a passing job and no failed one. GPU requires both `GPU` and `GPU Metal`. Terrain also
+  requires `Terrain format macOS` when the GPU route is absent. The tooling proof checks the
+  non-macOS call because the landing itself runs the selected macOS renderer row with the headless suite. A hold label skips the wrapper, so a held PR run
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
   `Test: product (N)` part selected by the group to pass in that attempt. A label-removal run reruns
   only the lanes it releases and carries the rest from another tree.
@@ -408,8 +416,9 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product build and test parts,
 tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
-output and native GPU jobs and the terrain call are reused.
-A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
+output, native GPU jobs and terrain calls are reused.
+A selected GPU route runs only `GPU Metal`, which calls `cross-platform-gpu.yml` with
+`legs: metal-native` and runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
@@ -516,7 +525,7 @@ jobs, `CI passed`, `Foliage conformance passed` and `Windows console regression 
 The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
-separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
+separately. This label skips only Product CI's GPU calls. Merge groups, dispatches and scheduled runs
 use their usual coverage. A held PR run cannot vouch for a route its hold skipped, so a group that selects that route runs in full. Landing and milestone gates carry neither label and run every selected lane.
 The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
 suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the

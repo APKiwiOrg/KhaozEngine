@@ -1567,7 +1567,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build", []), ("native-managed", ["build", "physics"]),
+        for job, expected in (("native-build-linux-x64", []), ("native-managed-linux-x64", ["build", "physics"]),
                               ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
@@ -1859,7 +1859,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        build = self.workflow_job(workflow, "native-build")
+        build = self.workflow_job(workflow, "native-build-linux-x64")
         metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
         check = "--suite managed-gpu-render-programs"
         self.assertNotIn(check, build)

@@ -643,7 +643,7 @@ class Call:
             raise Unreadable(self.file, job, strategy["matrix"])
         return rows
 
-    def display(self, context):
+    def display(self, context, variants):
         job, matrix = context.job, context.matrix
         name = self.jobs[job].get("name")
         if name is None:
@@ -653,7 +653,7 @@ class Call:
             if len(name) > 100:
                 raise Unreadable(self.file, job, name)
             return name
-        if matrix is not None and "matrix." not in name:
+        if variants > 1 and "matrix." not in name:
             raise Unreadable(self.file, job, name)
         return context.text(name)
 
@@ -684,9 +684,10 @@ class Call:
                 if "${{" not in name:
                     yield Job(prefix + name, None, (), ())
                 continue
-            for matrix in self.matrices(job):
+            matrices = self.matrices(job)
+            for matrix in matrices:
                 context = Context(self, job, matrix)
-                name = prefix + self.display(context)
+                name = prefix + self.display(context, len(matrices))
                 if "uses" in entry:
                     local, file = os.path.split(entry["uses"])
                     if local != "./.github/workflows":

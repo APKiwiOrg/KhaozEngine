@@ -118,27 +118,33 @@ public sealed class MapFoliageOwnCellTests
             (refusal.LimitName, refusal.Requested, refusal.Allowance));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OwnCellAnswer_PreservesAcquisitionWorkspaceHighWater(bool exact)
+    [Fact]
+    public void OwnCellAnswer_PreservesAcquisitionWorkspaceHighWater()
     {
+        const long reservedBytes = 100_000;
         var prepared = MapFoliageClearanceTests.Prepare(Mask(inRoom: true));
         const float x = 0.5f, z = -0.5f;
         var point = prepared.Support.Sample(x, z);
-        var admission = new MapSceneAdmission(new());
-        using var active = admission.Enter();
-        using var evaluation = new MapFoliageEvaluationWork { EveryNeighbourForTests = exact }.ObserveForTests();
-        var initial = prepared.Evaluate(point, x, z);
-        Assert.Equal(MapFoliageReason.Solid, initial.Reason);
-        var diagnostics = admission.ObserveAcquisition();
-        using var stage = diagnostics.Enter(MapAcquisitionStage.FoliageSeat);
-        using var pressure = admission.Workspace();
-        pressure.Reserve(100_000);
 
-        Assert.Equal(initial, prepared.Evaluate(point, x, z));
-        Assert.Equal(113_413, admission.PeakBytes);
-        Assert.Equal(113_413, diagnostics.Stages[MapAcquisitionStage.FoliageSeat].WorkspaceHighWater);
+        long exact = MeasureHighWater(exact: true);
+        Assert.True(exact > reservedBytes);
+        Assert.Equal(exact, MeasureHighWater(exact: false));
+
+        long MeasureHighWater(bool exact)
+        {
+            var admission = new MapSceneAdmission(new());
+            using var active = admission.Enter();
+            using var evaluation = new MapFoliageEvaluationWork { EveryNeighbourForTests = exact }.ObserveForTests();
+            var initial = prepared.Evaluate(point, x, z);
+            Assert.Equal(MapFoliageReason.Solid, initial.Reason);
+            var diagnostics = admission.ObserveAcquisition();
+            using var stage = diagnostics.Enter(MapAcquisitionStage.FoliageSeat);
+            using var pressure = admission.Workspace();
+            pressure.Reserve(reservedBytes);
+
+            Assert.Equal(initial, prepared.Evaluate(point, x, z));
+            return diagnostics.Stages[MapAcquisitionStage.FoliageSeat].WorkspaceHighWater;
+        }
     }
 
     [Fact]

@@ -255,6 +255,7 @@ TEST_SUITE("tiles_handover") {
         const auto initial = document.prepare_world(input);
         document.publish(initial);
         std::vector<std::pair<std::shared_ptr<const version>, model>> historical{{initial.snapshot, visible}};
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): replay the same edits and abandons on each platform.
         std::minstd_rand choices(372971);
         for (int16_t step = 1; step <= 160; ++step) {
             CAPTURE(step);

@@ -5594,6 +5594,8 @@ A hand-over names the blocks of each changed region by token. Two layers in one 
 values. A region whose blocks all match keeps its generation. A refused prepare leaves no new holder behind.
 Resident order keeps a coordinate index and an arrival-ordered index. A hand-over updates just the places that
 leave or are appended. A view that requires a contiguous copy builds it only when requested.
+A directly drafted version may walk its regions to check membership, order and source consistency.
+The first interiors check after a catalog change may walk the regions with objects outside the plane range to identify roofs.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.

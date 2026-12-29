@@ -69,7 +69,8 @@ class product_document {
     static void check_membership(const product_input& input, const worlddata::version& snapshot) {
         const auto order = tiles::order_of(snapshot);
         REQUIRE(order);
-        CHECK(std::ranges::equal(*order, input.residents, {}, std::identity{}, &region_draft::coord));
+        CHECK(std::ranges::equal(order.value_or(tiles::resident_order_view{}), input.residents, {}, std::identity{},
+                                 &region_draft::coord));
         CHECK(static_cast<std::size_t>(std::ranges::distance(tiles::loaded_regions(snapshot))) ==
               input.residents.size());
         CHECK(static_cast<std::size_t>(std::ranges::distance(tiles::known_regions(snapshot))) ==

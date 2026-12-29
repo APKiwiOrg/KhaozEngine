@@ -55,7 +55,7 @@ class version {
             using pointer = const version_entry*;
 
             iterator() noexcept = default;
-            explicit iterator(state_table::iterator position) noexcept : position_(std::move(position)) {}
+            explicit iterator(state_table::iterator position) noexcept : position_(position) {}
             const version_entry& operator*() const noexcept { return position_->entry; }
             const version_entry* operator->() const noexcept { return &**this; }
             bool operator==(const iterator&) const noexcept = default;

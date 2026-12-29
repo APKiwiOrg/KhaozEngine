@@ -19,9 +19,9 @@ inline std::vector<tiles::region_coord>& draft_broken_order(worlddata::document&
     constexpr auto cause = worlddata::change_cause::edit;
     using legacy_order = tiles::tile_block<std::vector<tiles::region_coord>>;
     const auto base = owner.lease_newest();
-    if (tiles::tile_part<tiles::resident_order>(*base, tiles::order_kind)) {
-        const auto order = tiles::order_of(*base);
-        std::vector<tiles::region_coord> rows(order->begin(), order->end());
+    if (const auto* stored_order = tiles::tile_part<tiles::resident_order>(*base, tiles::order_kind)) {
+        const tiles::resident_order_view order(*stored_order);
+        std::vector<tiles::region_coord> rows(order.begin(), order.end());
         owner.remove(key, cause);
         auto& drafted = owner.draft<legacy_order>(key, cause).value;
         drafted = std::move(rows);

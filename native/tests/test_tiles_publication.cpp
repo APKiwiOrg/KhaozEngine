@@ -368,7 +368,7 @@ TEST_SUITE("tiles_publication") {
         check_order_cause(paired.lease, reordered, KHAOZ_WORLDSTORE_RESIDENCY);
         const auto order = order_of(*reordered.snapshot);
         REQUIRE(order);
-        CHECK(std::ranges::equal(*order, std::array{east, home}));
+        CHECK(std::ranges::equal(order.value_or(resident_order_view{}), std::array{east, home}));
     }
 
     TEST_CASE("AnAbandonedTileProductLeavesTheCacheAfterItsLastReader") {

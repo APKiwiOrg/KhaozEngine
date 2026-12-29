@@ -13,8 +13,8 @@ std::vector<change_entry> diff(const version& from, const version& to) {
         return {};
 
     std::vector<change_entry> changes;
-    auto before = from.states_.walk();
-    auto after = to.states_.walk();
+    auto before = from.states_.root_cursor();
+    auto after = to.states_.root_cursor();
     using state = version::block_state;
     const auto emit = [&](const state* left, const state* right) {
         const auto* old_block = left ? left->entry.value : nullptr;

@@ -77,12 +77,12 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
 
     struct branch : node {
         branch(unsigned split_digit, children branches)
-            : node{(*std::ranges::find_if(branches, present))->first,
-                   (*std::ranges::find_if(branches | std::views::reverse, present))->last, summarize(branches),
+            : node{(*std::ranges::find_if(branches, has_child_page))->first,
+                   (*std::ranges::find_if(branches | std::views::reverse, has_child_page))->last, summarize(branches),
                    split_digit},
               slots(std::move(branches)) {}
 
-        static bool present(const node_ptr& child) noexcept { return child != nullptr; }
+        static bool has_child_page(const node_ptr& child) noexcept { return child != nullptr; }
 
         static table_summary summarize(const children& slots) noexcept {
             table_summary summary;
@@ -101,15 +101,15 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
                 static_cast<uint32_t>(key.z) ^ bias, key.index};
     }
 
-    static unsigned digit(block_key key, unsigned at) noexcept {
-        return (words(key)[at / 8u] >> (28u - 4u * (at % 8u))) & (fanout - 1u);
+    static unsigned digit(block_key key, unsigned key_digit) noexcept {
+        return (words(key)[key_digit / 8u] >> (28u - 4u * (key_digit % 8u))) & (fanout - 1u);
     }
 
     static unsigned differing_digit(block_key first, block_key last) noexcept {
         const auto left = words(first), right = words(last);
         for (unsigned word = 0; word < left.size(); ++word)
-            if (const auto difference = left[word] ^ right[word])
-                return 8u * word + static_cast<unsigned>(std::countl_zero(difference)) / 4u;
+            if (const auto word_delta = left[word] ^ right[word])
+                return 8u * word + static_cast<unsigned>(std::countl_zero(word_delta)) / 4u;
         return digits;
     }
 
@@ -132,92 +132,95 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
         return std::make_shared<const branch>(split, std::move(slots));
     }
 
-    static node_ptr replace(const node_ptr& at, Row row) {
+    static node_ptr replace(const node_ptr& subtree, Row row) {
         const auto key = Traits::key(row);
-        if (!at)
+        if (!subtree)
             return std::make_shared<const leaf>(std::vector<Row>{std::move(row)});
-        if (at->split == digits) {
-            const auto& previous = static_cast<const leaf&>(*at).rows;
-            const auto place = located(previous, key);
+        if (subtree->split == digits) {
+            const auto& previous = static_cast<const leaf&>(*subtree).rows;
+            const auto row_location = located(previous, key);
             std::vector<Row> rows;
             rows.reserve(previous.size() + 1);
-            rows.insert(rows.end(), previous.begin(), place);
+            rows.insert(rows.end(), previous.begin(), row_location);
             rows.push_back(std::move(row));
-            rows.insert(rows.end(), place != previous.end() && Traits::key(*place) == key ? place + 1 : place,
+            rows.insert(rows.end(),
+                        row_location != previous.end() && Traits::key(*row_location) == key ? row_location + 1
+                                                                                            : row_location,
                         previous.end());
             return make_pages(std::move(rows));
         }
-        const auto split = differing_digit(at->first, key);
-        if (split < at->split) {
+        const auto split = differing_digit(subtree->first, key);
+        if (split < subtree->split) {
             children slots;
-            slots[digit(at->first, split)] = at;
+            slots[digit(subtree->first, split)] = subtree;
             slots[digit(key, split)] = replace({}, std::move(row));
             return std::make_shared<const branch>(split, std::move(slots));
         }
-        auto slots = static_cast<const branch&>(*at).slots;
-        auto& child = slots[digit(key, at->split)];
+        auto slots = static_cast<const branch&>(*subtree).slots;
+        auto& child = slots[digit(key, subtree->split)];
         child = replace(child, std::move(row));
-        return std::make_shared<const branch>(at->split, std::move(slots));
+        return std::make_shared<const branch>(subtree->split, std::move(slots));
     }
 
-    static node_ptr remove(const node_ptr& at, block_key key) {
-        if (!at || key < at->first || at->last < key)
-            return at;
-        if (at->split == digits) {
-            const auto& previous = static_cast<const leaf&>(*at).rows;
-            const auto place = located(previous, key);
-            if (place == previous.end() || Traits::key(*place) != key)
-                return at;
+    static node_ptr remove(const node_ptr& subtree, block_key key) {
+        if (!subtree || key < subtree->first || subtree->last < key)
+            return subtree;
+        if (subtree->split == digits) {
+            const auto& previous = static_cast<const leaf&>(*subtree).rows;
+            const auto row_location = located(previous, key);
+            if (row_location == previous.end() || Traits::key(*row_location) != key)
+                return subtree;
             if (previous.size() == 1)
                 return {};
             std::vector<Row> rows;
             rows.reserve(previous.size() - 1);
-            rows.insert(rows.end(), previous.begin(), place);
-            rows.insert(rows.end(), place + 1, previous.end());
+            rows.insert(rows.end(), previous.begin(), row_location);
+            rows.insert(rows.end(), row_location + 1, previous.end());
             return std::make_shared<const leaf>(std::move(rows));
         }
-        const auto& previous = static_cast<const branch&>(*at).slots;
-        const auto slot = digit(key, at->split);
+        const auto& previous = static_cast<const branch&>(*subtree).slots;
+        const auto slot = digit(key, subtree->split);
         auto child = remove(previous[slot], key);
         if (child == previous[slot])
-            return at;
+            return subtree;
         auto slots = previous;
         slots[slot] = std::move(child);
-        const auto first = std::ranges::find_if(slots, branch::present);
-        if (std::none_of(first + 1, slots.end(), branch::present))
+        const auto first = std::ranges::find_if(slots, branch::has_child_page);
+        if (std::none_of(first + 1, slots.end(), branch::has_child_page))
             return *first;
-        return std::make_shared<const branch>(at->split, std::move(slots));
+        return std::make_shared<const branch>(subtree->split, std::move(slots));
     }
 
-    static table_summary summarize(const node* at, block_key first, block_key last) noexcept {
-        if (!at || at->last < first || last < at->first)
+    static table_summary summarize(const node* subtree, block_key first, block_key last) noexcept {
+        if (!subtree || subtree->last < first || last < subtree->first)
             return {};
-        if (first <= at->first && at->last <= last)
-            return at->summary;
+        if (first <= subtree->first && subtree->last <= last)
+            return subtree->summary;
         table_summary summary;
-        if (at->split == digits) {
-            const auto& rows = static_cast<const leaf&>(*at).rows;
+        if (subtree->split == digits) {
+            const auto& rows = static_cast<const leaf&>(*subtree).rows;
             for (auto row = located(rows, first); row != rows.end() && Traits::key(*row) <= last; ++row)
                 summary.add(Traits::summarize(*row));
         } else {
-            for (const auto& child : static_cast<const branch&>(*at).slots)
+            for (const auto& child : static_cast<const branch&>(*subtree).slots)
                 summary.add(summarize(child.get(), first, last));
         }
         return summary;
     }
 
     template <class Predicate>
-    static const Row* first_matching(const node* at, block_key first, block_key last, uint32_t candidates,
+    static const Row* first_matching(const node* subtree, block_key first, block_key last, uint32_t candidates,
                                      const Predicate& predicate) {
-        if (!at || at->last < first || last < at->first || (at->summary.candidates & candidates) == 0)
+        if (!subtree || subtree->last < first || last < subtree->first ||
+            (subtree->summary.candidates & candidates) == 0)
             return nullptr;
-        if (at->split == digits) {
-            const auto& rows = static_cast<const leaf&>(*at).rows;
+        if (subtree->split == digits) {
+            const auto& rows = static_cast<const leaf&>(*subtree).rows;
             for (auto row = located(rows, first); row != rows.end() && Traits::key(*row) <= last; ++row)
                 if ((Traits::summarize(*row).candidates & candidates) && predicate(*row))
                     return &*row;
         } else {
-            for (const auto& child : static_cast<const branch&>(*at).slots)
+            for (const auto& child : static_cast<const branch&>(*subtree).slots)
                 if (const auto* found = first_matching(child.get(), first, last, candidates, predicate))
                     return found;
         }
@@ -225,27 +228,27 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
     }
 
     template <class Predicate>
-    static const Row* first_unproved(const node* at, block_key first, block_key last, unsigned slot, uint64_t stamp,
-                                     uint32_t candidates, const Predicate& proof) {
-        if (!at || at->last < first || last < at->first || !at->summary.size ||
-            (candidates && (at->summary.candidates & candidates) == 0))
+    static const Row* first_unproved(const node* subtree, block_key first, block_key last, unsigned slot,
+                                     uint64_t stamp, uint32_t candidates, const Predicate& proof) {
+        if (!subtree || subtree->last < first || last < subtree->first || !subtree->summary.size ||
+            (candidates && (subtree->summary.candidates & candidates) == 0))
             return nullptr;
-        if (stamp != 0 && at->proofs[slot].load(std::memory_order_relaxed) == stamp)
+        if (stamp != 0 && subtree->proofs[slot].load(std::memory_order_relaxed) == stamp)
             return nullptr;
-        if (at->split == digits) {
-            const auto& rows = static_cast<const leaf&>(*at).rows;
+        if (subtree->split == digits) {
+            const auto& rows = static_cast<const leaf&>(*subtree).rows;
             for (auto row = located(rows, first); row != rows.end() && Traits::key(*row) <= last; ++row) {
                 const auto summary = Traits::summarize(*row);
                 if (summary.size && (!candidates || (summary.candidates & candidates)) && !proof(*row))
                     return &*row;
             }
         } else {
-            for (const auto& child : static_cast<const branch&>(*at).slots)
+            for (const auto& child : static_cast<const branch&>(*subtree).slots)
                 if (const auto* found = first_unproved(child.get(), first, last, slot, stamp, candidates, proof))
                     return found;
         }
-        if (first <= at->first && at->last <= last)
-            at->proofs[slot].store(stamp, std::memory_order_relaxed);
+        if (first <= subtree->first && subtree->last <= last)
+            subtree->proofs[slot].store(stamp, std::memory_order_relaxed);
         return nullptr;
     }
 
@@ -266,7 +269,7 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
 
         void descend() noexcept {
             const auto* parent = static_cast<const branch*>(at_);
-            const auto found = std::ranges::find_if(parent->slots, branch::present);
+            const auto found = std::ranges::find_if(parent->slots, branch::has_child_page);
             stack_[depth_++] = {parent, static_cast<unsigned>(found - parent->slots.begin())};
             at_ = found->get();
         }
@@ -276,7 +279,7 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
             while (depth_) {
                 auto& [parent, slot] = stack_[depth_ - 1];
                 const auto& slots = parent->slots;
-                const auto next = std::find_if(slots.begin() + slot + 1, slots.end(), branch::present);
+                const auto next = std::find_if(slots.begin() + slot + 1, slots.end(), branch::has_child_page);
                 if (next != slots.end()) {
                     slot = static_cast<unsigned>(next - slots.begin());
                     at_ = next->get();
@@ -335,7 +338,7 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
         using pointer = const Row*;
 
         iterator() noexcept = default;
-        iterator(cursor walk, block_key first, block_key last) noexcept : walk_(std::move(walk)), last_(last) {
+        iterator(cursor first_page, block_key first, block_key last) noexcept : walk_(first_page), last_(last) {
             walk_.seek(first, last_);
         }
 
@@ -361,14 +364,14 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
     };
 
     [[nodiscard]] const Row* find(block_key key) const noexcept {
-        auto* at = root_.get();
-        while (at && at->split != digits)
-            at = static_cast<const branch&>(*at).slots[digit(key, at->split)].get();
-        if (!at)
+        auto* subtree = root_.get();
+        while (subtree && subtree->split != digits)
+            subtree = static_cast<const branch&>(*subtree).slots[digit(key, subtree->split)].get();
+        if (!subtree)
             return nullptr;
-        const auto& rows = static_cast<const leaf&>(*at).rows;
-        const auto place = located(rows, key);
-        return place != rows.end() && Traits::key(*place) == key ? &*place : nullptr;
+        const auto& rows = static_cast<const leaf&>(*subtree).rows;
+        const auto row_location = located(rows, key);
+        return row_location != rows.end() && Traits::key(*row_location) == key ? &*row_location : nullptr;
     }
 
     [[nodiscard]] table_summary summary(block_key first = first_block_key,
@@ -376,7 +379,7 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
         return summarize(root_.get(), first, last);
     }
 
-    [[nodiscard]] const Row& at(std::size_t rank) const noexcept {
+    [[nodiscard]] const Row& row_at_rank(std::size_t rank) const noexcept {
         auto* current = root_.get();
         while (current->split != digits) {
             for (const auto& child : static_cast<const branch&>(*current).slots) {
@@ -411,9 +414,9 @@ template <class Row, class Traits = table_row<Row>> class ordered_table {
     void set(Row row) { root_ = replace(root_, std::move(row)); }
     void erase(block_key key) { root_ = remove(root_, key); }
 
-    [[nodiscard]] cursor walk() const noexcept { return cursor(root_.get()); }
+    [[nodiscard]] cursor root_cursor() const noexcept { return cursor(root_.get()); }
     [[nodiscard]] iterator begin(block_key first = first_block_key, block_key last = last_block_key) const noexcept {
-        return iterator(walk(), first, last);
+        return iterator(root_cursor(), first, last);
     }
     [[nodiscard]] iterator end() const noexcept { return {}; }
 

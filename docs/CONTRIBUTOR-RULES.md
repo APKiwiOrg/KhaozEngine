@@ -413,7 +413,8 @@ While 40 or more hosted jobs run it waits about 20 minutes, so start it in the b
 once, and the merge queue needs room.
 
 The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native
-and Vulkan jobs when selected. It omits macOS, Windows, the native package and its smoke tests, and the
+and Vulkan jobs when selected. When library sources changed it also builds the library with the runner's own GCC, as
+`foliage-conformance` does. It omits macOS, Windows, the native package and its smoke tests, and the
 separate GPU, terrain and tooling workflows. The branch check gives early feedback. Merge evidence comes
 from the required Product CI run. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 

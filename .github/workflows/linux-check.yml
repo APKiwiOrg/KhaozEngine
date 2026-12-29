@@ -17,3 +17,27 @@ jobs:
     uses: ./.github/workflows/product-ci.yml
     with:
       linux-only: true
+
+  # foliage-conformance builds the library with the runner's GCC, which is newer than the one of the shipped library.
+  host-compiler:
+    name: Runner's own compiler
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Look for changed library sources
+        id: changed
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          native=$(git diff --name-only "$base" HEAD -- native ':!native/tests' ':!*.md')
+          echo "native=$([[ -n "$native" ]] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+      - name: Build the library and list every error
+        if: steps.changed.outputs.native == 'true'
+        working-directory: native
+        run: |
+          cmake --preset linux-x64 '-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'
+          cmake --build --preset linux-x64 --target khaoz_native

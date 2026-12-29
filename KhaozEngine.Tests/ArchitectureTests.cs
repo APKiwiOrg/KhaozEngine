@@ -40,12 +40,6 @@ public partial class ArchitectureTests
     // must appear here (or in IgnoredInfraPackages) so adding a dependency is always a deliberate edit.
     static readonly Dictionary<string, string[]> ThirdPartyHomes = new(StringComparer.Ordinal)
     {
-        // The D3D11 binding. Declared in Gpu for the driver-threading probe (Internal/D3D11ThreadingProbe), and in
-        // Gpu.D3D11 because that package IS the Direct3D11 interop. Two homes, one binding: both pin the same
-        // Vortice 2.3.0 line, so there is exactly one D3D11 binding and one SharpGen.Runtime in the graph.
-        ["Vortice.Direct3D11"] = new[] { "Gpu", "Gpu.D3D11" },
-        // FXC, for the native backend's own D3DCompile call. Only the backend compiles shaders to DXBC.
-        ["Vortice.D3DCompiler"] = new[] { "Gpu.D3D11" },
         // Windowing / input: only AppWindow (KhaozEngine.Windowing) touches Silk.NET / GLFW.
         ["Silk.NET.Windowing"] = new[] { "Windowing" },
         ["Silk.NET.Windowing.Glfw"] = new[] { "Windowing" },
@@ -61,7 +55,7 @@ public partial class ArchitectureTests
         ["Silk.NET.Vulkan.Extensions.EXT"] = new[] { "Gpu.Vulkan" },
         // KhaozEngine.Gpu.Metal has NO ROW HERE, and its absence is the assertion (decision M-P3). It is the
         // only backend in the native-GPU program with no third-party package at all: there is no maintained
-        // managed Metal binding to take (Silk.NET ships none, Vortice ships none, Apple ships none), and
+        // managed Metal binding to take (Silk.NET ships none, Apple ships none), and
         // vendoring Veldrid.MetalBindings is rejected by name, so the Objective-C interop is engine-owned
         // [LibraryImport] over objc_msgSend. Do not add a row here for symmetry with the two above: a row would
         // bless an edge that is supposed to stay impossible, and EveryThirdPartyPackage_IsDeliberatelyMapped
@@ -307,9 +301,9 @@ public partial class ArchitectureTests
             {
                 "Windowing", "Render2D", "Gui", "Audio", "Particles", "Telegraphs", "Game", "Foundation",
                 "Localization.Analyzers", "CodeHealth.Analyzers",
-                // The three engine-owned native GPU backends, no longer opt-in as of 18.0.0. See
+                // The two engine-owned native GPU backends, not opt-in. See
                 // NativeGpuBackends_AreCarriedByEveryUmbrellaThatCarriesGpu below for why.
-                "Gpu.Metal", "Gpu.D3D11", "Gpu.Vulkan",
+                "Gpu.Metal", "Gpu.Vulkan",
             }
         },
         {
@@ -332,13 +326,13 @@ public partial class ArchitectureTests
     };
 
     /// <summary>
-    /// The INVERSE of the rule above, for the three native GPU backends, and it is the guard that keeps the
+    /// The INVERSE of the rule above, for the native GPU backends, and it is the guard that keeps the
     /// 18.0.0 delete shippable. They were opt-in until then, on pay-for-what-you-use. That argument required a
     /// built-in backend to fall back to, and deleting the Veldrid incumbent deleted it: <c>KhaozEngine.Gpu</c>
     /// builds no device of its own any more, so an umbrella that carries <c>Gpu</c> and no backend ships a stack
     /// that throws <c>GpuBackendProviderMissingException</c> at the first device.
     /// <para>
-    /// ALL THREE, not the build machine's one, because a NuGet package restores on every platform its consumer
+    /// BOTH, not the build machine's one, because a NuGet package restores on every platform its consumer
     /// builds on and the umbrella cannot know which. A foreign backend is inert rather than merely harmless:
     /// each package is platform-guarded, its interop sits behind <c>NoInlining</c> bodies the JIT never compiles
     /// off its platform, and <c>GpuBackends.RegisterResolvedIfUnregistered()</c> registers only what this OS can
@@ -368,14 +362,14 @@ public partial class ArchitectureTests
 
         bool clean = violations.Count == 0;
         Assert.True(clean,
-            "Every umbrella that carries KhaozEngine.Gpu must carry all three native GPU backends: " +
+            "Every umbrella that carries KhaozEngine.Gpu must carry both native GPU backends: " +
             string.Join("; ", violations) +
             ". KhaozEngine.Gpu builds no device of its own since 18.0.0, so an umbrella with Gpu and no backend " +
             "ships a stack that cannot create one.");
     }
 
-    // The three engine-owned native GPU backends (short names), which every Gpu-carrying umbrella must reach.
-    static readonly string[] NativeGpuBackends = { "Gpu.Metal", "Gpu.D3D11", "Gpu.Vulkan" };
+    // The two engine-owned native GPU backends (short names), which every Gpu-carrying umbrella must reach.
+    static readonly string[] NativeGpuBackends = { "Gpu.Metal", "Gpu.Vulkan" };
 
     [Fact]
     public void NoRuntimeShaderToolchainPackages()

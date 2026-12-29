@@ -7,10 +7,6 @@ import shutil
 from packed_gpu_assets import CellRefusal, LIBRARIES, NOTICE_FILE, check_hash, contained_file, read_json, require
 
 APP = "KhaozEngine.Gpu.Qualification"
-# Headless cells built without the stock scenario, with the reason the gate reports for them.
-STOCK_GAPS = {("win-x64", "aot"): "The stock start is unqualified under NativeAOT on Windows. Direct3D 11 is reachable there and six "
-                                  "Vortice generics are not trim safe, until Task 11 removes the package."}
-
 
 def provider_for(rid):
     if rid == "osx-arm64":
@@ -205,8 +201,6 @@ def wrong_stock_defaults(report, verify, rid):
         "stockManagedProvider": (("started", "provider", "type"), f"KhaozEngine.Gpu.{api}.Internal.{api}BackendProvider"),
         "stockEnvironmentPin": (("started", "selectionSource"), "EnvironmentOverride"),
     }
-    if rid == "win-x64":
-        changes["stockDirect3D11"] = (("backend",), "Direct3D11Native")
     refusals = {}
     for name, (path, value) in changes.items():
         modified = deepcopy(report)

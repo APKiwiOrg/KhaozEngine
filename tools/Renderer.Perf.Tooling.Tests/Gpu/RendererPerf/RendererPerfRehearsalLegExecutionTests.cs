@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Immutable;
-using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
 using Xunit;
 
@@ -25,10 +23,10 @@ public sealed class RendererPerfRehearsalLegExecutionTests
             Identity = report.Identity with
             {
                 Backend = manifest.Execution.Backend,
-                Adapter = leg == "windows-d3d11" ? "Microsoft Basic Render Driver" : "llvmpipe",
-                VendorId = leg == "windows-d3d11" ? 0x1414u : 0x10005u,
-                DeviceId = leg == "windows-d3d11" ? 0x8cu : 0,
-                Os = leg == "windows-d3d11" ? "Windows" : "Linux"
+                Adapter = "llvmpipe",
+                VendorId = 0x10005u,
+                DeviceId = 0,
+                Os = "Linux"
             },
             Recipes = [.. manifest.Recipes.Select(r => report.Recipes[0] with { Identity = r })],
             Blocks = [.. manifest.Blocks.Select(b => new RendererPerfBlockReport(b,
@@ -63,30 +61,13 @@ public sealed class RendererPerfRehearsalLegExecutionTests
         Assert.All(rig.Writes, write => Assert.False(write.Report.Assessment.ValidForPromotion));
     }
 
-    [Theory]
-    [InlineData("vulkan")]
-    [InlineData("d3d11")]
-    public void Adapter_policy_is_fail_closed_for_both_software_legs(string backend)
+    [Fact]
+    public void Adapter_policy_is_fail_closed_for_the_software_leg()
     {
-        Assert.True(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Rehearsal, true, backend, 0, 0));
-        Assert.False(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Rehearsal, false, backend, 0x10de, 0x1eb8));
-        Assert.False(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Performance, true, backend, 0x10de, 0x1eb8));
-        Assert.True(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Performance, false, backend, 0x10de, 0x1eb8));
+        Assert.True(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Rehearsal, true, "vulkan", 0, 0));
+        Assert.False(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Rehearsal, false, "vulkan", 0x10de, 0x1eb8));
+        Assert.False(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Performance, true, "vulkan", 0x10de, 0x1eb8));
+        Assert.True(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Performance, false, "vulkan", 0x10de, 0x1eb8));
         Assert.False(RendererPerfAdapterPolicy.Matches(RendererPerfExecutionClass.Rehearsal, true, "metal", 0, 0));
     }
-
-    [Fact]
-    public void D3D_identity_checks_actual_DXGI_software_before_the_one_shot_calibration()
-    {
-        string text = NativeIdentitySource();
-        Assert.Contains("ReadD3D(d3d, executionClass)", text, StringComparison.Ordinal);
-        Assert.Contains("ReadD3D(D3D11GpuDevice device, RendererPerfExecutionClass executionClass)", text, StringComparison.Ordinal);
-        int flag = text.IndexOf("description.Flags & AdapterFlags.Software", StringComparison.Ordinal);
-        Assert.True(flag >= 0 && flag < text.IndexOf("ProbePeriod(device)", StringComparison.Ordinal));
-        Assert.Contains("RendererPerfAdapterPolicy.Matches(executionClass", text[flag..], StringComparison.Ordinal);
-        Assert.Contains("tail.FinishTimestampsOnEnd(pool, 1)", text, StringComparison.Ordinal);
-        Assert.Contains("No retry is permitted", text, StringComparison.Ordinal);
-    }
-    static string NativeIdentitySource([CallerFilePath] string source = "") =>
-        File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "RendererPerfNativeIdentity.cs"));
 }

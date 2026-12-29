@@ -4,8 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using KhaozEngine.Serialization;
 
 namespace KhaozEngine.TileWorld;
 
@@ -48,15 +46,92 @@ public static partial class TileWorldFile
     /// with the file's <see cref="TileWorldException.SourceName"/>, <see cref="TileWorldException.Region"/>
     /// and original <see cref="Exception.InnerException"/>.</summary>
     public static void Save(TileWorldDocument doc, string directory, bool force = false)
+        => SaveWithLock(doc, directory, force);
+
+    internal static bool SaveWithLock(TileWorldDocument doc, string directory, bool force, TileSaveFault fault = default)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         doc.ValidateFoliageLayers();
-        // Everything a load will refuse is checked BEFORE the first byte is written: the region's plane count,
-        // and every object's and marker's anchor and plane. A document whose PlaneCount was changed after its
-        // regions were built, or one whose object was moved out of its own region by a bare X assignment,
-        // would otherwise save a world that every load refuses, and half of it would already be on disk by the
-        // time that showed up. These are exactly the checks TileRegionFile.Parse makes on the way back in.
+        ValidateRegions(doc);
+        fault.ThrowAt(TileSaveStep.Lock);
+        using var lease = TileSaveLock.Acquire(directory, create: true);
+        SaveLocked(doc, lease, force, fault);
+        return lease.Exclusive;
+    }
+
+    internal static void SaveLocked(TileWorldDocument doc, TileSaveLock lease, bool force, TileSaveFault fault = default)
+    {
+        string directory = lease.AbsoluteDirectory;
+        string logicalDirectory = lease.Directory;
+        fault.ThrowAt(TileSaveStep.Recover);
+        lease.Finish(verify: false);
+        fault.ThrowAt(TileSaveStep.Links);
+        fault.ThrowAt(TileSaveStep.Limits);
+        string manifestPath = ManifestPath(directory);
+        string manifestSource = ManifestPath(logicalDirectory);
+        if (doc.PlaneCount > TileWriteBudget.Planes)
+            throw TileWriteBudget.Limit(manifestSource, "planeCount", doc.PlaneCount, TileWriteBudget.Planes);
+        if (!float.IsFinite(doc.TileSize))
+            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, $"{manifestSource}: tileSize must be finite.")
+            { SourceName = manifestSource, Field = "tileSize", TileSize = doc.TileSize };
+        var (before, manifestError) = ReadPreviousManifest(logicalDirectory, directory, fault);
+        Dictionary<RegionCoord, string> previous = PreviousHashes(before);
+        var hashes = new Dictionary<RegionCoord, string>(doc.UnloadedRegionHashes);
+        if (manifestError is not null && hashes.Count != 0 && doc.Source is null)
+            throw new TileWorldException(TileWorldRefusal.ManifestReadFailed,
+                $"{manifestSource}: cannot recover the marker index for unloaded regions without their source.", manifestError)
+            { SourceName = manifestSource };
+        CheckCarriedRegions(directory, logicalDirectory, previous, hashes, manifestError is not null);
+        var written = new List<PendingRegion>();
+        foreach (TileRegion region in doc.Regions.Values)
+        {
+            string path = RegionPath(directory, region.Coord);
+            if (!region.Dirty && !force && previous.TryGetValue(region.Coord, out string? prior) && File.Exists(path))
+            {
+                hashes[region.Coord] = prior;
+                continue;
+            }
+            byte[]? measured = null;
+            if (TileWriteBudget.Region(region).NeedsExact(TileWriteBudget.RegionBytes))
+            {
+                measured = TileRegionFile.PreviewCanonical(region);
+                TileWriteBudget.Check(measured, TileWriteBudget.RegionBytes, RegionPath(logicalDirectory, region.Coord), region.Coord);
+            }
+            hashes[region.Coord] = TileSaveManifest.PlaceholderHash;
+            written.Add(new(region, path, measured));
+        }
+
+        var manifest = PrepareManifest(doc, hashes);
+        manifest.Markers = BuildMarkerIndex(doc, before, manifestError is not null ? doc.Source : null, hashes);
+        var prepared = new TileSaveManifest(manifest, manifestSource, written.Count);
+
+        string regionsDir = Path.Combine(directory, RegionsDirectoryName);
+        Directory.CreateDirectory(regionsDir);
+        foreach (var pending in written)
+        {
+            fault.ThrowAt(TileSaveStep.Region, pending.Region.Coord);
+            byte[] bytes = pending.Measured ?? TileRegionFile.PreviewCanonical(pending.Region);
+            prepared.SetRegionHash(pending.Region.Coord, TileWorldHash.OfRegionBytes(bytes));
+            WriteAtomic(pending.Path, bytes);
+        }
+        DeleteStaleRegions(regionsDir, logicalDirectory, hashes, fault);
+        fault.ThrowAt(TileSaveStep.Manifest);
+        WriteAtomic(manifestPath, prepared.Bytes);
+        fault.ThrowAt(TileSaveStep.Release);
+        // A retry needs the dirty regions until the manifest names their new bytes.
+        // Clearing them early could make a retry retain the old manifest hashes.
+        foreach (var pending in written)
+        {
+            pending.Region.Trim();
+            pending.Region.Dirty = false;
+        }
+    }
+
+    private readonly record struct PendingRegion(TileRegion Region, string Path, byte[]? Measured);
+
+    private static void ValidateRegions(TileWorldDocument doc)
+    {
         foreach (TileRegion region in doc.Regions.Values)
         {
             if (region.Planes.Length != doc.PlaneCount)
@@ -66,56 +141,78 @@ public static partial class TileWorldFile
             foreach (TileObject o in region.Objects)
             {
                 if (!rect.Contains(o.X, o.Z))
-                    throw new TileWorldException(TileWorldRefusal.RegionObjectOutsideBounds, $"region {region.Coord}: object {o.Id} '{o.ArchetypeId}' is anchored at ({o.X}, {o.Z}), outside its own region, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionObjectOutsideBounds, $"region {region.Coord}: object {o.Id} '{TileRefusalDetails.Preview(o.ArchetypeId)}' is anchored at ({o.X}, {o.Z}), outside its own region, refusing to save a world no load would accept")
                     { Region = region.Coord, ObjectId = o.Id, ArchetypeId = o.ArchetypeId, Tile = o.Coord };
                 if ((uint)o.Plane >= (uint)doc.PlaneCount)
-                    throw new TileWorldException(TileWorldRefusal.RegionObjectPlaneOutsideRange, $"region {region.Coord}: object {o.Id} '{o.ArchetypeId}' is on plane {o.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionObjectPlaneOutsideRange, $"region {region.Coord}: object {o.Id} '{TileRefusalDetails.Preview(o.ArchetypeId)}' is on plane {o.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
                     { Region = region.Coord, ObjectId = o.Id, ArchetypeId = o.ArchetypeId, Plane = o.Plane, PlaneCount = doc.PlaneCount };
             }
             foreach (TileMarker m in region.Markers)
             {
                 if (!rect.Contains(m.X, m.Z))
-                    throw new TileWorldException(TileWorldRefusal.RegionMarkerOutsideBounds, $"region {region.Coord}: marker '{m.Name}' is at ({m.X}, {m.Z}), outside its own region, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionMarkerOutsideBounds, $"region {region.Coord}: marker '{TileRefusalDetails.Preview(m.Name)}' is at ({m.X}, {m.Z}), outside its own region, refusing to save a world no load would accept")
                     { Region = region.Coord, MarkerName = m.Name, Tile = m.Coord };
                 if ((uint)m.Plane >= (uint)doc.PlaneCount)
-                    throw new TileWorldException(TileWorldRefusal.RegionMarkerPlaneOutsideRange, $"region {region.Coord}: marker '{m.Name}' is on plane {m.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
+                    throw new TileWorldException(TileWorldRefusal.RegionMarkerPlaneOutsideRange, $"region {region.Coord}: marker '{TileRefusalDetails.Preview(m.Name)}' is on plane {m.Plane}, the document has {doc.PlaneCount}, refusing to save a world no load would accept")
                     { Region = region.Coord, MarkerName = m.Name, Plane = m.Plane, PlaneCount = doc.PlaneCount };
             }
         }
-        string regionsDir = Path.Combine(directory, RegionsDirectoryName);
-        Directory.CreateDirectory(regionsDir);
+    }
 
-        TileWorldManifest? before = ReadPreviousManifest(directory);
-        Dictionary<RegionCoord, string> previous = PreviousHashes(before);
-        var hashes = new Dictionary<RegionCoord, string>(doc.UnloadedRegionHashes);
-        var written = new List<TileRegion>();
-        foreach (TileRegion region in doc.Regions.Values)
+    private static void CheckCarriedRegions(string directory, string logicalDirectory,
+        Dictionary<RegionCoord, string> previous, Dictionary<RegionCoord, string> carried, bool unknownManifest)
+    {
+        foreach (var (coord, expected) in carried)
         {
-            string path = RegionPath(directory, region.Coord);
-            if (!region.Dirty && !force && File.Exists(path) && previous.TryGetValue(region.Coord, out string? prior))
-            {
-                hashes[region.Coord] = prior;
+            if (!unknownManifest && (!previous.TryGetValue(coord, out string? saved) ||
+                string.Equals(expected, saved, StringComparison.OrdinalIgnoreCase)))
                 continue;
+            string source = RegionPath(logicalDirectory, coord);
+            string actual;
+            try
+            {
+                using var stream = File.OpenRead(RegionPath(directory, coord));
+                long size = stream.Length;
+                if (size > TileWriteBudget.RegionBytes)
+                    throw TileWriteBudget.Limit(source, "bytes", size, TileWriteBudget.RegionBytes, coord);
+                byte[] bytes = GC.AllocateUninitializedArray<byte>((int)size);
+                stream.ReadExactly(bytes);
+                if (stream.ReadByte() != -1) throw new IOException("The region grew while it was being read.");
+                actual = TileWorldHash.OfRegionBytes(bytes);
             }
-            byte[] bytes = TileRegionFile.WriteCanonical(region);
-            WriteAtomic(path, bytes);
-            hashes[region.Coord] = TileWorldHash.OfRegionBytes(bytes);
-            written.Add(region);
-        }
-
-        // Materialised before the deletes: mutating a directory while its own enumeration is still open is
-        // unspecified, and this loop deletes out of the directory it is walking.
-        foreach (string stale in Directory.EnumerateFiles(regionsDir, "r_*.json").ToList())
-        {
-            if (!TryParseRegionFileName(Path.GetFileName(stale), out RegionCoord c) || hashes.ContainsKey(c)) continue;
-            try { File.Delete(stale); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw StaleRegionDeleteFailure(stale, c, ex);
+                throw new TileWorldException(TileWorldRefusal.RegionReadFailed, $"{source}: cannot read the carried region.", ex)
+                { SourceName = source, Region = coord, ExpectedHash = expected };
+            }
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new TileWorldException(TileWorldRefusal.RegionHashMismatch,
+                    $"{source}: the region bytes differ from the carried hash. This can happen after another writer saves or after unloading a hand-formatted region. Reopen the world or save a fully loaded world elsewhere.")
+                { SourceName = source, Region = coord, ExpectedHash = expected, ActualHash = actual };
+        }
+    }
+
+    private static void DeleteStaleRegions(string regionsDir, string logicalDirectory,
+        Dictionary<RegionCoord, string> hashes, TileSaveFault fault)
+    {
+        var stale = new List<(string Path, RegionCoord Coord)>();
+        foreach (string path in Directory.EnumerateFiles(regionsDir, "r_*.json"))
+            if (TryParseRegionFileName(Path.GetFileName(path), out RegionCoord coord) && !hashes.ContainsKey(coord))
+                stale.Add((path, coord));
+        foreach (var (path, coord) in stale)
+        {
+            fault.ThrowAt(TileSaveStep.Delete, coord);
+            try { File.Delete(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw StaleRegionDeleteFailure(RegionPath(logicalDirectory, coord), coord, ex);
             }
         }
 
-        var manifest = new TileWorldManifest
+    }
+
+    private static TileWorldManifest PrepareManifest(TileWorldDocument doc, Dictionary<RegionCoord, string> hashes) =>
+        new()
         {
             Schema = SchemaUri,
             FormatVersion = CurrentFormatVersion,
@@ -128,103 +225,46 @@ public static partial class TileWorldFile
             NextObjectId = doc.NextObjectId,
             Regions = hashes.OrderBy(k => k.Key.Rz).ThenBy(k => k.Key.Rx)
                 .Select(k => new TileWorldManifestRegion { Rx = k.Key.Rx, Rz = k.Key.Rz, Hash = k.Value }).ToList(),
-            Markers = BuildMarkerIndex(doc, before, hashes),
             FoliageLayers = doc.FoliageLayers.Count == 0 ? null : doc.FoliageLayers.Select(FoliageToDto).ToList(),
             Clearance = doc.Clearance is null ? null : ClearanceToDto(doc.Clearance),
         };
-        WriteAtomic(ManifestPath(directory), JsonSerializer.SerializeToUtf8Bytes(manifest, TileWorldJson.Manifest));
-        // Dirty clears only now, once the manifest naming these exact bytes is on disk. Clearing it as each
-        // region landed would mean a throw anywhere before this line (a failed write, an undeletable stale
-        // file) left clean regions sitting under the OLD manifest, and the next save would then see
-        // not-dirty plus a file plus a prior hash, and carry that stale hash forward over the new bytes.
-        // The manifest would be permanently wrong, and every later load would refuse the world.
-        foreach (TileRegion region in written) region.Dirty = false;
+
+    /// <summary>Loads the manifest and every hash-checked region through native worlddata, with file refusals reported by <see cref="TileWorldException"/>.</summary>
+    public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null) =>
+        LoadWithRegionReader(directory, options, TileRegionDiskReader.Load);
+
+    internal static TileWorldDocument LoadWithRegionReader(string directory, TileWorldLoadOptions? options,
+        TileRegionReader readRegion, string? absoluteDirectory = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        absoluteDirectory ??= Path.GetFullPath(directory);
+        TileLoadedManifest manifest;
+        using (var capture = TileManifestCapture.Read(directory, absoluteDirectory))
+            manifest = capture.Open(options);
+        try { return LoadRegions(manifest); }
+        catch (TileWorldException first) when (first.Reason is TileWorldRefusal.RegionReadFailed or TileWorldRefusal.RegionHashMismatch)
+        {
+            TileLoadedManifest next;
+            using (var second = CaptureAgain(directory, absoluteDirectory))
+            {
+                if (second is null || second.ReadRevision() == manifest.Revision) throw;
+                next = second.Open(options);
+            }
+            return LoadRegions(next);
+        }
+
+        TileWorldDocument LoadRegions(TileLoadedManifest opened)
+        {
+            var source = TileWorldSource.FromRows(directory, opened.Rows, [], absoluteDirectory);
+            foreach (RegionCoord coord in source.KnownRegions) source.EnsureLoaded(coord, readRegion);
+            return source.Document;
+        }
     }
 
-    /// <summary>Loads the manifest and every region, hash-checked. Manifest admission failures carry the
-    /// file path in <see cref="TileWorldException.SourceName"/> and distinguish JSON, version, migration and
-    /// field refusals through <see cref="TileWorldException.Reason"/>. I/O failures keep the original cause,
-    /// and <see cref="TileWorldRefusal.RegionReadFailed"/> also identifies the region coordinate.</summary>
-    public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null)
+    private static TileManifestCapture? CaptureAgain(string directory, string absoluteDirectory)
     {
-        TileWorldSource source = TileWorldSource.Open(directory, options);
-        foreach (RegionCoord c in source.KnownRegions.ToList()) source.EnsureLoaded(c);
-        return source.Document;
-    }
-
-    internal static TileWorldManifest ReadManifest(string directory, TileWorldLoadOptions options)
-    {
-        string path = ManifestPath(directory);
-        string json;
-        try { json = File.ReadAllText(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestReadFailed, $"{path}: cannot read world manifest. {ex.Message}", ex)
-            { SourceName = path };
-        }
-        JsonObject root;
-        try
-        {
-            root = Jsonc.ParseNode(json) as JsonObject
-                ?? throw new TileWorldException(TileWorldRefusal.ManifestNotObject, $"{path}: manifest is not a JSON object")
-                { SourceName = path };
-        }
-        catch (JsonException ex)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestJsonMalformed, $"{path}: {ex.Message}", ex)
-            { SourceName = path, Field = ex.Path };
-        }
-
-        JsonNode? versionNode = root["formatVersion"]
-            ?? throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionMissing, $"{path}: manifest has no formatVersion")
-            { SourceName = path, Field = "formatVersion" };
-        if (versionNode is not JsonValue versionValue || !versionValue.TryGetValue(out int version))
-            throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionNotInteger, $"{path}: formatVersion must be an integer")
-            { SourceName = path, Field = "formatVersion" };
-        if (version > CurrentFormatVersion)
-            throw new TileWorldException(TileWorldRefusal.ManifestFormatVersionUnsupported, $"{path}: formatVersion {version} is newer than this engine's {CurrentFormatVersion}")
-            { SourceName = path, FormatVersion = version, SupportedFormatVersion = CurrentFormatVersion };
-        for (int v = version; v < CurrentFormatVersion; v++)
-        {
-            if (!options.Migrations.TryGetValue(v, out Func<JsonObject, JsonObject>? step))
-                throw new TileWorldException(TileWorldRefusal.ManifestMigrationMissing, $"{path}: formatVersion {version} needs a migration from {v} to {v + 1}, and none is registered")
-                { SourceName = path, FormatVersion = version, MigrationFrom = v, MigrationTo = v + 1 };
-            root = step(root)
-                ?? throw new TileWorldException(TileWorldRefusal.ManifestMigrationReturnedNull, $"{path}: migration from formatVersion {v} returned null")
-                { SourceName = path, MigrationFrom = v, MigrationTo = v + 1 };
-            root["formatVersion"] = v + 1;
-        }
-
-        TileWorldManifest m;
-        try { m = RequireManifestResult(root.Deserialize<TileWorldManifest>(TileWorldJson.Manifest), path); }
-        catch (JsonException ex)
-        {
-            throw new TileWorldException(TileWorldRefusal.ManifestJsonMalformed, $"{path}: {ex.Message}", ex)
-            { SourceName = path, Field = ex.Path };
-        }
-        if (m.PlaneCount < 1)
-            throw new TileWorldException(TileWorldRefusal.ManifestPlaneCountInvalid, $"{path}: planeCount must be at least 1")
-            { SourceName = path, Field = "planeCount", PlaneCount = m.PlaneCount };
-        if (!(m.TileSize > 0f))
-            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, $"{path}: tileSize must be positive")
-            { SourceName = path, Field = "tileSize", TileSize = m.TileSize };
-        if (string.IsNullOrWhiteSpace(m.Id))
-            throw new TileWorldException(TileWorldRefusal.ManifestIdMissing, $"{path}: id is required")
-            { SourceName = path, Field = "id" };
-        ValidateFoliageDtos(m.FoliageLayers, m.PlaneCount, path);
-        ValidateClearanceDto(m.Clearance, path);
-        return m;
-    }
-
-    internal static byte[] ReadRegionBytes(string directory, RegionCoord c)
-    {
-        string path = RegionPath(directory, c);
-        try { return File.ReadAllBytes(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new TileWorldException(TileWorldRefusal.RegionReadFailed, $"{path}: cannot read region {c}. {ex.Message}", ex)
-            { SourceName = path, Region = c };
-        }
+        try { return TileManifestCapture.Read(directory, absoluteDirectory); }
+        catch (TileWorldException) { return null; }
     }
 
     /// <summary>Exercises empty-result admission without changing the serializer or its non-null JSON root.</summary>
@@ -244,17 +284,24 @@ public static partial class TileWorldFile
         new(TileWorldRefusal.WorldStaleRegionDeleteFailed, $"{stale}: cannot delete the file of a region the world no longer has. {ex.Message}", ex)
         { SourceName = stale, Region = region };
 
-    // The manifest as it stands on disk, or null when there is none or it cannot be read. An unreadable or corrupt
-    // previous manifest carries nothing forward, so every loaded region is rewritten and only the markers of loaded
-    // regions survive. That is the safe direction: nothing is carried over from bytes we could not read.
-    static TileWorldManifest? ReadPreviousManifest(string directory)
+    static (TileWorldManifest? Manifest, Exception? Error) ReadPreviousManifest(
+        string logicalDirectory, string directory, TileSaveFault fault)
     {
-        string path = ManifestPath(directory);
-        if (!File.Exists(path)) return null;
-        try { return JsonSerializer.Deserialize<TileWorldManifest>(File.ReadAllText(path), TileWorldJson.Manifest); }
-        catch (JsonException) { return null; }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        try
+        {
+            fault.ThrowAt(TileSaveStep.PreviousManifest);
+            using var capture = TileManifestCapture.Read(logicalDirectory, directory);
+            var manifest = JsonSerializer.Deserialize<TileWorldManifest>(capture.ReadOriginalText(), TileWorldJson.Manifest);
+            return manifest?.Markers is null
+                ? (null, new JsonException("The previous manifest has no object or no marker list."))
+                : (manifest, null);
+        }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.ManifestReadFailed &&
+            ex.InnerException is FileNotFoundException or DirectoryNotFoundException) { return (null, null); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or TileWorldException)
+        {
+            return (null, ex.InnerException ?? ex);
+        }
     }
 
     static Dictionary<RegionCoord, string> PreviousHashes(TileWorldManifest? previous)
@@ -276,42 +323,56 @@ public static partial class TileWorldFile
     // the manifest row is a copy of what a file said last time. Rows naming a region the world no longer has are
     // dropped with it.
     static List<TileWorldManifestMarker> BuildMarkerIndex(TileWorldDocument doc, TileWorldManifest? previous,
-        Dictionary<RegionCoord, string> hashes)
+        TileWorldSource? carriedSource, Dictionary<RegionCoord, string> hashes)
     {
         var byName = new SortedDictionary<string, TileWorldManifestMarker>(StringComparer.Ordinal);
         foreach (TileWorldManifestMarker m in previous?.Markers ?? new List<TileWorldManifestMarker>())
         {
-            RegionCoord home = RegionCoord.Of(m.X, m.Z);
-            if (doc.Regions.ContainsKey(home) || !hashes.ContainsKey(home)) continue;
-            byName[m.Name] = m;
+            if (Carried(m.X, m.Z)) byName[m.Name] = m;
         }
+        if (carriedSource is not null)
+            foreach (TileMarker m in carriedSource.MarkerEntries)
+                if (Carried(m.X, m.Z)) byName[m.Name] = MarkerRow(m);
         foreach (TileRegion region in doc.Regions.Values.OrderBy(r => r.Coord.Rz).ThenBy(r => r.Coord.Rx))
             foreach (TileMarker m in region.Markers)
-                byName[m.Name] = new TileWorldManifestMarker
-                {
-                    Name = m.Name,
-                    X = m.X,
-                    Z = m.Z,
-                    Plane = m.Plane,
-                    Tags = m.Tags is null ? null : new List<string>(m.Tags),
-                };
+            {
+                if (m.Name is null)
+                    throw new ArgumentNullException("key", $"Region {region.Coord} has a marker without a name at ({m.X}, {m.Z}), plane {m.Plane}.");
+                byName[m.Name] = MarkerRow(m);
+            }
         return byName.Values.ToList();
+
+        bool Carried(int x, int z)
+        {
+            RegionCoord home = RegionCoord.Of(x, z);
+            return !doc.Regions.ContainsKey(home) && hashes.ContainsKey(home);
+        }
     }
+
+    private static TileWorldManifestMarker MarkerRow(TileMarker marker) => new()
+    {
+        Name = marker.Name,
+        X = marker.X,
+        Z = marker.Z,
+        Plane = marker.Plane,
+        Tags = marker.Tags?.ToList(),
+    };
 
     static readonly object WindowsAtomicPublication = new();
 
-    // The tmp name is unique per CALL. It used to be exactly path + ".tmp", which every writer into the directory
-    // shared: two saves of one world (two tools, or a tool and the editor) then truncated each other's tmp, and
-    // the loser moved half-written bytes over the target or failed on a file the winner had already renamed away.
-    // A rename is atomic, so with a name of its own each writer either lands its whole file or none of it, and
-    // the target is always one complete file whoever lands last. Which of two concurrent saves wins a whole world
-    // is a wider question (#350); this is the write primitive's half of it.
-    internal static void WriteAtomic(string path, byte[] bytes)
+    internal static void WriteAtomic(string path, byte[] bytes, bool shortScratchName = false)
     {
-        string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        string tmp = shortScratchName
+            ? Path.Combine(Path.GetDirectoryName(path)!, $".tilewrite-{Guid.NewGuid():N}.tmp")
+            : $"{path}.{Guid.NewGuid():N}.tmp";
+        bool ownsTemporary = false;
         try
         {
-            File.WriteAllBytes(tmp, bytes);
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsTemporary = true;
+                stream.Write(bytes);
+            }
             // Windows can refuse simultaneous replacements of the same destination.
             if (OperatingSystem.IsWindows())
             {
@@ -319,10 +380,8 @@ public static partial class TileWorldFile
             }
             else File.Move(tmp, path, overwrite: true);
         }
-        catch
+        catch when (ownsTemporary)
         {
-            // The tmp belongs to this call alone, so cleaning it up cannot take another writer's file with it.
-            // Swallowed on the way out: the original failure is the one worth reporting.
             try { File.Delete(tmp); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -347,3 +406,16 @@ public static partial class TileWorldFile
         return true;
     }
 }
+
+internal enum TileSaveStep { None, Lock, Recover, Links, Limits, Region, Delete, Manifest, Release, PreviousManifest }
+
+internal readonly record struct TileSaveFault(TileSaveStep Step, RegionCoord? Region = null)
+{
+    internal void ThrowAt(TileSaveStep step, RegionCoord? region = null)
+    {
+        if (Step == step && Region == region)
+            throw new IOException($"Injected tile save failure at {step}.");
+    }
+}
+
+internal delegate TileRegionFileRead TileRegionReader(string directory, string absoluteDirectory, RegionCoord coord, string? expectedHash, int planes);

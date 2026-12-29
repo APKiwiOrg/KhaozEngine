@@ -4,6 +4,7 @@
 #include "../json/json_reader.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
+#include "file_limits.hpp"
 #include "region_draft.hpp"
 #include "region_scan.hpp"
 #include "tile_math.hpp"
@@ -32,6 +33,7 @@ template <class T> using rows = std::vector<std::optional<T>>;
 struct region_dto {
     region_coord coord;
     std::optional<rows<plane_dto>> planes = rows<plane_dto>{};
+    std::size_t plane_count = 0;
     std::optional<rows<region_object>> objects = rows<region_object>{};
     std::optional<rows<manifest_marker>> markers = rows<manifest_marker>{};
 };
@@ -63,16 +65,15 @@ struct member {
         text.emplace(std::string(value.string()));
     }
 
-    template <class T> void read(std::optional<rows<T>>& list) const {
+    template <class T>
+    void read(std::optional<rows<T>>& list, std::size_t retain_limit = std::numeric_limits<std::size_t>::max()) const {
         if (value.kind() == value_kind::null) {
             list.reset();
             return;
         }
         require(value_kind::array);
         auto& result = list.emplace();
-        result.reserve(value.size());
-        value.for_each_element([&](std::size_t, node element) {
-            auto& slot = result.emplace_back();
+        const auto bind = [](node element, std::optional<T>& slot) {
             if (element.kind() == value_kind::null)
                 return;
             const member item{element};
@@ -80,7 +81,16 @@ struct member {
                 item.read(slot);
             else
                 item.read(slot.emplace());
-        });
+        };
+        if (value.size() > retain_limit) {
+            value.for_each_element([&](std::size_t, node element) {
+                std::optional<T> scratch;
+                bind(element, scratch);
+            });
+        } else {
+            result.reserve(value.size());
+            value.for_each_element([&](std::size_t, node element) { bind(element, result.emplace_back()); });
+        }
     }
 
     template <class Visit> void members(const Visit& visit) const {
@@ -125,15 +135,17 @@ struct member {
     void read(region_object& item) const { placement(item); }
     void read(manifest_marker& item) const { placement(item); }
 
-    void read(region_dto& dto) const {
+    void read(region_dto& dto, bool disk_limits) const {
         members([&](std::string_view key, const member& field) {
             if (key == "rx")
                 field.read(dto.coord.rx);
             else if (key == "rz")
                 field.read(dto.coord.rz);
-            else if (key == "planes")
-                field.read(dto.planes);
-            else if (key == "objects")
+            else if (key == "planes") {
+                const auto keep = disk_limits ? std::size_t{file_limits::planes} : field.value.size();
+                field.read(dto.planes, keep);
+                dto.plane_count = field.value.size();
+            } else if (key == "objects")
                 field.read(dto.objects);
             else if (key == "markers")
                 field.read(dto.markers);
@@ -238,10 +250,21 @@ struct validation {
         }
         if (!dto.planes)
             return missing();
-        if (dto.planes->size() != static_cast<std::size_t>(planes)) {
-            refusal.actual_plane_count = static_cast<i32>(dto.planes->size());
+        if (!std::cmp_equal(dto.plane_count, planes)) {
+            refusal.actual_plane_count = static_cast<i32>(dto.plane_count);
             refusal.expected_plane_count = planes;
             return region_error(KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
+        }
+        if (planes < 1) {
+            refusal.untyped = refusal_detail::untyped_failure::argument_out_of_range;
+            refusal.field = "planeCount";
+            return false;
+        }
+        if (input.disk_limits && std::cmp_greater(planes, file_limits::planes)) {
+            refusal.field = "planeCount";
+            refusal.actual = planes;
+            refusal.limit = file_limits::planes;
+            return region_error(KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED);
         }
         region_draft region;
         region.coord = dto.coord;
@@ -266,7 +289,7 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
                                 refusal_detail& refusal) {
     result = {};
     refusal = {};
-    if (planes < 1)
+    if (planes < 1 && !input.disk_limits)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const validation check{input, planes, refusal};
     bool accepted = false;
@@ -278,7 +301,7 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
                     return;
                 }
                 region_dto dto;
-                member{root}.read(dto);
+                member{root}.read(dto, input.disk_limits);
                 accepted = check.materialize(dto, result);
             });
         } catch (const malformed&) {

@@ -35,7 +35,7 @@ namespace KhaozEngine.Tests.Gpu
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
 
-            GpuShaderProgram[] fullscreen = TemporalDxbcCapture.ProductionPrograms().ToArray();
+            GpuShaderProgram[] fullscreen = TemporalShippedPrograms.ProductionPrograms().ToArray();
             Assert.NotEmpty(fullscreen);
 
             ulong[] vertexModules = fullscreen

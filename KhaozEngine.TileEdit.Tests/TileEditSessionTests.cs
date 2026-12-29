@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
@@ -41,7 +42,7 @@ public class TileEditSessionTests
         Assert.Equal(new[] { TileEditTestWorld.CatalogFileName }, summary.CatalogPaths);
         Assert.True(session.HasDocument);
         Assert.Equal(dir, session.DocumentPath);
-        Assert.Equal(Path.GetFullPath(Path.Combine(dir, TileEditTestWorld.CatalogFileName)), session.CatalogPaths[0]);
+        Assert.Equal(TileEditTestWorld.CatalogJson, File.ReadAllText(Assert.Single(session.CatalogPaths)));
     }
 
     [Fact]
@@ -61,24 +62,103 @@ public class TileEditSessionTests
         Assert.Equal("test-world", session.Summary().Id);
     }
 
-    /// <summary>The catalog sits BESIDE the world directory and is named <c>../greybox.json</c>, and it exists
-    /// nowhere else. So an open that succeeds can only have resolved the entry against the world's own
-    /// directory: no working directory is set, changed, or relied on anywhere in this test.</summary>
-    [Fact]
-    public void Open_ResolvesRelativeCatalogPathsAgainstTheWorldDirectory()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_sibling_catalog_requires_a_content_root_covering_the_world_and_catalog(bool sessionDefault)
     {
         using var tmp = new TempDir();
         string dir = tmp.Sub("world");
         TileEditTestWorld.WriteCatalog(tmp.Sub(TileEditTestWorld.CatalogFileName));
         new TileEditSession().Create(dir, "sibling", "Sibling", 2, 1f,
-            new[] { "../" + TileEditTestWorld.CatalogFileName });
+            new[] { "../" + TileEditTestWorld.CatalogFileName }, contentRoot: tmp.Path);
 
-        var reopened = new TileEditSession();
-        reopened.Open(dir);
+        var refused = Assert.Throws<TileWorldException>(() => new TileEditSession().Open(dir));
+        Assert.Equal(TileWorldRefusal.WorldFilePathUnsafe, refused.Reason);
+        Assert.Equal("contentRoot", refused.Field);
+        var reopened = new TileEditSession(sessionDefault ? tmp.Path : null);
+        reopened.Open(dir, contentRoot: sessionDefault ? null : tmp.Path);
 
         Assert.Equal("sibling", reopened.Summary().Id);
-        Assert.Equal(Path.GetFullPath(tmp.Sub(TileEditTestWorld.CatalogFileName)), reopened.CatalogPaths[0]);
+        Assert.Equal(TileEditTestWorld.CatalogJson, File.ReadAllText(Assert.Single(reopened.CatalogPaths)));
         Assert.NotEmpty(new QueryService(reopened).CatalogList("materials").Materials);
+    }
+
+    [Fact]
+    public async Task Two_sessions_creating_the_same_directory_publish_one_world()
+    {
+        using var tmp = new TempDir();
+        string directory = tmp.Sub("world");
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string?> first = Create("first");
+        Task<string?> second = Create("second");
+        start.SetResult();
+
+        var results = await Task.WhenAll(first, second);
+
+        Assert.Equal(Assert.Single(results, id => id is not null), TileWorldFile.Load(directory).Id);
+
+        async Task<string?> Create(string id)
+        {
+            await start.Task;
+            var session = new TileEditSession();
+            try { return session.Create(directory, id, id, 1, 1, []).Id; }
+            catch (TileWorldException ex) when (ex.Reason is TileWorldRefusal.WorldSaveLockBusy or TileWorldRefusal.SessionWorldExists)
+            {
+                Assert.False(session.HasDocument);
+                return null;
+            }
+        }
+    }
+
+    [Fact]
+    public void A_missing_catalog_inside_the_content_root_is_a_file_read_refusal()
+    {
+        using var tmp = new TempDir();
+        var document = new TileWorldDocument { Id = "missing" };
+        document.CatalogPaths.Add("missing.json");
+        TileWorldFile.Save(document, tmp.Path);
+
+        var refusal = Assert.Throws<TileWorldException>(() => new TileEditSession().Open(tmp.Path));
+
+        Assert.Equal(TileWorldRefusal.CatalogReadFailed, refusal.Reason);
+        Assert.Equal("missing.json", refusal.SourceName);
+        Assert.Null(refusal.Field);
+        Assert.IsType<FileNotFoundException>(refusal.InnerException);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Catalog_references_with_backslashes_are_refused_even_when_the_nested_file_exists(bool create)
+    {
+        using var tmp = new TempDir();
+        string world = tmp.Sub("world");
+        Directory.CreateDirectory(world);
+        const string reference = @"kit\props.json";
+        string nested = Path.Combine(world, "kit", "props.json");
+        TileEditTestWorld.WriteCatalog(nested);
+        if (!OperatingSystem.IsWindows())
+            File.WriteAllText(Path.Combine(world, reference), """{"archetypes":[]}""");
+
+        var session = new TileEditSession();
+        TileWorldException refusal;
+        if (create)
+        {
+            refusal = Assert.Throws<TileWorldException>(() => session.Create(world, "new", "New", 1, 1, [reference]));
+            Assert.False(TileWorldFile.Exists(world));
+        }
+        else
+        {
+            var document = new TileWorldDocument { Id = "saved" };
+            document.CatalogPaths.Add(reference);
+            TileWorldFile.Save(document, world);
+            refusal = Assert.Throws<TileWorldException>(() => session.Open(world));
+        }
+        Assert.Equal(TileWorldRefusal.WorldFilePathUnsafe, refusal.Reason);
+        Assert.Equal("contentRoot", refusal.Field);
+        Assert.Equal(reference, refusal.SourceName);
+        Assert.False(session.HasDocument);
     }
 
     [Theory]

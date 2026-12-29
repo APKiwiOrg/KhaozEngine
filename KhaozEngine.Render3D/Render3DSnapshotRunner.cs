@@ -65,9 +65,7 @@ internal static class Render3DSnapshotRunner
             {
                 scene.Begin();
                 drawFrame(scene, frame);
-                // Producers run before opening the render list. Nested recording corrupts Direct3D11's
-                // immediate context, and PrepareFrame also advances pending temporal diagnostics. The capture
-                // owns its image size, so bound water targets are prepared at that size.
+                // Prepare producers before opening the render list so they can submit their own recordings.
                 scene.PrepareFrame(width, height);
                 bool timed = false;
                 using (GpuRecording.Open(gd, commands, "Render3DSnapshot.Capture"))

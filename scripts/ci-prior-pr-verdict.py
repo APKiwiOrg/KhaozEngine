@@ -167,7 +167,8 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
     tree = commit_tree(repo, checkout, deadline)
     if tree != group['tree']:
         return f"The prior attempt tested tree {tree}, not the merge group tree {group['tree']}."
-    for name in GROUP_REQUIRED_JOBS.get(workflow, ()):
+    product_tests = tuple(f'Test: product ({part})' for part in group['product_test_parts'])
+    for name in (*GROUP_REQUIRED_JOBS.get(workflow, ()), *product_tests):
         matching = [job for job in jobs if job['name'] == name]
         if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
@@ -248,6 +249,7 @@ def main():
     parser.add_argument('--merge-group', type=Path, metavar='EVENT',
                         help='Find the pull request run that already passed this merge group event tree')
     parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
+    parser.add_argument('--product-test-parts', type=json.loads, help='JSON array of product test parts the group selects')
     parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
     parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
     args = parser.parse_args()
@@ -256,12 +258,19 @@ def main():
     checkout = os.environ.get('GITHUB_SHA', '')
     group = args.merge_group is not None
     routes = json.loads(args.routes)
+    parts = args.product_test_parts
     if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
             or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
             or (args.number is None) != group or (routes and not group) or (args.scope_full is None) == group
             or (not group and (args.number <= 0 or not SHA.fullmatch(args.head or '')))):
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
                      'or a merge group event with known routes and scope')
+    if group and args.workflow == PRODUCT:
+        if (not isinstance(parts, list) or len(parts) > 3 or any(type(part) is not int for part in parts)
+                or parts != list(range(1, len(parts) + 1)) or (args.scope_full == 'true' and len(parts) != 3)):
+            parser.error('Require the complete sequence of selected product test parts')
+    elif parts is not None:
+        parser.error('Product test parts apply only to Product CI merge groups')
     if not group and args.workflow != PRODUCT and not all(SHA.fullmatch(sha) for sha in (base, checkout)):
         parser.error('Require a full PR base SHA and merge checkout SHA for a standalone verdict')
     binding = None
@@ -272,6 +281,7 @@ def main():
     try:
         if group:
             number, head, binding, same = merge_group_request(repo, args.merge_group, routes)
+            binding['product_test_parts'] = parts or []
             if not same:
                 return refusal(args.workflow, f'PR {number} comes from a fork, so its runs cannot vouch.', 2, group)
         verdict = prior_verdict(repo, number, head, args.run, args.workflow, base, checkout, binding)

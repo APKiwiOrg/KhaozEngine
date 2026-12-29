@@ -58,11 +58,6 @@ process-wide count includes. That count takes in unrelated work too, so only its
 
 Nested starts are rejected before calling the runtime so they cannot invalidate an existing region.
 
-`AllocationRegion.BeforeWindow` is a completion wait that runs before the runtime is touched. Another thread
-allocating while a region is being established can start a background collection that loses the region with no
-collection counted in the window, which reports as `RegionEnded`. An assembly that owns process-wide background work
-registers a wait for it. Projects that reference the D3D11 backend link `D3D11CompileQuiesce.cs`, which waits for
-background shader compiles, since nothing joins the compile of a shader that is created and never used.
 The process-wide budget is checked explicitly even when the runtime grants additional space.
 No measurement retries its workload, keeps the smallest of several readings or accepts an
 interrupted counter.
@@ -121,8 +116,7 @@ assemblies are covered only if explicitly supplied. Invalid IL or metadata fails
 controls. `RefusalConstructorFenceTests` proves private callers of `InvalidDataException(string)`,
 same-assembly base and this constructor chains, and constructed generic exceptions are reported.
 A generic construction after switch, two-byte opcodes and mixed operands remains visible, while
-another constructor overload and an uncalled constructor stay clear. Scanning the D3D11 assembly
-loads no interop off Windows. Existing Metal architecture and tooling fences retain their own
+another constructor overload and an uncalled constructor stay clear. Existing Metal architecture and tooling fences retain their own
 controls and use `IlCallGraph`.
 
 ## Items benchmark fixtures

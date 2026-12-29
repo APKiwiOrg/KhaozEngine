@@ -19,16 +19,13 @@ internal static class RendererPerfCompilerReadContract
             int total = checked((int)Math.Min(16384, (availableBytes - headerAndExecutables) / 4096));
             return new(new(64, 256, total, 256, 16384, 4), checked(headerAndExecutables + total * 4096));
         }
-        if (backend == GpuBackendKind.Direct3D11Native)
-            return availableBytes < 1048576 ? null : new(new(2, 30, 60, 4096, 16384, 4), 1048576);
-        throw new ArgumentException("Only primary Vulkan and D3D11 read profiles are admitted.", nameof(backend));
+        throw new ArgumentException("Only the primary Vulkan read profile is admitted.", nameof(backend));
     }
 
     internal static int EncodedResultBytes(GpuPipelineCompilerReadResult result)
     {
         var q = result.Request;
-        int maximum = q == new GpuPipelineCompilerReadRequest(2, 30, 60, 4096, 16384, 4) ? 1048576
-            : q.MaximumExecutables == 64 && q.MaximumStatisticsPerExecutable == 256 && q.MaximumTextUtf8Bytes == 256
+        int maximum = q.MaximumExecutables == 64 && q.MaximumStatisticsPerExecutable == 256 && q.MaximumTextUtf8Bytes == 256
                 && q.MaximumCompilerFlagsUtf8Bytes == 16384 && q.MaximumEnumerationAttempts == 4 && q.MaximumTotalStatistics is >= 0 and <= 16384
                 ? checked(262144 + 64 * 8192 + q.MaximumTotalStatistics * 4096)
                 : throw new ArgumentException("Unexpected compiler-read profile.", nameof(result));

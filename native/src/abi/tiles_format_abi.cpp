@@ -89,9 +89,19 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     detail.add(KHAOZ_TILES_FIELD_SOURCE, error.source_name);
     detail.add(KHAOZ_TILES_FIELD_FIELD, error.field);
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_HASH, error.expected_hash);
+    if (error.expected_hash_units) {
+        const auto& units = *error.expected_hash_units;
+        detail.bytes(KHAOZ_TILES_FIELD_EXPECTED_HASH, KHAOZ_TILES_WIRE_RAW_UTF16_LE, units.data(),
+                     units.size() * sizeof(char16_t));
+    }
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_HASH, error.actual_hash);
     detail.add(KHAOZ_TILES_FIELD_FORMAT_VERSION, error.format_version);
     detail.add(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION, error.supported_format_version);
+    detail.add(KHAOZ_TILES_FIELD_MIGRATION_FROM, error.migration_from);
+    detail.add(KHAOZ_TILES_FIELD_MIGRATION_TO, error.migration_to);
+    detail.add(KHAOZ_TILES_FIELD_LIMIT, error.limit);
+    detail.add(KHAOZ_TILES_FIELD_ACTUAL, error.actual);
+    detail.add(KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR, error.file_system_error);
     detail.add(KHAOZ_TILES_FIELD_PLANE_COUNT, error.plane_count);
     detail.add(KHAOZ_TILES_FIELD_TILE_SIZE, error.tile_size);
     detail.add(KHAOZ_TILES_FIELD_PARAM_NAME, error.param_name);
@@ -132,6 +142,7 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     detail.add(KHAOZ_TILES_FIELD_TAG_INDEX, error.tag_index);
     detail.add(KHAOZ_TILES_FIELD_MARKER_NAME, error.marker_name);
     detail.add(KHAOZ_TILES_FIELD_LAYER_NAME, error.layer_name);
+    detail.add(KHAOZ_TILES_FIELD_PREFAB_NAME, error.prefab_name);
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT, error.actual_plane_count);
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT, error.expected_plane_count);
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT, error.actual_byte_count);

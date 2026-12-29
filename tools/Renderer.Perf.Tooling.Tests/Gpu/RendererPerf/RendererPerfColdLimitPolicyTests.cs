@@ -19,6 +19,10 @@ public sealed class RendererPerfColdLimitPolicyTests
         }
     }
 
+    public static IEnumerable<object[]> DispatchClasses() => Classes().Where(entry =>
+        RendererPerfWaterOpticsCampaigns.ForPreset((string)entry[0]) is null
+        || RendererPerfWaterOpticsCampaign.DispatchLegs.Contains((string)entry[1]));
+
     public static IEnumerable<object[]> SoftwareClasses() => Classes().Where(entry =>
         RendererPerfSchedules.For((string)entry[0]).ExecutionClass == RendererPerfExecutionClass.Rehearsal);
 
@@ -26,8 +30,8 @@ public sealed class RendererPerfColdLimitPolicyTests
     {
         "rehearsal-controls" => RendererPerfRehearsalControlsTests.ManifestJson(leg),
         "rehearsal" or "rehearsal-full" => RendererPerfRehearsalClassesTests.ManifestJson(preset, leg),
-        "water-optics-v2" or "rehearsal-water-optics-v2" or "rehearsal-water-optics-v2-single"
-            or "water-optics-v3" or "rehearsal-water-optics-v3" or "rehearsal-water-optics-v3-single"
+        "water-optics-v2" or "rehearsal-water-optics-v2"
+            or "water-optics-v3" or "rehearsal-water-optics-v3"
             => RendererPerfWaterOpticsPresetTests.ManifestJson(preset, leg),
         _ => RendererPerfProtocolTests.ManifestJson(preset, leg)
     };

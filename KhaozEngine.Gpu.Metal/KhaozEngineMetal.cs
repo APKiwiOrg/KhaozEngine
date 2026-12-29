@@ -8,24 +8,7 @@ namespace KhaozEngine.Gpu.Metal
     /// <summary>Registers the engine's Metal backend, the default on macOS, and answers whether this system can run it.</summary>
     public static class KhaozEngineMetal
     {
-        /// <summary>
-        /// Whether this operating system can run the native Metal backend at all. False everywhere except macOS,
-        /// and false is not a fault: it is the same "nothing to ask" answer the Direct3D 11 package's guard gives
-        /// off Windows.
-        /// <para>
-        /// This is the platform GUARD the whole package hangs off. Marked
-        /// <see cref="SupportedOSPlatformGuardAttribute"/> so the platform-compatibility analyzer treats a false
-        /// return as ruling macOS out, which is what lets the Objective-C bodies keep their
-        /// <c>[SupportedOSPlatform("macos")]</c> contract with ONE check rather than a drift-prone copy at every
-        /// call site.
-        /// </para>
-        /// <para>
-        /// It answers a question about the OPERATING SYSTEM and nothing else. Whether this machine has a Metal
-        /// device the backend can actually use is the separate question the functional probe behind
-        /// <see cref="GpuBackendSelector.IsBackendSupported"/> answers, and keeping the two apart is what stops a
-        /// missing registration reading as an incapable machine.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether this operating system can run the Metal backend, true on macOS only. It says nothing about the machine.</summary>
         [SupportedOSPlatformGuard("macos")]
         public static bool IsPlatformSupported => OperatingSystem.IsMacOS();
 

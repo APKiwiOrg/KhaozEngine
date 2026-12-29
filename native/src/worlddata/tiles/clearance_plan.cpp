@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <map>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
@@ -85,7 +84,7 @@ class scheduler {
     }
 
     void order_pieces() {
-        std::unordered_map<std::u16string, std::size_t> resources;
+        std::map<std::u16string, std::size_t> resources;
         for (const auto& [id, index] : groups_) {
             auto& piece = candidates_[index];
             if (piece.products == 0)

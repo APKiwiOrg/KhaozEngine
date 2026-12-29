@@ -66,28 +66,8 @@ namespace KhaozEngine.Gpu.Internal
                 + GpuRetireQueue.MaximumFramesInFlight - GpuRetireQueue.DefaultFramesInFlight;
             // The retirement valve can release the entire outstanding prefix plus the batch that tripped it.
             _free = new(Math.Clamp(maxSealedBatches, 1, supportedCap) + 1);
-            // One command list for the whole scene lifetime, re-Begun per sealed batch. What makes that safe is
-            // submission ORDER, not any claim about how a backend recycles command buffers: the fence handed to a
-            // submission signals when that submission completes, and everything submitted before it has completed
-            // by then (see the class note). Reusing the list cannot reorder that.
-            // What it is NOT safe against is being Begun while ANOTHER list is recording. With Direct3D11 in
-            // immediate-context mode a command list is the device's immediate context and Begin resets it, so this
-            // Submit inside Scene3D.Begin would wipe an open frame's bindings (#423, and #424 for the site list).
-            // That is no longer something a caller can reach silently: Submit opens through GpuRecording, so a
-            // Scene3D.Begin called from inside a frame's recording throws GpuNestedRecordingException naming both
-            // sides. The correct call site is unchanged and unaffected, since every host begins the scene in the
-            // frame's pre-record phase.
-            //
-            // WHICH BACKENDS THAT IS TRUE OF, now that one of them issues real fences. On the Veldrid Direct3D11
-            // leg it stayed unreachable: that backend reported no completion fences, so TryCreate returned null
-            // and no barrier existed. On the engine's own native Direct3D11 backend (GpuBackendKind.Direct3D11Native)
-            // fences ARE real, so a barrier is built there, and its default recording driver is what makes that
-            // safe: recording appends to an engine-owned command stream and touches no device state at all, so a
-            // Begin here cannot disturb an open recording, and the frame's own replay opens with its own
-            // ClearState and a reset redundancy cache, so nothing carries over from this empty submission. Under
-            // KE_D3D11_RECORD=immediate the hazard is exactly as described above and the barrier is exactly as
-            // unsafe as it was on the incumbent, which is one of the reasons that driver is an A/B lever rather
-            // than a supported configuration (decision M1, spec section 10.3).
+            // One list for the scene's lifetime is enough: a fence signals only after everything submitted before it.
+            // It must not begin while another list records, which GpuRecording refuses with both sides named.
             if (!deferCommandList) _cl = gd.Factory.CreateCommandList();
         }
 

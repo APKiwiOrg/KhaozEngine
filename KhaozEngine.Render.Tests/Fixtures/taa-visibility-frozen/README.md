@@ -11,18 +11,17 @@ These are the legacy compiler inputs behind the temporal visibility equivalence 
 | `lock-release-ordered.glsl` | `TemporalLockReleaseGlsl` in `Internal/ShaderSources.TemporalLockRelease.cs`, introduced by `485c030a4`. This one substitution produces D-prime. |
 | Both clip splices | `TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor` applied to the two D locks at `591577cfe`. These compose the A/B precision-floor controls. |
 | `decision.frag.glsl` | `TemporalVisibilityEquivalenceProbe.DSource` at `591577cfe`, including its case inputs, the temporal common and tuning constants, the frozen D visibility loop and its two output planes. |
-| `decision-fxc.frag.glsl` | `D3D11FxcValidationTests.DHelperProgram`, the source pinned beside the historical `DecisionHelper.d.dxbc.gz` listing. |
 | Five `*-metal-proxy.glsl.gz` inputs | The old full and half split accumulators at both sizes and the standalone decision, with the historical Metal current-load block. Their unmodified GLSL inputs match the corresponding historical shipped FXC source pins. They preserve the proxy source inputs for the recorded historical measurement. |
 
 The declarations, whitespace and order belong to the original compiler inputs. The freeze preserves the resource binding shapes and LF UTF-8 bytes. The test loader assembles the original variants from fixture files.
 
 Pre-fold Fine's four roles are composed by `TemporalDetailFrozenPrograms.Program` from the existing six assets in
-[`taa-fine-frozen`](../taa-fine-frozen/README.md). The shared vertex above completes each pair. D3D11's [historical
-visibility listings](../taa-visibility-dxbc/) retain the source hash associated with each of their original captures.
+[`taa-fine-frozen`](../taa-fine-frozen/README.md). The shared vertex above completes each pair. The
+[source pins](../taa-visibility-source-pins/) hold the hash of each D-prime composition.
 
 `temporal-oracles.json.gz` holds the v2 graphics payloads captured from these closures and pre-fold
 Fine through Shaderc and SPIRV-Cross. It uses the Metal current-load policy for pre-fold Fine's
-Metal payloads and the original full precision on Vulkan and Direct3D 11. The Fine half-precision
+Metal payloads and the original full precision on Vulkan. The Fine half-precision
 variant remains distinct. D and D-prime share the prepare and depth store. Their resolve and both
 accumulate roles keep separate precise and ordered lock helpers.
 

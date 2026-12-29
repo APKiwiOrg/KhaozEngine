@@ -12,9 +12,9 @@ public static class McpBootstrap
     /// <summary>Registers the session and the query, mutation, render, and archetype height services as singletons. The tool classes
     /// take these through their constructors, so the MCP server resolves ONE shared session for the whole
     /// process, which is what makes an open world outlive a single verb call.</summary>
-    public static IServiceCollection AddTileEditServices(this IServiceCollection services)
+    public static IServiceCollection AddTileEditServices(this IServiceCollection services, string? contentRoot = null)
     {
-        services.AddSingleton<TileEditSession>();
+        services.AddSingleton(new TileEditSession(contentRoot));
         services.AddSingleton<QueryService>();
         services.AddSingleton<MutationService>();
         services.AddSingleton<RenderService>();

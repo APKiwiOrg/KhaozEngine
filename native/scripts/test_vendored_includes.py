@@ -106,6 +106,19 @@ class VendoredPrecompiledHeaders(unittest.TestCase):
                         if args and expected == 0:
                             self.assertEqual(result.stdout, str(self.core) + "\0")
 
+    def test_the_parts_list_every_source_once(self):
+        for name in ("one", "two", "three", "four"):
+            source = self.build / f"{name}.cpp"
+            source.write_text("int value;\n", encoding="utf-8")
+            self.entries.append(self.compile(source, self.core_target / f"{name}.o"))
+        whole = sorted(self.listed_sources())
+        parts = [self.run_guard("--list-first-party", "--part", f"{index}/3").stdout.rstrip("\0").split("\0") for index in range(3)]
+        self.assertEqual(len(whole), 5)
+        self.assertEqual(sorted(source for part in parts for source in part), whole)
+        for part in ("3/3", "-1/3", "0/0", "1"):
+            with self.subTest(part=part):
+                self.assertNotEqual(self.run_guard("--list-first-party", "--part", part).returncode, 0)
+
     def test_vendor_target_pch_with_wrong_output_is_refused(self):
         self.entries.append(self.pch(self.vendor_target, output=self.vendor_target / "other.pch"))
         for args in ((), ("--list-first-party",)):

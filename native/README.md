@@ -79,14 +79,17 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
-| `linux-x64-asan` | The sanitizer and lint job |
+| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
 refuses the variable, and its receipt names the preset it used.
+
+The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -2099,8 +2102,8 @@ than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose ba
 submission.
 
 Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
-under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
-offsets in 256.
+under the unculled flag, and gives each uniform row a 512-byte slot (image kind 88) aligned to the
+renderer's 256-byte dynamic uniform offset boundary.
 
 A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
 pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
@@ -2940,10 +2943,85 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
+The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path
+or reads an admitted handle. It measures the opened regular file before allocating and probes one
+byte past the measured extent. A changed extent reports the original length and bytes consumed.
+The finished-path entry point follows links with the caller's authority.
+The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens each component
+relative to a held parent. It follows up to 40 links within the caller-selected root, enters at most
+64 folders below the folder it starts in, admits hard links and mounted files, and keeps only path and
+identity between reads. Content references use
+the same walk and return a resolved path within the selected content root. The caller's starting
+directory is located beneath that root by folder identity, even when the caller uses an alias.
+Absolute links compare the drive or share as text and verify alternate component spellings
+against entries under trusted ancestors. Windows verifies the identity of a directory reopened
+from a fallback handle name.
+On Windows, files backed by storage filters retain their file or directory kind. Name-surrogate
+reparse points go through the link policy.
+The separate [folder writer](src/worlddata/files/folder_write.hpp) holds a nonwaiting lock
+on the persistent lock file. It tells the caller when POSIX locking is unavailable and the save
+can proceed without exclusivity. It creates files exclusively, flushes and closes a fresh file
+before it can be renamed, and reports whether a rename took effect. Its visitor classifies one
+entry at a time without following links.
+Linux flushes files and directories with `fsync`, with unsupported directory barriers counted
+as complete when the filesystem reports `EINVAL`. On macOS, use the process-exit flush for
+staged region payloads and the power-loss flush for the manifest and directory barriers.
+These use `fsync` and `F_FULLFSYNC` respectively. An unsupported full flush falls back to
+`fsync`. First-save parent barriers cover the parents on the world's file system. POSIX uses
+a volume barrier through the world handle if a writable parent denies a directory flush.
+Parent folders the caller cannot write into can be skipped when a directory flush is denied.
+Windows reopens a directory relative to its held handle for listing and verifies its identity.
+It flushes file contents and requests handle-relative replacement or removal with POSIX semantics.
+Filesystems that refuse those flags use the classic operation. Windows covers process exit.
+
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
 status codes. Detail reads report the required byte count without copying a prefix into a short buffer.
 The caller releases the detail token after reading or discarding the refusal.
+
+`khaoz_tiles_capture_world` keeps the original `world.json` bytes and their disk revision in
+memory. `khaoz_tiles_open_world` admits that snapshot with the file's BOM and replacement
+decoding, or with the optional UTF-8 output of a migration. The opened token provides the
+manifest rows and the original bytes even after the capture is released. The reader admits
+up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON values and names
+before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
+and the observed value.
+The source in a refusal is display text, and callers can retain the exact path spelling they supplied.
+
+Native tile lookups for marker names, archetype IDs and interned row text use SipHash-1-3 with
+a process key from the operating system. Temporary duplicate checks use ordered containers while
+visiting the original rows in file order.
+
+`khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
+decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The
+decoded file uses the same JSON value limit as a manifest. Each read tries the normal region filename,
+then the lowercase digest-qualified `.new` name, then the normal name again. If none match,
+the refusal describes the first normal attempt. Non-hex digests cannot generate a staged name.
+`khaoz_tiles_share_region` gives the caller independent shares of the decoded layers and row blocks.
+The shares stay valid after the region token is released.
+
+`khaoz_tiles_open_prefab` reads raw UTF-8 JSONC from a caller-supplied path and returns
+`KHAOZ_TILES_FILE_PREFAB_ROWS` in the prefab writer's row format. The token owns the rows
+until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
+placements and dense-layer lengths before handing over any rows.
+
+`khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
+UTF replacement fallback. It validates the schema before binding catalog entries and returns
+`KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
+the caller already owns the source name for the file.
+
+`khaoz_tiles_resolve_content_path` resolves a relative reference with forward slashes against a base
+directory inside a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
+code units without a terminator. A short buffer gets the required count and no path prefix.
+
+`khaoz_tiles_lock_world` takes the save lock of a world folder without waiting and can create the folder. `exclusive`
+is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`. `khaoz_tiles_finish_save`
+completes a stopped save under that lock. `REPAIR` promotes staged regions whose exact names and bytes match the
+manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
+checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
+files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
+counts promoted, removed and leftover scratch files.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed
@@ -6600,7 +6678,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
-`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites.
+`PosixNativeFactDiscoverer` is the opposite, for a case about POSIX files. An unset
 `KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
 has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
@@ -6615,8 +6694,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -6625,15 +6704,12 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
-the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
-while minimized. The required-results checker verifies the completion record written after close, including the selected
-adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
-The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
-replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
-beside other test classes.
+replay and the [Vulkan window life replay](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+Product CI requires the Vulkan replay on the pinned software driver in its Windows managed native job.
+Each visible step records a fresh present. The required-results checker verifies the completion record
+written after close, including the active adapter and pinned lavapipe driver and compiler.
+The host state and window life replays stay in the serial `NativeDeviceLifecycle` collection. The other
+window replays start a child on a driver that opens no window and leave the test host's state alone.
 
 A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
 the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
@@ -6643,11 +6719,13 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `native-managed` row runs the listed projects against the shipping
+library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
@@ -6658,11 +6736,11 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
-test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+test jobs can qualify an in-job host library when a retained stage is
 unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
 they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
 artifact.
@@ -6732,15 +6810,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
+shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -6821,7 +6897,9 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
+same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
@@ -6842,12 +6920,28 @@ image copies the script, and any change to it rebuilds the sanitizer image from 
 The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
+[cache workflow](#sanitizer-cache) keeps the image layers, so other runs can skip downloads from the Ubuntu
+snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
-job allows 90 minutes for the build and the lint run after it.
+and sanitizer jobs allow 90 minutes for the image and the work after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+#### Sanitizer cache
+
+[`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
+compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
+direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds a digest of the arguments and of the text before and
+after macro expansion to what ccache compares. The expanded text can stay the same while a column moves, and ccache
+skips lines that start with ten underscores. Tests always run.
+Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
+
+Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
+the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
+tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
+compiles from nothing until a run on `main` saves new ones.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

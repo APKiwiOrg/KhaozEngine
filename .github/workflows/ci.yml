@@ -27,6 +27,10 @@ on:
     tags: [ 'v*' ]   # all four packages share one version + tag line
   workflow_dispatch:   # manual re-trigger (e.g. to check a hosted runner image update) without a dummy commit
 
+env:
+  # A test host can start slowly on a busy runner, and the runner's 90 seconds turned a green run red.
+  VSTEST_CONNECTION_TIMEOUT: 900
+
 jobs:
   # Independent of ci-selective-test.sh's affected slice and its Foundation/Server tiering pass.
   # Differential execution on each runtime, with no shared numeric digest across architectures.
@@ -191,8 +195,10 @@ jobs:
           sh scripts/tests/check-fp-control-tests.test.sh
           python3 -B scripts/check-managed-renderer-tests.py
           python3 -B scripts/check-vulkan-skips.py
+          python3 -B scripts/check-required-test-names.py
           python3 -B scripts/tests/check-managed-renderer-tests.test.py
           python3 -B scripts/tests/check-vulkan-skips.test.py
+          python3 -B scripts/tests/check-required-test-names.test.py
       # Fail fast if the docs' "current version" declarations drifted from Directory.Build.props. Runs
       # on every event, both paths, so a selective docs-only push is still guarded.
       - name: Check doc version consistency

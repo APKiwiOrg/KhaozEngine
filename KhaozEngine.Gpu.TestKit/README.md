@@ -12,7 +12,7 @@ umbrella metapackage and carries no xUnit, NUnit or MSTest dependency.
   exception type and message as a concrete skip reason.
 - Unset, empty and other values return the setup reason without probing.
 
-The gate registers the engine's Direct3D 11, Vulkan and Metal native backends before a probe. Consumers can call
+The gate registers the engine's Vulkan and Metal native backends before a probe. Consumers can call
 it directly without first touching `GpuFactAttribute` or another xUnit type.
 
 ```csharp
@@ -26,7 +26,7 @@ public sealed class GameGpuFactAttribute : FactAttribute
 ```
 
 `GpuTestGate.BackendName` returns the established golden-file family of the backend the cached headless probe
-actually created: `direct3d11-native`, `vulkan-native` or `metal-native`. It reads the created device rather than
+actually created: `vulkan-native` or `metal-native`. It reads the created device rather than
 guessing from the operating system, so an unpinned fallback is named correctly. This property describes that
 cached probe only.
 

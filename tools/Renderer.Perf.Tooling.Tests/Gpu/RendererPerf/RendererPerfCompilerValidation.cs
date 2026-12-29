@@ -72,7 +72,8 @@ internal static class RendererPerfCompilerValidation
             Require(Text(executable.Name) && Text(executable.Stage) && Text(executable.EntryPoint), "Metric", "Executable identity is missing.");
             RendererPerfReportJson.Provenance(executable.PhysicalRegisters, GpuDiagnosticProvenance.VendorCompiler, "registers");
             RendererPerfReportJson.Provenance(executable.SpillBytes, GpuDiagnosticProvenance.VendorCompiler, "bytes");
-            RendererPerfReportJson.Provenance(executable.AchievedOccupancy, GpuDiagnosticProvenance.RuntimeCounter, "ratio", ratio: true);
+            RendererPerfReportJson.Metric(executable.AchievedOccupancy);
+            Require(executable.AchievedOccupancy.Value is null, "Metric", "Achieved occupancy has no supported source.");
             RendererPerfReportJson.Provenance(executable.ExecutionWidth, GpuDiagnosticProvenance.HardwareLimit, "threads");
             RendererPerfReportJson.Provenance(executable.MaximumThreadsPerGroup, GpuDiagnosticProvenance.HardwareLimit, "threads");
             foreach (var statistic in executable.Statistics)

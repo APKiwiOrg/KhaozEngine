@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Gpu.RendererPerf;
 public sealed class RendererPerfGpuClockSelectorTests
 {
     [Theory]
-    [MemberData(nameof(RendererPerfColdLimitPolicyTests.Classes), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
+    [MemberData(nameof(RendererPerfColdLimitPolicyTests.DispatchClasses), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
     public void Selector_emits_only_the_admitted_clock_for_every_class(string preset, string leg)
     {
         using var fixture = new RendererPerfWorkflowContractTests.WorkflowFixture();

@@ -12,8 +12,8 @@ owns host policy, capture diagnostics and the separate CPU/backend proof boundar
 Pulls in:
 
 - `KhaozEngine.Game2D` - everything in the 2D bundle: Windowing, Render2D, Gui, Audio,
-  Particles, Telegraphs, the `Game` loop/scene framework, the three engine-owned graphics backends
-  (`KhaozEngine.Gpu.Metal`, `KhaozEngine.Gpu.D3D11`, `KhaozEngine.Gpu.Vulkan`), and the GPU-free
+  Particles, Telegraphs, the `Game` loop/scene framework, the two engine-owned graphics backends
+  (`KhaozEngine.Gpu.Metal`, `KhaozEngine.Gpu.Vulkan`), and the GPU-free
   `Foundation` (which also ships the buildTransitive game-head build defaults). It also carries
   `KhaozEngine.Localization.Analyzers`, including the `StringId` generator, and the
   `KhaozEngine.CodeHealth.Analyzers` file-size and test-health ratchets. Both analyzer packages apply

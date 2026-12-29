@@ -24,16 +24,11 @@ internal static class PackedGpuProgram
         if (args is ["stock-window", var stockWindowVersion, var stockWindowPath])
             return PackedStockWindow.Run(stockWindowVersion, stockWindowPath);
 #endif
-#if !PACKED_GPU_WITHOUT_STOCK
         if (args is ["stock", var stockVersion, var stockPath])
             return Exercise(StockStartup.OpenHeadless(), stockVersion, stockPath);
-#endif
         if (args is not ["headless" or "wrong-provider", _, _])
         {
-            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|wrong-provider"
-#if !PACKED_GPU_WITHOUT_STOCK
-                + "|stock"
-#endif
+            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|wrong-provider|stock"
 #if PACKED_GPU_WINDOW
                 + "|window|stock-window"
 #endif

@@ -1,8 +1,8 @@
 # gpu-hosted-bench runs hardware benches on hosted NVIDIA T4 runners and the correctness-only renderer rehearsal
 # on standard Ubuntu lavapipe. The filtered hardware slice of KhaozEngine.Render.Tests shows
-# how the engine behaves and what it costs on real desktop hardware: Windows Direct3D 11, Windows Vulkan and Linux
-# Vulkan. The Windows and Linux legs of cross-platform-gpu.yml run on software rasterizers (WARP and lavapipe), so
-# they prove output and never speed.
+# how the engine behaves and what it costs on real desktop hardware: Windows Vulkan and Linux Vulkan. The Windows
+# and Linux legs of cross-platform-gpu.yml run on software rasterizers (lavapipe), so they prove output and never
+# speed.
 #
 # BILLING: GPU runners are billed per minute even on this public repo. So this workflow runs on workflow_dispatch only.
 # A dispatch names the ref to test, so the file never has to live on a branch. GitHub guards its own larger runners,
@@ -11,16 +11,15 @@
 # repository can ask for by its label. What keeps strangers out there is that a run from an outside contributor's pull
 # request waits for a maintainer's approval, and that nobody else can push a branch without write access.
 #
-# THE ADAPTER IS PINNED to the NVIDIA device on both APIs, and Vulkan is required on the Vulkan legs
-# (KE_VULKAN_REQUIRED). Direct3D 11 takes a name substring, and its adapter is named "NVIDIA Tesla T4". Vulkan's
-# device is named "Tesla T4" with no vendor in it, so a name pin of NVIDIA matched nothing and silently took the
-# first eligible device, and the Linux runner also carries llvmpipe. Vulkan is pinned by type (discrete) instead.
-# An unmet pin still falls back on both APIs, which on a machine without a graphics driver is the Microsoft Basic
-# Render Driver or llvmpipe, so every leg first runs the device report and fails unless it names the NVIDIA GPU.
+# THE ADAPTER IS PINNED to the NVIDIA device, and Vulkan is required (KE_VULKAN_REQUIRED). Vulkan's device is
+# named "Tesla T4" with no vendor in it, so a name pin of NVIDIA matched nothing and silently took the first
+# eligible device, and the Linux runner also carries llvmpipe. Vulkan is pinned by type (discrete) instead. An
+# unmet pin still falls back, which on a machine without a graphics driver is llvmpipe or no device at all, so
+# every leg first runs the device report and fails unless it names the NVIDIA GPU.
 # Software rehearsal durations are diagnostic only and never performance evidence.
 #
 # THE WINDOWS IMAGE SHIPS THE T4 IN TCC, the driver model that offers compute only (first probe, run 36380480461:
-# datacenter driver 471.11, Direct3D 11 on the Basic Render Driver, no Vulkan device). Direct3D and Vulkan need
+# datacenter driver 471.11, no Vulkan device). Vulkan needs
 # WDDM, and that driver refuses the switch (`nvidia-smi -dm 0` answers Not Supported, run 36382124195). So the
 # Windows legs install Microsoft's Azure GRID driver for the T4 silently, without the reboot its docs recommend,
 # and the device report says whether it took.
@@ -42,7 +41,7 @@ on:
       legs:
         description: Which legs to run
         type: choice
-        options: [all, windows-d3d11, windows-vulkan, linux-vulkan]
+        options: [all, windows-vulkan, linux-vulkan]
         default: all
       coverage-cost-unit:
         description: Exact separately approved recession cost method, empty keeps cost disabled
@@ -187,7 +186,7 @@ jobs:
             if [ "$WORKFLOW_RUN_ATTEMPT" != '1' ]; then
               echo "::error::coverage performance requires github.run_attempt 1, a re-run cannot reuse an approval"; exit 1
             fi
-            case "$LEGS" in windows-d3d11|windows-vulkan|linux-vulkan) ;; *) echo "::error::coverage performance requires one named GPU leg, never all"; exit 1 ;; esac
+            case "$LEGS" in windows-vulkan|linux-vulkan) ;; *) echo "::error::coverage performance requires one named GPU leg, never all"; exit 1 ;; esac
             if [ "$FILTER" != 'FullyQualifiedName~GpuCapabilitiesDiagTests' ]; then
               echo "::error::coverage performance refuses a non-default free-form filter"; exit 1
             fi
@@ -203,7 +202,7 @@ jobs:
           elif [ -n "$COVERAGE_PERF_MANIFEST_SHA256$COVERAGE_PERF_WORKLOAD_SHA" ]; then
             echo "::error::coverage performance hashes require a selected unit"; exit 1
           fi
-          all='[{"leg":"windows-d3d11","runner":"gpu-t4-windows","backend":"direct3d11-native"},{"leg":"windows-vulkan","runner":"gpu-t4-windows","backend":"vulkan-native"},{"leg":"linux-vulkan","runner":"gpu-t4-linux","backend":"vulkan-native"}]'
+          all='[{"leg":"windows-vulkan","runner":"gpu-t4-windows","backend":"vulkan-native"},{"leg":"linux-vulkan","runner":"gpu-t4-linux","backend":"vulkan-native"}]'
           if [ "$LEGS" = "all" ]; then picked="$all"; else picked=$(echo "$all" | jq -c --arg l "$LEGS" '[.[] | select(.leg == $l)]'); fi
           echo "matrix={\"include\":$picked}" >> "$GITHUB_OUTPUT"
 
@@ -225,7 +224,6 @@ jobs:
       KE_COVERAGE_COST_UNIT: ${{ inputs.coverage-cost-unit }}
       KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
       KE_RENDERER: managed
-      KE_D3D11_ADAPTER: NVIDIA
       KE_VULKAN_DEVICE: discrete
       KE_VULKAN_REQUIRED: ${{ matrix.backend == 'vulkan-native' && '1' || '' }}
       FILTER: ${{ inputs.filter }}
@@ -372,8 +370,6 @@ jobs:
       - uses: ./.github/actions/physics-test-stage
         with:
           world-data: 'true'
-          # A host build has no gpu domain, and the Vulkan legs open the C++ backend.
-          allow-host-build: ${{ matrix.backend == 'direct3d11-native' }}
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -516,7 +512,6 @@ jobs:
     env:
       KE_GPU_TESTS: '1'
       KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
-      KE_D3D11_ADAPTER: ${{ matrix.d3dAdapter }}
       KE_VULKAN_DEVICE: ${{ matrix.vulkanDevice }}
       KE_VULKAN_REQUIRED: ${{ matrix.backend == 'vulkan-native' && '1' || '' }}
       KE_RENDERER_PERF_UNIT: ${{ inputs.renderer-perf-unit }}

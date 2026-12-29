@@ -42,7 +42,6 @@ public sealed class InteriorCutCostPerfGpuTests(ITestOutputHelper output)
         using var fixture = new TemporalFixture(Width, Height);
         string backend = fixture.Device.Backend switch
         {
-            GpuBackendKind.Direct3D11Native => "direct3d11-native",
             GpuBackendKind.VulkanNative => "vulkan-native",
             _ => fixture.Device.Backend.ToString(),
         };

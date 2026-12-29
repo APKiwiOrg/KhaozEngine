@@ -23,10 +23,8 @@ public sealed class RendererPerfWaterOpticsPresetTests
     {
         JsonObject json = RendererPerfProtocolTests.ManifestJson("full", leg);
         bool rehearsal = preset.StartsWith("rehearsal-", StringComparison.Ordinal);
-        bool single = preset.EndsWith("-single", StringComparison.Ordinal);
-        bool shortened = rehearsal;
         json["preset"] = preset;
-        json["conditioningFrames"] = shortened ? 300 : 1200;
+        json["conditioningFrames"] = rehearsal ? 300 : 1200;
         var recipes = new JsonArray();
         for (int scene = 0; scene < 6; scene++)
         {
@@ -37,7 +35,7 @@ public sealed class RendererPerfWaterOpticsPresetTests
         }
         json["recipes"] = recipes;
         var blocks = new JsonArray();
-        foreach (string entry in single ? BlockOrder.Take(12) : BlockOrder)
+        foreach (string entry in BlockOrder)
         {
             string[] fields = entry.Split('/');
             blocks.Add(new JsonObject
@@ -45,21 +43,21 @@ public sealed class RendererPerfWaterOpticsPresetTests
                 ["sceneId"] = fields[0],
                 ["iteration"] = int.Parse(fields[1], System.Globalization.CultureInfo.InvariantCulture),
                 ["layout"] = fields[2] == "TotalOnly" ? "total-only" : "per-pass",
-                ["warmupFrames"] = single ? 32 : shortened ? 64 : 192,
-                ["measuredFrames"] = single ? 64 : shortened ? 128 : 256
+                ["warmupFrames"] = rehearsal ? 64 : 192,
+                ["measuredFrames"] = rehearsal ? 128 : 256
             });
         }
         json["blocks"] = blocks;
         foreach (JsonNode? control in json["controls"]!.AsArray())
         {
-            control!["warmupFrames"] = shortened ? 32 : 64;
-            control["measuredFrames"] = shortened ? 64 : 128;
+            control!["warmupFrames"] = rehearsal ? 32 : 64;
+            control["measuredFrames"] = rehearsal ? 64 : 128;
         }
         json["approval"]!["campaignMaximumUsd"] = rehearsal ? 0 : 7.382m;
         if (rehearsal)
         {
-            json["execution"]!["runner"] = leg == "linux-vulkan" ? "ubuntu-24.04" : "windows-2025-vs2026";
-            json["execution"]!["adapterPolicy"] = leg == "linux-vulkan" ? "mesa-lavapipe-software" : "microsoft-warp-software";
+            json["execution"]!["runner"] = "ubuntu-24.04";
+            json["execution"]!["adapterPolicy"] = "mesa-lavapipe-software";
             json["execution"]!["lockedGraphicsClockMHz"] = null;
             json["limits"]!["unitSeconds"] = 19800;
             json["limits"]!["frameMilliseconds"] = 60000;
@@ -96,14 +94,12 @@ public sealed class RendererPerfWaterOpticsPresetTests
         Assert.Equal(1200, manifest.ConditioningFrames);
         Assert.Equal("conditioning:S5", schedule.ConditioningBlockId);
         Assert.Equal("conditioning:S5/TotalOnly/0", schedule.ConditioningOperation);
-        Assert.Equal(new[] { "linux-vulkan", "windows-d3d11" }, schedule.Legs);
+        Assert.Equal(new[] { "linux-vulkan", "windows-vulkan" }, schedule.Legs);
     }
 
     [Theory]
     [InlineData("rehearsal-water-optics-v2", "linux-vulkan", 8364, 3, 64, 128)]
     [InlineData("rehearsal-water-optics-v3", "linux-vulkan", 8364, 3, 64, 128)]
-    [InlineData("rehearsal-water-optics-v2-single", "windows-d3d11", 2604, 1, 32, 64)]
-    [InlineData("rehearsal-water-optics-v3-single", "windows-d3d11", 2604, 1, 32, 64)]
     public void Rehearsal_schedules_reconcile(string preset, string leg, int total, int iterations, int warmup, int measured)
     {
         var manifest = RendererPerfRehearsalManifestTests.Parse(ManifestJson(preset, leg));
@@ -115,7 +111,7 @@ public sealed class RendererPerfWaterOpticsPresetTests
         Assert.All(manifest.Blocks, b => Assert.Equal((warmup, measured), (b.WarmupFrames, b.MeasuredFrames)));
         Assert.Equal(Enumerable.Range(1, 12), manifest.Controls.Select(c => c.Id));
         Assert.All(manifest.Controls, c => Assert.Equal((32, 64), (c.WarmupFrames, c.MeasuredFrames)));
-        Assert.Equal(iterations == 1 ? 25 : 49, manifest.Schedule.Operations);
+        Assert.Equal(49, manifest.Schedule.Operations);
         Assert.Equal("conditioning:S5/TotalOnly/0", manifest.Schedule.ConditioningOperation);
         Assert.Equal(RecipeIds(preset).Select(id => id + "/1"), manifest.Recipes.Select(r => r.Version));
         Assert.Equal(Enumerable.Range(0, 6), manifest.Schedule.Recipes.Select(r => r.Scene));
@@ -123,10 +119,8 @@ public sealed class RendererPerfWaterOpticsPresetTests
     }
 
     [Theory]
-    [InlineData("rehearsal-water-optics-v2", "linux-vulkan", "windows-d3d11")]
-    [InlineData("rehearsal-water-optics-v3", "linux-vulkan", "windows-d3d11")]
-    [InlineData("rehearsal-water-optics-v2-single", "windows-d3d11", "linux-vulkan")]
-    [InlineData("rehearsal-water-optics-v3-single", "windows-d3d11", "linux-vulkan")]
+    [InlineData("rehearsal-water-optics-v2", "linux-vulkan", "windows-vulkan")]
+    [InlineData("rehearsal-water-optics-v3", "linux-vulkan", "windows-vulkan")]
     public void Rehearsal_classes_are_leg_specific(string preset, string leg, string refusedLeg)
     {
         var manifest = RendererPerfRehearsalManifestTests.Parse(ManifestJson(preset, leg));
@@ -134,8 +128,8 @@ public sealed class RendererPerfWaterOpticsPresetTests
         Assert.Equal(new RendererPerfLimits(19800, 60000, 120000, 350), manifest.Limits);
         Assert.Equal(new RendererPerfBudget(350, 0, "USD", 0), manifest.Budget);
         Assert.Equal(0, manifest.Approval.CampaignMaximumUsd);
-        Assert.Equal(leg == "linux-vulkan" ? "ubuntu-24.04" : "windows-2025-vs2026", manifest.Execution.Runner);
-        Assert.Equal(leg == "linux-vulkan" ? "mesa-lavapipe-software" : "microsoft-warp-software", manifest.Execution.AdapterPolicy);
+        Assert.Equal("ubuntu-24.04", manifest.Execution.Runner);
+        Assert.Equal("mesa-lavapipe-software", manifest.Execution.AdapterPolicy);
         Assert.Null(manifest.Execution.LockedGraphicsClockMHz);
         Assert.Equal(new[] { leg }, manifest.Schedule.Legs);
         Assert.Equal("Preset", Assert.Throws<RendererPerfProtocolException>(() =>
@@ -149,7 +143,7 @@ public sealed class RendererPerfWaterOpticsPresetTests
     public void Retired_full_water_optics_rehearsal_is_unknown()
     {
         string retired = "rehearsal-water-optics-v2-" + "full";
-        var json = ManifestJson("rehearsal-water-optics-v2-single", "windows-d3d11");
+        var json = ManifestJson("rehearsal-water-optics-v2");
         json["preset"] = retired;
         var error = Assert.Throws<RendererPerfProtocolException>(() => RendererPerfRehearsalManifestTests.Parse(json));
         Assert.Equal("Preset", error.Code);
@@ -160,8 +154,8 @@ public sealed class RendererPerfWaterOpticsPresetTests
     [Theory]
     [InlineData("water-optics-v2", "linux-vulkan", 35, 38, "1.976")]
     [InlineData("water-optics-v3", "linux-vulkan", 35, 38, "1.976")]
-    [InlineData("water-optics-v2", "windows-d3d11", 50, 53, "5.406")]
-    [InlineData("water-optics-v3", "windows-d3d11", 50, 53, "5.406")]
+    [InlineData("water-optics-v2", "windows-vulkan", 50, 53, "5.406")]
+    [InlineData("water-optics-v3", "windows-vulkan", 50, 53, "5.406")]
     public void Paid_caps_are_the_full_caps(string preset, string leg, int minutes, int billed, string cost)
     {
         var manifest = RendererPerfRehearsalManifestTests.Parse(ManifestJson(preset, leg));
@@ -173,9 +167,9 @@ public sealed class RendererPerfWaterOpticsPresetTests
 
     [Theory]
     [InlineData("water-optics-v2", "linux-vulkan")]
-    [InlineData("water-optics-v2", "windows-d3d11")]
+    [InlineData("water-optics-v2", "windows-vulkan")]
     [InlineData("water-optics-v3", "linux-vulkan")]
-    [InlineData("water-optics-v3", "windows-d3d11")]
+    [InlineData("water-optics-v3", "windows-vulkan")]
     public void Campaign_maximums_are_separate(string preset, string leg)
     {
         var json = ManifestJson(preset, leg);
@@ -194,12 +188,12 @@ public sealed class RendererPerfWaterOpticsPresetTests
     [Theory]
     [InlineData("water-optics-v2", "linux-vulkan", "adapterPolicy", "mesa-lavapipe-software")]
     [InlineData("water-optics-v3", "linux-vulkan", "adapterPolicy", "mesa-lavapipe-software")]
-    [InlineData("water-optics-v2", "windows-d3d11", "adapterPolicy", "microsoft-warp-software")]
-    [InlineData("water-optics-v3", "windows-d3d11", "adapterPolicy", "microsoft-warp-software")]
+    [InlineData("water-optics-v2", "windows-vulkan", "adapterPolicy", "microsoft-warp-software")]
+    [InlineData("water-optics-v3", "windows-vulkan", "adapterPolicy", "microsoft-warp-software")]
     [InlineData("water-optics-v2", "linux-vulkan", "runner", "ubuntu-24.04")]
     [InlineData("water-optics-v3", "linux-vulkan", "runner", "ubuntu-24.04")]
-    [InlineData("water-optics-v2", "windows-d3d11", "runner", "windows-2025-vs2026")]
-    [InlineData("water-optics-v3", "windows-d3d11", "runner", "windows-2025-vs2026")]
+    [InlineData("water-optics-v2", "windows-vulkan", "runner", "windows-2025-vs2026")]
+    [InlineData("water-optics-v3", "windows-vulkan", "runner", "windows-2025-vs2026")]
     public void Paid_water_refuses_software_adapters_and_runners(string preset, string leg, string key, string value)
     {
         var json = ManifestJson(preset, leg);
@@ -207,16 +201,9 @@ public sealed class RendererPerfWaterOpticsPresetTests
         Assert.Equal("Preset", Assert.Throws<RendererPerfProtocolException>(() => RendererPerfRehearsalManifestTests.Parse(json)).Code);
     }
 
-    [Theory]
-    [InlineData("water-optics-v2")]
-    [InlineData("water-optics-v3")]
-    public void Water_refuses_windows_vulkan_naming_the_refusing_campaign(string preset)
+    [Fact]
+    public void Windows_vulkan_has_no_pilot_and_the_refusal_names_it()
     {
-        var error = Assert.Throws<RendererPerfProtocolException>(() =>
-            RendererPerfRehearsalManifestTests.Parse(ManifestJson(preset, "windows-vulkan")));
-        Assert.Equal("Preset", error.Code);
-        Assert.Equal(preset, error.Preset);
-        Assert.Equal("windows-vulkan", error.Leg);
         var pilot = Assert.Throws<RendererPerfProtocolException>(() =>
             RendererPerfRehearsalManifestTests.Parse(RendererPerfProtocolTests.ManifestJson("pilot", "windows-vulkan")));
         Assert.Equal("Preset", pilot.Code);
@@ -229,8 +216,6 @@ public sealed class RendererPerfWaterOpticsPresetTests
     [InlineData("water-optics-v3", "linux-vulkan", 49)]
     [InlineData("rehearsal-water-optics-v2", "linux-vulkan", 49)]
     [InlineData("rehearsal-water-optics-v3", "linux-vulkan", 49)]
-    [InlineData("rehearsal-water-optics-v2-single", "windows-d3d11", 25)]
-    [InlineData("rehearsal-water-optics-v3-single", "windows-d3d11", 25)]
     public void Capacity_follows_the_admitted_schedule(string preset, string leg, int operations)
     {
         var manifest = RendererPerfRehearsalManifestTests.Parse(ManifestJson(preset, leg));
@@ -263,8 +248,6 @@ public sealed class RendererPerfWaterOpticsPresetTests
     [Theory]
     [InlineData("rehearsal-water-optics-v2", "linux-vulkan", "gpu-t4-linux")]
     [InlineData("rehearsal-water-optics-v3", "linux-vulkan", "gpu-t4-linux")]
-    [InlineData("rehearsal-water-optics-v2-single", "windows-d3d11", "gpu-t4-windows")]
-    [InlineData("rehearsal-water-optics-v3-single", "windows-d3d11", "gpu-t4-windows")]
     public void Water_rehearsal_refuses_hardware_and_nonzero_cost(string preset, string leg, string runner)
     {
         var original = ManifestJson(preset, leg);

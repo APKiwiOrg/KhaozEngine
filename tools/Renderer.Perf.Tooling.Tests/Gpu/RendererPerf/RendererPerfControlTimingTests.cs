@@ -7,8 +7,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Tests.Gpu.CoveragePerf;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -16,53 +14,20 @@ namespace KhaozEngine.Tests.Gpu.RendererPerf;
 [Collection("GpuBackendProvidersSerial")]
 public sealed class RendererPerfControlTimingTests
 {
-    [Fact]
-    public void Ready_D3D11_equal_query_values_retain_zero_ticks_and_a_null_duration()
-    {
-        object gate = new();
-        var timeline = new D3D11TimestampTestTimeline { Completed = 1 };
-        using var fences = new D3D11FenceSubsystem(timeline, gate);
-        var queries = new D3D11TimestampTestQueries { Frequency = 1_000_000_000 };
-        using var pool = new D3D11TimestampPool(new D3D11TimestampApi(queries), fences, gate, 2);
-        var emitter = new D3D11NativeTraceEmitter(new D3D11DeviceState(), new D3D11NativeCallLog());
-        using var list = D3D11CommandDrivers.Create(D3D11RecordMode.Deferred, emitter, fences);
-        using var completion = fences.CreateFence();
-        list.Begin();
-        list.BeginTimestamps(pool, 2);
-        list.WriteTimestamp(pool, 0);
-        Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(list).FinishTimestampsOnEnd(pool, 1);
-        list.End();
-        D3D11CommandDrivers.Submit(gate, list, ref emitter, fences, completion);
-        ulong[] ticks = new ulong[2];
-        Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(completion, ticks, out double period));
-        Assert.Equal(new ulong[] { 0, 0 }, ticks);
-        Assert.Equal(1, period);
-        long clock = 0;
-        var recorder = new RendererPerfRecorder(1, RendererPerfLayout.TotalOnly, [], () => ++clock, 1000);
-        recorder.BeginFrame(0, 0, 0);
-        recorder.EndFrame();
-        var sample = recorder.Harvest(0, new([.. ticks], period, true, "ready D3D11 queries"));
-        Assert.Equal(RendererPerfMetricStatus.BelowResolution, sample.GpuFrame.Status);
-        Assert.Equal(0ul, sample.GpuElapsedTicks);
-        Assert.Null(sample.GpuFrame.Value);
-        Assert.Equal(0, timeline.Flushes);
-        Assert.Equal(0, timeline.Waits);
-    }
-
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
+    [InlineData("windows-vulkan")]
     public void Driver_retains_available_then_zero_query_results_without_dropping_frames(string leg)
     {
         var report = RendererPerfControlTimingFixture.MatchControls(RendererPerfAnalysisFixture.Report(full: true));
-        var identity = report.Identity with { Backend = leg == "linux-vulkan" ? "vulkan" : "d3d11" };
+        var identity = report.Identity with { Backend = "vulkan" };
         var rig = new RendererPerfDriverTests.DriverRig(template: report with { Identity = identity })
         {
             RetainFrame = (block, frame) => block.SceneId is "control:1" or "control:2" or "control:3"
                 ? RendererPerfControlTimingFixture.Sample(int.Parse(block.SceneId.AsSpan(8)), frame, frame.FrameId == 0 ? 2528ul : 0ul) : frame
         };
         // Driver admission also checks the manifest backend.
-        if (leg == "windows-d3d11")
+        if (leg == "windows-vulkan")
         {
             var json = RendererPerfProtocolTests.ManifestJson("full", leg);
             var manifest = RendererPerfManifest.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()));
@@ -235,48 +200,12 @@ public sealed class RendererPerfControlTimingTests
         Assert.Equal("Sample", Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Serialize(report)).Code);
     }
 
-    [Theory]
-    [InlineData(false, 1, 1, 0)]
-    [InlineData(true, 1, 1, 0)]
-    [InlineData(false, 2, 5, 1)]
-    [InlineData(true, 2, 5, 1)]
-    [InlineData(false, 3, 1, 1)]
-    [InlineData(true, 3, 1, 1)]
-    public void D3D11_trace_brackets_every_clear_before_the_end_tail(bool deferred, int id, int colors, int depths)
-    {
-        using var rig = new D3D11TimestampEndFixture(deferred);
-        using var device = new PostTraceDevice(static (depth, colors) =>
-        {
-            IGpuTexture firstAttachment = colors.Length > 0 ? colors[0] : depth!;
-            var outputs = new GpuOutputDescription(depth?.Format, colors.Select(color => color.Format).ToArray());
-            return new TraceFramebuffer(outputs, firstAttachment.Width, firstAttachment.Height);
-        });
-        var facts = RendererPerfControls.Definition(id);
-        using var work = RendererPerfControls.Create(device, new(id, "1", facts.WorkSha256, 64, 128));
-        work.PrepareCold(-64);
-        rig.Start();
-        rig.List.SetFramebuffer(work.Target);
-        rig.List.ClearColorTarget(0, work.ClearColor);
-        work.Record(rig.List, -64);
-        rig.Arm();
-        rig.List.End();
-        rig.Submit();
-        string[] trace = rig.Log.Trace.ToArray();
-        Assert.Equal("ClearState()", trace[0]);
-        Assert.Equal("Begin(r0)", trace[1]);
-        Assert.Equal("End(r1)", trace[2]);
-        Assert.Equal(new[] { "End(" + rig.Log.Id(rig.Pool.TimestampQuery(1)) + ")", "End(r0)" }, trace.TakeLast(2));
-        Assert.Equal(colors, trace.Count(t => t.StartsWith("ClearRenderTargetView(", StringComparison.Ordinal)));
-        Assert.Equal(depths, trace.Count(t => t.StartsWith("ClearDepthStencilView(", StringComparison.Ordinal)));
-        Assert.DoesNotContain(trace, t => t.StartsWith("Draw", StringComparison.Ordinal) || t.StartsWith("Dispatch", StringComparison.Ordinal));
-    }
-
     [Fact]
     public async Task Verified_publisher_retains_censored_controls_and_never_uses_positive_subset()
     {
         using var fixture = new RendererPerfBaselineFixture();
         var request = fixture.Request();
-        var windows = fixture.Censored("windows-d3d11");
+        var windows = fixture.Censored("windows-vulkan");
         request = request with { Legs = [request.Legs[0], windows] };
         var summary = RendererPerfAnalysis.ReadDirectory(windows.Directory, windows.ReportName);
         Assert.True(summary.PromotionEligible);

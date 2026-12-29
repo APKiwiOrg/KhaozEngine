@@ -27,22 +27,16 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CreateHeadless_OnANamedBackend_UsesItRatherThanTheEnvironment()
         {
-            var device = new FakeGpuDevice(GpuBackendKind.Direct3D11Native);
-            var caps = new GpuThreadingCaps(DriverCommandLists: true, DriverConcurrentCreates: false);
-            var provider = new FakeBackendProvider(GpuBackendKind.Direct3D11Native)
-            {
-                Device = device,
-                ThreadingCaps = caps,
-            };
+            var device = new FakeGpuDevice(GpuBackendKind.VulkanNative);
+            var provider = new FakeBackendProvider(GpuBackendKind.VulkanNative) { Device = device };
 
             using (new EnvScope(GpuBackendSelector.EnvVarName, "metal"))
-            using (new BackendProviderScope(GpuBackendKind.Direct3D11Native, provider))
+            using (new BackendProviderScope(GpuBackendKind.VulkanNative, provider))
             {
-                using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless(GpuBackendKind.Direct3D11Native);
+                using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative);
 
                 Assert.Same(device, ctx.GpuDevice);
-                Assert.Equal(GpuBackendKind.Direct3D11Native, ctx.Backend);
-                Assert.Equal(caps, ctx.ThreadingCaps);
+                Assert.Equal(GpuBackendKind.VulkanNative, ctx.Backend);
                 // Named from outside the engine, so the same provenance the windowed named-backend overload
                 // reports. Neither the environment nor the OS probe chose this one.
                 Assert.Equal(GpuBackendSource.UserPreference, ctx.Selection.Source);
@@ -61,12 +55,12 @@ namespace KhaozEngine.Tests.Gpu
         public void CreateHeadless_OnANamedBackend_ThrowsWhenNothingIsRegistered()
         {
             using (new EnvScope(GpuBackendSelector.EnvVarName, "metal"))
-            using (new BackendProviderScope(GpuBackendKind.Direct3D11Native, provider: null))
+            using (new BackendProviderScope(GpuBackendKind.VulkanNative, provider: null))
             {
                 GpuBackendProviderMissingException ex = Assert.Throws<GpuBackendProviderMissingException>(
-                    () => GpuDeviceContext.CreateHeadless(GpuBackendKind.Direct3D11Native));
+                    () => GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative));
 
-                Assert.Equal(GpuBackendKind.Direct3D11Native, ex.Backend);
+                Assert.Equal(GpuBackendKind.VulkanNative, ex.Backend);
                 Assert.DoesNotContain("Metal", ex.Message);
             }
         }

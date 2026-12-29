@@ -45,7 +45,6 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         [Theory]
         [InlineData(GpuBackendKind.MetalNative)]
-        [InlineData(GpuBackendKind.Direct3D11Native)]
         [InlineData(GpuBackendKind.VulkanNative)]
         public void TheBootHeader_NamesADefaultedNativeBackend_AsDefault(GpuBackendKind backend)
         {
@@ -133,15 +132,15 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>
-        /// The half that has to stay true for a PLAYER: what a bare DEFAULT resolves to is always one of the three
+        /// The half that has to stay true for a PLAYER: what a bare DEFAULT resolves to is always one of the
         /// kinds the engine ships a package for, and <c>AppWindow</c> registers that kind at boot, so the throw
         /// above is not something an ordinary windowed game can reach by doing nothing.
         /// <para>
         /// WHAT IT DOES NOT SAY, and used to. This doc claimed nothing a player can store reaches the throw at
         /// all, on the reasoning that <see cref="GpuBackendSelector.SupportedBackends"/> only ever offered
         /// registered kinds. That is a claim about ONE process. A settings file outlives the build that wrote it:
-        /// a Windows player who picked <see cref="GpuBackendKind.Direct3D11Native"/> while the game registered all
-        /// three, and a profile synced off another machine, both hand this build a kind it has no provider for.
+        /// a player who picked a backend an older build of the game registered, and a profile synced off another
+        /// machine, both hand this build a kind it has no provider for.
         /// The preflight now reports that as a fallback for a stored preference rather than throwing, and
         /// <c>StoredPreferenceSelfHealTests</c> is where that path is pinned.
         /// </para>
@@ -157,7 +156,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Contains(resolved, new[]
             {
-                GpuBackendKind.MetalNative, GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative,
+                GpuBackendKind.MetalNative, GpuBackendKind.VulkanNative,
             });
         }
 
@@ -304,8 +303,8 @@ namespace KhaozEngine.Tests.Gpu
     /// and still device-free: the platform's own kind is stood up with a fake provider for the duration, so the
     /// fallback lands somewhere real without a driver.
     /// <para>
-    /// The case is not hypothetical, and it is what 18.0.0 broke and this restores. A Windows player picks
-    /// <c>Direct3D11Native</c> from a settings screen while the game still registers all three natives, the game later
+    /// The case is not hypothetical, and it is what 18.0.0 broke and this restores. A player picks a backend
+    /// from a settings screen while the game still registers it, the game later
     /// drops its explicit registrations and takes only what <c>AppWindow</c> registers, and the saved file now
     /// names a kind with no provider. A synced profile from another machine does the same thing on the first
     /// launch. Either way the player cannot reach the setting that caused it, so the engine has to self-heal and

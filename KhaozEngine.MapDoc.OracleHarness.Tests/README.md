@@ -997,4 +997,4 @@ names per-location frozen generation, precision, warm allocation, prepared folia
 capture families. Actual wire/capture tests exercise submitted foliage focus and derived light keys.
 The snapshot diagnostic callback borrows the submitted scene synchronously before rendering,
 including warm-up. CPU runs with skipped GPU cases do not replace the exact-candidate complete
-Metal, Direct3D 11 and Vulkan gate or the controller's private acceptance procedure.
+Metal and Vulkan gate or the controller's private acceptance procedure.

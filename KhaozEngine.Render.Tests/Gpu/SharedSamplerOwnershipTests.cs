@@ -8,64 +8,13 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// A CONSUMER THAT DISPOSES <c>IGpuDevice.PointSampler</c> DESTROYS NOTHING
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/506).
-    ///
-    /// <para><b>THE PROTECTION WAS DOCUMENTED AND ABSENT ON TWO BACKENDS.</b> Direct3D 11's sampler wrapper
-    /// carried an <c>ownsSampler</c> flag whose doc described exactly this rule, and the only creation path in
-    /// the backend passed it true, so the device's shared pair was owned by whoever disposed it first. Metal had
-    /// no flag at all. Vulkan was the only one that guarded it. Nothing in the engine disposes the pair today,
-    /// which is why this was latent rather than a live crash: the device would have released two sampler states
-    /// it no longer had, and every bind of the pair after that would have named a freed object.</para>
-    ///
-    /// <para><b>THE TWO HALVES ARE TESTED DIFFERENTLY BECAUSE ONE OF THEM HAS NO DEVICE HERE.</b> The Direct3D
-    /// 11 sampler cannot be constructed without an <c>ID3D11Device</c>, so its half is the WIRING, read off the
-    /// compiled assembly: the device builds its pair through the factory's non-owning path, and its teardown
-    /// releases them through the destroy that a consumer's <c>Dispose</c> deliberately is not. The Metal half
-    /// runs on this machine's real device and observes the rule directly.</para>
-    /// </summary>
+    /// <summary>A consumer disposing the device's shared samplers must leave the device's own alone.</summary>
     [Collection("NativeDeviceLifecycle")]
     public sealed class SharedSamplerOwnershipTests
     {
         readonly ITestOutputHelper _output;
 
         public SharedSamplerOwnershipTests(ITestOutputHelper output) => _output = output;
-
-        /// <summary>
-        /// THE DIRECT3D 11 WIRING. Two facts, and neither implies the other: the pair is created through the
-        /// factory's non-owning path, so a consumer's <c>Dispose</c> is a no-op, AND the teardown releases it
-        /// through <c>DestroyShared</c>, which is the only call that frees a non-owning sampler. Doing the first
-        /// without the second would turn a latent double-free into a certain leak of both sampler states on
-        /// every device teardown.
-        /// </summary>
-        [Fact]
-        public void TheDirect3D11SharedPair_IsCreatedNonOwningAndReleasedByTheDeviceItself()
-        {
-            using var backend = D3D11BackendMetadata.Open();
-
-            Assert.Equal(2, backend.CallCountIn("D3D11GpuDevice", ".ctor",
-                "D3D11ResourceFactory.CreateSharedSampler"));
-            Assert.Equal(0, backend.CallCountIn("D3D11GpuDevice", ".ctor", "D3D11ResourceFactory.CreateSampler"));
-            Assert.Equal(2, backend.CallCountIn("D3D11GpuDevice", "MarkDeviceDisposed",
-                "D3D11Sampler.DestroyShared"));
-        }
-
-        /// <summary>
-        /// A FAILED CONSTRUCTION UNWINDS THE PAIR THROUGH THE SAME DESTROY, which is the interaction between this
-        /// and https://github.com/APKiwiOrg/KhaozEngine/issues/503 that is easy to get wrong: the construction
-        /// scope registers a release rather than a <c>Dispose</c> for these two, because their <c>Dispose</c> is
-        /// the no-op that protects them. Registering the no-op would leak both sampler states on the swapchain
-        /// failure the unwind exists for.
-        /// </summary>
-        [Fact]
-        public void AFailedDirect3D11Construction_UnwindsTheSharedPairThroughItsDestroy()
-        {
-            using var backend = D3D11BackendMetadata.Open();
-
-            Assert.Equal(2, backend.CallCountIn("D3D11GpuDevice", ".ctor",
-                "D3D11ConstructionScope.TrackRelease"));
-        }
 
         /// <summary>
         /// THE METAL HALF, ON A REAL DEVICE. The pair reports itself non-owning, and disposing what the seam

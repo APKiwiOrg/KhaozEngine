@@ -13,9 +13,11 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed partial class TileNativeWorldTests
 {
     [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public unsafe void TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(bool unknownReason)
+    [InlineData(null)]
+    [InlineData(uint.MaxValue)]
+    [InlineData((uint)TileWorldRefusal.RegionDirty)]
+    [InlineData((uint)TileWorldRefusal.RegionPlaneCountMismatch)]
+    public unsafe void TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(uint? wrongReason)
     {
         var doc = new TileWorldDocument { PlaneCount = 1 };
         doc.GetOrCreateRegion(Home);
@@ -39,8 +41,12 @@ public sealed partial class TileNativeWorldTests
                 Assert.Equal((int)KHAOZ_OK, status);
                 Assert.Equal(0, result.admitted);
                 Assert.NotEqual(0UL, detail);
-                if (unknownReason) refusal.reason = uint.MaxValue;
-                Translate(status, refusal, unknownReason, request.plane);
+                if (wrongReason is { } reason)
+                {
+                    refusal.reason = reason;
+                    if (reason != uint.MaxValue) refusal.family = (byte)khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_WORLD;
+                }
+                Translate(status, refusal, wrongReason is not null, request.plane);
                 uint required;
                 Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, khaoz_tiles_read_refusal(detail, null, 0, &required));
             }
@@ -56,9 +62,9 @@ public sealed partial class TileNativeWorldTests
         }
         finally { world.End(); }
 
-        static void Translate(int status, khaoz_tiles_refusal refusal, bool unknownReason, int plane)
+        static void Translate(int status, khaoz_tiles_refusal refusal, bool wrongReason, int plane)
         {
-            if (unknownReason)
+            if (wrongReason)
             {
                 Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFailed(status, refusal));
                 return;

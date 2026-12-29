@@ -147,7 +147,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             var device = window is not null
                 ? new CppGpuWindowDevice(handle, validation, diagnosticRequest, mode, pipelineCache)
                 : new CppGpuDevice(handle, validation, diagnosticRequest, mode, pipelineCache);
-            return new(device, new GpuThreadingCaps(true, false), null);
+            return new(device);
         }
         catch
         {

@@ -126,7 +126,7 @@ public static class TileWorldClearance
         if (subjects.Count == 0 || obstacles.Count == 0) return;
 
         // Obstacles are id-ordered, so every bucket list ascends by id and sorting candidate indices sorts by id.
-        var buckets = new Dictionary<(long X, long Z), List<int>>();
+        var buckets = new Dictionary<(long X, long Z), List<int>>(TileFileKeyHash.Instance);
         var wide = new List<int>();
         for (int i = 0; i < obstacles.Count; i++)
         {

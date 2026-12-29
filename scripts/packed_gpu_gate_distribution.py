@@ -10,7 +10,7 @@ from packed_gpu_gate_host import REPO
 from packed_gpu_gate_physical import window_pair
 from packed_gpu_gate_routes import MINIMUM, PACKED
 from packed_gpu_gate_suites import one
-from packed_gpu_receipt import STOCK_GAPS, check_success, missing_witness, wrong_provider, wrong_stock_defaults
+from packed_gpu_receipt import check_success, missing_witness, wrong_provider, wrong_stock_defaults
 from packed_gpu_showcase_receipt import check_bundle, check_presentation, evidence_file, launches
 from packed_gpu_sizes import collect as collect_sizes
 import packed_gpu_window
@@ -123,14 +123,10 @@ def adapter(started, os):
 
 
 def headless_receipts(row, root, cell, args):
-    """Check the pinned and the stock receipt of one headless cell and replay its negatives. A named gap carries no stock evidence."""
+    """Check the pinned and the stock receipt of one headless cell and replay its negatives."""
     rid, mode = row.platform, row.name.split("/")[-1]
-    negatives, stocked = cell["negative"], (root / "stock.json").is_file()
-    if (rid, mode) in STOCK_GAPS:
-        require(not stocked and "stockExit" not in cell and not [name for name in negatives if name.startswith("stock")],
-                "STOCK_GAP", row=row.key)
-    else:
-        require(stocked and type(cell.get("stockExit")) is int, "STOCK_RECEIPT", row=row.key)
+    negatives = cell["negative"]
+    require((root / "stock.json").is_file() and type(cell.get("stockExit")) is int, "STOCK_RECEIPT", row=row.key)
     pinned = read_json(root / "headless.json")
 
     def verify(record):
@@ -140,11 +136,9 @@ def headless_receipts(row, root, cell, args):
         check_success(record, cell["stockExit"], rid, mode, *args, True, stock=True)
 
     verify(pinned)
-    reports, stock_negatives = (pinned,), {}
-    if stocked:
-        stock = read_json(root / "stock.json")
-        verify_stock(stock)
-        reports, stock_negatives = (pinned, stock), wrong_stock_defaults(stock, verify_stock, rid)
+    stock = read_json(root / "stock.json")
+    verify_stock(stock)
+    reports, stock_negatives = (pinned, stock), wrong_stock_defaults(stock, verify_stock, rid)
     replaced = negatives["substitutedImage"]
     require(negatives["missingWitness"] == missing_witness(pinned, verify)
             and negatives["wrongProvider"] == wrong_provider(read_json(root / "wrong-provider.json"), 2, rid)
@@ -193,10 +187,7 @@ def cell(row, directory, manifest, identity):
         result["profile"] = profile
     if not window:
         result["refusals"] = {key: item["reason"] for key, item in cell["negative"].items()}
-        if (rid, name) in STOCK_GAPS:
-            result["gap"] = STOCK_GAPS[rid, name]
-        else:
-            result["stock"] = {key: reports[1]["started"][key]["type"].rsplit(".", 1)[1] for key in ("provider", "device")}
+        result["stock"] = {key: reports[1]["started"][key]["type"].rsplit(".", 1)[1] for key in ("provider", "device")}
     return result
 
 

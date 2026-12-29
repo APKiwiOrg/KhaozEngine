@@ -91,11 +91,17 @@ class Campaign:
             return dict(id=index, sha256=sha256(archive), job=job["id"], bytes=archive.stat().st_size)
 
     def product(self):
-        self.job("product", "Linux x64 product", ["Build", "Test: product"])
+        self.job("product", "Linux x64 product", ["Build"])
+        for part in (1, 2, 3):
+            self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
+                     [f"product-ci-linux-x64-{part}"])
         self.job("product", "Test: tooling", ["Test: tooling"])
         self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
-        self.job("product", "Test: native-lint", ["Check and test native sources offline", "Check generated bindings",
+        self.job("product", "Test: native-lint", ["Check native sources offline", "Check generated bindings",
                                                  "Test: native pack contract"])
+        for part in (1, 2, 3):
+            self.job("product", f"Test: native-tidy ({part})", ["Run clang-tidy offline"])
+        self.job("product", "Test: native-sanitized-linux-x64", ["Build and test with ASan and UBSan offline"])
         stage = self.root / "stage"
         KIT["STAGE_FIXTURE"]["write_stage"](ROOT, stage)
         self.inventory = read_inventory(stage)
@@ -103,7 +109,11 @@ class Campaign:
         for rid in RUNNERS:
             name = "khaoz-native-stage-" + rid
             shutil.copytree(stage / "lib" / rid, self.root / "product" / name)
-            uploads[rid] = self.job("product", "Build: native-"+rid, ["Test: managed native", "Test: native GPU ABI"], [name])
+            uploads[rid] = self.job("product", f"Build: native-{rid}", ["Test: native GPU ABI"], [name])
+            managed = ["Test: managed native"]
+            if rid == "osx-arm64":
+                managed.append("Test: native physics")
+            self.job("product", f"Test: native-managed-{rid}", managed)
             steps = ["Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"]
             if rid.startswith("linux-"):
                 steps.append("Test: native package JIT on headless Linux SDK")
@@ -241,15 +251,11 @@ class Campaign:
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
         self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
-        self.job("all", WINDOWS_RUNNER + " / FXC shader validation",
-                 ["Shader FXC validation and Vortice struct sizes (no device)"], runner=WINDOWS_RUNNER)
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
-                ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"]),
-                ("direct3d11-native", WINDOWS_RUNNER, WINDOWS_RUNNER,
-                 ["rest", "projects-1", "projects-2", "render-2", "render-3", "render-4"])):
-            for provider in (["control", "candidate"] if backend != "direct3d11-native" else [""]):
-                leg = backend + ("-"+provider if provider else "")
+                ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"])):
+            for provider in ["control", "candidate"]:
+                leg = backend + "-" + provider
                 for scope in scopes:
                     if leg == "metal-native-candidate" and scope == "projects-1":
                         continue
@@ -269,26 +275,24 @@ class Campaign:
                         if scope == "rest" and provider == "candidate":
                             steps.append("Run native candidate contracts without driver fixtures")
                             samples.vulkan(folder/name/"vulkan-native-contracts", "contracts", provider, stage, filename="receipt.json")
-                    elif backend == "metal-native":
+                    else:
                         name = f"metal-suite-{provider}-{scope}"
                         steps.append("Validate the Metal suite receipt")
                         if scope == "render-2":
                             steps.append("Test: Metal Cocoa window contracts")
                         stage = self.stage("osx-arm64") if provider == "candidate" else None
                         samples.metal_suite(folder/name, scope, provider, stage)
-                    else:
-                        name = f"shard-trx-{backend}-{scope}"
-                        samples.warp(folder/name, scope)
-                        if scope in ("render-3", "render-4"):
-                            uploads.append(f"golden-deltas-{backend}-{scope}")
+                        if provider == "control" and scope.startswith("render-"):
+                            deltas = f"golden-deltas-{leg}-{scope}"
+                            samples.golden_deltas(folder/deltas, scope)
+                            uploads.append(deltas)
                     if scope != "sync":
                         report = f"shard-report-{leg}-{scope}"
                         samples.shard(folder/name, folder/report/f"{backend}-{scope}.json", backend, scope)
                         uploads.append(report)
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
-            if backend != "direct3d11-native":
-                self.native_renderer(folder, backend, f"{os} / {backend}", runner)
+            self.native_renderer(folder, backend, f"{os} / {backend}", runner)
         leg = "windows-vulkan-native"
         for scope in WINDOWS_VULKAN_SCOPES:
             name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"

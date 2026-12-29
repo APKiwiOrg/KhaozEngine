@@ -284,7 +284,8 @@ void planner::inspect_paths() {
         return !unsafe;
     });
     if (const auto* error = std::get_if<files::error>(&root))
-        fail(*error, folder_part::root, result_.manifest_name, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+        require_ok(refuse_file_read(refusal_, *error, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED,
+                                    file_source(request_.directory, {}), false));
     constexpr files::error unsafe_path{io_reason::unsafe_path, files::operation::list, 0, {}, {}};
     if (unsafe)
         fail(unsafe_path, folder_part::root, *unsafe, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);

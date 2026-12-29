@@ -22,8 +22,8 @@ bool accessible(const save_disk_image& disk, folder_part part) noexcept {
     return disk.visible_parents == parent_depth && (part != folder_part::regions || disk.visible_regions);
 }
 
-save_files::error fault_error(io_reason reason) noexcept {
-    return {reason, save_files::operation::write, static_cast<std::uint32_t>(reason) + 1, {}, {}};
+save_files::error fault_error(io_reason reason, save_files::operation step = save_files::operation::write) noexcept {
+    return {reason, step, static_cast<std::uint32_t>(reason) + 1, {}, {}};
 }
 
 save_step_result failed(io_reason reason) noexcept { return {rename_effect::unchanged, fault_error(reason)}; }
@@ -240,6 +240,8 @@ save_files::outcome
 save_disk_model::visit(folder_part part,
                        const std::function<bool(std::u16string_view, save_files::entry_kind)>& entry) noexcept {
     try {
+        if (part == folder_part::root && fault_.deny_root_listing)
+            return fault_error(io_reason::access_denied, save_files::operation::list);
         if (!accessible(disk, part))
             return fault_error(io_reason::directory_missing);
         if (part == folder_part::root && disk.visible_regions && !entry(u"regions", save_files::entry_kind::folder))

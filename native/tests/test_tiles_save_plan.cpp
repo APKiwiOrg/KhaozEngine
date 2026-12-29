@@ -512,6 +512,16 @@ TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs
     CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
 }
 
+void check_manifest_only(test::save_disk_model& fs) {
+    const auto captured =
+        fs.read(files::folder_part::root, engine_file_name(u"world.json"), {file_limits::manifest_bytes});
+    const auto* previous = std::get_if<files::file_bytes>(&captured);
+    REQUIRE(previous);
+    CHECK(file_byte_text(previous->bytes) == minimal_manifest);
+    CHECK(fs.disk.visible_root.size() == 1);
+    CHECK_FALSE(fs.disk.visible_regions);
+}
+
 TEST_CASE("A save plan refuses changed decoded values and accepts normalized text" *
           doctest::test_suite("tiles_save_plan")) {
     const khaoz::fp::FpScope scope;
@@ -552,12 +562,29 @@ TEST_CASE("A save plan refuses changed decoded values and accepts normalized tex
         CHECK(file_text(required_row(decoded.display_name)) == "a\xef\xbf\xbd");
     }
 
-    const auto captured = fs.read(files::folder_part::root, name, {file_limits::manifest_bytes});
-    const auto* previous = std::get_if<files::file_bytes>(&captured);
-    REQUIRE(previous);
-    CHECK(file_byte_text(previous->bytes) == minimal_manifest);
-    CHECK(fs.disk.visible_root.size() == 1);
-    CHECK_FALSE(fs.disk.visible_regions);
+    check_manifest_only(fs);
+}
+
+TEST_CASE("A failed root listing names the world directory" * doctest::test_suite("tiles_save_plan")) {
+    const khaoz::fp::FpScope scope;
+    const auto manifest_name = engine_file_name(u"world.json");
+    test::save_disk_image disk;
+    disk.put(files::folder_part::root, manifest_name.text(), minimal_manifest);
+    test::save_disk_model fs(std::move(disk), {.deny_root_listing = true});
+    test::product_document document;
+    const auto world = document.publish(save_document(true));
+    const auto save = request(world);
+    std::optional<prepared_commit> plan;
+    refusal_detail refusal;
+    const auto status = prepare_version_save(
+        scope, {*world.snapshot, u"save-directory", {}, files::durability::local_power_loss, save, {}, {}}, fs, plan,
+        refusal);
+    CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK_FALSE(plan);
+    CHECK(refusal.reason == KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+    CHECK(refusal.source_name == "save-directory");
+
+    check_manifest_only(fs);
 }
 
 TEST_CASE("World cleanup leaves a prefab's closed scratch file available to publish" *

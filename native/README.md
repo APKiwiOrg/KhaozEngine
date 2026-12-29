@@ -2800,7 +2800,7 @@ under the same layout. A carried region needs a matching entry and
 payload in the destination, and must decode under the new layout. The caller can read the old and
 new manifest snapshots and the region receipt before committing. Releasing the plan ends the
 reservation. A commit spends the plan and ends its reservation. The caller releases its token
-once after any outcome.
+once after any outcome. A failed directory listing names the directory in the refusal source.
 
 The native commit first flushes the selected manifest and its folders before recovering any
 stage it needs. An interrupted publication can be visible before it is durable. The barrier

@@ -67,6 +67,7 @@ struct save_disk_fault {
     std::size_t at = 0;
     effect mode = effect::none;
     bool block_refusal_removal = false;
+    bool deny_root_listing = false;
 };
 
 class save_disk_model final : public save_tiles::save_file_ops {

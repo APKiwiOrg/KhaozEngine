@@ -470,7 +470,7 @@ public class FootSupportNeighborhoodTests
     // Invariant 9. One heightfield with a ridge, a valley, a step and a fan, built as one static, as four and as one
     // static per triangle, gives the same support over a 0.05 grid of axes.
     [Fact]
-    public void SupportIsIndependentOfPartition() => AssertTerrainPartitionsAgree(-15, -1);
+    public void SupportIsIndependentOfPartitionForNegativeX() => AssertTerrainPartitionsAgree(-15, -1);
 
     internal static void AssertTerrainPartitionsAgree(int firstX, int lastX)
     {
@@ -676,5 +676,6 @@ public class FootSupportNeighborhoodTests
 public class FootSupportNonnegativePartitionTests
 {
     [Fact]
-    public void SupportIsIndependentOfPartition() => FootSupportNeighborhoodTests.AssertTerrainPartitionsAgree(0, 15);
+    public void SupportIsIndependentOfPartitionForNonnegativeX() =>
+        FootSupportNeighborhoodTests.AssertTerrainPartitionsAgree(0, 15);
 }

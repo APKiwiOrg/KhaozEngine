@@ -8,19 +8,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
-  heights once per brush and uses integer rounding between passes.
 - **Breaking.** Prefab stamps check the full placement before writing. A duplicate object id leaves the
   allocator at that id, and a free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
+- **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
+  reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
+- **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw
+  `ArgumentOutOfRangeException` before allocating layers or writing the world. This replaces the
+  overflow error in extraction and the layer-count mismatch for a wrapped prefab size.
+- **Breaking.** Height brushes and heightmap imports refuse oversized samples with
+  `ArgumentOutOfRangeException` for `cornerRect`, which replaces `OverflowException` for a wrapped size.
 - **Breaking.** Tile object lines exceeding the command array limit now throw
   `ArgumentOutOfRangeException` for `to`, including distances that previously threw `OverflowException`.
-- **Breaking.** Oversized prefab grids in extraction and stamping throw `ArgumentOutOfRangeException` before
-  allocating their layers or writing the world. This replaces the overflow error in extraction and the
-  layer-count mismatch for a wrapped prefab size.
-- Height brushes and heightmap imports refuse oversized output arrays before allocating them. Raise uses a
-  local brush centre so falloff keeps its shape at large signed coordinates.
-- Scatter stops at the rect boundaries and skips jittered points outside them. Prefab turns and stamps report
-  object or marker bounds errors when the resulting anchor cannot fit in a signed tile coordinate.
+- Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
+  heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
+  the local brush centre to preserve the brush's shape at large coordinates.
+- Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
+  coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
+  in the same order as a walk of the grid.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
   map refuse with `StepRunning` inside a command. Schedule them after the command returns.
 - **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.

@@ -15289,16 +15289,17 @@ values happen to match the derived surface. The default includes derived heights
 over 16,777,216 samples per plane returns `PrefabFootprintTooLarge` with its dimensions, count and limit.
 
 Prefab admission retains `TileWorldException` and uses `PrefabSizeNonPositive`, `PrefabPlaneCountMismatch`,
-`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for the same shape rules in a file or a
-hand-built stamp. `PrefabName` is the authored name, which can be empty. File admission also supplies
+`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for shape rules in a file, stamp or
+nonzero turn. `PrefabName` is the authored name, which can be empty. File admission also supplies
 `SourceName`, while hand-built admission leaves it null. Size refusals carry `Width` and `Height`, plane-list
 refusals carry `ActualPlaneCount` and `ExpectedPlaneCount`, and object/marker plane refusals carry
 `ArchetypeId` or `MarkerName`, `Plane`, `PlaneCount` and the full prefab-relative `Tile`.
 
-`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`, and `PrefabObjectOutsideBounds`
-or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative `Tile`, `Width` and `Height`.
-Turning a prefab uses `PrefabObjectOutsideBounds` without `SourceName` when the turn would put an anchor
-outside the coordinate range, with the `Tile` as it was before the turn.
+`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`. File admission reports
+`PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds` for an anchor outside the footprint, with
+`SourceName`. A turn or stamp reports the same reasons for anchors outside the signed coordinate range.
+Both carry the object or marker identity and the relative `Tile`, `Width` and `Height` from before the
+failing turn, or from the rotated prefab before stamp translation.
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`

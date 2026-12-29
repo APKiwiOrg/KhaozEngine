@@ -679,9 +679,9 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
 | `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
-| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range | `PrefabName`, `ArchetypeId`, full relative `Tile` as it was before a turn, `Width`, `Height`, plus `SourceName` on load |
+| `PrefabObjectOutsideBounds` | An object anchor outside the file footprint or outside the coordinate range during a turn or stamp | `PrefabName`, `ArchetypeId`, relative `Tile`, `Width`, `Height`, plus `SourceName` for file admission |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
-| `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
+| `PrefabMarkerOutsideBounds` | A marker anchor outside the file footprint or outside the coordinate range during a turn or stamp | `PrefabName`, `MarkerName`, relative `Tile`, `Width`, `Height`, plus `SourceName` for file admission |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabEmpty` | A prefab file that deserializes to no value | `SourceName` |
 | `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized, including null objects or markers | `SourceName`, nullable parser path in `Field`, parser or placement cause in `InnerException` |
@@ -1237,15 +1237,16 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   from the destination ground after placement. Explicitly authored height layers remain in the prefab even when
   their values match the source derivation. The default is true for compatibility.
   Tile layers and captured height grids are limited to `Array.MaxLength` entries. A larger grid throws
-  `ArgumentOutOfRangeException` for `rect`.
+  `ArgumentOutOfRangeException` for `rect`. A plane count larger than `Array.MaxLength` throws
+  `ArgumentOutOfRangeException` for `planeCount`.
 - `Rotate(prefab, rotation)` turns a copy, bumping overlay rotations with the tiles and re-basing every plane's
   heights by the shift that puts the rotated SW corner on plane 0 at height 0, so the inter-plane offsets
   survive, then re-trimming, so a rotated prefab is shaped exactly like a fresh `Extract` of the same content.
-  A turn validates the size of each supplied layer it transforms. An unrepresentable grid throws
+  A nonzero turn validates the prefab shape before transforming any layers. An unrepresentable grid throws
   `ArgumentOutOfRangeException` for `prefab`. An unrepresentable anchor reports
   `PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds`.
-- `Place(doc, prefab, x, z, plane, rotation)` checks the shape, turns the prefab, then checks the required tile
-  regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
+- `Place(doc, prefab, x, z, plane, rotation)` checks the input shape and the turned copy, then checks the required
+  tile regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
   the world's content and allocator. Missing regions at the far corner edges are skipped because the document
   extends the corresponding heights from the tile rect. The prefab's SW corner lands at the destination height.
   Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and using a free
@@ -1254,6 +1255,10 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   writes can remain. An editor step can roll those writes back.
   A translated anchor outside the signed coordinate range reports `PrefabObjectOutsideBounds` or
   `PrefabMarkerOutsideBounds`. Objects and markers above the world's plane count skip destination checks.
+
+The anchor refusals carry its relative `Tile`, `Width` and `Height` as supplied by the file, just before
+the failing turn, or after rotation and before translation for a stamp. `SourceName` is present for
+file admission.
 
 A stamp is ADDITIVE per layer: a null layer is skipped rather than zeroed, so pre-existing overlays or settings
 under the stamp survive it. Clear the rect first if you want a replace.

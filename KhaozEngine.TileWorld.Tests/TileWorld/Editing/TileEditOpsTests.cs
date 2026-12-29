@@ -87,18 +87,39 @@ public class TileEditOpsTests
     }
 
     [Theory]
-    [InlineData(200, 8, 0)]
-    [InlineData(int.MaxValue - 1, 1, 0)]
-    [InlineData(int.MaxValue - 1, 1, int.MaxValue)]
-    public void Scatter_over_a_region_that_does_not_exist_places_nothing(int origin, int size, int jitter)
+    [InlineData(200, 8)]
+    [InlineData(int.MaxValue - 1, 1)]
+    public void Scatter_over_a_region_that_does_not_exist_places_nothing(int origin, int size)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
 
-        CompositeCommand scatter = TileEditOps.Scatter(ed, "tree", new TileRect(origin, origin, size, size), 0, 2, jitter, 3);
+        CompositeCommand scatter = TileEditOps.Scatter(ed, "tree", new TileRect(origin, origin, size, size), 0, 2, 0, 3);
         ed.Execute(scatter);
 
         Assert.Empty(scatter.Commands);
         Assert.Empty(doc.AllObjects());
+    }
+
+    [Fact]
+    public void Scatter_with_one_grid_point_can_span_an_empty_world()
+    {
+        var editor = new TileEditingDocument(new TileWorldDocument { PlaneCount = 1 }, Cat);
+        var rect = new TileRect(0, 0, int.MaxValue, int.MaxValue);
+
+        Assert.Empty(TileEditOps.Scatter(editor, "tree", rect, 0, int.MaxValue, 0, 0).Commands);
+    }
+
+    [Fact]
+    public void Scatter_with_maximum_jitter_places_the_wide_offset()
+    {
+        const int x = 1_519_326_138, z = 1_252_776_331;
+        var doc = TileWorldTestData.FlatWorld(1, RegionCoord.Of(x, z));
+        var editor = new TileEditingDocument(doc, Cat);
+        var rect = new TileRect(0, 0, int.MaxValue, int.MaxValue);
+
+        editor.Execute(TileEditOps.Scatter(editor, "tree", rect, 0, int.MaxValue, int.MaxValue, 19));
+
+        Assert.Equal((x, z), Assert.Single(Anchors(doc, "tree")));
     }
 
     [Theory]

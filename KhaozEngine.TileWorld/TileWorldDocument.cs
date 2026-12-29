@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -210,14 +211,25 @@ public sealed partial class TileWorldDocument
         if ((uint)plane >= (uint)PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane), $"plane {plane} is outside 0..{PlaneCount - 1}");
     }
 
-    /// <summary>Every existing region whose rect intersects the given rect.</summary>
+    /// <summary>Every loaded region intersecting the rect, ordered by region z and then x.</summary>
     public IEnumerable<TileRegion> RegionsTouching(TileRect rect)
     {
         if (rect.IsEmpty) yield break;
         RegionCoord lo = RegionCoord.Of(rect.X, rect.Z);
         RegionCoord hi = RegionCoord.Of(rect.X1 - 1, rect.Z1 - 1);
+        long regionCount = (hi.Rx - lo.Rx + 1L) * (hi.Rz - lo.Rz + 1L);
+        if (regionCount > _regions.Count)
+        {
+            foreach (TileRegion region in LoadedRegionsTouching(lo, hi)) yield return region;
+            yield break;
+        }
         for (int rz = lo.Rz; rz <= hi.Rz; rz++)
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
                 if (_regions.TryGetValue(new RegionCoord(rx, rz), out TileRegion? r)) yield return r;
     }
+
+    private IEnumerable<TileRegion> LoadedRegionsTouching(RegionCoord lo, RegionCoord hi) =>
+        LoadedRegions.Where(r => r.Coord.Rx >= lo.Rx && r.Coord.Rx <= hi.Rx
+            && r.Coord.Rz >= lo.Rz && r.Coord.Rz <= hi.Rz)
+            .OrderBy(static r => r.Coord.Rz).ThenBy(static r => r.Coord.Rx);
 }

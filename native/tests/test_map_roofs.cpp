@@ -10,6 +10,7 @@
 #include "worlddata/map/prism_coverage_fragments.hpp"
 #include "worlddata/map/prism_coverage_refinement.hpp"
 #include "worlddata/map/prism_footprint_cells.hpp"
+#include "worlddata/map/prism_peer_ancestors.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_acquisition_admission.hpp"
@@ -365,6 +366,55 @@ TEST_SUITE("map_roofs") {
             check_clip_work(row, true);
     }
 
+    TEST_CASE("strict peer candidates follow the C# receipt before skipping equal owners") {
+        const map::map_effective_view view{};
+        const map::membership_space_index spaces(view, {});
+        map::membership_byte_refusal capacity;
+        map::prism_coverage::workspace memory(std::size_t{1} << 20U, capacity);
+        map::prism_coverage::peer_ancestors ancestry(view, spaces, memory);
+        for (const auto& row : read_rows("fixtures/map/prism-peer-work.tsv")) {
+            const auto columns = work_receipt(row);
+            auto steps = number<std::size_t>(columns[0]);
+            std::optional<map::refusal> refused;
+            try {
+                const bool compared = ancestry.compare_candidate(0, 0, steps);
+                CHECK_FALSE(compared);
+            } catch (const map::refusal_error& failure) {
+                refused = failure.detail;
+            }
+            check_work_receipt(columns, steps, refused);
+        }
+    }
+
+    TEST_CASE("strict peer ancestry resolves the second owner before the first") {
+        const map_space_tests::prepared_roof_fixture fixture(6);
+        const auto& view = fixture.spaces.view;
+        auto& cave = map_space_tests::edit_record<map::space_record>(view, "a-cave");
+        auto& room = map_space_tests::edit_record<map::space_record>(view, "d-room");
+        const auto anchor = map::filled(room.parent).anchor;
+        cave.parent = map::record_ref{"missing-first", anchor};
+        room.parent = map::record_ref{"missing-second", anchor};
+        std::vector<const map::topology_record*> records;
+        for (const auto& row : view.records)
+            if (const auto found = view.record(row.reference); found.record)
+                records.push_back(found.record);
+        const map::membership_space_index spaces(view, records);
+        map::membership_byte_refusal capacity;
+        map::prism_coverage::workspace memory(std::size_t{1} << 20U, capacity);
+        map::prism_coverage::peer_ancestors ancestry(view, spaces, memory);
+        std::optional<map::space_refusal> refused;
+        try {
+            static_cast<void>(ancestry.related(spaces.find("a-cave"), spaces.find("d-room")));
+        } catch (const map::membership_cold_failure& failure) {
+            refused = failure.reason();
+        }
+        REQUIRE(refused);
+        const auto& finding = map::filled(refused);
+        CHECK(finding.detail.reason == map::refusal_reason::patch_unavailable);
+        CHECK(finding.detail.record_id().view() == "missing-second");
+        CHECK(finding.expected_record_type == "MapSpaceDoc");
+    }
+
     TEST_CASE("scene roofs compare managed admission and all four channels" * doctest::test_suite("map_roof_seeds")) {
         constexpr int seeds = 24;
         const khaoz::fp::FpScope fp;
@@ -574,8 +624,11 @@ TEST_SUITE("map_roofs") {
         const auto parent = spaces.find("d-room"), child = spaces.find("e-room");
         REQUIRE(parent < spaces.spaces().size());
         REQUIRE(child < spaces.spaces().size());
-        CHECK_FALSE(map::prism_peer_owners(spaces, parent, child));
-        CHECK_FALSE(map::prism_peer_owners(spaces, child, parent));
+        map::membership_byte_refusal cap;
+        prism::workspace workspace(std::size_t{1} << 20U, cap);
+        prism::peer_ancestors ancestry(view, spaces, workspace);
+        CHECK(ancestry.related(parent, child));
+        CHECK(ancestry.related(child, parent));
     }
 
     TEST_CASE("covered flat room floors retain occupied pieces by sharing the parent polygon") {

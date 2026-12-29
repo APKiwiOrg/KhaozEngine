@@ -432,6 +432,8 @@ void body_compile::build_regions(water_domain_shape& shape) {
         check_water_containment(scope_, view_, {input_.authored.id, input_.authored.covers, level_}, shape, footprints,
                                 sources, graph, meter_.pairs(), checked, meter_.scene());
     } catch (const occupied_failure& error) {
+        if (error.gap.finding.detail.budget().view() == prism_coverage::occupied_clip_budget)
+            throw;
         unverified(error.gap.finding, error.gap.detail);
     } catch (const water_work_refusal& error) {
         if (error.finding.budget().view() != "WaterDomainPairChecks")

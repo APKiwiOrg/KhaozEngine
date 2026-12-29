@@ -106,7 +106,8 @@ candidate sweep and exact intersections use the same cumulative `MaxPairChecks` 
 `MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
 the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
 only when the pair reaches an exact comparison. The peer pass admits the ancestry table
-as workspace and resolves each owner chain on first use.
+as workspace and resolves each owner chain on first use. Native and managed
+coverage check the second owner's ancestry before the first owner's ancestry.
 
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex

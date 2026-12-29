@@ -1,5 +1,5 @@
 #include "placement_window.hpp"
-#include "prism_coverage_work.hpp"
+#include "prism_peer_work.hpp"
 
 #include "filled.hpp"
 #include "membership_byte_sizes.hpp"
@@ -122,7 +122,8 @@ std::optional<placement_roof_product> roofs_for(const scene_acquisition_result& 
         throw window_refused({status::capacity_exceeded, std::move(detail), capacity});
     }
     const auto state = failed.status();
-    if (state == roof_prepare_status::capacity_exceeded && detail && prism_coverage::is_strict_work_limit(*detail)) {
+    if (state == roof_prepare_status::capacity_exceeded && detail &&
+        prism_coverage::is_validation_work_limit(*detail)) {
         const auto capacity = *detail;
         throw window_refused({status::capacity_exceeded, std::move(detail), capacity});
     }

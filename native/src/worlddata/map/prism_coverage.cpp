@@ -6,17 +6,16 @@
 #include "prism_coverage_fragments.hpp"
 #include "prism_coverage_partition.hpp"
 #include "prism_coverage_work.hpp"
+#include "prism_peer_ancestors.hpp"
+#include "prism_peer_work.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <limits>
 #include <string>
 
 namespace khaoz::worlddata::map {
 namespace prism_coverage {
 namespace {
-
-constexpr auto absent = std::numeric_limits<std::size_t>::max();
 
 struct room_records {
     std::vector<room_domain> rooms;
@@ -174,7 +173,7 @@ class coverage_checks {
           retained_(retained), clips_(clips) {}
 
     void parents(const fp::FpScope& fp, const map_effective_view& view, std::span<const room_domain> rooms);
-    void peers(const membership_space_index& spaces);
+    void peers(const map_effective_view& view, const membership_space_index& spaces);
 
   private:
     void check_part(const room_domain& room, const vertical_bounds& heights, const convex_piece& part);
@@ -258,19 +257,7 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     }
 }
 
-struct owner_relationship {
-    std::size_t ancestor;
-    std::size_t child;
-};
-
-bool ancestor(const membership_space_index& spaces, owner_relationship owners) {
-    for (auto next = spaces[owners.child].parent; next != absent; next = spaces[next].parent)
-        if (spaces[next].owner == owners.ancestor)
-            return true;
-    return false;
-}
-
-void coverage_checks::peers(const membership_space_index& spaces) {
+void coverage_checks::peers(const map_effective_view& view, const membership_space_index& spaces) {
     const auto pieces = geometry_.pieces();
     workspace::charge index_bytes(bytes_);
     index_bytes.reserve(512 + 512 * pieces.size());
@@ -281,6 +268,8 @@ void coverage_checks::peers(const membership_space_index& spaces) {
     std::pmr::monotonic_buffer_resource memory;
     arithmetic math(memory);
     const bounds_index index(math, extents);
+    peer_ancestors ancestry(view, spaces, bytes_);
+    std::size_t peer_checks = 0;
     for (std::size_t i = 0; i < pieces.size(); ++i) {
         workspace::charge row(bytes_);
         for (const auto j : query(index, pieces[i].extent, math, row, counts_)) {
@@ -288,7 +277,7 @@ void coverage_checks::peers(const membership_space_index& spaces) {
                 continue;
             const auto& a = pieces[i];
             const auto& b = pieces[j];
-            if (!prism_peer_owners(spaces, a.owner, b.owner))
+            if (!ancestry.compare_candidate(a.owner, b.owner, peer_checks))
                 continue;
             work_.charge();
             workspace::charge clipping(bytes_);
@@ -338,11 +327,6 @@ std::optional<space_refusal> build_partition(partition& geometry, const source_r
 } // namespace
 } // namespace prism_coverage
 
-bool prism_peer_owners(const membership_space_index& spaces, std::size_t first, std::size_t second) {
-    return first != second && !prism_coverage::ancestor(spaces, {first, second}) &&
-           !prism_coverage::ancestor(spaces, {second, first});
-}
-
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,
                                                      membership_byte_refusal& bytes, membership_face_allowance& faces,
@@ -382,11 +366,15 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
                 owner.index.reset();
                 owner.bytes.reset();
             }
-            checks.peers(preparation.spaces());
+            checks.peers(view, preparation.spaces());
         } catch (const refusal_error& error) {
-            if (is_strict_work_limit(error.detail))
+            if (is_validation_work_limit(error.detail))
                 return refusal_of(error.detail);
             checked.add("prism coverage", refusal_of(error.detail));
+        } catch (const membership_cold_failure& failure) {
+            require_memory(failure);
+            checked.add("prism coverage",
+                        failure.reason().value_or(space_refusal{refusal_reason::geometry_not_representable}));
         } catch (const paint::precision_error&) {
             checked.add("prism coverage", space_refusal{refusal_reason::geometry_not_representable});
         }

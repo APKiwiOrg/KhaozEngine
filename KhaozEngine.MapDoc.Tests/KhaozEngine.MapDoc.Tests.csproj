@@ -15,6 +15,7 @@
   <ItemGroup>
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/prism-fragment-work.tsv')" Include="../native/tests/fixtures/map/prism-fragment-work.tsv" Link="Fixtures/prism-fragment-work.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="Exists('../native/tests/fixtures/map/prism-peer-work.tsv')" Include="../native/tests/fixtures/map/prism-peer-work.tsv" Link="Fixtures/prism-peer-work.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/prism-intersection-work.tsv')" Include="../native/tests/fixtures/map/prism-intersection-work.tsv" Link="Fixtures/prism-intersection-work.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/prism-difference-work.tsv')" Include="../native/tests/fixtures/map/prism-difference-work.tsv" Link="Fixtures/prism-difference-work.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/water-query-shaped.tsv')" Include="../native/tests/fixtures/map/water-query-shaped.tsv" Link="Fixtures/water-query-shaped.tsv" CopyToOutputDirectory="PreserveNewest" />

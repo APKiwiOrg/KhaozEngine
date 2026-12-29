@@ -7,7 +7,7 @@
 #include "map_text.hpp"
 #include "membership_cold_query.hpp"
 #include "prism_coverage.hpp"
-#include "prism_coverage_work.hpp"
+#include "prism_peer_work.hpp"
 #include "refusal_error.hpp"
 #include "roof_intent_index.hpp"
 #include "scene_acquisition_admission.hpp"
@@ -277,7 +277,7 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
                 return byte_refusal(counts, filled(bytes), byte_limit);
             if (validated) {
                 const auto status =
-                    prism_coverage::is_strict_work_limit(validated->detail) ? capacity_exceeded : invalid;
+                    prism_coverage::is_validation_work_limit(validated->detail) ? capacity_exceeded : invalid;
                 return refuse(status, counts, std::move(validated));
             }
         } catch (const prism_compilation_error& error) {

@@ -1,9 +1,15 @@
+#include "accessor_scans.hpp"
 #include "animations.hpp"
 #include "coverage_source.hpp"
+#include "geometry.hpp"
+#include "geometry_streams.hpp"
 #include "geometry_vertex.hpp"
 #include "khaoz/khaoz_gltf.h"
 #include "limits.hpp"
 #include "skinned_geometry.hpp"
+#include "tables.hpp"
+#include "weld_mesh.hpp"
+#include "world_matrices.hpp"
 
 #include <cstddef>
 
@@ -344,5 +350,15 @@ static_assert(sizeof(khaoz_gltf_buffers) == 312);
 static_assert(offsetof(khaoz_gltf_buffers, capacity) == 8);
 static_assert(offsetof(khaoz_gltf_buffers, vertices) == 112);
 static_assert(offsetof(khaoz_gltf_buffers, text_bytes) == 304);
+
+// GltfStrictMemory.cs in KhaozEngine.Render3D charges these sizes for the strict decode budget.
+static_assert(sizeof(material_row) <= 144 && sizeof(image_row) <= 144 && sizeof(accessor_row) <= 144);
+static_assert(sizeof(node_row) <= 224 && sizeof(primitive_row) <= 56 && sizeof(mesh_row) <= 80);
+static_assert(sizeof(buffer_row) <= 48 && sizeof(buffer_view_row) <= 40);
+static_assert(sizeof(texture_row) <= 40 && sizeof(texture_sampler_row) <= 24 && sizeof(scene_row) <= 24);
+static_assert(sizeof(skin_row) <= 72 && sizeof(animation_row) <= 72);
+static_assert(sizeof(accessor_facts) <= 80 && sizeof(accessor_stream) <= 24);
+static_assert(sizeof(primitive_stream) <= 248 && sizeof(corner_transform) <= 136 && sizeof(node_world) <= 104);
+static_assert(sizeof(rigid_mesh) <= 48 && sizeof(material_part) <= 56);
 
 } // namespace khaoz::render::gltf

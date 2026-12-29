@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
+using KhaozEngine.TileWorld;
 using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
 using static KhaozEngine.Tests.Native.ImageCodecTestProcess;
@@ -193,6 +194,16 @@ internal static class ImageDecodeProcess
             var geometry = Assert.Throws<ImageDecodeException>(() => GltfLoader.Load(model));
             Assert.Equal((ImageDecodeStatus.BackendUnavailable, (NativeImageBackendFailure?)failure),
                 (geometry.Status, geometry.BackendFailure));
+
+            string kit = Path.GetDirectoryName(model)!;
+            var archetype = new TileObjectArchetype { Id = "prop", MeshRef = model };
+            Action[] tileLoads =
+            [
+                () => new GltfMeshResolver(kit).Resolve(archetype),
+                () => new GltfMeshResolver(kit).ResolveFlatForHlod(archetype),
+                () => new GltfTileMeshGeometry(kit).TryLoad(model, out _, out _),
+            ];
+            Assert.All(tileLoads, load => Assert.Equal(failure, Assert.Throws<ImageDecodeException>(load).BackendFailure));
         }
         finally { File.Delete(model); }
 

@@ -42,6 +42,7 @@ internal static unsafe class GltfStrictMemory
 
     static long NativeDocumentBytes(JsonElement root, int jsonBytes, long tokens, long primitives)
     {
+        // gltf_abi_layout.cpp refuses to compile when a native row outgrows its size here.
         // Retained strings and decoded data fit in the JSON byte count with string storage rounded up.
         // Two extra element slots during vector growth and the duplicate-member check fit in 24 bytes per token.
         long payload = 2L * jsonBytes + 24 * tokens;
@@ -53,7 +54,7 @@ internal static unsafe class GltfStrictMemory
         long surfaces = Count(root, "textures") * (3L * 40) + Count(root, "samplers") * (3L * 24);
         long scene = Count(root, "meshes") * (3L * 80) + Count(root, "scenes") * 3L * 24 +
             Count(root, "skins") * 3L * 72 + Count(root, "animations") * 3L * 72;
-        return payload + materials + images + accessors + nodes + buffers + surfaces + scene + primitives * (3L * 48);
+        return payload + materials + images + accessors + nodes + buffers + surfaces + scene + primitives * (3L * 56);
     }
 
     static long GeometryPlanBytes(JsonElement root, int meshes, long primitives)

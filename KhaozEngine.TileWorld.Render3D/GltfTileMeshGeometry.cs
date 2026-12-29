@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.TileWorld;
@@ -15,7 +16,8 @@ namespace KhaozEngine.TileWorld;
 ///
 /// <para>Nothing here throws over bad content or a bad reference. A blank or path-rejected reference, a missing
 /// file, a loader throw and a load that yields no valid <see cref="ClearanceMesh"/> each return false with a reason
-/// naming the reference, and the full path once there is one.</para>
+/// naming the reference, and the full path once there is one. A missing or incompatible native library is not
+/// content, and its <see cref="ImageDecodeException"/> does leave.</para>
 ///
 /// <para>Each load is cached per reference together with its file stamp, the file's last write time and length.
 /// Every ask re-stats the file and reloads when the stamp differs, so a glb exported or re-exported after the first
@@ -126,7 +128,7 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 
             return new Entry(path, stamp, new ClearanceMesh(positions, indices), null);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
         {
             // Deliberately broad: a corrupt or unsupported glb surfaces as anything from a format exception to an
             // IO one, and a glb that loads into no valid clearance mesh throws ArgumentException. Each is one

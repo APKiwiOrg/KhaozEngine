@@ -38,12 +38,11 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
         Assert.True(differences.Length == 0, $"{differences.Length} rows differ, the first:\n{string.Join('\n', differences.Take(5))}");
 
         using var nativeScratch = new TempDir();
-        var witness = new VersionedSaveWitness(receipt, nativeScratch.Path);
+        var witness = new VersionedSaveWitness(receipt.Answers);
         var native = new SaveReceipt { Observer = witness.Watch, RecordUnreadableManifest = true };
         TilePendingSave.WithVersionWriterForTests(() =>
             SaveScripts.Run(group, native, nativeScratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1")));
-        var wanted = VersionedSaveJudge.ReadWanted(Fixtures, group);
-        VersionedSaveJudge.Compare(group, receipt, native, witness, wanted);
+        VersionedSaveJudge.Compare(group, receipt, native, witness, new(Fixtures, group));
     }
 
     // What this system cannot build, said without asking the scripts: a case that drops out by mistake is a fault.

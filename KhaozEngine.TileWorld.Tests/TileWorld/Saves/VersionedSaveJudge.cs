@@ -32,7 +32,7 @@ internal static class VersionedSaveJudge
     }
 
     internal static void Compare(string group, SaveReceipt legacy, SaveReceipt native, VersionedSaveWitness witness,
-        IEnumerable<WantedDifference> wanted)
+        FrozenSaveAnswers frozen)
     {
         var candidate = new Dictionary<string, string>(native.Answers, StringComparer.Ordinal);
         foreach (var row in native.Answers.Where(row => row.Value.Contains(".tmp", StringComparison.Ordinal)))
@@ -69,9 +69,10 @@ internal static class VersionedSaveJudge
         Assert.True(changedBytes.Count == 0,
             $"{changedBytes.Count} finished files differ in bytes:\n{string.Join('\n', changedBytes.Take(20))}");
 
-        var differences = SaveComparison.Between(legacy.Answers, candidate, wanted, legacy.Unavailable);
+        var differences = SaveComparison.Between(legacy.Answers, candidate, frozen.Wanted, legacy.Unavailable);
         Assert.True(differences.Length == 0,
             $"{differences.Length} versioned save rows differ:\n{string.Join('\n', differences.Take(30))}");
+        frozen.Verify(candidate, native);
     }
 
     private static bool CompletedWorldFile(string key, HashSet<string> completed)

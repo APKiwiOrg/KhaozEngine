@@ -3,12 +3,11 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
-internal sealed class VersionedSaveWitness(SaveReceipt legacy, string scratch)
+internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> legacy, bool condensed = false)
 {
     private readonly ConcurrentQueue<string> _failures = new();
     private readonly ConcurrentDictionary<string, byte> _verified = new(StringComparer.Ordinal);
@@ -80,41 +79,27 @@ internal sealed class VersionedSaveWitness(SaveReceipt legacy, string scratch)
         }
         if (!manifestChanged && needsWitness.Count == 0) return;
 
-        string witness = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
-        try
+        foreach (var (key, bytes) in needsWitness)
         {
-            TileWorldFile.SaveWithLock(Snapshot(doc), witness, force: true);
-            foreach (var (key, bytes) in needsWitness)
-            {
-                string expected = TileWorldFile.RegionPath(witness, key);
-                if (!bytes.AsSpan().SequenceEqual(File.ReadAllBytes(expected)))
-                    _failures.Enqueue($"{save.Key}/{key}: the finished region disagrees with the forced C# witness.");
-                else
-                    _verified.TryAdd(step + "/" + TileWorldFile.RegionsDirectoryName + "/" + TileWorldFile.RegionFileName(key), 0);
-            }
-            if (doc.UnloadedRegionHashes.Count == 0)
-            {
-                var expected = JsonSerializer.Deserialize<TileWorldManifest>(
-                    File.ReadAllBytes(TileWorldFile.ManifestPath(witness)), TileWorldJson.Manifest)!;
-                foreach (var row in expected.Regions)
-                    if (retained.TryGetValue(new(row.Rx, row.Rz), out string? raw)) row.Hash = raw;
-                if (!actualManifest.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(expected, TileWorldJson.Manifest)))
-                {
-                    _failures.Enqueue($"{save.Key}: the finished manifest disagrees with the forced C# witness.");
-                    return;
-                }
-            }
-            _verified.TryAdd(manifestKey, 0);
+            byte[] expected = TileRegionFile.PreviewCanonical(doc.Regions[key]);
+            if (!bytes.AsSpan().SequenceEqual(expected))
+                _failures.Enqueue($"{save.Key}/{key}: the finished region disagrees with the forced C# witness.");
+            else
+                _verified.TryAdd(step + "/" + TileWorldFile.RegionsDirectoryName + "/" + TileWorldFile.RegionFileName(key), 0);
         }
-        finally
+        if (doc.UnloadedRegionHashes.Count == 0 &&
+            !actualManifest.AsSpan().SequenceEqual(FrozenSavedWorldEncoder.Manifest(doc, retained)))
         {
-            if (Directory.Exists(witness)) Directory.Delete(witness, recursive: true);
+            _failures.Enqueue($"{save.Key}: the finished manifest disagrees with the forced C# witness.");
+            return;
         }
+        _verified.TryAdd(manifestKey, 0);
     }
 
     private bool DifferentFromLegacy(string key, byte[] bytes) =>
-        !legacy.Answers.TryGetValue(key, out string? row) ||
-        !row.EndsWith(" " + TileWorldHash.OfRegionBytes(bytes), StringComparison.Ordinal);
+        legacy.TryGetValue(key, out string? row)
+            ? !row.EndsWith(" " + TileWorldHash.OfRegionBytes(bytes), StringComparison.Ordinal)
+            : !condensed;
 
     private static bool SameCanonical(byte[] before, RegionCoord key, int planes, string path, byte[] after)
     {
@@ -122,25 +107,4 @@ internal sealed class VersionedSaveWitness(SaveReceipt legacy, string scratch)
         catch (Exception error) when (error is TileWorldException or ArgumentException or InvalidOperationException) { return false; }
     }
 
-    private static TileWorldDocument Snapshot(TileWorldDocument doc)
-    {
-        var copy = new TileWorldDocument
-        {
-            Id = doc.Id, DisplayName = doc.DisplayName, PlaneCount = doc.PlaneCount,
-            TileSize = doc.TileSize, PlaneHeight = doc.PlaneHeight, NextObjectId = doc.NextObjectId,
-        };
-        copy.CatalogPaths.AddRange(doc.CatalogPaths);
-        foreach (var layer in doc.FoliageLayers) copy.SetFoliageLayer(layer);
-        copy.SetClearance(doc.Clearance);
-        foreach (var (key, hash) in doc.UnloadedRegionHashes) copy.UnloadedRegionHashes.Add(key, hash);
-        foreach (var source in doc.LoadedRegions)
-        {
-            var region = new TileRegion(source.Coord, source.Planes.Length);
-            for (int i = 0; i < source.Planes.Length; i++) region.Planes[i] = source.Plane(i).Copy();
-            region.Objects.AddRange(source.Objects.Select(item => item.Copy()));
-            region.Markers.AddRange(source.Markers.Select(item => item.Copy()));
-            copy.AttachRegion(region);
-        }
-        return copy;
-    }
 }

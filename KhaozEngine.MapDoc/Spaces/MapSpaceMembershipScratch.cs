@@ -26,6 +26,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     readonly MapMembershipPreparedView? _prepared;
     readonly MapScopedSurfaces _view;
     readonly MapDocumentFinding? _queryRefusal;
+    internal int ProducedPartsForTests => _scratch.RawCount;
     internal object BoundRowsIdentityForTests => MapTestObservationIdentity.For(_geometry.Bounds);
     MapMembershipPreparedGeometry _geometry => _prepared!.Geometry;
     MapMembershipPreparedFootprint[] _footprints => _prepared!.Footprints;

@@ -146,6 +146,7 @@ public sealed class MapRoofEvaluationBuffer
     { Counts = counts };
     public MapMembershipStatus Status => _observation.Status;
     public string? SpaceId => _observation.SpaceId;
+    internal int ProducedPartsForTests => _scratch.ProducedPartsForTests;
     /// <summary>The counted room work refusal from the last observer question.</summary>
     public MapDocumentFinding? Finding => _observation.Finding;
     public IReadOnlyList<MapRoofIntent> Roofs => _intent.Roofs;

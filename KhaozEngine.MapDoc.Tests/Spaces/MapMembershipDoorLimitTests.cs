@@ -142,6 +142,39 @@ public sealed class MapMembershipDoorLimitTests
     }
 
     [Fact]
+    public void PreparedWindowAdmitsTheChildPathsUnderAliasedPrisms()
+    {
+        var surfaces = MapOccupiedPartitionRefusalTests.Scene(5);
+        var patch = surfaces.Patches.Values.Single();
+        int alias = patch.Records.FindIndex(record => record.Id == "room-1");
+        int aliasPrism = patch.Records.FindIndex(record => record is MapPrismDomain prism && prism.Space.Id == "room-1");
+        int child = patch.Records.FindIndex(record => record.Id == "room-2");
+        int childPrism = patch.Records.FindIndex(record => record is MapPrismDomain prism && prism.Space.Id == "room-2");
+        var exterior = new MapRecordRef("exterior", patch.Key);
+        var owner = new MapRecordRef("room-0", patch.Key);
+        patch.Records[alias] = ((MapSpaceDoc)patch.Records[alias]) with { Parent = exterior, AliasOf = owner };
+        patch.Records[aliasPrism] = ((MapPrismDomain)patch.Records[aliasPrism]) with { Parent = exterior };
+        patch.Records[child] = ((MapSpaceDoc)patch.Records[child]) with { Parent = owner };
+        patch.Records[childPrism] = ((MapPrismDomain)patch.Records[childPrism]) with { Parent = owner };
+
+        var view = MapOccupiedPartitionRefusalTests.View(surfaces);
+        using var fixture = NativeSceneFixtures.Create("empty");
+        var scene = Scene(fixture, view);
+        var result = MapRoofEvaluationBuffer.Prepare(scene);
+        Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+        var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
+        using var owned = buffer.PreparationOwnership;
+        var observer = new MapFramePoint(view.Scope.Frame, new(.5f, .5f, .5f));
+        buffer.Evaluate(observer, MapRoofMode.Auto);
+        Assert.Equal(MapMembershipStatus.Resolved, buffer.Status);
+        Assert.Equal("room-4", buffer.SpaceId);
+        Assert.Equal(9, buffer.ProducedPartsForTests);
+
+        Assert.Equal(MapSceneStatus.CompleteForScope, MapMembershipPreparation.Measure(scene, out var demand, out _));
+        Assert.Equal(12, demand.Parts);
+    }
+
+    [Fact]
     public void PreparationPublishesTheCellTestRefusal()
     {
         var surfaces = MapOccupiedPartitionRefusalTests.Scene(0);

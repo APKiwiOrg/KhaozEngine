@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -17,6 +18,17 @@ public class MapWaterPolygonTests
     static MapWideXz[] Square(long minX, long minZ, long maxX, long maxZ) => Ring((minX, minZ), (maxX, minZ), (maxX, maxZ), (minX, maxZ));
     static MapWidePoint[] Flat(IReadOnlyList<MapWideXz> ring) => ring.Select(p => new MapWidePoint(p.X, default, p.Z)).ToArray();
     static MapWideRational Area(params IReadOnlyList<MapWideXz>[] polygons) => WaterFixtures.WideArea(polygons.Select(Flat).ToArray());
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void RingProductCarriesPast128BitsWithEitherSign(int sign)
+    {
+        Int128 value = ((Int128.One << 65) + ulong.MaxValue) * sign;
+        var product = MapRingInteger256.Product(value, long.MaxValue);
+        BigInteger exact = ((BigInteger)product.High << 128) + (BigInteger)product.Low;
+        Assert.Equal((BigInteger)value * long.MaxValue, exact);
+    }
 
     static MapWideXz[] Shape(string name) => name switch
     {

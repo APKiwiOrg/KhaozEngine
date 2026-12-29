@@ -13780,12 +13780,16 @@ Window acquisition and room queries use the following inclusive work budgets.
 | --- | ---: | --- |
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
 | `MaxMembershipRooms` | 256 | Acquired prisms per window |
-| `MaxWindowRecords` | 1,536 | Topology records carried by served effective patches per window |
+| `MaxWindowRecords` | 1,536 | Topology records on served effective patches per window. Hand-placed-only windows contribute zero. |
 | `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 
-The fixed `MaxMembershipRooms` and `MaxWindowRecords` limits are independent of the scope and are absent from its digest.
+A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
+the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must
+use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on every served effective
+patch, including patches reached by reference. Records carried only by the hand-placed source do
+not count toward this ceiling.
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
 cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.

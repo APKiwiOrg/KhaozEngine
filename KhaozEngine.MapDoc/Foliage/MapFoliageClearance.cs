@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Support;
@@ -183,7 +184,7 @@ public sealed class MapPreparedFoliageClearance
             throw new ArgumentOutOfRangeException(nameof(worldX), "point lies outside prepared clearance");
         try
         {
-            var reason = TileReason(point, worldX, worldZ);
+            var reason = OwnTileReason(point, worldX, worldZ);
             if (reason != MapFoliageReason.Accepted) return Reject(reason);
             foreach (int index in _index.Query(new(worldX, worldZ, worldX, worldZ), out _))
             {
@@ -214,6 +215,51 @@ public sealed class MapPreparedFoliageClearance
         if (_layer.ExcludeIndoors && _support.Indoor(point.OccupiedSpaceId)) return MapFoliageReason.Indoor;
         if (Grid(point) is not { } grid) return MapFoliageReason.OutsideDomain;
         var (cx, cz, _, _) = grid.Locate(x, z);
+        return MaskReason(point, grid, cx, cz);
+    }
+
+    MapFoliageReason OwnTileReason(MapFoliageSurfacePoint point, float x, float z)
+    {
+        if (MapFoliageEvaluationWork.Current is { EveryNeighbourForTests: true } || _entries.Length == 0 ||
+            DemandDiagnostics.IsObserved || Grid(point) is not { } grid)
+            return TileReason(point, x, z);
+
+        var (cx, cz, _, _) = grid.Locate(x, z);
+        if (!grid.Cells.TryGetValue((cx, cz), out var cell) || point.SupportOwnerId != grid.Surface.Id)
+            return TileReason(point, x, z);
+
+        MapSceneAdmission? admission = MapSceneAdmission.Current;
+        long identity = admission?.Identity ?? 0, evictions = admission?.OptionalEvictions ?? 0;
+        MapFoliageOwnCellAnswer kept;
+        lock (cell) kept = cell.OwnAnswer;
+        if (kept.Matches(point.OccupiedSpaceId, identity, evictions) &&
+            (admission is null || admission.TryReplayWorkspace(kept.Workspace)))
+            return kept.Reason(Work);
+
+        using var workspace = admission?.MeasureWorkspace();
+        MapFoliageStatus status = MapFoliageStatus.Complete;
+        MapFoliageReason reason = MapFoliageReason.Refused;
+        try
+        {
+            reason = _layer.ExcludeIndoors && _support.Indoor(point.OccupiedSpaceId)
+                ? MapFoliageReason.Indoor : MaskReason(point, grid, cx, cz);
+        }
+        catch (MapFoliageRefusal refusal) { status = refusal.Status; }
+        catch (Exception error) when (error is MapExactOverflowException or OverflowException)
+        { status = MapFoliageStatus.NotRepresentable; }
+        catch (MapDocumentException error) { status = MapPreparedFoliageSupport.ClassifySample(error); }
+
+        var answer = new MapFoliageOwnCellAnswer(point.OccupiedSpaceId, identity, evictions, workspace?.Bytes ?? 0, status, reason);
+        if (status != MapFoliageStatus.CapacityExceeded && (admission is null ||
+            (evictions == admission.OptionalEvictions && workspace!.Value.Replayable)))
+        {
+            lock (cell) cell.OwnAnswer = answer;
+        }
+        return answer.Reason(Work);
+    }
+
+    MapFoliageReason MaskReason(MapFoliageSurfacePoint point, MapFoliageSupportGrid grid, long cx, long cz)
+    {
         Vector2 centre = Centre(grid, cx, cz);
         MapFoliageReason reason = MapFoliageReason.Accepted;
         foreach (int i in _index.Query(new(centre.X, centre.Y, centre.X, centre.Y), out _))

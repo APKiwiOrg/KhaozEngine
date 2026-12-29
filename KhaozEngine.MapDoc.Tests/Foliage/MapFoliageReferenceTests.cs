@@ -21,6 +21,8 @@ public sealed class MapFoliageReferenceTests
     public void Answer_EqualsTheLineOnFile(string name)
     {
         PlantCase plants = MapFoliageReferenceCases.All[name]();
+        using var observation = new MapFoliageEvaluationWork
+        { EveryNeighbourForTests = Environment.GetEnvironmentVariable("KE_MAP_PLANTS_EXACT_CLEARANCE") == "1" }.ObserveForTests();
         var rows = new List<MapFoliageDecision>();
         MapFoliageQueryResult result = MapFoliageDistribution.Query(plants.Capture(), plants.Layer, plants.Area, observe: rows.Add);
 

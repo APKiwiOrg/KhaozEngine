@@ -206,7 +206,7 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
             if (faceRefused)
                 throw new MapFoliageRefusal(MapFoliageStatus.CapacityExceeded, Work(), "prepared faces");
             // One 1280-byte charge per unique face covers both holds: this grid's record and the membership context's
-            // reused hold of the same face (its transformed copy, bound face and index entries). ReusePhysical charges
+            // reused hold of the same face. The grid's fixed own-cell answer is part of that charge. ReusePhysical charges
             // only faces it compiles beyond the grid.
             limits.ChargePreparation?.Invoke(checked(1280 * count));
             _faces += count;

@@ -513,6 +513,21 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task ARivalThatFinishesWhileItsEditsAreReadStopsNobody()
+        => base.ARivalThatFinishesWhileItsEditsAreReadStopsNobody();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftThatReplacedTheRunnersOwnAfterTheWaitIsLeftAlone()
+        => base.ADraftThatReplacedTheRunnersOwnAfterTheWaitIsLeftAlone();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody()
+        => base.ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft()
         => base.ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft();
 

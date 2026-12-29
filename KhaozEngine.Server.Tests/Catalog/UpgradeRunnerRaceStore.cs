@@ -16,6 +16,9 @@ public enum UpgradeRunnerStep
     /// <summary>The runner has read the upgrade ledger.</summary>
     LedgerRead,
 
+    /// <summary>The runner has read the open draft.</summary>
+    DraftRead,
+
     /// <summary>The runner's edits are in the draft.</summary>
     DraftWritten,
 
@@ -120,6 +123,13 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         int active = await base.GetActiveVersionAsync(cancellationToken);
         await AtAsync(UpgradeRunnerStep.VersionRead);
         return active;
+    }
+
+    public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+    {
+        ContentDraft? draft = await base.GetOpenDraftAsync(cancellationToken);
+        await AtAsync(UpgradeRunnerStep.DraftRead);
+        return draft;
     }
 
     public override async Task<ContentDraft> ApplyEditsAsync(

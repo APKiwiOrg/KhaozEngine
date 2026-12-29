@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 
 namespace KhaozEngine.Catalog.Authoring;
@@ -181,15 +182,18 @@ sealed partial class ContentUpgradeRun
             await Task.Delay(TimeSpan.FromMilliseconds(standOff.Delay), Options.Time, CancellationToken).ConfigureAwait(false);
             Operation = "re-read the draft it is about to discard";
             ContentDraft? now = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-            if (now is null || now.OpenedAtUtc != standing.OpenedAtUtc)
+            if (!StillStands(standing, now))
             {
-                // This draft is gone. One that took its place is another publisher's, even with the same edits.
                 return ContentUpgradeDraftDisposal.Discarded;
             }
 
             standing = now;
         }
     }
+
+    /// <summary>Whether a draft this run has looked at still stands. One in its place is another publisher's, even with the same edits.</summary>
+    static bool StillStands(ContentDraft seen, [NotNullWhen(true)] ContentDraft? now)
+        => now is not null && now.OpenedAtUtc == seen.OpenedAtUtc;
 
     /// <summary>One proof and discard, answering null when the database ended the discard and patience for another is left.</summary>
     async Task<ContentUpgradeDraftDisposal?> TryDisposeAsync(
@@ -232,7 +236,7 @@ sealed partial class ContentUpgradeRun
         // discard, which is the narrowest this can be made.
         Operation = "re-read the draft it is about to discard";
         ContentDraft? latest = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-        if (latest is null)
+        if (!StillStands(draft, latest))
         {
             // Somebody cleared it first. The way is clear either way, which is what the answer means here.
             return ContentUpgradeDraftDisposal.Discarded;
@@ -286,7 +290,7 @@ sealed partial class ContentUpgradeRun
 
         if (atomic == false)
         {
-            return await ChangedUnderDiscardAsync().ConfigureAwait(false);
+            return await ChangedUnderDiscardAsync(latest).ConfigureAwait(false);
         }
 
         return ContentUpgradeDraftDisposal.Discarded;
@@ -297,11 +301,11 @@ sealed partial class ContentUpgradeRun
     /// proof: gone is a clear way, frozen is a live publisher, and anything else is read the way a changed
     /// draft always is, by whether any of it is this run's own work.
     /// </summary>
-    async Task<ContentUpgradeDraftDisposal> ChangedUnderDiscardAsync()
+    async Task<ContentUpgradeDraftDisposal> ChangedUnderDiscardAsync(ContentDraft proved)
     {
         Operation = "re-read the draft its discard left standing";
         ContentDraft? now = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-        if (now is null)
+        if (!StillStands(proved, now))
         {
             return ContentUpgradeDraftDisposal.Discarded;
         }
@@ -443,6 +447,13 @@ sealed partial class ContentUpgradeRun
         if (left is null
             || left.IsFrozen
             || await ReadDraftAsync(left).ConfigureAwait(false) != ContentUpgradeDraftReading.Merged)
+        {
+            return false;
+        }
+
+        // A rival that cleared the draft and finished during the reading leaves its own edits looking like foreign work.
+        Operation = "read the open draft";
+        if (!StillStands(left, await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false)))
         {
             return false;
         }

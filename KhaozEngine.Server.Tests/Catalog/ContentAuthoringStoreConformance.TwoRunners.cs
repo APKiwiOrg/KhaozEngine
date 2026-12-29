@@ -267,7 +267,13 @@ public abstract partial class ContentAuthoringStoreConformance
 
     /// <summary>A rival whose next upgrade lands in the late draft is no operator, so both runs still finish.</summary>
     [Fact]
-    public virtual async Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
+    public virtual Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody() => JoinALateDraftAsync(rivalFinishesFirst: false);
+
+    /// <summary>The same when the rival clears the draft and publishes that upgrade while this run still reads it.</summary>
+    [Fact]
+    public virtual Task ARivalThatFinishesWhileItsEditsAreReadStopsNobody() => JoinALateDraftAsync(rivalFinishesFirst: true);
+
+    async Task JoinALateDraftAsync(bool rivalFinishesFirst)
     {
         IContentAuthoringStore store = await RaceCatalogAsync();
         await using var race = new RunnerRace(this, store, RaceSet(), null);
@@ -275,13 +281,13 @@ public abstract partial class ContentAuthoringStoreConformance
         RunnerHold afterWrite = race.Hold();
         RunnerHold rivalBeforeWrite = race.Hold();
         RunnerHold rivalBeforeDiscard = race.Hold();
-        HoldSecondLedgerRead(race.First, beforeWrite);
+        OnSecond(race.First, UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
         race.First.Once(UpgradeRunnerStep.DraftWritten, afterWrite.PauseAsync);
         race.Second.Once(
             UpgradeRunnerStep.Committed,
             () =>
             {
-                HoldSecondLedgerRead(race.Second, rivalBeforeWrite);
+                OnSecond(race.Second, UpgradeRunnerStep.LedgerRead, rivalBeforeWrite.PauseAsync);
                 return Task.CompletedTask;
             },
             RaceFirstId);
@@ -294,6 +300,17 @@ public abstract partial class ContentAuthoringStoreConformance
         rivalBeforeWrite.Lift();
         await race.SecondReachesAsync(rivalBeforeDiscard);
         Assert.Equal(2, (await store.GetOpenDraftAsync())?.EditCount);
+        if (rivalFinishesFirst)
+        {
+            RunnerHold whileReading = race.Hold();
+            OnSecond(race.First, UpgradeRunnerStep.DraftRead, whileReading.PauseAsync);
+            afterWrite.Lift();
+            await race.FirstReachesAsync(whileReading);
+            rivalBeforeDiscard.Lift();
+            await race.SecondReportAsync();
+            whileReading.Lift();
+        }
+
         afterWrite.Lift();
         ContentUpgradeReport first = await race.FirstReportAsync();
         rivalBeforeDiscard.Lift();
@@ -306,21 +323,27 @@ public abstract partial class ContentAuthoringStoreConformance
 
     /// <summary>A draft a rival opened in the place of this run's own is the rival's, even with the same edits.</summary>
     [Fact]
-    public virtual async Task ADraftThatReplacedTheRunnersOwnIsLeftAlone()
+    public virtual Task ADraftThatReplacedTheRunnersOwnIsLeftAlone() => ReplaceDuringTheWaitAsync(afterTheWait: false);
+
+    /// <summary>The same when the rival's draft arrives after the wait, right before the discard is repeated.</summary>
+    [Fact]
+    public virtual Task ADraftThatReplacedTheRunnersOwnAfterTheWaitIsLeftAlone() => ReplaceDuringTheWaitAsync(afterTheWait: true);
+
+    async Task ReplaceDuringTheWaitAsync(bool afterTheWait)
     {
         IContentAuthoringStore store = await RaceCatalogAsync();
         await using var race = new RunnerRace(this, store, RaceSet(), null);
         race.First.Once(UpgradeRunnerStep.Commit, () => throw new IOException("the disk is full."), RaceFirstId);
         race.First.Once(UpgradeRunnerStep.Discard, async () =>
         {
-            ContentDraft own = Assert.IsType<ContentDraft>(await store.GetOpenDraftAsync());
-            ContentDraft rivals;
-            do
+            if (afterTheWait)
             {
-                await store.DiscardDraftAsync(own.OpenedBy, string.Empty);
-                rivals = await store.ApplyEditsAsync(own.Changes.Edits, own.OpenedBy, string.Empty, own.Note);
+                OnSecond(race.First, UpgradeRunnerStep.DraftRead, () => ReplaceDraftAsync(store));
             }
-            while (rivals.OpenedAtUtc == own.OpenedAtUtc);
+            else
+            {
+                await ReplaceDraftAsync(store);
+            }
 
             throw Deadlock();
         });
@@ -331,11 +354,48 @@ public abstract partial class ContentAuthoringStoreConformance
         Assert.NotNull(await store.GetOpenDraftAsync());
     }
 
+    /// <summary>A rival that puts its next upgrade in the place of a draft this run is about to discard is no operator.</summary>
+    [Fact]
+    public virtual async Task ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        RunnerHold beforeWrite = race.Hold();
+        RunnerHold published = race.Hold();
+        RunnerHold lateDraft = race.Hold();
+        RunnerHold nextDraft = race.Hold();
+        OnSecond(race.First, UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
+        race.First.Once(UpgradeRunnerStep.DraftWritten, () =>
+        {
+            race.First.Once(UpgradeRunnerStep.DraftWritten, nextDraft.PauseAsync);
+            return lateDraft.PauseAsync();
+        });
+        race.Second.Once(UpgradeRunnerStep.Committed, published.PauseAsync, RaceFirstId);
+        race.Second.Once(UpgradeRunnerStep.Discard, () =>
+        {
+            lateDraft.Lift();
+            return race.FirstReachesAsync(nextDraft);
+        });
+
+        await race.StartFirstUntilAsync(beforeWrite);
+        await race.StartSecondUntilAsync(published);
+        beforeWrite.Lift();
+        await race.FirstReachesAsync(lateDraft);
+        published.Lift();
+        ContentUpgradeReport second = await race.SecondReportAsync();
+        nextDraft.Lift();
+        ContentUpgradeReport first = await race.FirstReportAsync();
+
+        Assert.True(second.Success, Lines(second));
+        Assert.True(first.Success, Lines(first));
+        await AssertRaceSetPublishedOnceAsync(store);
+    }
+
     /// <summary>Lets the second runner publish everything between the first one's last ledger read and its write.</summary>
     static async Task<ContentUpgradeReport> WriteTooLateAsync(RunnerRace race)
     {
         RunnerHold beforeWrite = race.Hold();
-        HoldSecondLedgerRead(race.First, beforeWrite);
+        OnSecond(race.First, UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
         await race.StartFirstUntilAsync(beforeWrite);
         ContentUpgradeReport rival = await race.SecondReportAsync();
         Assert.True(rival.Success, Lines(rival));
@@ -343,13 +403,26 @@ public abstract partial class ContentAuthoringStoreConformance
         return await race.FirstReportAsync();
     }
 
-    /// <summary>Stops a runner after the second of its next two ledger reads, the last one before it writes.</summary>
-    static void HoldSecondLedgerRead(UpgradeRunnerRaceStore runner, RunnerHold hold)
-        => runner.Once(UpgradeRunnerStep.LedgerRead, () =>
+    /// <summary>Runs an action the second time from now that a runner reaches a step.</summary>
+    static void OnSecond(UpgradeRunnerRaceStore runner, UpgradeRunnerStep step, Func<Task> action)
+        => runner.Once(step, () =>
         {
-            runner.Once(UpgradeRunnerStep.LedgerRead, hold.PauseAsync);
+            runner.Once(step, action);
             return Task.CompletedTask;
         });
+
+    /// <summary>Puts a rival's draft with the same edits in the place of the open one.</summary>
+    static async Task ReplaceDraftAsync(IContentAuthoringStore store)
+    {
+        ContentDraft own = Assert.IsType<ContentDraft>(await store.GetOpenDraftAsync());
+        ContentDraft rivals;
+        do
+        {
+            await store.DiscardDraftAsync(own.OpenedBy, string.Empty);
+            rivals = await store.ApplyEditsAsync(own.Changes.Edits, own.OpenedBy, string.Empty, own.Note);
+        }
+        while (rivals.OpenedAtUtc == own.OpenedAtUtc);
+    }
 
     static async Task JoinAndDeadlockAsync(IContentAuthoringStore store)
     {

@@ -261,19 +261,19 @@ TEST_SUITE("map_plants") {
             const bool freeze = step != 0;
             const bool posed = posed_paint || theme == map_plant_tests::ground_theme_names.size();
             const auto name = posed_paint ? std::string_view{"posed-with-paint"}
-                              : freeze  ? map_plant_tests::freeze_names[step]
-                              : posed ? std::string_view{"posed-legacy"}
-                                      : map_plant_tests::ground_theme_names[theme];
+                              : freeze    ? map_plant_tests::freeze_names[step]
+                              : posed     ? std::string_view{"posed-legacy"}
+                                          : map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = freeze ? 1 : 0; index < (freeze ? 2 : posed ? 32 : ground_cases); ++index) {
                 const auto theme_kind = frozen == map_plant_tests::plant_freeze::shared
                                             ? map_plant_tests::ground_theme::spaces
-                                        : freeze ? map_plant_tests::ground_theme::plain
+                                        : freeze      ? map_plant_tests::ground_theme::plain
                                         : posed_paint ? map_plant_tests::ground_theme::paint
-                                        : posed  ? map_plant_tests::ground_theme::legacy
-                                                 : static_cast<map_plant_tests::ground_theme>(theme);
+                                        : posed       ? map_plant_tests::ground_theme::legacy
+                                                      : static_cast<map_plant_tests::ground_theme>(theme);
                 map_plant_tests::ground_case made(theme_kind, index, posed, frozen);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
@@ -612,18 +612,24 @@ TEST_SUITE("map_plants") {
         const std::array<map::exact_xz, 4> polygon{{{low, low}, {high, low}, {high, high}, {low, high}}};
         auto layer = *fixture.view.layer;
         constexpr std::uint16_t many = 2048;
+        // Far from both ends of the published and of the sorted list, and the only one that refuses.
+        constexpr std::uint16_t chosen = 1025;
         layer.materials.clear();
         for (std::uint16_t id = many; id > 0; --id)
-            layer.materials.push_back({id, "g", map::foliage::material_kind::ordinary});
+            layer.materials.push_back(
+                {id, "g", id == chosen ? map::foliage::material_kind::water : map::foliage::material_kind::ordinary});
         for (std::uint16_t id = 1; id <= many; ++id)
             layer.allowed_materials.push_back(id);
 
         std::vector<map::plant_paint_region> regions;
         for (std::uint16_t cell = 0; cell < many; ++cell)
             if (cell != face.slot_cell)
-                regions.push_back({"floor", face.patch, cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
-        regions.push_back({"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {many, 0, false, false}, polygon});
-        regions.push_back({"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+                regions.push_back(
+                    {"floor", face.patch, cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+        regions.push_back(
+            {"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {chosen, 0, false, false}, polygon});
+        regions.push_back(
+            {"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
         fixture.view.layer = &layer;
         fixture.view.paint_regions = regions;
         const auto prepared = map::plant_ground::prepare(scope, fixture.view);
@@ -631,10 +637,13 @@ TEST_SUITE("map_plants") {
         map::plant_material_work work;
         worker.material_work = &work;
         const auto point = std::get<map::plant_ground>(prepared).sample(scope, x, z, worker);
-        CHECK(point.reason == map::plant_reason::accepted);
-        CHECK(point.material == many);
+        CHECK(point.reason == map::plant_reason::water_material);
+        CHECK(point.material == chosen);
+        CHECK(work.allowed > 0);
         CHECK(work.allowed <= 16);
+        CHECK(work.kinds > 0);
         CHECK(work.kinds <= 16);
+        CHECK(work.regions > 0);
         CHECK(work.regions <= 32);
     }
 

@@ -8,8 +8,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- Foliage generation returns a refused chunk when an edge-fade neighbour's height or centre
-  exceeds the world limit. Previously it threw a map document exception.
+- Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
+  edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.

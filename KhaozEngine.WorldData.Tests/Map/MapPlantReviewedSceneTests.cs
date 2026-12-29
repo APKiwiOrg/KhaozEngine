@@ -39,9 +39,6 @@ public sealed class MapPlantReviewedSceneTests
         MapPlantGroundTraceTests.Fixture("plant-reviewed-cases.tsv", rows);
     }
 
-    [Fact]
-    public void ACardinalHeightOutsideTheWorldRefusesTheChunk() => Run("cardinal-height-outside");
-
     private static string Run(string scene)
     {
         bool band = scene.StartsWith("band-", StringComparison.Ordinal);
@@ -137,6 +134,9 @@ public sealed class MapPlantReviewedSceneTests
             var root = made.Support.Sample(4.25f, 4.25f);
             Assert.Equal(MapFoliageReason.Accepted, root.Reason);
             Assert.Equal(MapFoliageStatus.Unavailable, made.Evaluate(root, 4.25f, 4.25f).Status);
+        }
+        if (scene is "cardinal-height-outside" or "height-rounds-over-limit")
+        {
             var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits);
             Assert.Equal(MapFoliageStatus.Unavailable, batch.Status);
             Assert.Equal(0, batch.Count);

@@ -1,5 +1,7 @@
 #include "membership_patch_geometry.hpp"
 
+#include "answer_errors.hpp"
+
 #include "worlddata/tiles/vector_math.hpp"
 
 #include <cmath>
@@ -101,19 +103,18 @@ bool membership_patch_geometry::centre(patch_cell cell, const membership_parent_
     return builder_.centre(cell, parent.topology, {&p[0], &p[1], &p[2]}, into);
 }
 
-bool membership_patch_geometry::visit_addresses(
-    patch_cell cell, const std::function<bool(const membership_lattice_vertex&)>& visit) const {
-    const auto stored = [&](lattice_point point) -> std::optional<bool> {
-        membership_lattice_vertex row{{}, point, point, {}};
-        if (!builder_.point_address(cell, point, row.address))
-            return std::nullopt;
-        return visit(row);
+bool membership_patch_geometry::visit_addresses(patch_cell cell,
+                                                const std::function<void(lattice_address)>& visit) const {
+    const auto stored = [&](lattice_point point) {
+        lattice_address address{};
+        if (!builder_.point_address(cell, point, address))
+            return false;
+        visit(address);
+        return true;
     };
-    for (const auto corner : {lattice_point::sw, lattice_point::se, lattice_point::nw, lattice_point::ne}) {
-        const auto keep_going = stored(corner);
-        if (!keep_going || !*keep_going)
-            return keep_going.has_value();
-    }
+    for (const auto corner : {lattice_point::sw, lattice_point::se, lattice_point::nw, lattice_point::ne})
+        if (!stored(corner))
+            return false;
     if (!patch_present(patch(), cell))
         return true;
 
@@ -125,35 +126,67 @@ bool membership_patch_geometry::visit_addresses(
         const std::array points{parent.a, parent.b, parent.c};
         for (std::size_t i = 0; i < points.size(); ++i) {
             const auto from = points[i];
-            const auto to = points[(i + 1) % points.size()];
-            const auto keep_going = stored(from);
-            if (!keep_going || !*keep_going)
-                return keep_going.has_value();
-            const auto run = edge_of(from, to);
+            if (!stored(from))
+                return false;
+            const auto run = edge_of(from, points[(i + 1) % points.size()]);
             if (!run)
                 continue;
             const auto divisions = segments(cell, run->edge);
             for (std::int32_t step = 1; step < divisions; ++step) {
                 if (!between(step, divisions, *run))
                     continue;
-                membership_lattice_vertex row{{}, from, to, {cell, *run, step, divisions}};
-                if (!builder_.insert_address(row.insertion, row.address))
+                lattice_address address{};
+                if (!builder_.insert_address({cell, *run, step, divisions}, address))
                     return false;
-                if (!visit(row))
-                    return true;
+                visit(address);
             }
         }
     }
     return true;
 }
 
-bool membership_patch_geometry::lift(patch_cell cell, const membership_lattice_vertex& vertex,
-                                     ground_vertex& into) const noexcept {
-    if (vertex.insertion.segments == 0)
-        return point(cell, vertex.from, into);
-    ground_vertex from{}, to{};
-    return point(cell, vertex.from, from) && point(cell, vertex.to, to) &&
-           builder_.insert(vertex.insertion, from, to, into);
+std::optional<exact_point> membership_patch_geometry::edge_point(const membership_edge_position& at,
+                                                                 std::size_t& checks) const {
+    if (!patch_present(patch(), at.cell))
+        return std::nullopt;
+    const auto divisions = segments(at.cell, at.edge);
+    const auto scaled = at.numerator * divisions;
+    const bool divided = divisions > 0 && scaled % at.denominator == 0;
+    const bool midpoint = 2 * at.numerator == at.denominator;
+    if (!divided && !midpoint)
+        return std::nullopt;
+    const auto step = scaled / at.denominator;
+    constexpr std::array midpoints{lattice_point::mid_s, lattice_point::mid_e, lattice_point::mid_n,
+                                   lattice_point::mid_w};
+    const auto middle = midpoints[static_cast<std::size_t>(at.edge)];
+    cell_triangles triangles;
+    std::size_t count = 0;
+    if (!topology(at.cell, triangles, count))
+        throw not_exact(exact_status::overflow);
+
+    for (const auto& parent : std::span(triangles).first(count)) {
+        const std::array points{parent.a, parent.b, parent.c};
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            ++checks;
+            const auto from = points[i];
+            ground_vertex projected{};
+            if (midpoint && from == middle) {
+                if (!point(at.cell, from, projected))
+                    throw not_exact(exact_status::overflow);
+                return projected.exact;
+            }
+            const auto to = points[(i + 1) % points.size()];
+            const auto run = edge_of(from, to);
+            if (divided && run && run->edge == at.edge && between(step, divisions, *run)) {
+                ground_vertex first{}, last{};
+                if (!point(at.cell, from, first) || !point(at.cell, to, last) ||
+                    !builder_.insert({at.cell, *run, step, divisions}, first, last, projected))
+                    throw not_exact(exact_status::overflow);
+                return projected.exact;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 bool patch_has_cell(const surface_patch_view& patch, patch_cell cell) noexcept {

@@ -16,11 +16,11 @@ struct membership_parent_vertices {
     std::array<ground_vertex, 3> corners;
 };
 
-struct membership_lattice_vertex {
-    lattice_address address;
-    lattice_point from;
-    lattice_point to;
-    vertex_builder::insertion insertion;
+struct membership_edge_position {
+    patch_cell cell;
+    cell_edge edge;
+    std::int32_t numerator;
+    std::int32_t denominator;
 };
 
 class membership_patch_geometry {
@@ -40,10 +40,8 @@ class membership_patch_geometry {
                                 std::span<ground_vertex, max_parent_children> into, std::size_t& count) const noexcept;
     [[nodiscard]] bool centre(patch_cell cell, const membership_parent_vertices& parent,
                               ground_vertex& into) const noexcept;
-    [[nodiscard]] bool visit_addresses(patch_cell cell,
-                                       const std::function<bool(const membership_lattice_vertex&)>& visit) const;
-    [[nodiscard]] bool lift(patch_cell cell, const membership_lattice_vertex& vertex,
-                            ground_vertex& into) const noexcept;
+    [[nodiscard]] bool visit_addresses(patch_cell cell, const std::function<void(lattice_address)>& visit) const;
+    [[nodiscard]] std::optional<exact_point> edge_point(const membership_edge_position& at, std::size_t& checks) const;
 
   private:
     [[nodiscard]] bool topology(patch_cell cell, cell_triangles& triangles, std::size_t& count) const noexcept;

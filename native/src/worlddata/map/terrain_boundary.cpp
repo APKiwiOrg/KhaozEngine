@@ -22,6 +22,7 @@ namespace {
 using reason = refusal_reason;
 namespace charge = terrain_byte_sizes;
 thread_local std::size_t boundary_walks = 0;
+thread_local std::size_t boundary_lookup_steps = 0;
 static_assert(sizeof(terrain_boundary_vertices::value_type) <= charge::seam_vertex);
 
 refusal unresolved(record_ref chain) {
@@ -267,6 +268,8 @@ std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept {
 
 std::size_t terrain_boundary_walks() noexcept { return boundary_walks; }
 
+std::size_t terrain_boundary_lookup_steps() noexcept { return boundary_lookup_steps; }
+
 void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory) {
     ++boundary_walks;
     terrain_boundary_vertices vertices(&memory);
@@ -320,11 +323,10 @@ terrain_boundary_addresses terrain_edge_addresses(const membership_patch_geometr
     terrain_boundary_addresses result(&memory);
     const auto range = lattice_range(first, last);
     const auto cells = cells_for(geometry.patch(), range);
-    const auto add = [&](const membership_lattice_vertex& vertex) {
-        const auto point = lattice_coordinates(vertex.address);
+    const auto add = [&](lattice_address address) {
+        const auto point = lattice_coordinates(address);
         if (contains_address(range.x, point.x) && contains_address(range.z, point.z))
-            result.insert(vertex.address);
-        return true;
+            result.insert(address);
     };
     for (auto z = cells.min_z; z < cells.min_z + cells.depth; ++z)
         for (auto x = cells.min_x; x < cells.min_x + cells.width; ++x)
@@ -334,44 +336,51 @@ terrain_boundary_addresses terrain_edge_addresses(const membership_patch_geometr
 }
 
 std::optional<exact_point> terrain_boundary_point(const membership_patch_geometry& geometry, lattice_address address) {
-    const auto cells = cells_for(geometry.patch(), lattice_range(address, address));
-    std::optional<exact_point> point;
-    for (auto z = cells.min_z; z < cells.min_z + cells.depth; ++z)
-        for (auto x = cells.min_x; x < cells.min_x + cells.width; ++x) {
-            const auto lift = [&](const membership_lattice_vertex& vertex) {
-                if (vertex.address != address)
-                    return true;
-                ground_vertex projected{};
-                if (!geometry.lift({x, z}, vertex, projected))
-                    throw not_exact(exact_status::overflow);
-                point = projected.exact;
-                return false;
-            };
-            if (!geometry.visit_addresses({x, z}, lift))
-                throw not_exact(exact_status::overflow);
-            if (point)
-                return point;
-        }
-    return std::nullopt;
-}
+    const auto denominator = address.denominator;
+    if (denominator < 1 || denominator > 64)
+        return std::nullopt;
+    const auto& patch = geometry.patch();
+    const auto& rect = patch.rectangle;
+    const auto span = std::int64_t{slot_cells_per_side} * denominator;
+    const auto across =
+        int128{address.x} - signed_product(patch.key.slot_x, span) - signed_product(rect.min_x, denominator);
+    const auto along =
+        int128{address.z} - signed_product(patch.key.slot_z, span) - signed_product(rect.min_z, denominator);
+    if (across.negative() || along.negative() || across > signed_product(rect.width, denominator) ||
+        along > signed_product(rect.depth, denominator))
+        return std::nullopt;
 
-terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry, lattice_address first,
-                                                 lattice_address last, exact_xz from, exact_xz to,
-                                                 std::pmr::memory_resource& memory) {
-    terrain_boundary_vertices vertices(&memory);
-    const auto cells = cells_for(geometry.patch(), lattice_range(first, last));
-    const bool vertical = from.x == to.x;
-    const auto inside = [](exact_value value, exact_value a, exact_value b) {
-        return std::min(a, b) <= value && value <= std::max(a, b);
-    };
-    walk_geometry(
-        geometry, cells, [](int) {},
-        [&](const membership_patch_geometry&, const ground_vertex& vertex, bool) {
-            if (vertical ? vertex.exact.x == from.x && inside(vertex.exact.z, from.z, to.z)
-                         : vertex.exact.z == from.z && inside(vertex.exact.x, from.x, to.x))
-                vertices.try_emplace(vertex.address, vertex.exact);
-        });
-    return vertices;
+    const auto x = low_int64(across), z = low_int64(along);
+    const auto column = static_cast<std::int32_t>(x / denominator);
+    const auto row = static_cast<std::int32_t>(z / denominator);
+    if (denominator == 1) {
+        ++boundary_lookup_steps;
+        ground_vertex corner{};
+        if (!geometry.corner({column, row}, corner))
+            throw not_exact(exact_status::overflow);
+        return corner.exact;
+    }
+    const auto fraction_x = static_cast<std::int32_t>(x % denominator);
+    const auto fraction_z = static_cast<std::int32_t>(z % denominator);
+    if (fraction_x != 0 && fraction_z == 0) {
+        if (row > 0)
+            if (auto point = geometry.edge_point({{column, row - 1}, cell_edge::north, fraction_x, denominator},
+                                                 boundary_lookup_steps))
+                return point;
+        if (row < rect.depth)
+            return geometry.edge_point({{column, row}, cell_edge::south, fraction_x, denominator},
+                                       boundary_lookup_steps);
+    }
+    if (fraction_z != 0 && fraction_x == 0) {
+        if (column > 0)
+            if (auto point = geometry.edge_point({{column - 1, row}, cell_edge::east, fraction_z, denominator},
+                                                 boundary_lookup_steps))
+                return point;
+        if (column < rect.width)
+            return geometry.edge_point({{column, row}, cell_edge::west, fraction_z, denominator},
+                                       boundary_lookup_steps);
+    }
+    return std::nullopt;
 }
 
 namespace {

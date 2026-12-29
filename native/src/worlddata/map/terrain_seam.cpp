@@ -301,12 +301,10 @@ void validate_terrain_corner_dependencies(const fp::FpScope& scope, const map_ef
             if (horizontal(dependent.exact) != expected)
                 findings.push_back(
                     indexed(reason::surface_seam_position_mismatch).cell_x(dependency.x).cell_z(dependency.z));
-            const auto vertices = terrain_boundary_range(owner->geometry(scope), dependency.address, dependency.address,
-                                                         expected, expected, memory);
-            const auto vertex = vertices.find(dependency.address);
-            if (vertex == vertices.end())
+            const auto vertex = terrain_boundary_point(owner->geometry(scope), dependency.address);
+            if (!vertex)
                 findings.push_back(indexed(reason::surface_seam_vertex_undeclared));
-            else if (dependent.exact.y != vertex->second.y)
+            else if (dependent.exact.y != vertex->y)
                 findings.push_back(indexed(reason::geometry_vertex_height_mismatch));
         }
     } catch (const not_exact&) {

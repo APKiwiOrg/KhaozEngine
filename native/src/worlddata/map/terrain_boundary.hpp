@@ -37,6 +37,7 @@ class terrain_boundary_frontier {
 };
 
 [[nodiscard]] std::size_t terrain_boundary_walks() noexcept;
+[[nodiscard]] std::size_t terrain_boundary_lookup_steps() noexcept;
 
 using terrain_boundary_vertices = std::pmr::map<lattice_address, exact_point, terrain_address_less>;
 using terrain_boundary_addresses = std::pmr::set<lattice_address, terrain_address_less>;
@@ -53,12 +54,6 @@ using terrain_boundary_addresses = std::pmr::set<lattice_address, terrain_addres
 
 /// Checks all shared vertices without keeping the checked boundary.
 void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory);
-
-/// Resolves the vertices along an axis-aligned segment of a checked source.
-[[nodiscard]] terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry,
-                                                               lattice_address first, lattice_address last,
-                                                               exact_xz from, exact_xz to,
-                                                               std::pmr::memory_resource& memory);
 
 class terrain_wall_sources {
   public:

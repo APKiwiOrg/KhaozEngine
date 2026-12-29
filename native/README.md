@@ -6240,7 +6240,9 @@ joined by a validated seam of the same role. A point contact leaves the sheets
 separate. The ordinal-lowest sheet represents each connected component.
 Seam validation checks shared vertices once per source patch during sheet
 connection. Each seam collects lattice addresses from the cells on its edges,
-then lifts paired vertices for exact position and height checks. An undeclared
+then resolves paired vertices directly from the stored corner or its incident cell
+edges. These lookups calculate the subdivision step before checking exact position
+and height. Their work is independent of the edge division count. An undeclared
 endpoint is reported before any pair findings. Between seams, the source keeps
 validation metadata and authored subdivision counts.
 Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends

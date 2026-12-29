@@ -81,7 +81,7 @@ public sealed partial class TileWorldView
         return GroundRequestCurrent(key, pending, out RegionHandles? handles) &&
             ReferenceEquals(handles!.Surfaces[key.Plane], pending.PreviousSurface) &&
             GroundInputsCurrent(group.Ground!.Surface, group.Members[0].Preparation) &&
-            _publication.RevalidateGroup(group, WaterInputsCurrent, WaterSources, group.Ground.Surface);
+            _publication.Validation.IsGroupCurrent(group, WaterInputsCurrent, WaterSources, group.Ground.Surface);
     }
 
     void ApplyWaterCertification(TileWorldBuildKey key, long generation, TileWaterCertificationOutput result)

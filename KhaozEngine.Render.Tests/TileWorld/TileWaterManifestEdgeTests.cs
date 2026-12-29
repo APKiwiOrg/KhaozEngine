@@ -259,7 +259,7 @@ public sealed class TileWaterManifestEdgeTests
         Assert.True(outcome.Availability!.IsCurrent(doc, registry));
         doc.UnloadedRegionHashes.Add(North, "new-manifest-entry");
         Assert.False(outcome.Availability.IsCurrent(doc, registry));
-        Assert.False(TileWaterTrianglePreparation.SourcesCurrent(outcome, r => sources.GetValueOrDefault(r),
+        Assert.False(TileWaterPublicationValidation.SourcesCurrent(outcome, r => sources.GetValueOrDefault(r),
             new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(), registry)));
     }
 

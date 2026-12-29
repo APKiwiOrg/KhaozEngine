@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using KhaozEngine.Determinism;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld.Render3D;
 
@@ -83,39 +82,6 @@ internal static partial class TileWaterTrianglePreparation
     internal static TileWaterTriangleOutcome Prepare(TileWaterPreparation water, RegionCoord region, int plane,
         Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
         Capture(water, region, plane, sources, context).Certify();
-
-    /// <summary>The second validation before a swap. Availability decisions must still hold, and every consumed
-    /// range must still belong to the table's current snapshot and match live source data.</summary>
-    internal static bool SourcesCurrent(TileWaterTriangleOutcome outcome,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
-        SourcesCurrent(outcome.Availability, outcome.Supporting, sources, context);
-
-    static bool SourcesCurrent(TileWaterSourceStamp? availability, ReadOnlySpan<TileWaterTriangleOutcome.Support> support,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context,
-        TileGroundSurfaceSnapshot? validatedCandidate = null)
-    {
-        if (availability?.IsCurrent(context.Document, context.Registry) == false) return false;
-        using var fp = DeterministicFpScope.Enter();
-        Span<uint> validation = stackalloc uint[TileGroundSurfaceAudit.StackValidationWords];
-        scoped Span<uint> visited = default;
-        TileGroundSurfaceSnapshot? previous = null;
-        foreach (TileWaterTriangleOutcome.Support consumed in support)
-        {
-            TileGroundSurfaceSnapshot snapshot = consumed.Snapshot;
-            if (ReferenceEquals(snapshot, validatedCandidate)) continue;
-            if (!ReferenceEquals(snapshot, previous))
-            {
-                if (!ReferenceEquals(sources(snapshot.Id.Region), snapshot)) return false;
-                previous = snapshot;
-                int words = snapshot.SourceWitness.ValidationWordCount;
-                visited = words <= validation.Length ? validation[..words] : new uint[words];
-                visited.Clear();
-            }
-            if (!snapshot.SourceWitness.IsRangeCurrent(consumed.Range, context.Document, context.Catalogs,
-                context.Options, visited)) return false;
-        }
-        return true;
-    }
 
     static TileWaterSourceStamp? Stamp(HashSet<TileWaterOpticsDependency> inspected, in TileWaterSourceContext context) =>
         context.Registry is null ? null : new TileWaterSourceStamp(context.Document, inspected, context.Registry);

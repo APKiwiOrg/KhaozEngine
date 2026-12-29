@@ -52,17 +52,8 @@ internal static partial class TileWaterTrianglePreparation
                 if (level.Availability is { } stamp) yield return stamp;
         }
 
-        internal bool SourcesCurrent(Func<RegionCoord, TileGroundSurfaceSnapshot?> sources,
-            in TileWaterSourceContext context, TileGroundSurfaceSnapshot? validatedCandidate)
-        {
-            foreach (var source in observed)
-                if (!ReferenceEquals(source.Snapshot, sources(source.Region))) return false;
-            foreach (CapturedLevel level in levels)
-                if (!TileWaterTrianglePreparation.SourcesCurrent(level.Availability, level.Support, sources, context,
-                    validatedCandidate))
-                    return false;
-            return true;
-        }
+        internal ReadOnlySpan<CapturedLevel> Levels => levels;
+        internal ReadOnlySpan<(RegionCoord Region, TileGroundSurfaceSnapshot? Snapshot)> Observed => observed;
 
         internal TileWaterTriangleOutcome Certify()
         {

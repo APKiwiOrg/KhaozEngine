@@ -20,7 +20,13 @@ internal sealed class TileWaterPublication
     readonly List<(RegionCoord Region, int Plane)> _dependents = new();
     IReadOnlyList<TileWaterOpticsFailure> _failureSnapshot = Array.Empty<TileWaterOpticsFailure>();
 
-    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene) => _scene = scene;
+    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene)
+    {
+        _scene = scene;
+        Validation = new TileWaterPublicationValidation(this);
+    }
+
+    internal TileWaterPublicationValidation Validation { get; }
 
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterGeneration> Resident { get; } = new();
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterRefusal> Refused { get; } = new();
@@ -74,7 +80,7 @@ internal sealed class TileWaterPublication
             _changesSource && region == Region ? _candidate : _accepted(region, Plane);
     }
 
-    object? Previous((RegionCoord Region, int Plane) key) =>
+    internal object? Previous((RegionCoord Region, int Plane) key) =>
         Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation
         : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal : null;
 
@@ -155,36 +161,11 @@ internal sealed class TileWaterPublication
     {
         foreach (Member member in group.Members)
         {
-            if (member.Dropped) continue;
-            bool current = inputsCurrent(member.Preparation) &&
-                (member.Own || ReferenceEquals(Previous(member.Key), member.Previous)) &&
-                (member.Outcome.Failure is not null ||
-                    TileWaterTrianglePreparation.SourcesCurrent(member.Outcome, group.Table, context));
-            if (current) continue;
+            if (member.Dropped || Validation.IsMemberCurrent(group, member, inputsCurrent, context)) continue;
             member.Dropped = true;
             member.Staged?.Dispose();
             member.Staged = null;
         }
-    }
-
-    internal bool RevalidateGroup(Group group, Func<TileWaterPreparation, bool> inputsCurrent,
-        in TileWaterSourceContext context, TileGroundSurfaceSnapshot? validatedCandidate)
-    {
-        var key = (group.Region, group.Plane);
-        _dependents.Clear();
-        Registry.CollectDependents(key, _dependents);
-        int memberIndex = 1;
-        foreach (var dependent in _dependents)
-        {
-            if (dependent == key) continue;
-            if (memberIndex == group.Members.Count || group.Members[memberIndex++].Key != dependent) return false;
-        }
-        if (memberIndex != group.Members.Count) return false;
-        foreach (Member member in group.Members)
-            if (!ReferenceEquals(Previous(member.Key), member.Previous) || !inputsCurrent(member.Preparation) ||
-                !member.Request.SourcesCurrent(group.Table, context, validatedCandidate))
-                return false;
-        return true;
     }
 
     internal void Discard(Group group)

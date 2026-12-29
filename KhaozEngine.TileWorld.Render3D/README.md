@@ -393,6 +393,8 @@ return withdraws the water, as an FFT look does.
   draws. A synchronous source change can turn a pending group away twice before the third change settles it
   in the same call, with the promotion's old mesh and valid water visible until the swap and a new arrival
   starting without a picture until it first publishes.
+  When displacement changes during profile work, dependent fields refresh with the pending source group.
+  A field that cannot cover the new displacement is withdrawn immediately.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,

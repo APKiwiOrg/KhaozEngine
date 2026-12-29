@@ -65,6 +65,7 @@ internal sealed class TileWaterGeneration : IDisposable
     internal WaterPlane[] Planes { get; private set; }
     internal WaterLook? Look { get; private set; }
     internal float Padding => Preparation.Padding;
+    internal bool BindingWithdrawn => _disposed;
     bool _disposed;
 
     internal TileWaterGeneration(TileWaterPreparation preparation, TileWaterTriangleOutcome outcome,
@@ -122,6 +123,7 @@ internal sealed class TileWaterGeneration : IDisposable
     // immutable certificate of its field, the same containment the scene enforces at submission.
     internal bool Covers(float padding)
     {
+        if (BindingWithdrawn) return false;
         for (int i = 0; i < Planes.Length; i++)
         {
             WaterPlane p = Planes[i];
@@ -142,6 +144,12 @@ internal sealed class TileWaterGeneration : IDisposable
             if (!inside) return false;
         }
         return true;
+    }
+
+    internal void WithdrawBinding()
+    {
+        Planes = [];
+        Dispose();
     }
 
     public void Dispose()

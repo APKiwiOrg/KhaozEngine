@@ -23,6 +23,7 @@ public sealed partial class TileWorldView
     bool HasPendingProfileGround(RegionCoord region, int plane, bool currentDisplacement = false)
     {
         if (!_loaded.TryGetValue(region, out RegionHandles? handles) || !handles.ProfileManaged) return false;
+        if (!currentDisplacement && _dirty.Contains((region, plane))) return true;
         var full = GroundKey(region, plane, TileWorldBuildKind.FullGround);
         var coarse = GroundKey(region, plane, TileWorldBuildKind.CoarseGround);
         return IsPending(full, handles.FullGroundGenerations[plane]) || IsPending(coarse, handles.CoarseGroundGenerations[plane]);
@@ -34,6 +35,13 @@ public sealed partial class TileWorldView
             return _pendingWater.TryGetValue(key, out var water) && _profileBuilds.IsTracked(key, generation) &&
                 (!currentDisplacement || DisplacementCurrent(water.Water));
         }
+    }
+
+    bool RefreshFollowsPendingSource((RegionCoord Region, int Plane) water)
+    {
+        foreach (var source in _publication.Registry.SourcesOf(water))
+            if (source != water && HasPendingProfileGround(source.Region, source.Plane)) return true;
+        return false;
     }
 
     bool CanApplyProfileBuild(TileWorldBuildKey key) => !IsWaterCertification(key) ||

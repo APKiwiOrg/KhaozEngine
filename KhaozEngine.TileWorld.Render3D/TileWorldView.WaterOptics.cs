@@ -59,7 +59,8 @@ public sealed partial class TileWorldView
 
     /// <summary>The surface identities a resident field consumed, empty when none is resident.</summary>
     internal TileGroundSurfaceId[] WaterSourcesOf(RegionCoord region, int plane) =>
-        _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation) ? generation.Sources : [];
+        _publication.Resident.TryGetValue((region, plane), out TileWaterGeneration? generation) && !generation.BindingWithdrawn
+            ? generation.Sources : [];
 
     TileWaterSourceContext WaterSources => new(_doc, _catalogs, _mesher,
         _waterDepthMode == TileWaterDepthMode.AuthoredBed ? _publication.Registry : null);
@@ -354,12 +355,12 @@ public sealed partial class TileWorldView
             InvalidateWaterSources();
             WaterAttempt current = CurrentWaterAttempt();
             foreach (var entry in _waterAttempts)
-                if (entry.Value.IsStale(current)) Queue(entry.Key.Region, entry.Key.Plane);
+                if (entry.Value.IsStale(current) && !RefreshFollowsPendingSource(entry.Key)) Queue(entry.Key.Region, entry.Key.Plane);
         }
         _waterRefresh.Clear();
         foreach (var entry in _publication.Resident)
         {
-            if (!DisplacementCurrent(entry.Value.Preparation)) _waterRefresh.Add(entry.Key);
+            if (entry.Value.BindingWithdrawn || !DisplacementCurrent(entry.Value.Preparation)) _waterRefresh.Add(entry.Key);
             else entry.Value.SetLook(_options.WaterLook);
         }
         foreach (var entry in _publication.Refused)
@@ -380,12 +381,19 @@ public sealed partial class TileWorldView
     {
         _publication.Resident.TryGetValue(key, out TileWaterGeneration? old);
         bool withdrawn = old is not null && (!_waterCertified || !old.Covers(padding));
+        bool groundPending = HasPendingProfileGround(key.Region, key.Plane);
+        if (!groundPending && RefreshFollowsPendingSource(key))
+        {
+            // Keep the reverse dependency so the pending source can replace this field.
+            if (withdrawn) old!.WithdrawBinding();
+            return;
+        }
         if (withdrawn)
         {
             _publication.Withdraw(key);
             old = null;
         }
-        if (HasPendingProfileGround(key.Region, key.Plane))
+        if (groundPending)
         {
             if (!HasPendingProfileGround(key.Region, key.Plane, currentDisplacement: true)) Queue(key.Region, key.Plane);
             return;

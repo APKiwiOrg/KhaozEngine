@@ -33,18 +33,22 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(fixture.View.WaterOpticsFailures);
     }
 
-    [Fact]
+    [Theory]
     [Trait("Issue", "2423")]
-    public void DrawDefersWiderPaddingProofWhileAnAcceptedCoarseRegionIsPromoting()
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DrawDefersWiderPaddingProofWhileAnAcceptedCoarseRegionIsPromoting(bool dependent)
     {
         var scene = new RecordingTileWorldScene { OpticalPadding = .25f };
         var dispatcher = new ManualTileBuildDispatcher();
-        using var view = View(scene, Interior(), dispatcher: dispatcher);
-        view.LoadRegion(Origin, TileRegionResidencyState.Decor);
+        using var view = View(scene, dependent ? Border() : Interior(), dispatcher: dispatcher);
+        RegionCoord promoted = dependent ? East : Origin;
+        view.LoadRegion(promoted, TileRegionResidencyState.Decor);
         view.SettleForCapture(Origin);
-        TileGroundSurfaceSnapshot coarse = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(Origin, 0));
+        if (dependent) view.LoadRegion(Origin);
+        TileGroundSurfaceSnapshot coarse = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(promoted, 0));
         Assert.Single(scene.TriangleFields);
-        BeginPromotion(view, dispatcher, Origin);
+        BeginPromotion(view, dispatcher, promoted);
 
         scene.OpticalPadding = 1f;
         bool proved = false;
@@ -52,11 +56,13 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         view.Draw(Focus);
 
         Assert.False(proved);
-        Assert.Same(coarse, view.AcceptedGroundSurface(Origin, 0));
+        Assert.Same(coarse, view.AcceptedGroundSurface(promoted, 0));
         Assert.Empty(scene.TriangleFields);
-        view.SettleForCapture(Origin);
+        Settle(view, dispatcher);
         Assert.True(proved);
-        Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(Origin, 0)?.Lod);
+        var full = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(promoted, 0));
+        Assert.Equal(TileGroundLod.Full, full.Lod);
+        Assert.Contains(full.Id, view.WaterSourcesOf(Origin, 0));
         Assert.Single(scene.TriangleFields);
     }
 

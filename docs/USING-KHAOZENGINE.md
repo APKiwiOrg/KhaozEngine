@@ -13774,15 +13774,18 @@ Preparation keeps `MapDocumentException` and distinguishes missing references, u
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
 with `Budget` `MaxMembershipRooms`, `ActualCount` and inclusive `Limit`.
-Room queries use the following inclusive work budgets.
+Window acquisition and room queries use the following inclusive work budgets.
 
 | Budget | Limit | Work counted |
 | --- | ---: | --- |
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
 | `MaxMembershipRooms` | 256 | Acquired prisms per window |
+| `MaxWindowRecords` | 1,536 | Topology records carried by served effective patches per window |
 | `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+
+The fixed `MaxMembershipRooms` and `MaxWindowRecords` limits are independent of the scope and are absent from its digest.
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
 cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.

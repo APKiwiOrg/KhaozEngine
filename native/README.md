@@ -4199,7 +4199,8 @@ check the last refused byte and the first accepted byte. The native test also tr
 `MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
 native minimum grows by exactly the lines of its things. The rooms row includes 256 prisms.
 Room membership allows 256 prisms per window under `MaxMembershipRooms`. Additional record-anchor patch
-reads use the scope's `MaxRecordReads`, which defaults to 64. The fixed room limit is absent from the scope digest.
+reads use the scope's `MaxRecordReads`, which defaults to 64. The composed effective-window policy allows
+1,536 carried topology records under `MaxWindowRecords`. Both fixed limits are absent from the scope digest.
 `worlddata.MapRoofAllocations` checks that the masks and their charge are released together, that a growing
 scene takes no more memory than it counts, plus the first query and scratch reuse across a change of membership.
 

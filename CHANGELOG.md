@@ -120,7 +120,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
   scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
   Strict placement-cell preparation above the room limit now reports `CapacityExceeded` instead of `Invalid`.
-- **Breaking.** A window allows 256 prisms under `MaxMembershipRooms`. Room-count refusals report that budget.
+- **Breaking.** Additional record-anchor patch reads still use `MaxRecordReads` (64 by default). A window
+  allows 256 prisms under `MaxMembershipRooms` and 1,536 topology records on effective patches under
+  `MaxWindowRecords`. Room and carried-record refusals report their new budget names.
 - Rooms and water with long outlines prepare faster. Larger cold room queries reuse boundary and record lookups within
   each query, and column carving bounds its temporary index across nested aliases.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.

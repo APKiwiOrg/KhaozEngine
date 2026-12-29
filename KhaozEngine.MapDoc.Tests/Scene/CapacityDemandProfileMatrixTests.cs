@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Foliage;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Foliage;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
@@ -250,8 +253,6 @@ public sealed class CapacityDemandProfileMatrixTests
     {
         var resolved = PrefabFixtures.Effective(PrefabFixtures.Create());
         var complete = resolved.CompleteView();
-        int records = complete.Witness.Records.Count;
-        Assert.True(records > 0);
         MapScopedSurfaces Acquire(Func<MapQueryLimits, MapQueryLimits> limits) => resolved.Acquire(complete.Scope with { Limits = limits(complete.Scope.Limits) });
         using (var probe = new CapacityDemandProbe())
         {
@@ -278,14 +279,30 @@ public sealed class CapacityDemandProfileMatrixTests
         }
         using (var probe = new CapacityDemandProbe())
         {
-            Assert.Equal(MapAcquireStatus.Complete, Acquire(l => l with { MaxRecordReads = records }).Status);
-            Assert.Equal(MapAcquireStatus.CapacityExceeded, Acquire(l => l with { MaxRecordReads = records - 1 }).Status);
-            var rows = probe.For("MaxRecordReads").ToArray();
-            Assert.Equal(records, rows.Where(r => Read<decimal>(r, "Allowance") == records).Max(r => Read<decimal>(r, "Requested")));
-            var refused = Assert.Single(rows, r => Read<bool>(r, "Refused"));
-            // The effective source admits its whole record request before reading any record.
-            Assert.Equal("MapEffectiveSurfaceSource.MaxRecordReads.1", Read<string>(refused, "Site"));
-            Row(refused, 0, records, records - 1, true);
+            const int recordLimit = 1536;
+            var set = MapOccupiedPartitionRefusalTests.Scene(0);
+            var patch = set.Patches.Values.Single();
+            while (patch.Records.Count < recordLimit) AddSpace();
+            Assert.Equal(MapAcquireStatus.Complete, AcquireEffectiveWindow().Status);
+            AddSpace();
+            var refused = AcquireEffectiveWindow();
+            Assert.Equal(MapAcquireStatus.CapacityExceeded, refused.Status);
+            Assert.Equal(new MapSceneCapacity("MaxWindowRecords", recordLimit + 1, recordLimit), refused.Capacity);
+            Assert.Empty(refused.Witness.Records);
+            var rows = At(probe, "MapEffectiveSurfaceSource.MaxWindowRecords.1", "MaxWindowRecords");
+            Row(rows[0], 0, recordLimit, recordLimit, false);
+            Row(rows[1], 0, recordLimit + 1, recordLimit, true);
+
+            void AddSpace() => patch.Records.Add(new MapSpaceDoc($"space-{patch.Records.Count:D4}",
+                MapSpaceKind.Cave, null, null, [], [], [], []));
+            MapScopedSurfaces AcquireEffectiveWindow()
+            {
+                var source = new MapEffectiveSurfaceSource(new MapEffectiveContext(set, new Dictionary<string, MapEffectiveTransform>(),
+                    new string('a', 64)));
+                var scope = new MapSurfaceScope(WorldFrame.Origin, new(-.75f, -.75f), new(.75f, .75f),
+                    null, null, [MapSurfaceRole.SupportFloor], null, new(MaxRecordReads: 0));
+                return MapScopedSurfaces.Acquire(source, scope, []);
+            }
         }
         using (var probe = new CapacityDemandProbe())
         {

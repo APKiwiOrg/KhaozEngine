@@ -2898,6 +2898,8 @@ intermediate refinement projected the failure to `Invalid`.
 Membership keeps a compiler-rejected legacy surface frame as `MissingGeometry`. Actual legacy recipe
 eligibility failures keep their `Invalid` projection.
 
+The fixed `MaxMembershipRooms` and `MaxWindowRecords` limits are independent of the scope and are absent from its digest.
+
 `MapChainResolution.Finding` is an additive init property. Its existing positional constructor,
 deconstruction, status and `Detail` remain unchanged. Caught document refusals retain their original
 reason and identifiers. Arithmetic overflow supplies `GeometryNotRepresentable`. Chain adapters in

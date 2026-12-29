@@ -26,7 +26,7 @@ public sealed record MapPatchRead(MapPatchKey Key, MapPatchStatus Status, MapSur
 /// <param name="MaxInspectedFaces">Demand sites: MapBoundFaceContext (query-derived face allowance), MapPrismGeometry, MapSpaceMembership, MapSpaceMembershipScratch. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxSupportIntersections">Demand sites: MapSupportSelection. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxPageReads">Demand sites: MapComposedSurfaceSource.Admission, MapPageBudget. See docs/CAPACITY-DEMAND.md.</param>
-/// <param name="MaxRecordReads">Demand sites: MapEffectiveAcquisition, MapEffectiveSurfaceSource, MapScopedAcquisition. See docs/CAPACITY-DEMAND.md.</param>
+/// <param name="MaxRecordReads">Demand sites: MapEffectiveAcquisition, MapScopedAcquisition. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxRecordDepth">Demand sites: MapEffectiveAcquisition, MapMembershipPointKernel, MapOccupiedPartitions, MapScopedAcquisition. See docs/CAPACITY-DEMAND.md.</param>
 public sealed record MapQueryLimits(int MaxCandidatePatches = 256, int MaxInspectedFaces = 4096,
     int MaxSupportIntersections = 64, int MaxPageReads = 32, int MaxRecordReads = 64, int MaxRecordDepth = 8)

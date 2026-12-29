@@ -105,8 +105,11 @@ public sealed class TileCollisionDraftTests
         Assert.True(map.Get(135, 14, 1).HasFlag(TileCollisionFlags.ProjectileBlocked));
         Assert.Equal(expected.Regions.ToArray(), map.Regions.ToArray());
         foreach (var region in expected.Regions)
-            for (int plane = 0; plane < expected.PlaneCount; plane++)
-                Assert.Equal(expected.Planes(region)![plane], map.Planes(region)![plane]);
+        {
+            using var expectedFlags = new TileCollisionFlagsView(expected.Block(region));
+            using var actualFlags = new TileCollisionFlagsView(map.Block(region));
+            Assert.Equal(expectedFlags.Values.ToArray(), actualFlags.Values.ToArray());
+        }
         Assert.Equal(joinsAreas, joined);
     }
 

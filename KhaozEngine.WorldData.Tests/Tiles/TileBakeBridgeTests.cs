@@ -31,8 +31,18 @@ public sealed class TileBakeBridgeTests
     private static readonly TileRect Seam = new(0, 0, 1, 1);
 
     /// <summary>The stored flags themselves, also of a key whose tiles no world coordinate reaches.</summary>
-    private static MapRows Stored(TileCollisionMap map) =>
-        new(map.PlaneCount, [.. map.Regions], [.. map.Regions.SelectMany(region => map.Planes(region)!).SelectMany(plane => plane)]);
+    private static MapRows Stored(TileCollisionMap map)
+    {
+        RegionCoord[] regions = [.. map.Regions];
+        int stride = map.PlaneCount * TileCount;
+        var flags = new ushort[regions.Length * stride];
+        for (int i = 0; i < regions.Length; i++)
+        {
+            using var held = new TileCollisionFlagsView(map.Block(regions[i]));
+            held.Values.CopyTo(flags.AsSpan(i * stride, stride));
+        }
+        return new(map.PlaneCount, regions, flags);
+    }
 
     private static void Soil(TileWorldDocument document, RegionCoord region) =>
         document.GetOrCreateRegion(region).Planes[0].UnderlayOrAlloc().Fill((ushort)9);
@@ -181,8 +191,8 @@ public sealed class TileBakeBridgeTests
             map.Install(batch);
             using var next = TileMapMirror.Read(map);
             AssertRows(Stored(map), Stored(next.Copy()));
-            return Rows(new(Stored(map), [.. batch.Changes.Where(change => change.Planes is null || !before.Stores(change.Region))
-                .Select(change => new Operation(change.Planes is null ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT, change.Region))]));
+            return Rows(new(Stored(map), [.. batch.Changes.Where(change => change.Flags is null || !before.Stores(change.Region))
+                .Select(change => new Operation(change.Flags is null ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT, change.Region))]));
         }
     }
 

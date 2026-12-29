@@ -141,10 +141,11 @@ public static class TileCollisionBaker
     {
         map.EnsureRegion(coord);
         TileRect rect = coord.Rect;
-        ushort[][]? baked = privateMap && groundBlocked is null && RegionCoord.Of(rect.X, rect.Z) == coord
-            ? map.Planes(coord) : null;
+        var baked = privateMap && groundBlocked is null && RegionCoord.Of(rect.X, rect.Z) == coord
+            ? map.Block(coord) : null;
+        using var held = new TileCollisionFlagsView(baked);
         for (int p = 0; p < doc.PlaneCount; p++)
-            if (groundBlocked is null) BakeGround(map, doc, rect, p, baked?[p]);
+            if (groundBlocked is null) BakeGround(map, doc, rect, p, baked is null ? default : held.Plane(p));
             else BakeGround(map, rect, p, groundBlocked);
     }
 
@@ -157,7 +158,7 @@ public static class TileCollisionBaker
     }
 
     // The tiles of one region without a material or with the blocked setting, out of one held read.
-    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane, ushort[]? baked)
+    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane, Span<ushort> baked)
     {
         int farZ = region.Z1, farX = region.X1;
         TilePlaneData? ground = doc.RegionAt(region.X, region.Z)?.Plane(plane);
@@ -165,9 +166,9 @@ public static class TileCollisionBaker
         TileLayer<byte>? settings = ground?.Settings;
         using var materials = underlay is null ? default : underlay.Read();
         using var flags = settings is null ? default : settings.Read();
-        if (underlay is null && baked is not null)
+        if (underlay is null && !baked.IsEmpty)
         {
-            Array.Fill(baked, (ushort)TileCollisionFlags.Blocked);
+            baked.Fill((ushort)TileCollisionFlags.Blocked);
             return;
         }
         ReadOnlySpan<ushort> materialValues = materials.Values;
@@ -177,7 +178,7 @@ public static class TileCollisionBaker
                 if (underlay is null || materialValues[i] == 0 ||
                     (settings is not null && (flagValues[i] & (byte)TileSettings.Blocked) != 0))
                 {
-                    if (baked is null) map.Or(x, z, plane, TileCollisionFlags.Blocked);
+                    if (baked.IsEmpty) map.Or(x, z, plane, TileCollisionFlags.Blocked);
                     else baked[i] = (ushort)TileCollisionFlags.Blocked;
                 }
     }

@@ -427,7 +427,10 @@ public sealed class TileLayerTests
                 Assert.Equal((x & 1) != 0 ? TileCollisionFlags.Blocked : TileCollisionFlags.None, map.Get(x, z, 0));
         Assert.Equal(new byte[Count], before);
         // Without a rule the bake reads the layers itself, and they hold what the rule wrote.
-        Assert.Equal(map.Planes(default)![0], TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox()).Planes(default)![0]);
+        var normal = TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox());
+        using var customFlags = new TileCollisionFlagsView(map.Block(default));
+        using var normalFlags = new TileCollisionFlagsView(normal.Block(default));
+        Assert.Equal(customFlags.Values.ToArray(), normalFlags.Values.ToArray());
     }
 
     /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>

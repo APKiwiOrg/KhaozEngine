@@ -1041,6 +1041,8 @@
         "KhaozEngine.Tests.WorldData.TileLayoutTests.RecordsMatchC11Layout",
         "KhaozEngine.Tests.WorldData.TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
         "KhaozEngine.Tests.WorldData.TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
+        "KhaozEngine.Tests.WorldData.TileLiveCollisionTests.Batched_paths_match_managed_steps_ties_and_expansion_counts",
+        "KhaozEngine.Tests.WorldData.TileLiveCollisionTests.The_region_block_outlives_removal_and_collection_of_the_managed_map",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",

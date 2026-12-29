@@ -130,16 +130,19 @@ what a failed rebake and a source that writes into its own mesh do.
 
 ### Collision map comparison reads
 
-A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
-make one, nothing in production does. It starts with the first internal comparison read of that map. Until then the map holds no mirror, and its methods
-make no native call. Every public method keeps reading and writing the managed map. The read borrows
-one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
+A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
+and writes use the same flags as live native move and path queries. Native queries hold the region table for one call.
+One writer can update the flags while a query reads them, so a query may observe several edits. A region block
+stays alive for as long as its managed holder or native map retains it.
+
+The first internal comparison read still starts a mirror with its own native document and lineage. A comparison read
+borrows one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
 for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
 key order of the live map when it was published. A region added to both later can take a different
 place, because the live map reuses the slots of removed keys and the copy has none.
 
 The first publication holds the whole map, including every edit made before the mirror started. After
-that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
+that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region when they change it. A call
 that changes nothing marks nothing. The next read sends each marked region once, as its current flags
 or as a removal, and the key order that the live dictionary enumerates at that moment. When every
 region and the key order are back to their published state, the native generation stays the same. A

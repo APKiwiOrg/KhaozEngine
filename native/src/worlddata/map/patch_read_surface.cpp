@@ -2,6 +2,7 @@
 
 #include "../common/base64.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <optional>
 #include <utility>
@@ -117,9 +118,12 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
     const auto edges = property(root, "edgeSubdivisions");
     const auto edge_count = array_count(edges, cells * 4, "edgeSubdivisions");
     const auto records = property(root, "records");
-    static_cast<void>(array_count(records, max_patch_encoded_bytes / 24, "records"));
-
-    auto storage = std::make_unique<patch_storage>(memory, input_size);
+    const auto record_count = array_count(records, max_patch_encoded_bytes / 24, "records");
+    constexpr std::size_t key_room = sizeof(std::pmr::string) + 4 * sizeof(void*) + 32;
+    const auto columns = height_bytes.size() + cell_bytes.size() + presence_bytes.size() +
+                         dep_count * sizeof(corner_dependency) + edge_count * sizeof(edge_subdivision);
+    const auto first_block = std::max(std::size_t{640}, columns + key.surface_id.size() + key_room);
+    auto storage = std::make_unique<patch_storage>(memory, patch_storage_layout{input_size, first_block});
     storage->view.key = retain_key(*storage, key);
     storage->view.rectangle = r;
     unpack(*storage, height_bytes, cell_bytes, presence_bytes);
@@ -129,6 +133,7 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
         read_array(*storage, edges, edge_count, [](node item, std::size_t) { return read_subdivision(item); });
 
     std::set<std::string_view> ids;
+    storage->records.reserve(record_count);
     records.for_each_element([&](std::size_t index, node item) {
         auto record = read_record(*storage, scope, item);
         if (!ids.insert(record.id).second)

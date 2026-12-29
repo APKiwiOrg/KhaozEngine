@@ -2,6 +2,7 @@
 
 #include "surface_patch.hpp"
 
+#include <cstddef>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -34,12 +35,23 @@ class patch_storage_budget final : public std::pmr::memory_resource {
     std::size_t live_ = 0;
 };
 
+struct patch_storage_layout {
+    std::size_t encoded_bytes;
+    std::size_t first_block = 0;
+};
+
 class patch_storage {
     patch_storage_budget budget_;
+    std::pmr::vector<std::max_align_t> initial_;
 
   public:
     patch_storage(std::pmr::memory_resource& upstream, std::size_t input_size)
-        : budget_(upstream, input_size), area(1024, &budget_), records(&area) {}
+        : budget_(upstream, input_size), initial_(&budget_), area(1024, &budget_), records(&area) {}
+
+    patch_storage(std::pmr::memory_resource& upstream, patch_storage_layout layout)
+        : budget_(upstream, layout.encoded_bytes),
+          initial_((layout.first_block + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t), &budget_),
+          area(initial_.data(), initial_.size() * sizeof(std::max_align_t), &budget_), records(&budget_) {}
 
     [[nodiscard]] static surface_patch finish(std::unique_ptr<patch_storage> storage) noexcept {
         storage->view.records = storage->records;

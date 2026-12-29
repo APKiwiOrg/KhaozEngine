@@ -3,6 +3,7 @@
 #include "version.hpp"
 
 #include <concepts>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -31,6 +32,8 @@ class document {
     }
 
     void remove(block_key key, change_cause cause);
+    void set_draft_candidates(block_key key, uint32_t candidates) { drafts_.at(key).candidates = candidates; }
+    [[nodiscard]] bool has_drafts() const noexcept { return !drafts_.empty(); }
     /// Drops the drafts and nothing else. A prepared version stays.
     void discard_drafts() noexcept { drafts_.clear(); }
 
@@ -58,6 +61,7 @@ class document {
     struct draft_entry {
         draft_owner value;
         change_cause cause;
+        uint32_t candidates = std::numeric_limits<uint32_t>::max();
     };
 
     static change_cause combined_cause(change_cause first, change_cause second) noexcept;

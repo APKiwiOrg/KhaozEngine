@@ -25,38 +25,34 @@ bool is_handed_over(const version& snapshot) {
     return state && state->family == family::tiles && !state->from_files;
 }
 
-std::span<const version_entry> tile_entries(const version& snapshot, tile_kind kind) {
-    const auto of_kind = [](const version_entry& entry) { return std::pair(entry.key.area, entry.key.kind); };
-    const auto key = tile_key(kind);
-    return std::ranges::equal_range(snapshot.entries(), std::pair(key.area, key.kind), {}, of_kind);
-}
+version::entry_range tile_entries(const version& snapshot, tile_kind kind) { return snapshot.entries(tile_key(kind)); }
 
 region_range::region_range(const version& snapshot, std::optional<std::uint32_t> selected)
     : state_(admission_of(snapshot)), selected_(selected) {
     if (state_ && state_->family == family::tiles && !state_->from_files) {
-        loaded_ = tile_entries(snapshot, region_kind);
-        sources_ = tile_entries(snapshot, source_kind);
+        if (selected_ != KHAOZ_TILES_RESIDENT)
+            sources_ = tile_entries(snapshot, source_kind);
+        if (selected_ != KHAOZ_TILES_UNLOADED || !sources_.empty())
+            loaded_ = tile_entries(snapshot, region_kind);
         state_ = nullptr;
     }
 }
 
 region_range::iterator::iterator(const region_range& range) noexcept
-    : loaded_(range.loaded_), sources_(range.sources_), selected_(range.selected_),
+    : loaded_(range.loaded_.begin()), sources_(range.sources_.begin()), selected_(range.selected_),
       from_files_(range.state_ != nullptr) {
-    if (range.state_) {
+    if (range.state_)
         at_ = range.state_->regions.begin();
-        end_ = range.state_->regions.end();
-    }
     seek();
 }
 
 bool region_range::iterator::next_is_loaded() const noexcept {
-    if (sources_.empty())
+    if (sources_ == version::entry_range::iterator{})
         return true;
-    if (loaded_.empty())
+    if (loaded_ == version::entry_range::iterator{})
         return false;
-    const auto& body = loaded_.front().key;
-    const auto& source = sources_.front().key;
+    const auto& body = loaded_->key;
+    const auto& source = sources_->key;
     return std::pair(body.x, body.z) <= std::pair(source.x, source.z);
 }
 
@@ -64,12 +60,12 @@ void region_range::iterator::advance() noexcept {
     if (from_files_) {
         ++at_;
     } else if (next_is_loaded()) {
-        const auto& body = loaded_.front().key;
-        if (!sources_.empty() && body.x == sources_.front().key.x && body.z == sources_.front().key.z)
-            sources_ = sources_.subspan(1);
-        loaded_ = loaded_.subspan(1);
+        const auto& body = loaded_->key;
+        if (sources_ != version::entry_range::iterator{} && body.x == sources_->key.x && body.z == sources_->key.z)
+            ++sources_;
+        ++loaded_;
     } else {
-        sources_ = sources_.subspan(1);
+        ++sources_;
     }
 }
 
@@ -80,10 +76,10 @@ void region_range::iterator::seek() noexcept {
 
 region_record region_range::iterator::operator*() const noexcept {
     if (from_files_)
-        return {at_->first, at_->second.membership, &at_->second};
+        return {at_->key, at_->value.membership, &at_->value};
     if (next_is_loaded())
-        return {loaded_.front().key, KHAOZ_TILES_RESIDENT, nullptr};
-    const auto& source = sources_.front().key;
+        return {loaded_->key, KHAOZ_TILES_RESIDENT, nullptr};
+    const auto& source = sources_->key;
     return {tile_key(region_kind, {source.x, source.z}), KHAOZ_TILES_UNLOADED, nullptr};
 }
 
@@ -94,7 +90,8 @@ region_range::iterator& region_range::iterator::operator++() noexcept {
 }
 
 bool region_range::iterator::operator==(std::default_sentinel_t) const noexcept {
-    return from_files_ ? at_ == end_ : loaded_.empty() && sources_.empty();
+    return from_files_ ? at_ == file_region_table::iterator{}
+                       : loaded_ == version::entry_range::iterator{} && sources_ == version::entry_range::iterator{};
 }
 
 region_range regions_of(const version& snapshot) { return {snapshot, std::nullopt}; }
@@ -122,10 +119,10 @@ std::optional<region_record> inspect_region(const version& snapshot, region_coor
             return region_record{key, KHAOZ_TILES_UNLOADED, nullptr};
         return region_record{key, KHAOZ_TILES_ABSENT, nullptr};
     }
-    const auto found = state->regions.find(key);
-    if (found == state->regions.end())
+    const auto* found = state->regions.find(key);
+    if (!found)
         return std::nullopt;
-    return region_record{found->first, found->second.membership, &found->second};
+    return region_record{found->key, found->value.membership, &found->value};
 }
 
 std::uint32_t state_of(const version& snapshot, region_coord coord) {

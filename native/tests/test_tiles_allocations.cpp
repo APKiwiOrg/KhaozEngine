@@ -339,6 +339,8 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
         return found ? found->value : 0;
     };
     document doc;
+    for (int32_t x = 1; x <= 80; ++x)
+        doc.draft<number_block>({1, 2, x, 0, 0}, change_cause::residency).value = x;
     doc.draft<number_block>(first, change_cause::edit).value = 1;
     const auto visible = doc.publish();
     bool at_once = false;
@@ -367,6 +369,7 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
             CHECK(doc.next_generation() == number);
             CHECK(doc.lease_current().get() == visible.get());
             CHECK(value_at(*visible, first) == 1);
+            CHECK(value_at(*visible, {1, 2, 80, 0, 0}) == 80);
             if (hidden.get()) {
                 CHECK_FALSE(doc.publish(*hidden));
                 CHECK(value_at(*hidden, first) == 2);
@@ -384,6 +387,7 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
     CHECK(failures > 1);
     CHECK(made->generation() == number);
     CHECK((value_at(*made, first) == 3 && value_at(*made, second) == 3));
+    CHECK(value_at(*made, {1, 2, 80, 0, 0}) == 80);
     CHECK(made->find(second)->generation() == number);
 }
 

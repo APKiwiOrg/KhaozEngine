@@ -8,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <ostream>
+#include <random>
 #include <span>
 
 namespace {
@@ -217,6 +218,103 @@ TEST_SUITE("tiles_handover") {
         const auto back = document.prepare(return_home, 2);
         CHECK(ordered_members(back) == std::vector{loaded(near_region), loaded(adjacent_region)});
         CHECK(ordered_members(first) == std::vector{loaded(near_region), loaded(far_region), loaded(adjacent_region)});
+    }
+
+    TEST_CASE("ResidentVersionsMatchAListThroughEditsAndAbandons") {
+        struct model {
+            std::vector<std::pair<region_coord, int16_t>> sorted;
+            std::vector<region_coord> order;
+        };
+        const auto coord_of = [](int32_t slot) { return region_coord{slot / 12 - 6, slot % 12 - 6}; };
+        const auto check_rows = [](const version& snapshot, const model& expected) {
+            const auto order = order_of(snapshot);
+            REQUIRE(order);
+            CHECK(std::ranges::equal(*order, expected.order));
+            const auto entries = tile_entries(snapshot, region_kind);
+            REQUIRE(entries.size() == expected.sorted.size());
+            auto entry = entries.begin();
+            for (const auto& [coord, value] : expected.sorted) {
+                CHECK(entry->key == tile_key(region_kind, coord));
+                const auto* body = find_region(snapshot, coord);
+                REQUIRE(body);
+                const auto& heights = body->planes.front().heights;
+                CHECK((heights ? (*heights)[0] : 0) == value);
+                ++entry;
+            }
+        };
+
+        test::handover_document document;
+        auto input = test::empty_world();
+        model visible;
+        for (int32_t slot = 0; slot < 96; ++slot) {
+            const auto coord = coord_of(slot);
+            input.residents.push_back(test::empty_region(coord));
+            visible.sorted.emplace_back(coord, 0);
+            visible.order.push_back(coord);
+        }
+        const auto initial = document.prepare_world(input);
+        document.publish(initial);
+        std::vector<std::pair<std::shared_ptr<const version>, model>> historical{{initial.snapshot, visible}};
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): replay the same edits and abandons on each platform.
+        std::minstd_rand choices(372971);
+        for (int16_t step = 1; step <= 160; ++step) {
+            CAPTURE(step);
+            const auto coord = coord_of(static_cast<int32_t>(choices() % 144U));
+            auto next = visible;
+            const auto position =
+                std::ranges::lower_bound(next.sorted, tile_key(region_kind, coord), {},
+                                         [](const auto& row) { return tile_key(region_kind, row.first); });
+            const bool present = position != next.sorted.end() && position->first == coord;
+            const bool depart = choices() % 4U == 0;
+            test::handover_rows change;
+            if (depart) {
+                change.add_state(coord, KHAOZ_TILES_REGION_GONE);
+                if (present) {
+                    next.sorted.erase(position);
+                    std::erase(next.order, coord);
+                }
+            } else {
+                const bool arrived = !present || choices() % 4U == 0;
+                if (present)
+                    position->second = step;
+                else
+                    next.sorted.insert(position, {coord, step});
+                if (arrived) {
+                    std::erase(next.order, coord);
+                    next.order.push_back(coord);
+                }
+                auto body = test::empty_region(coord);
+                body.planes.front().heights.emplace(4096, step);
+                change.add_loaded(body, arrived);
+            }
+            const auto before = document.writer().lease_current();
+            const auto prepared = document.prepare(change, static_cast<uint32_t>(next.sorted.size()));
+            check_rows(*prepared.snapshot, next);
+            const auto changes = diff(*before, *prepared.snapshot);
+            CHECK(std::ranges::is_sorted(changes, {}, &change_entry::key));
+            const auto body = std::ranges::find(changes, tile_key(region_kind, coord), &change_entry::key);
+            if (depart && !present) {
+                CHECK(body == changes.end());
+            } else {
+                REQUIRE(body != changes.end());
+                CHECK(body->generation == prepared.snapshot->generation());
+                CHECK(body->kind == (depart    ? change_kind::removed
+                                     : present ? change_kind::changed
+                                               : change_kind::added));
+            }
+            if (step % 11 == 0)
+                historical.emplace_back(prepared.snapshot, next);
+            if (choices() % 4U == 0) {
+                CHECK(document.abandon().generation == before->generation());
+                check_rows(*document.writer().lease_current(), visible);
+            } else {
+                document.publish(prepared);
+                visible = std::move(next);
+            }
+        }
+        REQUIRE(historical.size() > 1);
+        for (const auto& [snapshot, rows] : historical)
+            check_rows(*snapshot, rows);
     }
 
     TEST_CASE("AnIndexOnlyChangeTakesTheCauseOfItsRegionRows") {

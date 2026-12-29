@@ -38,7 +38,7 @@ class filed_world {
                                       refusal) == KHAOZ_OK);
     }
 
-    /// The file holds one object at (10, 10).
+    /// The file holds one object, ten tiles into the region on both axes.
     void install(tiles::region_coord region) {
         const auto body = body_text(region);
         const fp::FpScope scope;
@@ -110,7 +110,9 @@ class filed_world {
         return R"("rx":)" + std::to_string(region.rx) + R"(,"rz":)" + std::to_string(region.rz);
     }
     static std::string body_text(tiles::region_coord region) {
-        return "{" + key_text(region) + R"(,"planes":[null],"objects":[{"id":1,"archetypeId":"post","x":10,"z":10}]})";
+        const auto at = [](std::int32_t axis) { return std::to_string(axis * tiles::region_edge + 10); };
+        return "{" + key_text(region) + R"(,"planes":[null],"objects":[{"id":1,"archetypeId":"post","x":)" +
+               at(region.rx) + R"(,"z":)" + at(region.rz) + "}]}";
     }
 
     khaoz_tiles_publication_info info{};

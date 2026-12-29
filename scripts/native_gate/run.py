@@ -62,7 +62,8 @@ class Summary:
         for state in ("unchanged", "passed", "failed", "not run"):
             rows = [row for row in self.rows if row["state"] == state]
             shown = rows[:LISTED] if state == "unchanged" else rows
-            _show(state, [f"{row['step']}{self._detail(row)}" for row in shown], len(rows))
+            lines = _by_part(rows) if state == "not run" else [f"{row['step']}{self._detail(row)}" for row in shown]
+            _show(state, lines, len(rows))
             if len(shown) < len(rows):
                 print(f"  and {len(rows) - len(shown)} more, all in {gate.run.relative_to(gate.root)}/summary.json")
         self.show_notes()
@@ -72,6 +73,8 @@ class Summary:
             verdict += f", {tolerated} known failures"
         if self.plan.notes.by_hand and self.code != FAILED:
             verdict += ", but the change still needs a full hosted GPU run"
+        if gate.options.go_on:
+            verdict += f". The tests did not wait for the checks, because {gate.options.go_on}"
         print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
               f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
         if not gate.options.final:
@@ -85,8 +88,6 @@ class Summary:
     def _detail(row):
         if row["state"] == "unchanged":
             return f": passed {row['passed']} at {row['head'][:9]}, {row['receipt']}"
-        if row["state"] == "not run":
-            return f": {row['reason']}"
         detail = f": {row['seconds']:.1f}s"
         data = row.get("data") or {}
         if "tests" in data:
@@ -99,6 +100,13 @@ class Summary:
         if row["state"] == "failed":
             detail += f"\n    log {row['log']}"
         return detail
+
+
+def _by_part(rows):
+    steps = {}
+    for row in rows:
+        steps.setdefault((row["part"], row["reason"]), []).append(row["step"])
+    return [f"{reason}: {', '.join(names)}" for (_, reason), names in steps.items()]
 
 
 def _show(title, lines, count=None):
@@ -214,15 +222,18 @@ def _write_plan(gate, parts):
     return path
 
 
-def _missing(part):
+def _missing(part, summary=None):
+    states = {(row["part"], row["state"]) for row in summary.rows} if summary else set()
+    waited = next((names for state in ("failed", "not run") if (names := [name for name in part.needs if (name, state) in states])), [])
     return {"state": "not run", "seconds": 0, "log": "none",
-            "reason": f"{part.name} did not run" + (f", it needs {', '.join(part.needs)}" if part.needs else "")}
+            "reason": f"{part.name} did not run" + (f", because {', '.join(waited)} did not pass" if waited else "")}
 
 
 def _collect(gate, part, summary):
     results, finished = read_results(gate.run, part.name)
+    missing = _missing(part, summary)
     for step in part.steps:
-        result = results.get(step.name) or _missing(part)
+        result = results.get(step.name) or missing
         summary.add(part.name, step.name, {**result, "state": "failed"} if result["state"] == "unfinished" else result)
     if results and not finished:
         summary.interrupted_parts.add(part.name)

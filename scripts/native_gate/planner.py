@@ -149,11 +149,12 @@ class Planner:
             notes.by_hand += self._hosted_gpu_runs()
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
-        self._add_packed("native-tests", "test", groups["native-tests"], writes=[folder])
-        self._add_packed("checks", "lint", groups["checks"])
-        self._add_packed("lint", "lint", groups["lint"], workers=SOURCE_WORKERS)
-        self._add_managed(groups["managed"], groups["gpu"])
-        self._add_packed("guards", "lint", groups["guards"])
+        # A finding here means a changed file, and what runs after it would have to run again.
+        findings = (self._add_packed("checks", "lint", groups["checks"]) + self._add_packed("guards", "lint", groups["guards"])
+                    + self._add_packed("lint", "lint", groups["lint"], workers=SOURCE_WORKERS))
+        needs = [] if self.gate.options.go_on else [part.name for part in findings]
+        self._add_packed("native-tests", "test", groups["native-tests"], needs=needs, writes=[folder])
+        self._add_managed(groups["managed"], groups["gpu"], needs)
         self.plan.suites = suites.divided
         check_writes(self.plan.parts)
         return self.plan
@@ -302,7 +303,7 @@ class Planner:
         self.plan.parts += parts
         return parts
 
-    def _add_managed(self, managed, gpu):
+    def _add_managed(self, managed, gpu, needs):
         """Build what the tests need, dependencies first, and then test."""
         projects = self.gate.projects
         tests = {project for step in managed + gpu for project in step.details["projects"]}
@@ -311,7 +312,6 @@ class Planner:
         for number, start in enumerate(range(0, len(members), BATCH), 1):
             batch = members[start:start + BATCH]
             builds.append(managed_steps.ManagedBuild(self.gate, f"managed build {number}", projects=batch, tests=sorted(tests.intersection(batch))))
-        needs = []
         for step in self._pending(builds):
             name, writes = step.name.replace(" ", "-"), self._build_folders(step.details["projects"])
             self.plan.parts.append(Part(name, "build", [step], needs=needs, writes=writes, seconds=self._seconds(step)))

@@ -434,6 +434,12 @@ Product CI fails when a build file names a source for a Mac alone that this rule
 only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
 `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
+After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
+The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
+finding there means a changed file, and what ran after it would have to run again. `--go-on REASON` starts them all the
+same, for example when the finding is in a file that the library and the tests do not read. The verdict and the run's
+`summary.json` keep the reason, and a red step stays red.
+
 Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
 working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
 measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the

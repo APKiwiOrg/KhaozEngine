@@ -5,7 +5,14 @@
 
 namespace khaoz::worlddata::tiles {
 
-[[nodiscard]] inline region_coord flag_region(std::int32_t x, std::int32_t z) noexcept { return {x >> 6, z >> 6}; }
+[[nodiscard]] inline region_coord flag_region(std::int32_t x, std::int32_t z) noexcept {
+    constexpr auto sign_bit = std::uint32_t{1} << 31U;
+    const auto index = [](std::int32_t tile) {
+        return static_cast<std::int32_t>((static_cast<std::uint32_t>(tile) ^ sign_bit) >> 6U) -
+               static_cast<std::int32_t>(sign_bit >> 6U);
+    };
+    return {index(x), index(z)};
+}
 
 [[nodiscard]] inline std::uint32_t flag_index(std::int32_t x, std::int32_t z) noexcept {
     return ((static_cast<std::uint32_t>(z) & 63U) << 6U) | (static_cast<std::uint32_t>(x) & 63U);

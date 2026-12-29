@@ -91,12 +91,21 @@ class flag_plane_memo {
     std::uint32_t known_ = 0;
 };
 
-constexpr std::int32_t coord_bits = 14, coord_mask = (1 << coord_bits) - 1;
-static_assert(max_search_radius * 2 <= coord_mask);
+constexpr std::uint32_t coord_bits = 14, coord_mask = (1U << coord_bits) - 1U;
+static_assert(static_cast<std::uint32_t>(max_search_radius * 2) <= coord_mask);
 
-std::int32_t pack_local(std::int32_t x, std::int32_t z) noexcept { return (z << coord_bits) | x; }
+std::int32_t pack_local(std::int32_t x, std::int32_t z) noexcept {
+    return static_cast<std::int32_t>((static_cast<std::uint32_t>(z) << coord_bits) | static_cast<std::uint32_t>(x));
+}
+
+plane_tile unpack_local(std::int32_t packed) noexcept {
+    const auto bits = static_cast<std::uint32_t>(packed);
+    return {static_cast<std::int32_t>(bits & coord_mask), static_cast<std::int32_t>(bits >> coord_bits)};
+}
+
 std::int32_t packed_cell(std::int32_t packed, std::int32_t side) noexcept {
-    return (packed >> coord_bits) * side + (packed & coord_mask);
+    const auto [x, z] = unpack_local(packed);
+    return z * side + x;
 }
 
 struct flood_end {
@@ -125,8 +134,7 @@ flood_end flood(auto& flags, const path_request& request, const path_record& win
         }
         for (const auto level = end.visited; head < level;) {
             const auto packed = scratch.queue[head++];
-            const auto local_x = Packed ? packed & coord_mask : packed % side;
-            const auto local_z = Packed ? packed >> coord_bits : packed / side;
+            const auto [local_x, local_z] = Packed ? unpack_local(packed) : plane_tile{packed % side, packed / side};
             const auto x = window.origin.x + local_x, z = window.origin.z + local_z;
             const auto distance = scratch.distances[at(local_z * side + local_x)] + 1;
             ++end.expanded;
@@ -137,7 +145,8 @@ flood_end flood(auto& flags, const path_request& request, const path_record& win
                     static_cast<std::uint32_t>(nz) >= static_cast<std::uint32_t>(side))
                     continue;
                 const auto next = nz * side + nx;
-                if (scratch.distances[at(next)] != unvisited || !step_with(flags, x, z, way, request.agent_size))
+                if (scratch.distances[at(next)] != unvisited ||
+                    !step_with(flags, {x, z, window.plane}, way, request.agent_size))
                     continue;
                 scratch.distances[at(next)] = distance;
                 scratch.parents[at(next)] = direction;
@@ -163,9 +172,9 @@ std::int32_t nearest_reached(const path_record& window, const path_workspace& sc
     wide65 least;
     for (const auto packed : scratch.queue.first(visited)) {
         const auto cell = Packed ? packed_cell(packed, window.side) : packed;
+        const auto local = unpack_local(packed);
         const auto [x, z] =
-            Packed ? plane_tile{window.origin.x + (packed & coord_mask), window.origin.z + (packed >> coord_bits)}
-                   : tile_of(window, cell);
+            Packed ? plane_tile{window.origin.x + local.x, window.origin.z + local.z} : tile_of(window, cell);
         const auto square = square_sum(std::int64_t{x} - goal.x, std::int64_t{z} - goal.z);
         const auto distance = scratch.distances[at(cell)];
         if (best == outside || square < least ||
@@ -347,7 +356,7 @@ live_path_plan plan_live_path(const khaoz_tiles_path_question& question,
     const bool opens_window = ordered ? !plan.goals.empty() : !arrived;
     plan.immediate = !opens_window && arrived;
     if (opens_window && (arrived || check_size(request.agent_size, plan.outcome)))
-        plan.sizes = *path_sizes(request.radius, ordered ? question.goal_count : 0);
+        plan.sizes = path_sizes(request.radius, ordered ? question.goal_count : 0).value_or(path_requirements{});
     return plan;
 }
 

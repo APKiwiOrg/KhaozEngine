@@ -17,6 +17,7 @@ static_assert(std::atomic_ref<std::uint16_t>::required_alignment == alignof(std:
 
 /// A published flag is shared with other threads, even while the region table is held still.
 [[nodiscard]] inline std::uint16_t read_live_flag(const std::uint16_t& value) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): The live view borrows mutable flag memory.
     return std::atomic_ref(const_cast<std::uint16_t&>(value)).load(std::memory_order_relaxed);
 }
 

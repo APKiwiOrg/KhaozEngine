@@ -23,13 +23,13 @@ bool check_step(std::uint8_t direction, std::int32_t size, product_outcome& outc
 }
 
 bool can_stand(const collision_map_view& map, tile_coord tile, std::int32_t size) {
-    return stand_with([&](auto x, auto z) { return flags_at(map, {x, z, tile.plane}); }, tile.x, tile.z, size);
+    return stand_with([&](auto x, auto z) { return flags_at(map, {x, z, tile.plane}); }, tile, size);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the direction before the size, as in CanStep.
 bool can_step(const collision_map_view& map, tile_coord tile, std::uint8_t direction, std::int32_t size) {
-    return step_with([&](auto x, auto z) { return flags_at(map, {x, z, tile.plane}); }, tile.x, tile.z,
-                     crossings.at(direction), size);
+    return step_with([&](auto x, auto z) { return flags_at(map, {x, z, tile.plane}); }, tile, crossings.at(direction),
+                     size);
 }
 
 } // namespace khaoz::worlddata::tiles

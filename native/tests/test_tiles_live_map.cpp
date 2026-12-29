@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <latch>
 #include <memory>
+#include <ostream>
 #include <span>
 #include <thread>
 

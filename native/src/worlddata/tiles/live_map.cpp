@@ -89,7 +89,10 @@ const std::uint16_t* live_map::flags(region_coord region) const noexcept {
     return found == regions_.end() ? nullptr : static_cast<const std::uint16_t*>(found->second->data());
 }
 
-std::uint16_t* live_map::writable(region_coord region) noexcept { return const_cast<std::uint16_t*>(flags(region)); }
+std::uint16_t* live_map::writable(region_coord region) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): The block header is shared and its flags remain writable.
+    return const_cast<std::uint16_t*>(flags(region));
+}
 
 live_map::reading::reading(const live_map& map) : map_(&map), hold_(map.mutex_) {}
 

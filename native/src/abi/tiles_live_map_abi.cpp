@@ -54,11 +54,12 @@ bool valid_question(const khaoz_tiles_move_question& question) noexcept {
 
 std::uint8_t answer_move(const live_map::reading& map, const khaoz_tiles_move_question& question) {
     const auto& [x, z, plane] = question.tile;
+    const tile_coord tile{x, z, plane};
     const live_flag_plane flags(map, plane);
     const auto size = question.size;
     return static_cast<std::uint8_t>(question.kind == KHAOZ_TILES_MOVE_STAND
-                                         ? stand_with(flags, x, z, size)
-                                         : step_with(flags, x, z, crossings[question.direction], size));
+                                         ? stand_with(flags, tile, size)
+                                         : step_with(flags, tile, crossings[question.direction], size));
 }
 
 } // namespace

@@ -8,7 +8,7 @@ namespace khaoz::worlddata::tiles {
 
 struct crossing {
     std::int32_t dx, dz;
-    std::uint16_t leaving, entering;
+    std::uint32_t leaving, entering;
 };
 
 inline constexpr std::array crossings{
@@ -27,13 +27,13 @@ constexpr std::int32_t offset_tile(std::int32_t value, std::int32_t delta) noexc
     return static_cast<std::int32_t>(static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(delta));
 }
 
-bool stand_with(auto&& flags, std::int32_t x, std::int32_t z, std::int32_t size) {
+bool stand_with(auto&& flags, tile_coord tile, std::int32_t size) {
     using namespace collision_flag;
     if (size == 1)
-        return (flags(x, z) & blocked_flags) == 0;
+        return (std::uint32_t{flags(tile.x, tile.z)} & blocked_flags) == 0;
     for (std::int32_t dz = 0; dz < size; ++dz) {
         for (std::int32_t dx = 0; dx < size; ++dx) {
-            const auto bits = flags(offset_tile(x, dx), offset_tile(z, dz));
+            const std::uint32_t bits = flags(offset_tile(tile.x, dx), offset_tile(tile.z, dz));
             if ((bits & blocked_flags) || (dx + 1 < size && (bits & wall_e)) || (dz + 1 < size && (bits & wall_n)) ||
                 (dx > 0 && (bits & wall_w)) || (dz > 0 && (bits & wall_s)))
                 return false;
@@ -44,7 +44,7 @@ bool stand_with(auto&& flags, std::int32_t x, std::int32_t z, std::int32_t size)
 
 bool step_one(auto& flags, std::int32_t x, std::int32_t z, const crossing& way) {
     const auto nx = offset_tile(x, way.dx), nz = offset_tile(z, way.dz);
-    const auto here = flags(x, z), target = flags(nx, nz);
+    const std::uint32_t here = flags(x, z), target = flags(nx, nz);
     if ((here & way.leaving) || (target & (blocked_flags | way.entering)))
         return false;
     if (way.dx == 0 || way.dz == 0)
@@ -57,14 +57,14 @@ bool step_one(auto& flags, std::int32_t x, std::int32_t z, const crossing& way) 
            (flags(x, nz) & (blocked_flags | forward.entering | across.leaving)) == 0;
 }
 
-bool step_with(auto&& flags, std::int32_t x, std::int32_t z, const crossing& way, std::int32_t size) {
+bool step_with(auto&& flags, tile_coord tile, const crossing& way, std::int32_t size) {
     if (size == 1)
-        return step_one(flags, x, z, way);
+        return step_one(flags, tile.x, tile.z, way);
     for (std::int32_t dz = 0; dz < size; ++dz)
         for (std::int32_t dx = 0; dx < size; ++dx)
-            if (!step_one(flags, offset_tile(x, dx), offset_tile(z, dz), way))
+            if (!step_one(flags, offset_tile(tile.x, dx), offset_tile(tile.z, dz), way))
                 return false;
-    return stand_with(flags, offset_tile(x, way.dx), offset_tile(z, way.dz), size);
+    return stand_with(flags, {offset_tile(tile.x, way.dx), offset_tile(tile.z, way.dz), tile.plane}, size);
 }
 
 } // namespace khaoz::worlddata::tiles

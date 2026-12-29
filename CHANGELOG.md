@@ -23,7 +23,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
     overlaps with theirs and may take long. `Flush` takes back from the worker only what its budget lets it rebuild.
   - With an authored bed a mark on a region of a residency profile stays in `PendingRebuilds` until the ground of the
-    mark before it has landed through `Draw`, also across `Flush`.
+    mark before it has landed through `Draw`. `Flush(int.MaxValue)` does not drain it, however often it is called. `Draw`
+    does over some frames, and `SettleForCapture` does offline.
   - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
     `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
     views with and without an authored bed. With an authored bed they do so during the whole `Draw`.

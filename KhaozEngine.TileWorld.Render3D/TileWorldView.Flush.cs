@@ -22,10 +22,11 @@ public sealed partial class TileWorldView
     /// touches before it returns, which may take long.</summary>
     public void Flush() => Flush(_options.MaxRebuildsPerFlush);
 
-    /// <summary>The same drain against a budget of its own, where <see cref="int.MaxValue"/> settles every mark now.
-    /// With an authored bed it proves the water it touches and every waiting change that overlaps with it before it
-    /// returns, which may take long. A region of a residency profile is only submitted to the background queue, and
-    /// with an authored bed its mark waits there for the ground of the mark before it.</summary>
+    /// <summary>The same drain against a budget of its own, where <see cref="int.MaxValue"/> settles every mark of a
+    /// directly loaded region now. With an authored bed it proves the water it touches and every waiting change that
+    /// overlaps with it before it returns, which may take long. A region of a residency profile is only submitted to
+    /// the background queue. With an authored bed its next mark waits for that ground, so no number of flushes drains
+    /// it, only <see cref="Draw"/> does over some frames, or <see cref="SettleForCapture"/> offline.</summary>
     /// <param name="maxRebuilds">Mesh-producing rebuilds this call may perform, treated as 1 when below 1.</param>
     public void Flush(int maxRebuilds)
     {

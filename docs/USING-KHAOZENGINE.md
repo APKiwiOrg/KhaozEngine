@@ -16129,13 +16129,14 @@ up to `TileWorldViewOptions.MaxRebuildsPerFlush` (16), leaving the rest counted 
 `Flush(int.MaxValue)` is the settle-now form for a view without a residency profile. A region kept by a three-state
 profile is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
 gameplay region, while the previous mesh keeps drawing, so `Flush(int.MaxValue)` no longer settles profile ground.
-With an authored water bed the next mark on such a region stays in `PendingRebuilds` until that ground has landed.
-Only `PrimeAround` and explicit offline `SettleForCapture` calls do. Active same-plane door clearances extend
-the ground-cover reach beyond the fixed mesh margin. Streaming a region rebuilds every loaded ground mesh or cover cache affected by its border
-data, solid footprints, upper roofs or tagged doors. A dirty region is never streamed out (unloading unsaved edits
-would throw, so it stays resident and logs once), and a torn region file throws `TileWorldException` straight out of
-`Update` rather than drawing a hole. The refusal carries `TileWorldRefusal.RegionHashMismatch`, `Region`,
-`SourceName`, `ExpectedHash` and `ActualHash`.
+Only `PrimeAround` and explicit offline `SettleForCapture` calls do. With an authored water bed the next mark on
+such a region stays in `PendingRebuilds` until that ground has landed in `Draw`, so a loop that calls
+`Flush(int.MaxValue)` until nothing is pending never ends. Keep drawing, or call `SettleForCapture` offline. Active
+same-plane door clearances extend the ground-cover reach beyond the fixed mesh margin. Streaming a region rebuilds
+every loaded ground mesh or cover cache affected by its border data, solid footprints, upper roofs or tagged doors.
+A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
+a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
+carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range

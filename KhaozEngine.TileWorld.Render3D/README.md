@@ -386,16 +386,18 @@ false. **One look for the whole view** below says what a view does with the answ
 - **One look for the whole view.** A field is proven for the swell displacement of the look it is drawn in, and every
   authored plane of a view is drawn in the same look. A look that the drawn fields cover, such as another colour or a
   calmer swell, applies at once and needs no proof. The wider fields and their memory stay until their ground or a
-  neighbour's changes, so a swell that calms and picks up again hides no water. For wider waves the view keeps drawing
-  the last look while the worker proves the fields for the new one, two at a time, and changes to it in one frame when
-  every drawn field covers it. Edits and arrivals meanwhile wait for those two and not for all. A look that changes
-  again waits for its turn, so water follows a look that widens in every frame some frames late. A field whose wider
-  proof is refused is withdrawn and reported, and no longer holds the others back. New ground whose proof is refused
-  for waves that have calmed meanwhile is proven once more for the present ones, and the old ground and its water stay
-  until then. That second answer counts whatever it is, so changing weather cannot hold ground back. The view keeps
-  the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings that
-  change too. The view of a scene that cannot state its look hides water whose waves outgrow its proof until the wider
-  proof lands. A look that widens in every frame keeps it hidden until it stops widening.
+  neighbour's changes, so a swell that calms and picks up again hides no water. A wider field also reads more ground.
+  When a region unloads that only the wider field reads, the water of that field is off the screen for at least one
+  frame, until the proof for the present waves lands. For wider waves the view keeps drawing the last look while the
+  worker proves the fields for the new one, two at a time, and changes to it in one frame when every drawn field
+  covers it. Edits and arrivals meanwhile wait for those two and not for all. A look that changes again waits for its
+  turn, so water follows a look that widens in every frame some frames late. A field whose wider proof is refused is
+  withdrawn and reported, and no longer holds the others back. New ground whose proof is refused for waves that have
+  calmed meanwhile is proven once more for the present ones, and the old ground and its water stay until then. That
+  second answer counts whatever it is, so changing weather cannot hold ground back. The view keeps the last look as
+  the scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings that change too. The
+  view of a scene that cannot state its look hides water whose waves outgrow its proof until the wider proof lands. A
+  look that widens in every frame keeps it hidden until it stops widening.
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back
@@ -793,15 +795,18 @@ catalog archetype up front, so a region load is placements alone.
 - `Flush()` rebuilds queued region-planes oldest first, up to `MaxRebuildsPerFlush` (default 16) of them, and
   `PendingRebuilds` counts what the budget deferred to the next call, and with an authored bed also the marks that
   wait for the ground of an earlier mark. `Flush(int)` overrides the budget for one call, and `int.MaxValue` is the
-  settle-now form a loading moment wants. The budget bounds UPLOADS, not mesher CPU: a rebuild that produces no mesh
-  does not spend it. A rebuild that THROWS is dropped along with everything completed ahead of it, so that
-  region-plane keeps its previous mesh instead of being retried every frame. These rebuilds run on the calling thread
-  only for a view without a residency profile. A region kept by a three-state profile is never meshed in `Flush`. Each
-  mark submits detached ground to the background queue and spends one unit of budget. A gameplay region also requests
-  its cover once per region per drain, while a decor region submits coarse ground only. The previous mesh and cover
-  keep drawing until their replacements apply. So `Flush(int.MaxValue)` no longer settles profile ground. Only
-  `TileRegionResidency.PrimeAround` and explicit offline `SettleForCapture` calls build profile work on the calling
-  thread.
+  settle-now form a loading moment wants for directly loaded regions. The budget bounds UPLOADS, not mesher CPU: a
+  rebuild that produces no mesh does not spend it. A rebuild that THROWS is dropped along with everything completed
+  ahead of it, so that region-plane keeps its previous mesh instead of being retried every frame. These rebuilds run
+  on the calling thread only for a view without a residency profile. A region kept by a three-state profile is never
+  meshed in `Flush`. Each mark submits detached ground to the background queue and spends one unit of budget. A
+  gameplay region also requests its cover once per region per drain, while a decor region submits coarse ground only.
+  The previous mesh and cover keep drawing until their replacements apply. So `Flush(int.MaxValue)` no longer settles
+  profile ground. Only `TileRegionResidency.PrimeAround` and explicit offline `SettleForCapture` calls build profile
+  work on the calling thread. With an authored bed `Flush(int.MaxValue)` does not drain the marks of such a region
+  either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
+  calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
+  offline.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.

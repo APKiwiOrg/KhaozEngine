@@ -22,7 +22,8 @@ internal static class WaterOpticsTriangleCoverage
         // interior point, and the segment crosses each supporting line at most once. Beyond slope times
         // displacement, the depth change is at most the sum over discontinuous lines in the bin of each
         // line's largest jump. Point-only contacts follow in the limit, and their own jump is also charged.
-        var contacts = new Dictionary<long, Contact>();
+        // A packed long hashes by XOR of its halves, which clusters neighbouring mesh ordinals.
+        var contacts = new Dictionary<(int First, int Second), Contact>();
         R charge = 0;
         foreach (List<int>? bin in bins)
         {
@@ -33,7 +34,7 @@ internal static class WaterOpticsTriangleCoverage
                 for (int j = i + 1; j < bin.Count; j++)
                 {
                     int a = bin[i], b = bin[j];
-                    long key = ((long)a << 32) | (uint)b;
+                    var key = (a, b);
                     if (!contacts.TryGetValue(key, out Contact contact))
                         contacts.Add(key, contact = Measure(triangles[a], triangles[b]));
                     if (contact.Jump.Sign == 0) continue;

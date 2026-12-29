@@ -46,8 +46,10 @@ def product():
     yield Row("product", "tooling", "Test: tooling", "linux-x64", tier="scripts", steps=("Test: tooling",))
     yield Row("product", "water", "Linux x64 water", "linux-x64", tier="Release",
               steps=("Build", "Test: water-kernel", "Test: water-census"))
-    yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="sanitizers",
-              steps=("Check and test native sources offline", "Test: native pack contract", "Check generated bindings"))
+    yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="lint",
+              steps=("Check native sources offline", "Test: native pack contract", "Check generated bindings"))
+    yield Row("product", "native-sanitized", "Test: native-sanitized-linux-x64", "linux-x64", tier="sanitizers",
+              steps=("Build and test with ASan and UBSan offline",))
     for rid in LIBRARIES:
         yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI",
                   artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI",))

@@ -816,7 +816,7 @@ def check_merge_group_jobs(scratch):
                       ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
                       ('native-managed', "needs.native-build.result != 'skipped'"),
                       ('native-physics', "needs.native-build.result != 'skipped'"),
-                      ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
+                      ('native-lint', "native == 'true'"), ('native-sanitized', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
                       ('native-gpu-linux-x64', "needs.gpu-test-output.result == 'success'"),

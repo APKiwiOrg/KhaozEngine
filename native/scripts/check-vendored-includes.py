@@ -10,6 +10,9 @@ macro fails the check instead of hiding an include.
 
 import argparse
 import codecs
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stderr
+from io import StringIO
 import os
 import re
 import shlex
@@ -219,6 +222,13 @@ def check_linemarkers(lines, directory, source, vendor):
     return not reported
 
 
+def translation_unit_report(entry, directory, source, vendor):
+    """The verdict on one unit and its messages, which a worker must not print between those of another."""
+    with redirect_stderr(StringIO()) as messages:
+        passed = check_translation_unit(entry, directory, source, vendor)
+    return passed, messages.getvalue()
+
+
 def vendor_pch_generation(entry):
     options = iter(compile_arguments(entry, windows=False)[1:])
     emits_pch = False
@@ -263,6 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-p", required=True, type=Path, metavar="BUILD_DIR")
     parser.add_argument("--list-first-party", action="store_true", help="Print NUL-delimited sources for clang-tidy")
+    parser.add_argument("--jobs", type=int, default=1, help="Translation units to preprocess at the same time")
     args = parser.parse_args()
     build = args.p.resolve()
     vendor = (Path(__file__).resolve().parents[1] / "third_party").resolve()
@@ -287,8 +298,13 @@ def main():
                 if not macro_sets[flags]:
                     print(f"{source}: forwarded options change the predefined macros", file=sys.stderr)
                     failed = True
-            if not check_translation_unit(entry, directory, source, vendor):
-                failed = True
+        with ProcessPoolExecutor(args.jobs) as workers:
+            reports = [(source, workers.submit(translation_unit_report, entry, directory, source, vendor))
+                       for entry, directory, source in entries]
+            for subject, report in reports:
+                passed, messages = report.result()
+                sys.stderr.write(messages)
+                failed |= not passed
     except (OSError, KeyError, TypeError, ValueError) as error:
         print(f"{subject}: {error}", file=sys.stderr)
         return 1

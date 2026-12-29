@@ -1638,16 +1638,22 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
-        self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
-        build = next((step for step in lint.split("\n      - ") if "uses: docker/build-push-action@" in step), "")
-        self.assertIn("DOMAINS=${{ env.DOMAINS }}", build)
+        lint, sanitized = (self.workflow_job(workflow, job) for job in ("native-lint", "native-sanitized"))
+        for job in (lint, sanitized):
+            self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", job)
+            provision = next(step for step in job.split("\n      - ") if "uses: ./.github/actions/native-sanitizer-image" in step)
+            self.assertIn("domains: ${{ env.DOMAINS }}", provision)
+        action = (WORKFLOW.parents[1] / "actions/native-sanitizer-image/action.yml").read_text(encoding="utf-8")
+        self.assertIn("DOMAINS=${{ inputs.domains }}", action)
         image = SANITIZER_IMAGE.read_text(encoding="utf-8")
         self.assertIn("ARG DOMAINS", image.splitlines())
         install = next(line.strip().removeprefix("&& ").removesuffix("\\").strip()
                        for line in image.splitlines() if 'install-linux-build-packages.sh "$DOMAINS" ubuntu' in line)
         install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
+        self.assertIn("bash scripts/build-sanitized.sh", sanitized)
+        build = (SCRIPTS / "build-sanitized.sh").read_text(encoding="utf-8").replace("\\\n", " ")
+        cached = next(line for line in build.splitlines() if line.startswith("cmake --preset "))
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -1674,6 +1680,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(output.splitlines(),
                              ["install", "-y", "libgraphics-dev", "--preset", preset,
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
+            # Lint audits the compile commands of its own folder, so the tested build may differ by the launcher alone.
+            output = subprocess.check_output(["bash", "-ec", 'cmake() { printf "%s\\n" "$@"; }; ' + cached],
+                                             cwd=root, env=environment, text=True)
+            self.assertEqual(output.splitlines(), ["--preset", preset, "-DKHAOZ_NATIVE_DOMAINS=gpu",
+                                                   "-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"])
 
     @staticmethod
     def workflow_jobs(workflow):

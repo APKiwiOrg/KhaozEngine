@@ -763,7 +763,7 @@ jobs:
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
-          "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
+          "$CTEST_EXE" -LE gpu-driver -j 4 --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             platform_probe="$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             platform_deps=$(readelf -d "$platform_probe")
@@ -1788,12 +1788,7 @@ jobs:
       CLANG: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
       CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
       CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
-      CLANG_FORMAT_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).format_package }}
-      CLANG_TIDY_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).tidy_package }}
-      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
       SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
-      ASAN_OPTIONS: detect_leaks=1
-      UBSAN_OPTIONS: halt_on_error=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1815,42 +1810,28 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Restore recipe build tool archives
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
+        with:
+          domains: ${{ env.DOMAINS }}
+          llvm: ${{ needs.scope.outputs.native-llvm }}
+          save-layers: 'true'
+      - name: Restore the verdicts of clean clang-tidy runs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/native-build-tool-archives
-          key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
-      - id: tools
-        name: Install and verify recipe build tools
-        run: |
-          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" \
-            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Provision pinned sanitizer image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: native
-          file: native/ci/sanitizer.Dockerfile
-          build-contexts: host-ca=/etc/ssl/certs
-          build-args: |
-            DOMAINS=${{ env.DOMAINS }}
-            CC=${{ env.CC }}
-            CLANG_RUNTIME_PACKAGE=${{ env.CLANG_RUNTIME_PACKAGE }}
-            CLANG_FORMAT_PACKAGE=${{ env.CLANG_FORMAT_PACKAGE }}
-            CLANG_TIDY_PACKAGE=${{ env.CLANG_TIDY_PACKAGE }}
-          tags: khaoz-native-sanitizer
-          load: true
-          cache-from: type=gha,scope=native-lint
-          cache-to: type=gha,mode=max,scope=native-lint
-      - name: Check and test native sources offline
+          path: ${{ runner.temp }}/native-tidy
+          key: native-tidy-v1-${{ github.run_id }}
+          restore-keys: native-tidy-v1-
+      - name: Check native sources offline
         env:
-          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
         run: |
-          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
-            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET \
-            -e CMAKE_EXE -e NINJA_EXE \
+          mkdir -p "$RUNNER_TEMP/native-tidy"
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
+            -v "$RUNNER_TEMP/native-tidy:/tidy" -w /src/native \
+            -e CC -e CXX -e CLANG -e DOMAINS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
             khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
           export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src
@@ -1858,18 +1839,11 @@ jobs:
           if command -v pkg-config || command -v pkgconf; then exit 1; fi
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
-          python3 scripts/test_native_abi.py
-          python3 scripts/test_native_abi_bump.py
-          python3 -B scripts/test_native_build_flags.py
-          python3 -B scripts/test_native_fp_scope.py
-          python3 -B scripts/test_physics_trace_hashes.py
-          python3 -B scripts/test_vendored_includes.py
-          python3 -B scripts/test_floor_audit.py
-          python3 -B scripts/test_native_pose_object.py
-          python3 -B scripts/test_stage_qualification.py
-          python3 -B scripts/test_native_dev_sources.py
-          python3 -B scripts/test_native_ci.py
-          python3 -B scripts/test_native_build_tools.py
+          printf 'scripts/%s.py\n' test_native_ci test_native_abi test_native_abi_bump test_native_build_flags \
+            test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_clang_tidy \
+            test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
+            test_native_build_tools |
+            xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version
             dpkg-query -W libwayland-bin libwayland-dev
@@ -1878,30 +1852,17 @@ jobs:
               -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
-          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
+          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --jobs 4
           python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
             "--domains=$DOMAINS" --tests
           python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
-          python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party |
-            xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
-          cmake --build --preset "$SANITIZER_PRESET"
-          ctest -LE gpu-driver --preset "$SANITIZER_PRESET" --no-tests=error --output-junit "$PWD/out/build/$SANITIZER_PRESET/ctest.xml"
-          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest "--domains=$DOMAINS"
-          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest-gpu-abi
+          python3 -B scripts/run-clang-tidy.py -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy" \
+            --verdicts /tidy/verdicts.txt --jobs 4
           sh scripts/refresh-third-party.sh --check
           OFFLINE
-      - name: 'Keep test results: native-lint-results'
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: native-lint-results
-          path: native/out/build/${{ env.SANITIZER_PRESET }}/ctest.xml
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native pack contract'
         run: |
           mkdir -p local-feed
@@ -1912,9 +1873,67 @@ jobs:
           dotnet tool restore
           sh native/scripts/generate-bindings.sh --check
 
+  native-sanitized:
+    name: 'Test: native-sanitized-linux-x64'
+    needs: scope
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
+        with:
+          domains: ${{ env.DOMAINS }}
+          llvm: ${{ needs.scope.outputs.native-llvm }}
+      - name: Restore sanitizer objects
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: native-sanitizer-objects-v1-${{ github.run_id }}
+          restore-keys: native-sanitizer-objects-v1-
+      - name: Build and test with ASan and UBSan offline
+        env:
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-objects"
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
+            -v "$RUNNER_TEMP/native-objects:/objects" -w /src/native -e CCACHE_DIR=/objects \
+            -e CC -e CXX -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          git config --global --add safe.directory /src
+          if command -v pkg-config || command -v pkgconf; then exit 1; fi
+          bash scripts/build-sanitized.sh
+          ctest -LE gpu-driver -j 4 --preset "$SANITIZER_PRESET" --no-tests=error --output-junit "$PWD/out/build/$SANITIZER_PRESET/ctest.xml"
+          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest-gpu-abi
+          sh scripts/refresh-third-party.sh --check
+          OFFLINE
+      - name: 'Keep test results: native-sanitized-results'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-sanitized-results
+          path: native/out/build/${{ env.SANITIZER_PRESET }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-managed, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-managed, native-physics, native-lint, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2000,7 +2019,7 @@ jobs:
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-managed' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-sanitized native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-faults-linux-x64 native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',

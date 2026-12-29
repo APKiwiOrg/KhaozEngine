@@ -94,8 +94,9 @@ class Campaign:
         self.job("product", "Linux x64 product", ["Build", "Test: product"])
         self.job("product", "Test: tooling", ["Test: tooling"])
         self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
-        self.job("product", "Test: native-lint", ["Check and test native sources offline", "Check generated bindings",
+        self.job("product", "Test: native-lint", ["Check native sources offline", "Check generated bindings",
                                                  "Test: native pack contract"])
+        self.job("product", "Test: native-sanitized-linux-x64", ["Build and test with ASan and UBSan offline"])
         stage = self.root / "stage"
         KIT["STAGE_FIXTURE"]["write_stage"](ROOT, stage)
         self.inventory = read_inventory(stage)

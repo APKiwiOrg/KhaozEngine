@@ -57,6 +57,7 @@ expansion<6> vertical(const search_goal& goal, float center, float target_height
                                   -static_cast<double>(target_height), goal.body_radius, target_radius}));
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The target is taken from the feet, in the order of the formula.
 expansion<9> rotated(khaoz_nav_vector feet, khaoz_nav_vector target, double x_factor, double z_factor,
                      float extent) noexcept {
     std::array<double, 9> terms{};
@@ -123,8 +124,8 @@ bool valid_goal(const search_goal& goal) noexcept {
         return positive(goal.target_radius) && nonnegative(goal.target_half_height) &&
                goal.target_half_height >= goal.target_radius;
     case goal_kind::box:
-        return nonnegative(goal.half_extents.x) && nonnegative(goal.half_extents.y) &&
-               nonnegative(goal.half_extents.z) && std::abs(goal.yaw_cosine) <= 1.0 && std::abs(goal.yaw_sine) <= 1.0;
+        return positive(goal.half_extents.x) && nonnegative(goal.half_extents.y) && positive(goal.half_extents.z) &&
+               std::abs(goal.yaw_cosine) <= 1.0 && std::abs(goal.yaw_sine) <= 1.0;
     default:
         return goal.kind == goal_kind::reach_point;
     }

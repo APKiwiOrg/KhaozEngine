@@ -41,9 +41,9 @@ typedef struct khaoz_nav_link {
     int32_t from_layer, from_x, from_z;
     int32_t to_layer, to_x, to_z;
     float cost;
-    uint32_t areas; /* areas on the faces that a terrain drop passes, zero for every other link */
+    uint32_t areas; /* areas on the faces that the terrain drop between the link's cells passes */
     uint8_t kind;
-    uint8_t terrain; /* a drop over continuous ground */
+    uint8_t terrain; /* a drop over continuous ground joins the link's cells, whatever the link's kind */
     uint8_t reserved[6];
 } khaoz_nav_link;
 

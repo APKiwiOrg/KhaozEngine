@@ -50,7 +50,7 @@ search_workspace::address search_workspace::locate(const view& view, node cell, 
     const int x = cell.x % block_side;
     const int z = cell.z % block_side;
     const node origin{cell.layer, cell.x - x, cell.z - z};
-    const auto offset = static_cast<std::size_t>(z * block_side + x);
+    const auto offset = static_cast<std::size_t>(z) * block_side + static_cast<std::size_t>(x);
     if (nearby != no_block && blocks_[nearby].origin == origin)
         return {nearby, offset};
     if (table_.empty())

@@ -47,14 +47,20 @@ cell_state layer::cell(int x, int z) const noexcept {
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-std::optional<direction> layer::cell_of(float x, float z) const noexcept {
+std::optional<direction> layer::unbounded_cell_of(float x, float z) const noexcept {
     const float dx = x - grid.origin_x;
     const float dz = z - grid.origin_z;
     const auto cx = floor_cell((dx * grid.cell_yaw_cosine + dz * grid.cell_yaw_sine) / grid.cell_size);
     const auto cz = floor_cell((-dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine) / grid.cell_size);
-    if (!cx || !cz || !contains(*cx, *cz))
+    if (!cx || !cz)
         return std::nullopt;
     return direction{*cx, *cz};
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
+std::optional<direction> layer::cell_of(float x, float z) const noexcept {
+    const auto cell = unbounded_cell_of(x, z);
+    return cell && contains(cell->x, cell->z) ? cell : std::nullopt;
 }
 
 khaoz_nav_vector layer::feet(int x, int z) const noexcept { return feet(x, z, cell(x, z)); }

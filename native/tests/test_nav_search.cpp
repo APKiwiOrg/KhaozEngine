@@ -80,6 +80,54 @@ TEST_SUITE("nav_search") {
             result.route, [&, step = 0](const raw_waypoint& point) mutable { return point.cell == at(++step); }));
     }
 
+    TEST_CASE("a goal center that rounds outside the grid still gives the way to the closest cell") {
+        constexpr float far_out = 8'388'608.0F;
+        search_map input(2, 1);
+        input.exits[0][0] = 1;
+        input.layers[0].origin_x = far_out;
+        const auto map = input.make();
+        search_workspace workspace;
+        ground_search search(workspace);
+        auto request = nav_test::question(map, {0, 0, 0}, {0, 1, 0});
+        request.goal.anchor.x = far_out + 1.0F;
+        const auto result = nav_test::run(search, map, request);
+        CHECK(result.status == search_status::partial);
+        CHECK(result.expanded == 2);
+        REQUIRE(result.route.size() == 1);
+        CHECK(result.route.front().cell == node{0, 1, 0});
+    }
+
+    TEST_CASE("a running search holds its map and a finished or refused one lets it go") {
+        search_map input(3, 1);
+        input.exits[0][0] = 1;
+        input.exits[0][1] = 1;
+        search_workspace workspace;
+        ground_search search(workspace);
+        auto map = input.make();
+        const std::weak_ptr held = map.owner;
+        const auto request = nav_test::question(map, {0, 0, 0}, {0, 2, 0});
+        search.begin(map, request);
+        search.run(1);
+        map = {};
+        CHECK_FALSE(held.expired());
+        search.run();
+        CHECK(held.expired());
+        CHECK(search.result().status == search_status::complete);
+        CHECK(search.result().route.size() == 2);
+
+        auto other = input.make();
+        const std::weak_ptr refused = other.owner;
+        auto wrong = request;
+        wrong.goal.kind = goal_kind::box;
+        wrong.goal.body_radius = 1.0F;
+        wrong.goal.body_half_height = 1.0F;
+        wrong.goal.half_extents = {0.0F, 1.0F, 1.0F};
+        search.begin(other, wrong);
+        other = {};
+        CHECK(refused.expired());
+        CHECK(search.result().state == search_state::invalid_goal);
+    }
+
     TEST_CASE("cheap links constrain the shared-frame bound and join weak components") {
         search_map input(12, 1);
         for (int x = 0; x < 4; ++x)

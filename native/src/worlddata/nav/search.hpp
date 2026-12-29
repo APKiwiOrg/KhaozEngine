@@ -60,8 +60,8 @@ class ground_search {
 
   private:
     using address = search_workspace::address;
-    enum class progress_use { certificate_start, certificate_node, search_start, popped_node };
-    enum class layer_probe { surface, band, center };
+    enum class progress_use : uint8_t { certificate_start, certificate_node, search_start, popped_node };
+    enum class layer_probe : uint8_t { surface, band, center };
 
     void begin_endpoints();
     void probe_layer();
@@ -92,6 +92,7 @@ class ground_search {
     void allocate();
     void copy();
     void finish(search_status status = search_status::unreachable) noexcept;
+    void refuse(search_state reason) noexcept;
 
     [[nodiscard]] bool allowed(node cell) const noexcept;
     [[nodiscard]] bool is_goal(node cell) const noexcept;

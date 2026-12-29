@@ -119,7 +119,7 @@ TEST_SUITE("nav_search_corpus") {
             ++files;
         }
         CHECK(files == 12);
-        CHECK(paths > 0);
+        CHECK(paths == 272);
         for (const bool tested : sliced)
             CHECK(tested);
         std::cout << "KENC fixture_paths=" << paths << '\n';

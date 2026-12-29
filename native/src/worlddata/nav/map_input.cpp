@@ -91,6 +91,7 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
     dst.grid.exits = nullptr;
     dst.first_key = first;
     dst.has_surfaces = src.surface_heights != nullptr;
+    dst.plain = src.accepted == nullptr;
     const auto pages = [](int32_t side) { return static_cast<std::size_t>((side - 1) / page_side) + 1; };
     dst.page_width = pages(src.width);
     dst.pages.resize(dst.page_width * pages(src.height));
@@ -149,8 +150,7 @@ bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
         if (!dst.cell({link.from_layer, link.from_x, link.from_z}).accepted ||
             !dst.cell({link.to_layer, link.to_x, link.to_z}).accepted || !(link.cost >= 0.0F) ||
             !std::isfinite(link.cost) || link.kind > KHAOZ_NAV_LINK_DROP || link.terrain > 1 ||
-            (link.terrain && link.kind != KHAOZ_NAV_LINK_DROP) || (!link.terrain && link.areas != 0) ||
-            !reserved_is_zero(link.reserved))
+            (!link.terrain && link.areas != 0) || !reserved_is_zero(link.reserved))
             return false;
         auto& layer = dst.layers[static_cast<std::size_t>(link.from_layer)];
         layer.pages[layer.page_index(link.from_x, link.from_z)]->links.push_back(link);

@@ -14,6 +14,7 @@ struct goal_box {
 [[nodiscard]] goal_box goal_bounds(const layer& grid, khaoz_nav_vector anchor, float extent) noexcept;
 
 template <class Visitor> void visit_goal_cells(const view& view, khaoz_nav_vector anchor, float extent, Visitor visit) {
+    const auto radius = static_cast<float>(view.owner->body.radius);
     for (std::size_t index = 0; index < view.owner->layers.size(); ++index) {
         const auto& grid = view.owner->layers[index];
         const auto bounds = goal_bounds(grid, anchor, extent);
@@ -27,8 +28,7 @@ template <class Visitor> void visit_goal_cells(const view& view, khaoz_nav_vecto
                     for (int at = x; at < end; ++at) {
                         const auto offset = page::offset(at, z);
                         const auto& cell = page->cells[offset];
-                        if (!cell.accepted ||
-                            !cell.passable(grid.grid.cell_size, static_cast<float>(view.owner->body.radius)) ||
+                        if (!cell.accepted || (grid.plain && !cell.passable(grid.grid.cell_size, radius)) ||
                             refusals.at(offset).cell)
                             continue;
                         const auto feet = grid.feet(at, z, cell);

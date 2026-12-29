@@ -14,7 +14,7 @@ struct refusal_page {
     std::array<uint8_t, page_cells> exits{};
     std::vector<uint64_t> links;
 
-    [[nodiscard]] bool refuses_link(std::size_t offset) const noexcept;
+    [[nodiscard]] bool refuses_link(std::size_t link_index) const noexcept;
 };
 
 class exclusion_cache {

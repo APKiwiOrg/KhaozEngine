@@ -175,7 +175,7 @@ path_question read_path(reader& input, const khaoz_nav_body& body, uint32_t area
     static_cast<void>(input.read<float>());
     request.walk_only = input.flag() != 0;
     static_cast<void>(input.flag());
-    static_cast<void>(input.flag());
+    const bool sliced = input.flag() != 0;
 
     auto& answer = path.answer;
     answer.status = input.read<nav::search_status>();
@@ -188,6 +188,8 @@ path_question read_path(reader& input, const khaoz_nav_body& body, uint32_t area
     const auto final_count = input.count(input.remaining() / 13);
     static_cast<void>(input.take(13 * final_count));
     answer.slices.resize(input.count(2));
+    if (answer.slices.size() != (sliced ? 2U : 0U))
+        throw std::runtime_error("Missing KENC sliced runs");
     for (auto& slice : answer.slices) {
         slice.quota = static_cast<uint32_t>(input.count(std::numeric_limits<int32_t>::max()));
         static_cast<void>(input.read<int32_t>());

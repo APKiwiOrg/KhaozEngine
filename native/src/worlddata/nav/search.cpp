@@ -103,7 +103,13 @@ void ground_search::finish(search_status status) noexcept {
     answer_.state = search_state::ready;
     answer_.status = status;
     workspace_.release_blocks();
+    view_ = {};
     phase_ = search_phase::done;
+}
+
+void ground_search::refuse(search_state reason) noexcept {
+    finish();
+    answer_.state = reason;
 }
 
 void ground_search::begin_certificate() {

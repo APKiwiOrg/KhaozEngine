@@ -29,7 +29,8 @@ VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/"
 # Only the dev presets read these headers, and no job builds with one.
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
-PRODUCT, TOOLING, LINT = "Linux x64 product", "Test: tooling", "Test: native-lint"
+PRODUCT, PRODUCT_TESTS, TOOLING = "Linux x64 product", "Test: product", "Test: tooling"
+LINT, TIDY = "Test: native-lint", "Test: native-tidy"
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
@@ -167,7 +168,7 @@ class Planner:
         if not self.final:
             return self._affordable(reached, suites)
         if reached:
-            self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT}")
+            self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT_TESTS}")
         return []
 
     def _affordable(self, projects, suites):
@@ -184,7 +185,7 @@ class Planner:
             chosen += steps[project]
         if left:
             self.plan.notes.hosted.append(f"the tests of {len(left)} managed projects, beyond the {MANAGED_BUDGET // 60} minutes "
-                                          f"of a working run, {', '.join(sorted(left))}: {PRODUCT}")
+                                          f"of a working run, {', '.join(sorted(left))}: {PRODUCT_TESTS}")
         return chosen
 
     def _native_tests(self):
@@ -233,7 +234,7 @@ class Planner:
                     notes.dev_only.append(path)
                 elif path in self.changed:
                     notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
-        notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {LINT}")
+        notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {TIDY}")
         return [lint_steps.Tidy(gate, f"tidy {source}", source=source) for source in sorted(chosen)]
 
     def _gpu(self, suites):

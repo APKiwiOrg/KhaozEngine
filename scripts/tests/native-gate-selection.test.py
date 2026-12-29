@@ -32,7 +32,7 @@ class Selection(GateCase):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
         plan = self.plan()
         self.assertEqual({step.name for part in plan.parts for step in part.steps if step.name.startswith("tidy")}, lint("tests/test_render.cpp"))
-        self.assertIn("lint of 10 other sources: Test: native-lint", plan.notes.hosted)
+        self.assertIn("lint of 10 other sources: Test: native-tidy", plan.notes.hosted)
 
     def test_a_managed_file_selects_the_tests_of_its_users(self):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
@@ -69,7 +69,7 @@ class Selection(GateCase):
         plan = self.plan()
         steps = {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}
         self.assertEqual(steps & SUITES, SUITES - {"Plain.Tests ordinary", "Tests ordinary"})
-        self.assertRegex("\n".join(plan.notes.hosted), r"the tests of 1 managed projects, .*, KhaozEngine\.Tests: Linux x64 product")
+        self.assertRegex("\n".join(plan.notes.hosted), r"the tests of 1 managed projects, .*, KhaozEngine\.Tests: Test: product")
 
     def test_a_change_that_no_suite_builds_is_left_to_product_ci(self):
         # A file that Git ran nothing for before counts by its mode as well.

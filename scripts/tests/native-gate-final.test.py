@@ -40,8 +40,8 @@ class Final(GateCase):
 
     def test_names_what_it_leaves_to_product_ci(self):
         others = len(EVERY_SOURCE - MAC_SOURCES - RENDERED)
-        for line in (r"the tests of 5 managed projects, .*: Linux x64 product", r"the compile of \d+ projects .*: Linux x64 product",
-                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-lint",
+        for line in (r"the tests of 5 managed projects, .*: Test: product", r"the compile of \d+ projects .*: Linux x64 product",
+                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-tidy",
                      r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg of the merge queue, a pull request has none"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)

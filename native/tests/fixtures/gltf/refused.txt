@@ -8,7 +8,7 @@ sparse_over_accessor	-	parts	models/sparse.glb	GltfImportDataException:Malformed
 string_too_long	-	skinned	skin-models/skin-u8.glb	GltfImportStateException:LimitExceeded Identity	GltfImportStateException:LimitExceeded Identity	json	"name":"armature"	"name":"~0..4097*a~"
 number_over_32_bits	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	json	"count":6}	"count":4294967296}
 glb_header_truncated	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	cut	11
-glb_bad_magic	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	file	0	00000000
+json_invalid	bad-magic	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	file	0	00000000
 glb_bad_version	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	file	4	01000000
 glb_length_past_file	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	file	8	d8080000
 glb_bytes_after_length	-	skinned	skin-models/skin-u8.glb	GltfImportDataException:MalformedModel Identity	GltfImportDataException:MalformedModel Identity	grow	00000000

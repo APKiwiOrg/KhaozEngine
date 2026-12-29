@@ -377,7 +377,9 @@ typedef struct khaoz_gltf_coverage_use {
     uint32_t mesh;
     uint32_t primitive;
     int32_t node;
+    /* Part ordinal within the kind named by the coverage row. */
     uint32_t part;
+    /* first_element and first_triangle are local to the part. Elements are rigid indices or skinned vertices. */
     uint32_t first_element;
     uint32_t element_count;
     uint32_t first_triangle;
@@ -403,6 +405,7 @@ typedef struct khaoz_gltf_coverage_material {
 typedef struct khaoz_gltf_coverage {
     uint32_t kind;
     khaoz_gltf_range uses;
+    /* Starting at the relevant range's first, consume element_count entries per use in use order. */
     khaoz_gltf_range rigid_corner_indices;
     khaoz_gltf_range skin_influences;
     khaoz_gltf_range occurrences;
@@ -471,17 +474,21 @@ typedef struct khaoz_gltf_buffers {
 /* Model and external buffers stay valid and unchanged from open or successful load to release. */
 /* Never pass a mapped file or storage that can be returned to a pool. */
 /* Buffers have the declared extent and alignment. Writable ranges must not overlap arguments or borrowed storage. */
-/* Refusal is optional. BUSY is reported with KHAOZ_ERROR_FAULTED. */
+/* Refusal is optional. One call at a time per token, including release. BUSY uses KHAOZ_ERROR_FAULTED. */
+/* A refused open writes zero to a valid token output. LOAD_IF_LOCAL loads a document with no requests. */
+/* FILES accepts GLB or UTF-8 JSON. Without FILES the model must be GLB. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_open(const khaoz_gltf_open_desc* desc, khaoz_gltf_token* doc,
                                                   khaoz_gltf_refusal* refusal);
 
-/* Requests are distinct by normalized path, in file order. URI, table and index describe the first reference. */
+/* Requests visit buffers by index, then images by index. */
+/* The first reference to each normalized path keeps its URI, table and index. */
+/* The normalized path names the external file. The URI is its original spelling in the model. */
 /* Counts are returned even on INSUFFICIENT_CAPACITY. No row or text is written on failure. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_requests(khaoz_gltf_token doc, khaoz_gltf_request* rows, uint32_t capacity,
                                                       uint8_t* text, uint32_t text_capacity,
                                                       khaoz_gltf_request_counts* counts, khaoz_gltf_refusal* refusal);
 
-/* Pass one buffer per request in request order. */
+/* Pass one buffer per request in request order. A loaded document refuses load with ALREADY_LOADED. */
 /* A refused load keeps the document and its requests available for retry with corrected buffers. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_load(khaoz_gltf_token doc, const khaoz_gltf_file* files, uint32_t count,
                                                   khaoz_gltf_refusal* refusal);
@@ -493,13 +500,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_surfaces(khaoz_gltf_token doc, khao
                                                       uint32_t material_capacity, khaoz_gltf_surface_counts* counts,
                                                       khaoz_gltf_refusal* refusal);
 
-/* A successful build replaces the previous result. COVERAGE applies to explicitly requested part kinds. */
+/* Build requires a loaded document, even when there are no requests. Success replaces the previous result. */
+/* COVERAGE applies to explicitly requested part kinds. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_build(khaoz_gltf_token doc, const khaoz_gltf_build_desc* desc,
                                                    khaoz_gltf_counts* counts, khaoz_gltf_refusal* refusal);
 
 /* Copy the last successful build. No array is written if any buffer is invalid or too short. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_read(khaoz_gltf_token doc, const khaoz_gltf_buffers* buffers,
                                                   khaoz_gltf_refusal* refusal);
+/* A BUSY release keeps the token live. Keep the borrowed buffers valid until release succeeds. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_release(khaoz_gltf_token doc, khaoz_gltf_refusal* refusal);
 
 #ifdef __cplusplus

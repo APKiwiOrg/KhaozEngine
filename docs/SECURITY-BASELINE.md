@@ -125,7 +125,8 @@ that is the transport's and the game's responsibility.
   either posture. Audit it in `KhaozEngine.Persistence/SaveEncoding.cs` and `GameStorage.cs`.
 - **Serialization** (`KhaozEngine.Serialization`): shared `System.Text.Json` defaults (tolerant-read).
   The engine does not use `BinaryFormatter` or any known-unsafe deserializer; JSON is the wire/disk format.
-- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader` passes model bytes to the native reader, which
+- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader` passes GLB and standalone text glTF path imports
+  to the native reader, which
   bounds size, nesting, table lengths, decoded bytes and visited elements. It checks rig size and
   joint indices before skinning. For path imports, managed code opens declared external resources,
   checks the opened file type and caps bytes per file and across the load. The default resolution

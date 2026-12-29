@@ -63,7 +63,8 @@ edits. An edit exchanges a part of the JSON that stands there once (`json`), ove
 for the text once for each number from N up to but excluding M, with `^` as the number and `&` as the next one.
 An answer gives the exception type with its reason and identifiers. Both tests make their edits from
 intact models. `render.Cpu.GltfRefusalFiles` checks the native reason and `GltfLoaderRefusalTests` checks
-the managed exception.
+the managed exception. On a path, the bad-magic row enters the text reader and returns `json_invalid`.
+A byte load returns native reason `glb_bad_magic`.
 
 Limits that take a very large file have no row, nor has a rule that no file can break. `IncompatibleSkin` needs a
 coverage map and is pinned by `CoverageImportTests`.

@@ -191,14 +191,19 @@ byte_source external_source(std::string_view uri, read_context& context, subject
 }
 
 opened_document open_document(std::span<const std::byte> file, file_access access, work_count& work) {
-    const glb parts = read_glb(file);
-    const std::span<const std::byte> json = parts.json.bytes();
+    opened_document document;
+    auto json = file;
+    if (access == file_access::none || has_glb_magic(file)) {
+        const glb parts = read_glb(file);
+        json = parts.json.bytes();
+        document.binary = parts.binary;
+    } else {
+        require_within(limits::json_bytes, json.size(), json_root);
+    }
     std::string text;
     text.reserve(json.size());
     for (const std::byte value : json)
         text.push_back(static_cast<char>(value));
-    opened_document document;
-    document.binary = parts.binary;
     const bool parsed = khaoz::worlddata::json::reader::read(
         text, [&](const khaoz::fp::FpScope& fp, json_node root) { read_root(root, fp, access, document, work); },
         {.strict = true, .max_depth = limits::json_depth.most});

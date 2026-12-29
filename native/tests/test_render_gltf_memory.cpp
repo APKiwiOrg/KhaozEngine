@@ -211,6 +211,10 @@ TEST_SUITE("RenderGltfMemory") {
             }
         });
         gate.waiting.wait();
+        khaoz_gltf_request_counts requests{};
+        khaoz_gltf_refusal request_refusal{};
+        const auto request_status =
+            khaoz_gltf_requests(first.token, nullptr, 0, nullptr, 0, &requests, &request_refusal);
         khaoz_gltf_refusal refusal{};
         const auto release_status = khaoz_gltf_release(first.token, &refusal);
         khaoz_gltf_counts counts{};
@@ -218,6 +222,8 @@ TEST_SUITE("RenderGltfMemory") {
         gate.resume.count_down();
         worker.join();
         REQUIRE(gate.paused);
+        CHECK(request_status == KHAOZ_ERROR_FAULTED);
+        CHECK(request_refusal.reason == KHAOZ_GLTF_REASON_BUSY);
         CHECK(release_status == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_GLTF_REASON_BUSY);
         CHECK(other_status == KHAOZ_OK);

@@ -1284,6 +1284,19 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)
 endif()
 
+target_sources(khaoz_native_worlddata_objects PRIVATE map/terrain_partition.cpp)
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_partition.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_partition.cpp")
+    khaoz_add_doctest(worlddata.MapTerrainPartition 1 --test-suite=map_terrain_partition)
+    khaoz_add_doctest(worlddata.MapTerrainPartitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_terrain_partition_allocations)
+    set_tests_properties(worlddata.MapTerrainPartition PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-partitions.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/terrain-partitions.tsv" COPYONLY)
+endif()
+
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
     map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp map/scene_foliage_window.cpp

@@ -5907,6 +5907,22 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Terrain paint partitions
+
+The map reader can prepare the exact render coverage of an acquired canonical
+triangle. It emits the published paint regions in their original order, then
+the uncovered polygons with base paint. It keeps the vertices on the canonical
+plane. A wall emits its uncut triangle with base paint. Palette selection,
+material lookup and mesh subdivision belong to later stages.
+
+The input keeps the region IDs alive. The output owns its polygons and charges
+16 bytes per published region reference, the managed clipping workspace, and
+128 bytes plus 48 per vertex for each output partition. A refusal drops the
+entire draft and preserves the first prepared-byte demand. The managed oracle
+covers four material and shape arrangements across four sizes, four capacity
+refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
+painted face and checks that preparation can be retried.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic

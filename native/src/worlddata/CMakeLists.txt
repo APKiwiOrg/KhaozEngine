@@ -144,6 +144,12 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/plant_scan.cpp
     map/plant_space.cpp
     map/paint_clip.cpp
+    map/prism_coverage.cpp
+    map/prism_coverage_bound.cpp
+    map/prism_coverage_domain.cpp
+    map/prism_coverage_geometry.cpp
+    map/prism_coverage_partition.cpp
+    map/prism_coverage_refinement.cpp
     map/paint_regions.cpp
     map/paint_sources.cpp
     map/paint_target_cells.cpp
@@ -989,7 +995,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapSpaceAllocations 20 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests

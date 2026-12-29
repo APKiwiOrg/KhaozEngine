@@ -11,6 +11,9 @@
 #include <barrier>
 #include <bit>
 #include <charconv>
+#include <chrono>
+#include <cinttypes>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -53,8 +56,6 @@ std::string_view name(map::roof_prepare_status status) {
         return "CapacityExceeded";
     case not_representable:
         return "NotRepresentable";
-    case not_built:
-        return "NotBuilt";
     }
     throw std::invalid_argument("unknown roof status");
 }
@@ -192,6 +193,20 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
 
 } // namespace
 
+TEST_CASE("measure uncovered prism fragments" * doctest::test_suite("map_prism_coverage_probe")) {
+    const map_space_tests::prepared_roof_fixture fixture(6, "concave-room");
+    const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    REQUIRE(result.counts);
+    const auto& counts = map::filled(result.counts);
+    std::printf("fragment_steps=%zu peak_fragments=%zu candidate_peak=%zu elapsed_us=%" PRId64 "\n",
+                counts.validation_fragment_steps, counts.peak_validation_uncovered, counts.peak_validation_candidates,
+                static_cast<std::int64_t>(elapsed));
+}
+
 TEST_SUITE("map_roofs") {
 
     TEST_CASE("scene roofs compare managed admission and all four channels" * doctest::test_suite("map_roof_seeds")) {
@@ -242,7 +257,26 @@ TEST_SUITE("map_roofs") {
             }
             add(preparation_row(index, result, transform_limit));
             if (fault == "complete-policy")
-                CHECK(result.unbuilt == map::roof_unbuilt_stage::complete_prism_coverage);
+                CHECK(result.status() == map::roof_prepare_status::complete_for_scope);
+            if (fault.starts_with("complete-policy") && result.counts) {
+                const auto& validation = map::filled(result.counts);
+                std::ostringstream row;
+                row << index << "\tvalidation\t" << validation.validation_raw_pieces << ','
+                    << validation.validation_vertices << ',' << validation.peak_validation_candidates << ','
+                    << validation.peak_validation_uncovered;
+                add(row.str());
+            }
+            if (fault == "complete-policy-peers" || fault == "complete-policy-outside" ||
+                fault == "complete-policy-separation") {
+                REQUIRE(result.reason());
+                const auto& reason = map::filled(result.reason());
+                std::ostringstream row;
+                const auto& detail = reason.detail;
+                row << index << "\trefusal\t" << static_cast<int>(detail.reason) << ','
+                    << (detail.has(map::refusal_field::record_id) ? detail.record_id().view() : "-") << ','
+                    << reason.space_id.value_or("-") << ',' << reason.related_record_id.value_or("-");
+                add(row.str());
+            }
             if (fault == "faces-at" || fault == "compile-below") {
                 REQUIRE(result.counts);
                 REQUIRE(result.capacity);

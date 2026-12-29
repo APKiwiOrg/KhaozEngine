@@ -1,10 +1,12 @@
 #include "counted_allocations.hpp"
+#include "map_allocation_sweep.hpp"
 #include "map_prepared_roof_fixture.hpp"
 #include "worlddata/map/filled.hpp"
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -61,5 +63,19 @@ TEST_SUITE("map_roof_allocations") {
         CHECK(map::filled(result.capacity).demand == 262144);
         CHECK(map::filled(result.capacity).allowance == allowance);
         CHECK(peak < static_cast<std::ptrdiff_t>(allowance));
+    }
+
+    TEST_CASE("a refused complete policy leaves the same room ready for a clean preparation") {
+        namespace map = khaoz::worlddata::map;
+        const auto make = [] { return std::make_unique<map_space_tests::prepared_roof_fixture>(6); };
+        const auto ask = [](const auto& fixture) {
+            return map::roof_evaluation_buffer::prepare({fixture.spaces.view, fixture.intent(), {}, true, false}, true);
+        };
+        const auto read = [](const map::roof_prepare_result& result) {
+            return map_space_tests::swept(result, result.buffer ? "prepared" : "empty");
+        };
+        const auto control = make();
+        REQUIRE(ask(*control).buffer);
+        map_space_tests::sweep_allocations(make, ask, read);
     }
 }

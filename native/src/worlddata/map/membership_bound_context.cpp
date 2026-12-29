@@ -52,8 +52,10 @@ int compare_opening(const membership_bound_request& a, const membership_bound_re
 
 using parents = std::array<membership_parent_vertices, max_cell_triangles>;
 
-std::variant<std::size_t, membership_cold_failure> opening_count(const surface_patch_view& patch,
-                                                                 std::int32_t slot) noexcept {
+} // namespace
+
+std::variant<std::size_t, membership_cold_failure> count_opening_surface_faces(const surface_patch_view& patch,
+                                                                               std::int32_t slot) noexcept {
     const auto location = find_opening_cell(patch, slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
@@ -67,6 +69,8 @@ std::variant<std::size_t, membership_cold_failure> opening_count(const surface_p
     return triangulate(value.overlay == 0 ? std::uint8_t{0} : value.cut, value.rotation, *std::get_if<bool>(&split),
                        triangles);
 }
+
+namespace {
 
 std::variant<std::size_t, membership_cold_failure>
 make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) {
@@ -85,13 +89,16 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
     return count;
 }
 
-std::variant<membership_prepared_triangles, membership_cold_failure>
-build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, const resource_pose* pose) {
+} // namespace
+
+std::variant<opening_surface_faces, membership_cold_failure>
+opening_surface_geometry(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot,
+                         const resource_pose* pose) {
     parents source;
     const auto parent_count = make_opening_parents(fp, input, slot, source);
     if (const auto* failure = std::get_if<membership_cold_failure>(&parent_count))
         return *failure;
-    std::array<std::array<exact_point, 3>, max_cell_triangles> triangles;
+    opening_surface_faces result;
     const bool flip = input.surface().frame.lattice.rows == row_direction::positive_z;
     const auto count = std::get<std::size_t>(parent_count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -100,7 +107,7 @@ build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t s
         const auto& c = v[flip ? 1 : 2];
         if (!membership_normal(fp, v[0], b, c, true))
             return precision;
-        auto& triangle = triangles[i];
+        auto& triangle = result.triangles[i];
         triangle = {v[0].exact, b.exact, c.exact};
         if (pose != nullptr)
             for (auto& point : triangle) {
@@ -113,9 +120,21 @@ build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t s
                 point = *placed;
             }
     }
+    result.count = count;
+    return result;
+}
+
+namespace {
+
+std::variant<membership_prepared_triangles, membership_cold_failure>
+build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, const resource_pose* pose) {
+    const auto geometry = opening_surface_geometry(fp, input, slot, pose);
+    if (const auto* failure = std::get_if<membership_cold_failure>(&geometry))
+        return *failure;
+    const auto& faces = std::get<opening_surface_faces>(geometry);
     membership_prepared_triangles result;
     auto bytes = std::numeric_limits<std::size_t>::max();
-    const auto status = prepare_triangles(fp, std::span{triangles}.first(count), bytes, result);
+    const auto status = prepare_triangles(fp, std::span{faces.triangles}.first(faces.count), bytes, result);
     return status == membership_prepare_status::complete
                ? std::variant<membership_prepared_triangles, membership_cold_failure>(std::move(result))
                : std::variant<membership_prepared_triangles, membership_cold_failure>(precision);
@@ -278,7 +297,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
                 return opening_owner_failure(reference, key, cell.slot, opening);
             }
             if (!slots.selected.contains(cell.slot)) {
-                const auto measured = opening_count(patch.patch(), cell.slot);
+                const auto measured = count_opening_surface_faces(patch.patch(), cell.slot);
                 if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                     return *failure;
                 opening_faces = std::get<std::size_t>(measured);
@@ -415,7 +434,7 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
             total += static_cast<std::size_t>(std::get<std::int64_t>(measured));
         }
         if (fresh_opening) {
-            const auto measured = opening_count(*data, cell.slot);
+            const auto measured = count_opening_surface_faces(*data, cell.slot);
             if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                 return *failure;
             total += std::get<std::size_t>(measured);

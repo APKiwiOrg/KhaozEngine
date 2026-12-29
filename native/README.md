@@ -4573,8 +4573,10 @@ is ready. Raised span and chart faces are reserved before physical patches and o
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
 before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
-allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
-coverage reports a dedicated unavailable stage.
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy roof
+preparation validates each prism against its parent's exact occupied pieces before planning membership.
+It charges the scoped validation workspace, checks vertical separation, and checks unrelated pieces
+for positive-volume overlap. Temporary validation storage is released before membership rows are built.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4584,11 +4586,14 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
-including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+same update setting. `worlddata.MapRoofSeeds` compares 802 admission, validation and observation rows over 72 scenes,
+including preparation counts and the four channels in every mode. The strict cases cover concave and
+nested rooms, a prepared-byte refusal, peer overlap, parent containment and vertical separation.
+The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
-`worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
+`worlddata.MapRoofAllocations` checks the first query, scratch reuse across a change of membership and
+complete-policy recovery after failed allocations.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

@@ -77,6 +77,13 @@ public sealed class MapPreparedRoofTraceTests
             (4, "pose-legacy", "faces-below"), (4, "pose-legacy", "faces-at"),
             (6, "pose-byte-grid", "transformed-bytes-below"), (2, "reused-bands", "reused-bands"),
             (6, "pose-prism-edge-order", "header-at"), (6, "pose-prism-later-record", "header-at"),
+            (6, "concave-room", "complete-policy-concave"),
+            (6, "nested-room", "complete-policy-nested"),
+            (6, "twin-rooms", "complete-policy-peers"),
+            (6, "pose-room", "complete-policy-turned"),
+            (6, "coverage-outside", "complete-policy-outside"),
+            (6, "", "complete-policy-validation-budget"),
+            (6, "coverage-separation", "complete-policy-separation"),
         ];
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);
@@ -122,10 +129,12 @@ public sealed class MapPreparedRoofTraceTests
             }
             bool transformLimit = fault == "transformed-bytes-below";
             if (transformLimit) limits = limits with { MaxPreparedBytes = fixture.BytesBeforeTransform() };
+            if (fault == "complete-policy-validation-budget")
+                limits = limits with { MaxPreparedBytes = demand.Bytes + 32768L + 256L * demand.Records - 1 };
             scenes.Add(FormattableString.Invariant($"{index}\t{seed}\t{geometry}\t{fault}\t{limits.MaxPreparedBytes}\t{limits.MaxPreparedFaces}\t{Bit(complete)}\t{Bit(whole)}\t{scope.Frame.X}\t{scope.Frame.Z}\t{Bits(scope.LocalMin.X)}\t{Bits(scope.LocalMin.Y)}\t{Bits(scope.LocalMax.X)}\t{Bits(scope.LocalMax.Y)}\t{witness.SnapshotId}\t{witness.ScopedDigest}\t{witness.QueryPolicyVersion}\t{Bit(witness.Complete)}"));
             var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(limits), fault.StartsWith("complete-policy", StringComparison.Ordinal));
-            string status = fault == "complete-policy" ? "NotBuilt" : result.Status.ToString();
-            string countsRow = Counts(result, demand, fault == "complete-policy");
+            if (fault == "complete-policy") Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+            string countsRow = Counts(result, demand);
             string capacity = result.Capacity is { } limit
                 ? FormattableString.Invariant($"{limit.LimitName},{limit.Requested},{limit.Allowance}") : "-";
             if (transformLimit)
@@ -136,8 +145,24 @@ public sealed class MapPreparedRoofTraceTests
                 Assert.Equal(result.Capacity.Requested, result.Counts!.Construction.Root.RefusedBytes);
                 capacity = result.Capacity.LimitName;
             }
-            Add(FormattableString.Invariant($"{index}\tprepare\t{status}\t{capacity}\t{countsRow}"));
-            if (result.Buffer is { } buffer && fault != "complete-policy")
+            Add(FormattableString.Invariant($"{index}\tprepare\t{result.Status}\t{capacity}\t{countsRow}"));
+            if (fault.StartsWith("complete-policy", StringComparison.Ordinal) && result.Counts is { } validation)
+                Add(FormattableString.Invariant($"{index}\tvalidation\t{validation.ValidationRawPieces},{validation.ValidationVertices},{validation.PeakValidationCandidates},{validation.PeakValidationUncovered}"));
+            MapDocumentRefusal? coverageRefusal = fault switch
+            {
+                "complete-policy-peers" => MapDocumentRefusal.SpaceOccupiedOverlap,
+                "complete-policy-outside" => MapDocumentRefusal.SpacePrismOutsideParent,
+                "complete-policy-separation" => MapDocumentRefusal.SpacePrismParentSeparationInvalid,
+                _ => null
+            };
+            if (coverageRefusal is { } expected)
+            {
+                Assert.Equal(MapSceneStatus.Invalid, result.Status);
+                var first = MapPrismCoverage.ValidateFindings(view, scope.Limits.Refinement ?? new()).First();
+                Assert.Equal(expected, first.Reason);
+                Add(FormattableString.Invariant($"{index}\trefusal\t{(int)first.Reason},{first.RecordId ?? "-"},{first.SpaceId ?? "-"},{first.RelatedRecordId ?? "-"}"));
+            }
+            if (result.Buffer is { } buffer)
             {
                 int place = 0;
                 foreach (var point in fixture.Points())
@@ -179,11 +204,10 @@ public sealed class MapPreparedRoofTraceTests
             File.WriteAllLines(Path.Combine(dump, "roof.managed.tsv"), compared);
     }
 
-    static string Counts(MapRoofEvaluationBufferResult result, MapMembershipPreparation demand, bool deferred)
+    static string Counts(MapRoofEvaluationBufferResult result, MapMembershipPreparation demand)
     {
         if (result.Counts is not { } c) return "-";
         long[] header = [c.HeaderBytes, demand.Faces, demand.Cells, demand.Records, demand.Footprints, demand.Prisms, demand.Parts];
-        if (deferred) return Join([.. header, .. new long[21]]);
         long[] planned = [.. header, c.UniqueTargetSlots, c.FootprintTargetSlots, c.IndoorTargetSlots, c.PortalTargetSlots,
             c.FaceFreeTargetSlots, c.PhysicalFaces, c.SpanFaces, c.ChartFaces, c.BoundAssociations];
         return Join([.. planned, c.FailedBoundAssociations, c.UniqueCellProducts, c.UniqueFootprintPolygons, c.Polygons,

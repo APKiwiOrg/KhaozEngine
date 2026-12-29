@@ -120,6 +120,18 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
 [[nodiscard]] std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
                                                                                   std::int32_t slot) noexcept;
 
+struct opening_surface_faces {
+    std::array<surface_triangle, max_cell_triangles> triangles;
+    std::size_t count = 0;
+};
+
+[[nodiscard]] std::variant<std::size_t, membership_cold_failure>
+count_opening_surface_faces(const surface_patch_view& patch, std::int32_t slot) noexcept;
+
+[[nodiscard]] std::variant<opening_surface_faces, membership_cold_failure>
+opening_surface_geometry(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot,
+                         const resource_pose* pose);
+
 /// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
 struct membership_face_tally {
     arrival_groups cells;

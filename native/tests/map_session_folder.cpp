@@ -36,8 +36,8 @@ std::vector<fs::path> files_of(const fs::path& folder, char kind) {
         return {folder / "map.json"};
     const bool tiles = kind == 't';
     std::vector<fs::path> files;
-    for (const auto& entry :
-         fs::recursive_directory_iterator(tiles ? folder / "tiles" : folder / "tiles/surfaces" / std::string(1, kind)))
+    for (const auto& entry : fs::recursive_directory_iterator(
+             tiles ? folder / "tiles" : folder / "tiles" / "surfaces" / std::string(1, kind)))
         if (entry.is_regular_file() && (!tiles || entry.path().filename().string().starts_with("t_")))
             files.push_back(entry.path());
     std::ranges::sort(files, {}, [](const fs::path& path) { return path.filename().string(); });
@@ -145,8 +145,10 @@ void restore(const fs::path& folder, folder_files wanted) {
             wanted.erase(found);
     }
     for (const auto& [name, bytes] : wanted) {
-        fs::create_directories((folder / name).parent_path());
-        write_bytes(folder / name, bytes);
+        // Windows takes no forward slash in a path with the long prefix.
+        const auto path = (folder / name).make_preferred();
+        fs::create_directories(path.parent_path());
+        write_bytes(path, bytes);
     }
 }
 

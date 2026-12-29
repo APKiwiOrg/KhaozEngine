@@ -12,6 +12,7 @@ struct effective_session_options {
     std::optional<std::span<const std::string_view>> discovery_surfaces{};
     std::shared_ptr<surface_page_budget> shared_budget{};
     scene_acquisition_admission* scene_admission = nullptr;
+    surface_payload_observer payloads{};
 };
 
 class effective_source {

@@ -784,6 +784,18 @@ if(BUILD_TESTING)
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-cell-leaves.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-cell-leaves.tsv" COPYONLY)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_dependency_store.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_dependency_store.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    foreach(fixture water-dependency-scenarios.tsv water-dependency-files.json water-dependency-public.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+    khaoz_add_doctest(worlddata.MapWaterDependencies 1 --test-suite=map_water_dependencies)
+    set_tests_properties(worlddata.MapWaterDependencies PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapWaterDependencySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_water_dependency_seeds)
+    set_tests_properties(worlddata.MapWaterDependencySeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapWaterCellLeaves 1 --test-suite=map_water_cell_leaves)
     set_tests_properties(worlddata.MapWaterCellLeaves PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_body.cpp"
@@ -1581,7 +1593,7 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/scene_acquisition.cpp map/scene_effective_input.cpp
     map/scene_witness.cpp map/scoped_scene.cpp
-    map/scene_acquisition_admission.cpp map/scene_preparation_inventory.cpp)
+    map/scene_acquisition_admission.cpp map/scene_preparation_inventory.cpp map/scene_dependency_store.cpp)
 target_sources(khaoz_native_worlddata_objects PRIVATE map/placement_cell_scene.cpp)
 set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEND PROPERTY COMPILE_OPTIONS
     ${worlddata_fp_environment_options})

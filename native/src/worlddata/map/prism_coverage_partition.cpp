@@ -62,8 +62,8 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes) {
 }
 
 partition::partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-                     workspace& bytes, roof_preparation_counts& counts, scene_acquisition_admission* shared)
-    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts), shared_(shared),
+                     workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces)
+    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts), face_allowance_(faces),
       limits_(view.scope.limits.refinement.value_or(space_refinement_limits{})), retained_(bytes),
       owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
 
@@ -78,6 +78,8 @@ void partition::build(const source_rooms& input) {
     visits_.resize(input.rooms.size());
     for (std::size_t i = 0; i < input.rooms.size(); ++i)
         rooms_by_owner_[input.rooms[i].owner].push_back(i);
+    for (auto& parents : rooms_by_owner_)
+        std::ranges::sort(parents, {}, [&](std::size_t rank) { return input.rooms[rank].witness_rank; });
     pair_budget work(limits_.pair_checks);
     for (std::size_t i = 0; i < input.rooms.size(); ++i)
         build_room({i, 0}, input.rooms, work);
@@ -88,7 +90,7 @@ void partition::build(const source_rooms& input) {
 }
 
 void partition::build_footprints(const source_rooms& input) {
-    footprint_context context(fp_, view_, limits_, bytes_, shared_);
+    footprint_context context(fp_, view_, limits_, bytes_, face_allowance_);
     plan_footprints(fp_, view_, input, context, bytes_);
     for (const auto* row : input.footprints) {
         const auto& footprint = std::get<space_footprint>(row->value);
@@ -100,11 +102,13 @@ void partition::build_footprints(const source_rooms& input) {
             const auto extent = extent_of(polygon);
             if (!overlaps_open(extent, input.extent))
                 continue;
-            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
+            auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
             const bool bounded = footprint.upper.kind != bound_kind::open_top;
-            const auto upper = bounded ? context.plan({*row, footprint, footprint.upper, extent, false}) : bound_plan{};
+            auto upper = bounded ? context.plan({*row, footprint, footprint.upper, extent, false}) : bound_plan{};
             require_bound(lower);
             require_bound(upper);
+            std::ranges::sort(lower.requests, {}, &membership_bound_request::cell);
+            std::ranges::sort(upper.requests, {}, &membership_bound_request::cell);
             const auto floor = context.faces(lower), ceiling = context.faces(upper);
             const auto limit = static_cast<std::size_t>(std::max(limits_.faces, 0));
             const auto rows = std::min(limit, floor.size() * (bounded ? ceiling.size() : 1));
@@ -131,14 +135,22 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
     if (visits_[rank] == 2)
         return;
     const auto& room = rooms[rank];
-    if (static_cast<std::int64_t>(depth) > view_.scope.limits.record_depth)
-        reject(refusal(refusal_reason::work_capacity_exceeded)
-                   .budget("MaxRecordDepth")
-                   .actual_count(static_cast<std::int64_t>(depth))
-                   .limit(view_.scope.limits.record_depth)
-                   .record_id(room.record->id));
-    if (visits_[rank] == 1)
-        reject(refusal(refusal_reason::space_prism_parent_cycle).record_id(room.record->id));
+    if (static_cast<std::int64_t>(depth) > view_.scope.limits.record_depth) {
+        space_refusal error{refusal_reason::work_capacity_exceeded};
+        error.detail.budget("MaxRecordDepth")
+            .actual_count(static_cast<std::int64_t>(depth))
+            .limit(view_.scope.limits.record_depth)
+            .record_id(room.record->id);
+        error.space_id = room.prism->space.id;
+        throw membership_cold_failure{membership_status::capacity_exceeded, std::move(error)};
+    }
+    if (visits_[rank] == 1) {
+        space_refusal error{refusal_reason::space_prism_parent_cycle};
+        error.detail.record_id(room.record->id);
+        error.space_id = room.prism->space.id;
+        error.related_record_id = room.prism->parent.id;
+        throw membership_cold_failure{membership_status::invalid, std::move(error)};
+    }
     visits_[rank] = 1;
     for (const auto parent : rooms_by_owner_[room.parent])
         build_room({parent, depth + 1}, rooms, work);
@@ -227,9 +239,17 @@ void partition::append(std::size_t owner, polygon points, vertical_bounds vertic
     std::pmr::monotonic_buffer_resource scratch;
     arithmetic math(scratch);
     paint::normalize(math, points);
-    paint::require_count(static_cast<std::int64_t>(pieces_.size()) + 1, limits_.faces, "MaxRefinementFaces");
+    const auto faces = static_cast<std::int64_t>(pieces_.size()) + 1;
     const auto vertices = counts_.validation_vertices + points.size();
-    paint::require_count(static_cast<std::int64_t>(vertices), limits_.vertices, "MaxRefinementVertices");
+    const bool faces_exceeded = faces > limits_.faces;
+    if (faces_exceeded || static_cast<std::int64_t>(vertices) > limits_.vertices) {
+        space_refusal error{refusal_reason::work_capacity_exceeded};
+        error.detail.budget(faces_exceeded ? "MaxRefinementFaces" : "MaxRefinementVertices")
+            .actual_count(faces_exceeded ? faces : static_cast<std::int64_t>(vertices))
+            .limit(faces_exceeded ? limits_.faces : limits_.vertices);
+        error.space_id = spaces_[owner].record->id;
+        throw membership_cold_failure{membership_status::capacity_exceeded, std::move(error)};
+    }
     auto saved = copy_polygon(points, storage_);
     const auto bounds = paint::polygon_bounds(math, saved);
     auto& rows = owners_[owner];

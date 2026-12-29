@@ -34,7 +34,8 @@ room_records gather(const membership_preparation& prepared, const map_effective_
             const auto space = spaces.anchored(view, prism->space);
             const auto parent = spaces.anchored(view, prism->parent);
             ++result.room_counts[space];
-            result.rooms.push_back({row, prism, spaces[space].owner, spaces[parent].owner, {}, {}});
+            result.rooms.push_back(
+                {row, prism, spaces[space].owner, spaces[parent].owner, result.rooms.size(), {}, {}});
         }
         if (const auto* footprint = std::get_if<space_footprint>(&row->value)) {
             result.has_footprint[spaces.anchored(view, footprint->space)] = true;
@@ -369,13 +370,39 @@ void coverage_checks::peers(const membership_space_index& spaces) {
     }
 }
 
+space_refusal partition_finding(space_refusal error) {
+    if (error.detail.reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+    const auto status = project_membership_refusal(error);
+    if (status == membership_status::capacity_exceeded || error.detail.reason == refusal_reason::work_capacity_exceeded)
+        error.refinement_status = space_refinement_status::capacity_exceeded;
+    else if (status == membership_status::not_representable)
+        error.refinement_status = space_refinement_status::not_representable;
+    else
+        error.refinement_status = space_refinement_status::missing_geometry;
+    return error;
+}
+
+std::optional<space_refusal> build_partition(partition& geometry, const source_rooms& input) try {
+    geometry.build(input);
+    return std::nullopt;
+} catch (const membership_cold_failure& failure) {
+    require_memory(failure);
+    return partition_finding(failure.reason().value_or(space_refusal{refusal_reason::geometry_not_representable}));
+} catch (const refusal_error& failure) {
+    return partition_finding(refusal_of(failure.detail));
+} catch (const paint::precision_error&) {
+    auto error = space_refusal{refusal_reason::geometry_not_representable};
+    error.detail.operation("BuildWide");
+    return partition_finding(std::move(error));
+}
+
 } // namespace
 } // namespace prism_coverage
 
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,
-                                                     membership_byte_refusal& bytes,
-                                                     scene_acquisition_admission* shared) {
+                                                     membership_byte_refusal& bytes, membership_face_allowance& faces) {
     using namespace prism_coverage;
     workspace admitted(available, bytes);
     struct observe {
@@ -395,8 +422,9 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
         membership_rect extent;
         if (auto failure = build_domains(fp, view, preparation.spaces(), input, admitted, retained, storage, extent))
             return failure;
-        partition geometry(fp, view, preparation.spaces(), admitted, counts, shared);
-        geometry.build({input.footprints, input.rooms, extent});
+        partition geometry(fp, view, preparation.spaces(), admitted, counts, faces);
+        if (auto failure = build_partition(geometry, {input.footprints, input.rooms, extent}))
+            return failure;
         retained.reserve(512 + 256 * geometry.pieces().size());
         findings checked;
         const auto limits = view.scope.limits.refinement.value_or(space_refinement_limits{});

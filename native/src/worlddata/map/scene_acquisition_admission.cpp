@@ -49,6 +49,8 @@ struct scene_acquisition_admission::state {
     std::uint64_t transient = 0;
     std::uint64_t retained = 0;
     std::uint64_t peak = 0;
+    std::uint64_t optional_bytes = 0;
+    optional_workspace* optional = nullptr;
 };
 
 scene_acquisition_admission::scene_acquisition_admission(const scene_acquisition_limits& limits)
@@ -90,6 +92,62 @@ scene_admission_counts scene_acquisition_admission::counts() const {
     return {ledger.scopes, ledger.faces, ledger.resources.size(), ledger.transient, ledger.retained, ledger.peak};
 }
 
+bool scene_acquisition_admission::can_reserve(std::uint64_t bytes) const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto limit = static_cast<std::uint64_t>(ledger.limits.demand.prepared_bytes);
+    return bytes <= limit - ledger.retained - ledger.transient;
+}
+
+scene_acquisition_admission::optional_workspace::optional_workspace(scene_acquisition_admission& admission, void* owner,
+                                                                    void (*discard)(void*) noexcept)
+    : control_(admission.control_), owner_(owner), discard_(discard) {
+    std::scoped_lock lock(control_->mutex);
+    if (!control_->optional)
+        control_->optional = this;
+}
+
+scene_acquisition_admission::optional_workspace::~optional_workspace() {
+    std::scoped_lock lock(control_->mutex);
+    if (control_->optional == this) {
+        control_->optional = nullptr;
+        control_->optional_bytes = 0;
+    }
+}
+
+bool scene_acquisition_admission::optional_workspace::try_reserve(std::uint64_t bytes) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto live = ledger.retained + ledger.transient + ledger.optional_bytes;
+    if (ledger.optional != this || bytes > static_cast<std::uint64_t>(ledger.limits.demand.prepared_bytes) - live)
+        return false;
+    ledger.optional_bytes += bytes;
+    ledger.peak = std::max(ledger.peak, live + bytes);
+    return true;
+}
+
+std::uint64_t scene_acquisition_admission::optional_workspace::bytes() const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    return ledger.optional == this ? ledger.optional_bytes : 0;
+}
+
+void scene_acquisition_admission::optional_workspace::release(std::uint64_t bytes) noexcept {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (ledger.optional == this) {
+        assert(bytes <= ledger.optional_bytes);
+        ledger.optional_bytes -= bytes;
+    }
+}
+
+void scene_acquisition_admission::optional_workspace::revoke() noexcept {
+    assert(control_->optional == this);
+    control_->optional = nullptr;
+    control_->optional_bytes = 0;
+    discard_(owner_);
+}
+
 scene_acquisition_admission::workspace::workspace(workspace&& other) noexcept
     : control_(std::move(other.control_)), held_(std::exchange(other.held_, 0)) {}
 
@@ -103,6 +161,9 @@ void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::ui
     std::scoped_lock lock(ledger.mutex);
     const auto requested = uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes);
     const auto byte_limit = ledger.limits.demand.prepared_bytes;
+    if (ledger.optional &&
+        requested + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+        ledger.optional->revoke();
     if (requested > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         exhausted("MaxPreparedBytes", requested, byte_limit);
     const auto face_demand = uint128::from(ledger.faces) + uint128::from(faces);
@@ -111,7 +172,7 @@ void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::ui
     ledger.transient += bytes;
     ledger.faces += faces;
     held_ += bytes;
-    ledger.peak = std::max(ledger.peak, requested.low);
+    ledger.peak = std::max(ledger.peak, requested.low + ledger.optional_bytes);
 }
 
 void scene_acquisition_admission::workspace::reserve(std::uint64_t bytes) { charge(bytes, 0); }

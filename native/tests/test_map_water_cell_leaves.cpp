@@ -1,12 +1,14 @@
-#include "common/fp_scope.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/water_cell_schedule.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -42,13 +44,25 @@ struct observed_schedule {
     std::int32_t scopes = 0;
     std::uint64_t faces = 0;
     std::size_t resources = 0;
+    std::size_t native_queries = 0;
+    std::size_t resolutions = 0;
     std::vector<observed_leaf> leaves;
 };
 
+enum class cache_pressure { none, between_slices, change_stamps };
+
 observed_schedule observe(std::string_view form, double padding, std::size_t cut,
                           std::int32_t pair_limit = water_work_limits{}.pair_checks,
-                          khaoz::worlddata::map::refusal* refused = nullptr) {
-    const auto map = map_trace::opened(form == "tiled" ? open_map::from_folder("fixtures/map/maps/river/tiled")
+                          khaoz::worlddata::map::refusal* refused = nullptr,
+                          cache_pressure pressure = cache_pressure::none) {
+    std::optional<map_trace::scratch_folder> touched;
+    if (pressure == cache_pressure::change_stamps) {
+        REQUIRE(form == "tiled");
+        touched.emplace();
+        map_session::restore(touched->path, map_session::files_of_map("river"));
+    }
+    const auto tiled_path = touched ? touched->path.string() : "fixtures/map/maps/river/tiled";
+    const auto map = map_trace::opened(form == "tiled" ? open_map::from_folder(tiled_path)
                                                        : open_map::from_file("fixtures/map/maps/river/whole.json"));
     const scene_scope scope{{{}, {-1.75F, -1.75F}, {1.75F, 1.75F}, {}, {}, roles, {}, {}},
                             {-1.75, -128, -1.75, 1.75, 128, 1.75},
@@ -67,11 +81,12 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
     const water_cell_grid grid{2, 16};
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::compile);
     scene_acquisition_admission admission(parent.scene->limits());
+    scene_dependency_store dependencies(parent.scene->generation(), admission);
     auto plan_work = admission.begin();
     water_cell_schedule schedule(fp, input, pairs, limits, &plan_work);
     observed_schedule result;
     try {
-        select_water_cell_schedule(fp, schedule, scope, grid, pairs, result.candidates, &plan_work);
+        select_water_cell_schedule(schedule, scope, grid, pairs, result.candidates, &plan_work);
     } catch (const water_work_refusal& failure) {
         if (!refused)
             throw;
@@ -94,14 +109,29 @@ observed_schedule observe(std::string_view form, double padding, std::size_t cut
         return true;
     };
     REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.first(cut), limits, pairs, admission,
-                                  visit));
+                                  visit, &dependencies));
+    if (pressure == cache_pressure::between_slices) {
+        const auto counts = admission.counts();
+        auto required = admission.begin();
+        required.reserve(static_cast<std::uint64_t>(parent.scene->limits().demand.prepared_bytes) -
+                         counts.retained_bytes - counts.transient_bytes);
+    }
+    if (touched) {
+        using namespace std::chrono_literals;
+        for (const auto& entry : map_trace::fs::recursive_directory_iterator(touched->path / "tiles" / "surfaces"))
+            if (entry.is_regular_file())
+                map_trace::fs::last_write_time(entry.path(), entry.last_write_time() - 24h);
+    }
     REQUIRE(run_water_cell_leaves(fp, *map, *parent.scene, schedule, grid, ordered.subspan(cut), limits, pairs,
-                                  admission, visit));
+                                  admission, visit, &dependencies));
     result.pair_checks = pairs.charged();
     const auto counts = admission.counts();
     result.scopes = counts.patch_scopes;
     result.faces = counts.prepared_faces;
     result.resources = counts.selected_resources;
+    CHECK(dependencies.cached_inventory_bytes() <= dependencies.cached_preparation_bytes());
+    result.native_queries = dependencies.work().native_queries;
+    result.resolutions = dependencies.work().resolved_products;
     return result;
 }
 
@@ -151,11 +181,13 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
             CHECK(serial.leaves[n] == managed);
         }
         REQUIRE(next < rows.size());
-        const auto admission = columns<4>(rows[next++], '\t');
+        const auto admission = columns<6>(rows[next++], '\t');
         REQUIRE(admission[0] == "admission");
         CHECK(serial.scopes == number_of<std::int32_t>(admission[1]));
         CHECK(serial.faces == number_of<std::uint64_t>(admission[2]));
         CHECK(serial.resources == number_of<std::size_t>(admission[3]));
+        CHECK(serial.native_queries == number_of<std::size_t>(admission[4]));
+        CHECK(serial.resolutions == number_of<std::size_t>(admission[5]));
         if (plans == 0)
             for (std::size_t n = 1; n < serial.leaves.size(); ++n) {
                 CAPTURE(n);
@@ -166,8 +198,30 @@ TEST_CASE("canonical water leaves agree across each ordered split and managed de
                 CHECK(split.scopes == serial.scopes);
                 CHECK(split.faces == serial.faces);
                 CHECK(split.resources == serial.resources);
+                CHECK(split.native_queries == serial.native_queries);
+                CHECK(split.resolutions == serial.resolutions);
                 CHECK(split.leaves == serial.leaves);
             }
+        if (plans == 0) {
+            const auto pressured =
+                observe(plan[1], padding, 1, water_work_limits{}.pair_checks, nullptr, cache_pressure::between_slices);
+            CHECK(pressured.leaves == serial.leaves);
+            CHECK(pressured.scopes == serial.scopes);
+            CHECK(pressured.faces == serial.faces);
+            CHECK(pressured.resources == serial.resources);
+            CHECK(pressured.native_queries > serial.native_queries);
+            CHECK(pressured.resolutions > serial.resolutions);
+        }
+        if (plan[1] == "tiled" && padding == 0) {
+            const auto changed =
+                observe(plan[1], padding, 1, water_work_limits{}.pair_checks, nullptr, cache_pressure::change_stamps);
+            CHECK(changed.leaves == serial.leaves);
+            CHECK(changed.scopes == serial.scopes);
+            CHECK(changed.faces == serial.faces);
+            CHECK(changed.resources == serial.resources);
+            CHECK(changed.native_queries > serial.native_queries);
+            CHECK(changed.resolutions > serial.resolutions);
+        }
         ++plans;
     }
     CHECK(plans == 4);

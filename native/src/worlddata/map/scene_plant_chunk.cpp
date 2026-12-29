@@ -66,6 +66,8 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     if (rows.status != plant_status::complete)
         return failed({rows.status, rows.refusal});
     const auto rectangle = plant_chunk_rectangle(scope, chunk);
+    if (!rectangle)
+        return failed(plant_status::not_representable);
     const bool off_raster = plant_known_off_raster(scope, layer, *rectangle);
     try {
         auto digest = plant_dependency_digest(scope, chunk, inputs.assets(), parts, off_raster);

@@ -14,8 +14,8 @@ bool legacy_meets_band(const fp::FpScope& scope, const resource_pose* pose, cons
     if (exact_value::from_single(small, low) != exact_status::ok ||
         exact_value::from_single(large, high) != exact_status::ok ||
         exact_value::from_single(std::max(std::abs(small), std::abs(large)), magnitude) != exact_status::ok ||
-        exact_value::make(1, std::int64_t{1} << 20, relative) != exact_status::ok ||
-        exact_value::make(1, std::int64_t{1} << 40, absolute) != exact_status::ok ||
+        exact_value::make(1, 1'048'576, relative) != exact_status::ok ||
+        exact_value::make(1, 1'099'511'627'776, absolute) != exact_status::ok ||
         magnitude.multiply(relative, pad) != exact_status::ok || pad.add(absolute, pad) != exact_status::ok ||
         low.subtract(pad, low) != exact_status::ok || high.add(pad, high) != exact_status::ok)
         return true;

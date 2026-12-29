@@ -10,7 +10,7 @@ namespace {
 
 constexpr std::int64_t construction_controls = 256, frozen_controls = 248;
 
-constexpr std::int64_t aligned(std::int64_t bytes) noexcept { return (bytes + 7) & ~std::int64_t{7}; }
+constexpr std::int64_t aligned(std::int64_t bytes) noexcept { return ((bytes + 7) / 8) * 8; }
 
 constexpr std::int64_t array_bytes(std::int64_t count, std::int64_t element) noexcept {
     return aligned(24 + count * element);

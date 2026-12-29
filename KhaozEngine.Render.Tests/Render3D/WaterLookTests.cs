@@ -203,6 +203,19 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
+        public void A_look_copied_from_settings_states_every_field_and_inherits_nothing()
+        {
+            var settings = new WaterSettings();
+            PerturbEveryField(settings);
+            var look = new WaterLook();
+            look.CopyFrom(settings);
+
+            foreach (FieldInfo field in typeof(WaterLook).GetFields(BindingFlags.Public | BindingFlags.Instance))
+                Assert.Equal((field.Name, typeof(WaterSettings).GetField(field.Name)!.GetValue(settings)),
+                    (field.Name, field.GetValue(look)));
+        }
+
+        [Fact]
         public void A_look_cannot_fork_the_sea_state_or_the_bathymetry()
         {
             var scene = new WaterSettings

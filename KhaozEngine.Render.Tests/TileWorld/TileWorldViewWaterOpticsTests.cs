@@ -129,9 +129,11 @@ public sealed class TileWorldViewWaterOpticsTests
         var first = Water(view, scene)[0].Optics.Field;
         doc.SetCornerHeightCm(11, 11, 0, -200);
         view.MarkDirty(Origin, 0);
-        // Invalid source revisions cannot keep an older optical generation visible.
-        Assert.Empty(Water(view, scene));
-        scene.BeforeOpticalLoad = () => Assert.Empty(Water(view, scene));
+        // The old ground and its field stay the visible pair until the new ones replace both.
+        void OldPair() => Assert.Equal([(first, .98f), (first, .98f)],
+            Water(view, scene).Select(p => (p.Optics.Field, MathF.Round(Depth(scene, p), 4))));
+        OldPair();
+        scene.BeforeOpticalLoad = OldPair;
         view.Flush();
         scene.BeforeOpticalLoad = null;
         view.Draw(Focus);
@@ -164,7 +166,7 @@ public sealed class TileWorldViewWaterOpticsTests
         doc.GetOrCreateRegion(east);
         doc.SetCornerHeightCm(64, 11, 0, 150);
         view.LoadRegion(east);
-        Assert.Empty(Water(view, scene));
+        Assert.Equal(first.Optics.Field, Water(view, scene)[0].Optics.Field);
         view.Flush();
         var plane = Water(view, scene)[0];
         Assert.NotEqual(first.Optics.Field, plane.Optics.Field);
@@ -244,11 +246,11 @@ public sealed class TileWorldViewWaterOpticsTests
     public void FailedReplacementKeepsOnlyACompleteGeneration()
     {
         var doc = World();
-        // A narrower displacement keeps the complete old field, whose certificates still contain it.
-        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        // Wider waves keep the complete old field, in the old look that its certificates contain.
+        var scene = new RecordingTileWorldScene { OpticalPadding = 1f };
         using var view = View(scene, doc);
         view.LoadRegion(Origin);
-        scene.OpticalPadding = 1f;
+        scene.OpticalPadding = 2f;
         scene.ThrowOnOpticalLoad = 2;
         Assert.Throws<InvalidOperationException>(() => view.Flush());
         var retained = Water(view, scene)[0];
@@ -260,8 +262,8 @@ public sealed class TileWorldViewWaterOpticsTests
         doc.SetCornerHeightCm(11, 11, 0, -200);
         view.MarkDirty(Origin, 0);
         Assert.Throws<InvalidOperationException>(() => view.Flush());
-        Assert.Empty(Water(view, scene));
-        Assert.Empty(scene.TriangleFields);
+        Assert.Single(scene.TriangleFields);
+        Assert.Equal(0.98f, Depth(scene, Water(view, scene)[0]), 4);
     }
 
     [Fact]
@@ -443,7 +445,7 @@ public sealed class TileWorldViewWaterOpticsTests
     }
 
     [Fact]
-    public void LaterPlaneUploadCannotPublishAnInvalidatedEarlierPlane()
+    public void AnEditDuringALoadShowsWaterOverItsOwnGroundUntilTheFlush()
     {
         var doc = World();
         for (int z = 6; z < 15; z++)
@@ -459,8 +461,9 @@ public sealed class TileWorldViewWaterOpticsTests
             view.MarkDirty(Origin, 0);
         };
         view.LoadRegion(Origin);
-        var planes = Water(view, scene);
-        Assert.DoesNotContain(planes, p => p.SurfaceY < 0f);
+        var old = Water(view, scene).Where(p => p.SurfaceY < 0f).ToArray();
+        Assert.Equal(2, old.Length);
+        Assert.All(old, p => Assert.Equal(Oracle(view, p), Depth(scene, p), 4));
         scene.BeforeOpticalLoad = null;
         view.Flush();
         var lower = Water(view, scene).Where(p => p.SurfaceY < 0f).ToArray();
@@ -471,7 +474,7 @@ public sealed class TileWorldViewWaterOpticsTests
     }
 
     [Fact]
-    public void PendingBuildCannotPublishAnObsoleteDisplacementWitness()
+    public void WavesThatWidenDuringTheFirstProofGetAFieldThatCoversThem()
     {
         var doc = World();
         var scene = new RecordingTileWorldScene();
@@ -488,6 +491,8 @@ public sealed class TileWorldViewWaterOpticsTests
         dispatcher.RunAll();
         view.Draw(Focus);
         Assert.Empty(scene.TriangleFields);
+        view.Draw(Focus);
+        dispatcher.RunAll();
         view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);

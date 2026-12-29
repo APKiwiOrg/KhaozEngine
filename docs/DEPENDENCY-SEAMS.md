@@ -760,12 +760,16 @@ through its `Terrain.Render3D` edge. The document-level non-edge between `TileWo
 KhaozEngine.Movement -> KhaozEngine.Locomotion
 KhaozEngine.Movement -> KhaozEngine.Navigation
 KhaozEngine.Movement -> KhaozEngine.Physics
+KhaozEngine.Movement -> KhaozEngine.Primitives
 ```
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
-Movement has no direct Primitives reference and carries no backend, input, rendering, ECS, NetWorld or
-TileWorld dependency. The caller composes the physics world. The nonpackable Movement test project
-references Movement, the Jolt adapter and TestSupport.Native to run headless against the native library.
+Movement and Render3D use the internal Primitives fraction for exact binary64 terrain and binary32 water
+geometry. Primitives grants both assemblies friend access and has no dependencies. Movement stays free
+of backend, input, rendering, ECS, NetWorld and TileWorld dependencies. The caller composes the physics
+world. The nonpackable Movement test project references Movement, the Jolt adapter and TestSupport.Native
+to run headless against the native library. The isolated floating-point tests also reference Movement to
+exercise its internal cell clipping under changed arithmetic controls.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and
@@ -944,6 +948,7 @@ the document package stays GPU-free for a server or a tool:
 
 ```
 KhaozEngine.TileWorld.Render3D -> KhaozEngine.TileWorld          (the document it meshes, plus TileWorldSpace and TileTriangulation)
+KhaozEngine.TileWorld.Render3D -> KhaozEngine.Determinism        (the same floating-point controls for inline and worker water certification)
 KhaozEngine.TileWorld.Render3D -> KhaozEngine.Render3D           (Scene3D, GltfMesh/GltfMeshPart, ModelVertex, MeshHandle, the cameras, Render3DSnapshot)
 KhaozEngine.TileWorld.Render3D -> KhaozEngine.Render2D           (ImageRgba, to decode a catalog material's texture into a ground material layer)
 KhaozEngine.TileWorld.Render3D -> KhaozEngine.Terrain            (GroundCoverDistribution and its render-free sample contract)
@@ -952,7 +957,7 @@ KhaozEngine.TileWorld.Render3D -> KhaozEngine.Attachments.Render3D (optional att
 KhaozEngine.Game3D -> KhaozEngine.TileWorld.Render3D             (umbrella ProjectReference, like every other Game3D package)
 ```
 
-All seven are forward edges onto packages that already sit below it, and nothing references back.
+All eight are forward edges onto packages that already sit below it, and nothing references back.
 `TileWorldRenderer_ReferencesTheOptionalAttachmentCapability` pins the tile renderer's reference set. The
 `Terrain.Render3D` edge is the one worth naming: the tile world reuses `PropRenderer` for instancing and
 complementary LOD transitions, `PropClusterRenderer` for generation-safe HLOD build, apply, draw and lifetime,

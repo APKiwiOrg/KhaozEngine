@@ -11,6 +11,14 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.TileWorld;
 
+internal static class TileWaterProducer
+{
+    /// <summary>The producer's own capture and proof, outside of any view.</summary>
+    internal static TileWaterTriangleOutcome Prove(TileWaterPreparation water, RegionCoord region, int plane,
+        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
+        TileWaterTrianglePreparation.Capture(water, region, plane, sources, context).Certify(new TileWaterProof.Gate().Permit());
+}
+
 /// <summary>An independent bed oracle: binary64 vertical-line intersection with every triangle of the actual
 /// surface geometry, in world space. It shares nothing with the field producer.</summary>
 internal static class TileWaterBedOracle
@@ -59,7 +67,7 @@ internal static class TileWaterBedOracle
         (double)p.X * m.M13 + (double)p.Y * m.M23 + (double)p.Z * m.M33 + m.M43);
 }
 
-public sealed class TileWorldViewWaterOpticsTriangleTests
+public sealed partial class TileWorldViewWaterOpticsTriangleTests
 {
     static readonly RegionCoord Origin = new(0, 0);
     static readonly RegionCoord East = new(1, 0);
@@ -218,7 +226,7 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(2, scene.TriangleFields.Count);
         // The datum makes rest depth level-independent, so the level key is the only witness of which field a
         // plane binds. Build each level's field from the same accepted surface and match it by Level.
-        TileWaterTriangleOutcome expected = TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(
+        TileWaterTriangleOutcome expected = TileWaterProducer.Prove(new TileWaterPreparation(
                 TileWaterPlanes.Collect(doc, TileRenderTestData.Catalogs, Origin, 0).ToArray(),
                 new TileWaterSourceStamp(doc, [], null), 0f, null), Origin, 0, r => view.AcceptedGroundSurface(r, 0),
             new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(), null));
@@ -303,6 +311,8 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         };
         dispatcher.RunAll();
         view.Draw(Focus);
+        dispatcher.RunAll();
+        view.Draw(Focus);
         scene.BeforeOpticalLoad = null;
 
         // The dependent upload ran while the coarse source and its matching field were still the visible pair.
@@ -342,7 +352,7 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
 
         doc.SetOverlayRotation(10, 10, 0, 1);
         view.MarkDirty(Origin, 0);
-        Assert.Empty(Water(view, scene));
+        Assert.Equal(first.Optics.Field, Assert.Single(Water(view, scene)).Optics.Field);
         view.Flush();
         WaterPlane next = Assert.Single(Water(view, scene));
         float after = FieldDepth(scene, next, 10.5f, -10.5f);
@@ -353,7 +363,7 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
     }
 
     [Fact]
-    public void StaleSurfaceNeverBecomesHaloSource()
+    public void AFieldStaysOverTheDrawnBedUntilItsEditedSourceLands()
     {
         TileWorldDocument doc = Border();
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
@@ -368,15 +378,14 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         doc.SetCornerHeightCm(65, 13, 0, 100);
         view.MarkDirty(East, 0);
         view.Flush();
-        // East's replacement is still pending. Its accepted surface no longer matches the source it supports.
         Assert.Same(stale, view.AcceptedGroundSurface(East, 0));
-        TileWaterOpticsFailure failure = Assert.Single(view.WaterOpticsFailures);
-        Assert.Equal(TileWaterOpticsFailureKind.MissingSurfaceData, failure.Kind);
-        Assert.Equal(East, failure.MissingRegion);
-        Assert.Empty(Water(view, scene));
-        Assert.Empty(scene.TriangleFields);
-        Assert.NotNull(view.AcceptedGroundSurface(Origin, 0));
+        Assert.Empty(view.WaterOpticsFailures);
+        Assert.Contains(stale.Id, view.WaterSourcesOf(Origin, 0));
+        WaterPlane kept = Assert.Single(Water(view, scene));
+        Assert.Equal(OracleDepth(view, kept, 65f, -13f, Origin, East), FieldDepth(scene, kept, 65f, -13f), 4);
 
+        dispatcher.RunAll();
+        view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
         TileGroundSurfaceSnapshot current = view.AcceptedGroundSurface(East, 0)!;
@@ -392,13 +401,9 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
     public void UploadFailureRollsBackWholePublicationGroup()
     {
         // East is the source of a dependent field on each side: Origin's water at its west border, Far's at its east.
-        var far = new RegionCoord(2, 0);
-        TileWorldDocument doc = Doc(Origin, East, far);
-        Fill(doc, TileRenderTestData.Grass, 48, 4, 144, 24);
-        Fill(doc, TileRenderTestData.Water, 62, 12, 64, 15);
-        Fill(doc, TileRenderTestData.Water, 128, 12, 130, 15);
+        RegionCoord far = FarEast;
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
-        using var view = View(scene, doc);
+        using var view = View(scene, BetweenTwoPonds());
         view.LoadRegion(East);
         view.LoadRegion(Origin);
         view.LoadRegion(far);
@@ -555,6 +560,9 @@ public sealed class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(1, view.PendingWaterCount);
         // Releasing the unrelated region prunes its metadata while Origin's request is still pending.
         view.UnloadRegion(far);
+        dispatcher.RunAll();
+        view.Draw(Focus);
+        view.Flush();
         dispatcher.RunAll();
         view.Draw(Focus);
         Assert.True(Assert.Single(Water(view, scene)).Optics.IsBound);

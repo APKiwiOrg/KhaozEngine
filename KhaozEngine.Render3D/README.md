@@ -1540,10 +1540,13 @@ golden bake requires the managed renderer.
     its `Vertices` positions, without clipping or welding them. Each world vertex `(x, y, z)` becomes `(x -
     origin.X, reference - y, z - origin.Z)`, where `origin` is the binding origin and `reference` its Y, so the
     middle component is the signed rest depth. The constructor proves that the projected triangles cover every
-    `WaterOpticsRectangle` certificate with no hole and no disagreeing overlap, then packs one R32Float atlas. Bin
-    axes range from 1 through 1024, atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most
-    `MaxTrianglesPerBin` (32) candidates. The shader selects the containing triangle with exact integer predicates
-    and interpolates its three depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
+    `WaterOpticsRectangle` certificate with no hole and no disagreeing overlap, then packs one R32Float atlas.
+    Exact coverage and depth arithmetic use the internal Primitives fraction. Exact edge tests bypass clipping
+    for separated and continuous contacts, and a triangle that covers an entire
+    bin's certified rectangle proves that part of the certificate directly. Bin axes range from 1 through 1024,
+    atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most `MaxTrianglesPerBin` (32)
+    candidates. The shader selects the containing triangle with exact integer predicates and interpolates its three
+    depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
     `Reason` is `IncompleteCoverage`, `AmbiguousSurface`, `CapacityExceeded` or `UnrepresentableSurface`. The
     appended `UncertifiedDisplacement` reason is reported by the padding preflight below, not by the constructor.
     Map the typed reason rather than the message. `TrySampleDepth` returns false outside every certificate and
@@ -1567,7 +1570,10 @@ golden bake requires the managed renderer.
     `Scene3D.TryGetWaterOpticsPadding(look, out padding, out reason)` is the non-throwing form. It returns false
     with zero padding and `UncertifiedDisplacement` for FFT water and for a swell whose inputs or reach are not
     finite, where `GetWaterOpticsPadding` throws `ArgumentException`, and `reason` is meaningful only when it
-    returns false. Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
+    returns false. `Scene3D.ResolveWaterLook(look, into)` states every field of `into` as the scene draws `look` now,
+    so a producer can keep drawing a look that its fields cover while the live one changes, and
+    `WaterLook.CopyFrom(settings)` does the same from a `WaterSettings`.
+    Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
     handle throws. No bound fragment falls back to scene depth, zero or deep water. With an active render origin the
     scene subtracts the frame origin from the binding origin as it does from the plane centre, so texture mapping
     never carries large absolute world coordinates and rebasing changes the mapping, not the samples.

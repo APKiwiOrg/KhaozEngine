@@ -7,10 +7,9 @@ namespace KhaozEngine.TileWorld;
 
 // A CPU preparation travels with its ground request, never with the completion-time document. Optical
 // fields are built later, from the completed candidate and accepted mesh snapshots of one publication group.
-// An uncertified preparation was captured under a refused displacement. A latched preparation carries the kept
-// refusal of its unchanged field attempt. Either publishes terrain only, and its water becomes Refusal.
+// A preparation captured under a refused displacement carries that Refusal and publishes terrain only.
 internal sealed record TileWaterPreparation(WaterPlane[] Planes, TileWaterSourceStamp Stamp, float Padding, WaterLook? Look,
-    bool Uncertified = false, TileWaterOpticsFailure? Refusal = null);
+    TileWaterOpticsFailure? Refusal = null);
 
 /// <summary>Document provenance of one preparation. Tracked entries own their registry epochs while the stamp is
 /// referenced by a resident generation, pending request or refusal. Availability identities also detect source
@@ -31,44 +30,51 @@ internal sealed class TileWaterSourceStamp
         var entries = new List<Entry>();
         if (registry is not null)
             foreach (TileWaterOpticsDependency dependency in dependencies)
-                entries.Add(new Entry(dependency, registry.Acquire(dependency), document.GetRegion(dependency.Region),
-                    TileGroundHeightWitness.Availability(document, dependency.Region)));
+                entries.Add(new Entry(dependency, dependency.Plane is null ? 0 : registry.Acquire(dependency),
+                    document.GetRegion(dependency.Region), TileGroundHeightWitness.Availability(document, dependency.Region)));
         _entries = entries.ToArray();
     }
 
     internal ReadOnlySpan<Entry> Entries => _entries;
 
+    internal bool ScaleIsCurrent(TileWorldDocument document) =>
+        _tileSize == document.TileSize && _planeHeight == document.PlaneHeight;
+
+    // An availability entry holds the region it saw, so an announcement that changed nothing leaves it current.
     internal bool IsCurrent(TileWorldDocument document, TileWaterDependencyRegistry? registry)
     {
-        if (_tileSize != document.TileSize || _planeHeight != document.PlaneHeight) return false;
+        if (!ScaleIsCurrent(document)) return false;
         foreach (Entry entry in _entries)
-            if (registry is null || !registry.IsCurrent(entry.Dependency, entry.Epoch) ||
-                (entry.Dependency.Plane is null &&
-                    (entry.Availability != TileGroundHeightWitness.Availability(document, entry.Dependency.Region) ||
-                     !ReferenceEquals(entry.Region, document.GetRegion(entry.Dependency.Region)))))
+            if (registry is null || (entry.Dependency.Plane is null
+                ? entry.Availability != TileGroundHeightWitness.Availability(document, entry.Dependency.Region) ||
+                    !ReferenceEquals(entry.Region, document.GetRegion(entry.Dependency.Region))
+                : !registry.IsCurrent(entry.Dependency, entry.Epoch)))
                 return false;
         return true;
     }
 }
 
 // Owns each unique reference-level field once, regardless of the number of row-run submissions.
-internal sealed class TileWaterGeneration : IDisposable
+internal sealed class TileWaterGeneration
 {
     readonly ITileWorldWaterTriangleOpticsScene? _scene;
     readonly List<WaterOpticsHandle> _handles;
-    readonly int[] _planeFields;
     internal TileWaterPreparation Preparation { get; }
     internal TileWaterTriangleBuild[] Fields { get; }
     // Identities only. A generation never retains another region's surface payload.
     internal TileGroundSurfaceId[] Sources { get; }
     internal TileWaterSourceStamp? Availability { get; }
-    internal WaterPlane[] Planes { get; private set; }
+    internal WaterPlane[] Planes { get; }
     internal WaterLook? Look { get; private set; }
-    internal float Padding => Preparation.Padding;
-    bool _disposed;
+
+    /// <summary>The announced change its region was last queued for, so a failed rebuild is not tried in every frame.</summary>
+    internal long QueuedAt { get; set; } = -1;
+
+    /// <summary>The age of the change that put it on the screen.</summary>
+    internal long Age { get; init; }
 
     internal TileWaterGeneration(TileWaterPreparation preparation, TileWaterTriangleOutcome outcome,
-        ITileWorldWaterTriangleOpticsScene? scene)
+        ITileWorldWaterTriangleOpticsScene? scene, TileSceneRelease release)
     {
         Preparation = preparation;
         Fields = outcome.Fields;
@@ -77,7 +83,6 @@ internal sealed class TileWaterGeneration : IDisposable
         _handles = new List<WaterOpticsHandle>(Fields.Length);
         _scene = scene;
         Planes = (WaterPlane[])preparation.Planes.Clone();
-        _planeFields = new int[Planes.Length];
         Look = preparation.Look;
         try
         {
@@ -87,21 +92,17 @@ internal sealed class TileWaterGeneration : IDisposable
                 catch (WaterOpticsSurfaceException refused) { throw new TileWaterFieldRefusedException(field, refused); }
             }
             for (int i = 0; i < Planes.Length; i++)
-            {
-                _planeFields[i] = -1;
                 for (int f = 0; f < Fields.Length; f++)
                     if (Planes[i].SurfaceY == Fields[f].Level)
                     {
                         TileWaterTriangleBuild field = Fields[f];
                         Planes[i] = Planes[i].WithOptics(new WaterOpticsBinding(_handles[f], field.Origin, field.Field.Size));
-                        _planeFields[i] = f;
                         break;
                     }
-            }
         }
         catch
         {
-            Dispose();
+            Retire(release);
             throw;
         }
     }
@@ -118,37 +119,9 @@ internal sealed class TileWaterGeneration : IDisposable
         Look = look;
     }
 
-    // A failed wider preparation can retain this generation only if every displaced rectangle still fits one
-    // immutable certificate of its field, the same containment the scene enforces at submission.
-    internal bool Covers(float padding)
+    internal void Retire(TileSceneRelease release)
     {
-        for (int i = 0; i < Planes.Length; i++)
-        {
-            WaterPlane p = Planes[i];
-            if (!p.Optics.IsBound) continue;
-            TileWaterTriangleBuild field = Fields[_planeFields[i]];
-            double minX = (double)p.CenterX - p.HalfExtentX - padding - field.Origin.X;
-            double minZ = (double)p.CenterZ - p.HalfExtentZ - padding - field.Origin.Z;
-            double maxX = (double)p.CenterX + p.HalfExtentX + padding - field.Origin.X;
-            double maxZ = (double)p.CenterZ + p.HalfExtentZ + padding - field.Origin.Z;
-            bool inside = false;
-            foreach (WaterOpticsRectangle certificate in field.Field.CertifiedRectangles)
-                if (minX >= certificate.Minimum.X && minZ >= certificate.Minimum.Y &&
-                    maxX <= certificate.Maximum.X && maxZ <= certificate.Maximum.Y)
-                {
-                    inside = true;
-                    break;
-                }
-            if (!inside) return false;
-        }
-        return true;
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        foreach (WaterOpticsHandle handle in _handles) _scene!.UnloadWaterOpticsField(handle);
+        foreach (WaterOpticsHandle handle in _handles) release.Add(_scene!.UnloadWaterOpticsField, handle);
         _handles.Clear();
     }
 }

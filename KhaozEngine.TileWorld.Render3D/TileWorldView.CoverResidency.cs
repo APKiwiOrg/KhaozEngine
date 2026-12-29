@@ -56,6 +56,7 @@ public sealed partial class TileWorldView
         if (!_loaded.TryGetValue(region, out RegionHandles? handles) ||
             handles.Residency != TileRegionResidencyState.Gameplay || handles.CoverGeneration != generation)
             return;
+        using var releases = _release.Enter();
         handles.CoverGeneration = 0;
         ReplaceCover(handles, cover);
     }
@@ -64,7 +65,7 @@ public sealed partial class TileWorldView
     {
         IReadOnlyList<GroundCoverInstance> old = handles.Cover;
         if (ReferenceEquals(old, cover)) return;
-        if (old.Count > 0) _scene.ReleaseGroundCover(old);
+        if (old.Count > 0) _release.Add(_scene.ReleaseGroundCover, old);
         GeneratedCoverCount += cover.Count - old.Count;
         handles.Cover = cover;
     }

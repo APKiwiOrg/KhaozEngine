@@ -82,7 +82,7 @@ public sealed class TileWaterOpticsAltitudeTests
         double budget = Math.Min(0.0001, doc.TileSize / 1024.0);
         TileGroundSurfaceSnapshot surface = view.AcceptedGroundSurface(Origin, 0)!;
         // The producer's own build over the same accepted surface carries the conversion charge it certified.
-        TileWaterTriangleOutcome prepared = TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(
+        TileWaterTriangleOutcome prepared = TileWaterProducer.Prove(new TileWaterPreparation(
                 TileWaterPlanes.Collect(doc, TileRenderTestData.Catalogs, Origin, 0).ToArray(),
                 new TileWaterSourceStamp(doc, [], null), scene.OpticalPadding, null), Origin, 0,
             r => view.AcceptedGroundSurface(r, 0),

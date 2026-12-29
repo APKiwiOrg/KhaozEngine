@@ -48,6 +48,14 @@ public sealed partial class Scene3D
         return certified;
     }
 
+    /// <summary>States every field of <paramref name="into"/> as this scene draws <paramref name="look"/> right now.
+    /// A null look or field takes the scene's own value, and nothing in the result is inherited.</summary>
+    public void ResolveWaterLook(WaterLook? look, WaterLook into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.CopyFrom(look?.ResolveInto(_waterOpticsScratch, Post.Water) ?? Post.Water);
+    }
+
     /// <summary>
     /// Queue one stylized water surface for this frame, over <paramref name="plane"/>'s still-water height and XZ footprint,
     /// drawn after the sky + ground decals: a Gerstner swell displacing the surface grid, a domain-warped non-tiling ripple

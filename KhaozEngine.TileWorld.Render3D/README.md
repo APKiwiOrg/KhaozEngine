@@ -322,7 +322,9 @@ region-plane without a mesh is never scanned. `AuthoredBed` requires a scene imp
 
 A test or recording scene that implements the interface must return well-formed handles that its
 `UnloadWaterOpticsField` accepts exactly once, and a certified padding from `TryGetWaterOpticsPadding`. A false
-return withdraws the water, as an FFT look does.
+return withdraws the water, as an FFT look does. `TryResolveWaterLook(look, into)` is optional. It states every
+field of `into` as the scene draws `look` at that moment, scene settings included, and its default body returns
+false. **One look for the whole view** below says what a view does with the answer.
 
 - **Actual rendered triangles.** Each region-plane and water level binds one immutable `WaterOpticsTriangleField`,
   shared by that level's planes over its domain and built from the accepted or same-transaction candidate ground
@@ -364,10 +366,6 @@ return withdraws the water, as an FFT look does.
   terrain: the failure is remembered until that region's availability changes, the neighbour stays unloaded and
   the strict reads refuse the water as `MissingHeightData` or `MissingSurfaceData` naming it. Nothing throws out of
   `Flush`, `LoadRegion` or a profile build for an optics-only source.
-- **Latched attempts.** A field refusal that keeps a still-covering older generation latches the attempt until
-  its sources, settings or displacement change. The latch suppresses only the field. Ground still rebuilds, so a
-  residency promotion such as Coarse4 to Full lands, and the rebuilt region-plane keeps the latched refusal
-  instead of the old water.
 - **Content must supply a bed.** A certificate reaches past its water tiles, so its in-world ground must emit
   triangles throughout that coverage and reach any manifest edge it crosses. Empty or `NoDraw` edge tiles and
   zero underlay supply no bed to continue and still refuse as `IncompleteSurfaceCoverage`. The clamped
@@ -385,13 +383,50 @@ return withdraws the water, as an FFT look does.
   neighbour source is read while the look is uncertified. Terrain keeps building and publishing, and nothing
   throws. When the look becomes certifiable again the
   water is prepared and republished. A colour-only look change reuses the uploaded optical bytes.
-- **Publication.** A source replacement rebuilds every dependent field against one candidate surface table,
-  uploads them all, validates again and swaps the mesh and the fields together. An upload failure rolls the whole
-  group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
+- **One look for the whole view.** A field is proven for the swell displacement of the look it is drawn in, and every
+  authored plane of a view is drawn in the same look. A look that the drawn fields cover, such as another colour or a
+  calmer swell, applies at once and needs no proof. The wider fields and their memory stay until their ground or a
+  neighbour's changes, so a swell that calms and picks up again hides no water. A wider field also reads more ground.
+  When a region unloads that only the wider field reads, the water of that field is off the screen for at least one
+  frame, until the proof for the present waves lands. For wider waves the view keeps drawing the last look while the
+  worker proves the fields for the new one, two at a time, and changes to it in one frame when every drawn field
+  covers it. Edits and arrivals meanwhile wait for those two and not for all. A look that changes again waits for its
+  turn, so water follows a look that widens in every frame some frames late. A field whose wider proof is refused is
+  withdrawn and reported, and no longer holds the others back. New ground whose proof is refused for wider waves than
+  the view asks for by then is proven once more for the present ones, and the old ground and its water stay until
+  then. That second answer counts whatever it is, so changing weather cannot hold ground back. When waves calm only
+  part of the way, to a width that the drawn fields do not cover, `Draw` still waits for the wider proof that is on
+  its way. When that is refused, that water is off the screen until a proof for the present waves succeeds. With
+  `Draw` alone that takes some frames and has no fixed limit, a `Flush` in between can finish it sooner. The view
+  keeps the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings
+  that change too. The view of a scene that cannot state its look hides water whose waves outgrow its proof until the
+  wider proof lands. A look that widens in every frame keeps it hidden until it stops widening.
+- **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
+  together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
+  group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back
+  after the swap, also not when the scene throws while it releases what was replaced.
+- **`Draw` never proves a bed.** Whatever it finds changed goes to the build worker, for a region of a residency
+  profile and for one loaded through `LoadRegion` alike: the ground, its own water and every field that reads it.
+  The old ground and its water stay on the screen until the proven ones replace both, so an edit shows some frames
+  later, and a stroke that marks its region in every frame shows in steps. A first arrival has no earlier picture
+  and shows nothing until it lands. A frame does at most one capture or one swap, and changes that read ground from
+  one another take turns by age. A `SceneDepth` view, and a change of a directly loaded region that no authored
+  water reads, still rebuild inside `Draw`.
+- **Calls that prove in place.** `LoadRegion(region)`, `Flush`, `TileRegionResidency.PrimeAround` and
+  `SettleForCapture` prove on the calling thread and also finish every waiting change that overlaps with what they
+  changed, so with an authored bed each of them may take long. Call `Flush` after an edit of a directly loaded
+  region to have it at once. `Flush` takes back from the worker only what its budget lets it rebuild, the oldest
+  first, and the rest keeps its place there. A region of a residency profile that `Flush` rebuilds still lands through
+  the worker, and its next mark stays queued until then. A call whose own uploads keep changing its sources ends with
+  an `InvalidOperationException` that names the region and plane.
+- **Calls from a scene callback.** While ground is uploaded and swapped, `LoadRegion(region)`, `Flush`, `Draw`,
+  `TileRegionResidency.PrimeAround`, `SettleForCapture` and `SettleInteriorCutForCapture` throw
+  `InvalidOperationException` before they change anything, in a `SceneDepth` view too. In an authored view that holds
+  for the whole `Draw`.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
-  Pending)`, the owned snapshot bytes of loaded regions and of completed worker results awaiting publication, and
+  Pending)`, the owned snapshot bytes of loaded regions and of ground results awaiting their water proof or publication, and
   is zero under `SceneDepth`. The fields themselves are counted by the scene's `WaterOpticsStats`.
 
 ## Objects (`TileObjectProps`, `ITileMeshResolver`, `GreyboxMeshResolver`, `GltfMeshResolver`)
@@ -761,16 +796,20 @@ catalog archetype up front, so a region load is placements alone.
   Active same-plane door clearances extend the ground-cover reach beyond that fixed mesh margin when needed.
   Marks coalesce, so a stroke that touches the same tiles a hundred times remeshes each region-plane once.
 - `Flush()` rebuilds queued region-planes oldest first, up to `MaxRebuildsPerFlush` (default 16) of them, and
-  `PendingRebuilds` counts what the budget deferred to the next call. `Flush(int)` overrides the budget for one
-  call, and `int.MaxValue` is the settle-now form a loading moment wants. The budget bounds UPLOADS, not mesher CPU:
-  a rebuild that produces no mesh does not spend it. A rebuild that THROWS is dropped along with everything
-  completed ahead of it, so that region-plane keeps its previous mesh instead of being retried every frame. These
-  rebuilds run on the calling thread only for a view without a residency profile. A region kept by a three-state
-  profile is never meshed in `Flush`. Each mark submits detached ground to the background queue and spends one unit
-  of budget. A gameplay region also requests its cover once per region per drain, while a decor region submits
-  coarse ground only. The previous mesh and cover keep drawing until their replacements apply. So
-  `Flush(int.MaxValue)` no longer settles profile ground. Only `TileRegionResidency.PrimeAround` and explicit
-  offline `SettleForCapture` calls build profile work on the calling thread.
+  `PendingRebuilds` counts what the budget deferred to the next call, and with an authored bed also the marks that
+  wait for the ground of an earlier mark. `Flush(int)` overrides the budget for one call, and `int.MaxValue` is the
+  settle-now form a loading moment wants for directly loaded regions. The budget bounds UPLOADS, not mesher CPU: a
+  rebuild that produces no mesh does not spend it. A rebuild that THROWS is dropped along with everything completed
+  ahead of it, so that region-plane keeps its previous mesh instead of being retried every frame. These rebuilds run
+  on the calling thread only for a view without a residency profile. A region kept by a three-state profile is never
+  meshed in `Flush`. Each mark submits detached ground to the background queue and spends one unit of budget. A
+  gameplay region also requests its cover once per region per drain, while a decor region submits coarse ground only.
+  The previous mesh and cover keep drawing until their replacements apply. So `Flush(int.MaxValue)` no longer settles
+  profile ground. Only `TileRegionResidency.PrimeAround` and explicit offline `SettleForCapture` calls build profile
+  work on the calling thread. With an authored bed `Flush(int.MaxValue)` does not drain the marks of such a region
+  either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
+  calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
+  offline.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.
@@ -832,6 +871,17 @@ catalog archetype up front, so a region load is placements alone.
 - `Dispose` cancels and drains the background queues, releases region ground, cover and cluster state, frees the
   optional LOD uploads and every archetype mesh set, and disposes the shared cluster owner. The scene is not owned.
   With `Scene3DTileWorldScene`, it is safe to dispose the view after the scene, including after a snapshot capture.
+- The view tries each queued release of a handle once, whatever another one throws. When only releases throw, the call
+  completes and then throws the first of these failures. So the region is gone after `UnloadRegion`, the new region is
+  loaded after `LoadRegion` unless a scene callback has unloaded it, and `Draw` has submitted the whole frame. A
+  failure of the upload of new ground or water comes out instead, and so does any failure of a `LoadRegion` that no
+  scene callback started. Any other failure can be replaced by the one of a release.
+  - A `LoadRegion` that fails while it prepares or uploads the new region leaves it unloaded. One that fails in
+    overlapping work after the swap does not undo the swap.
+  - The merged mesh of a prop cluster that a rebuild replaces is not covered. It is released where the finished build
+    is applied, and a throw there ends the call, in `Draw` before any ground is drawn. Do not load a region from a
+    release either, because the meshes of that load can be lost. https://github.com/APKiwiOrg/KhaozEngine/issues/2457
+    tracks both.
 
 ## Animated authored foliage
 
@@ -911,13 +961,17 @@ collision, navigation, simulation, replication or hashes.
   settled. A prime with no arrivals builds nothing on the calling thread. Promotions, coarse ground, HLOD and
   every cover build, arrival cover included, stay on the budgeted background path. A teleport therefore
   restores the interactive ground immediately, and arrival cover lands a few frames after its ground.
-- **A promotion never stalls the frame.** A `Decor` region that moves into the gameplay radius, through
+- **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
-  changes only that region's representation and marks no neighbour.
+  marks no neighbour for remeshing. With `AuthoredBed`, the worker proves the promoted ground's water and the
+  beds that read it before they switch together, and a demotion keeps the full ground and its water until the
+  coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
+  proofs before returning.
 - Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
-  applied on the scene thread, nearest region first, with independent full-ground, cover, coarse-ground and HLOD
-  caps. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
+  applied on the scene thread, with ready water proofs before distance and nearest region first within each
+  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
+  of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.
 - With `WaterDepthMode.AuthoredBed`, ground CPU results pair the uploaded mesh with an internal immutable

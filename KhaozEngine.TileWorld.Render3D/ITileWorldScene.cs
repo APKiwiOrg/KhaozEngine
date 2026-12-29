@@ -452,7 +452,9 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
     public void UnloadPropMeshes(IReadOnlyList<MeshHandle> handles)
     {
         ArgumentNullException.ThrowIfNull(handles);
-        foreach (MeshHandle handle in handles) _scene.UnloadMesh(handle);
+        var release = new TileSceneRelease();
+        using var releases = release.Enter();
+        foreach (MeshHandle handle in handles) release.Add(_scene.UnloadMesh, handle);
     }
 
     /// <inheritdoc />
@@ -495,6 +497,13 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
     /// <inheritdoc />
     public bool TryGetWaterOpticsPadding(WaterLook? look, out float padding, out WaterOpticsSurfaceFailure reason) =>
         _scene.TryGetWaterOpticsPadding(look, out padding, out reason);
+
+    /// <inheritdoc />
+    public bool TryResolveWaterLook(WaterLook? look, WaterLook into)
+    {
+        _scene.ResolveWaterLook(look, into);
+        return true;
+    }
 
     sealed class ScenePropClusterOwner : ITileWorldPropClusterOwner
     {

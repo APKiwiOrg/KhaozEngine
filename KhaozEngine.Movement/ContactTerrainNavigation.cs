@@ -25,7 +25,7 @@ internal sealed class ContactTerrainNavigation
         Sources = new(Evidence, navigation);
     }
     internal ContactDropRoute Route(NavLink link) => _terrainLinks.Contains(link) ? ContactDropRoute.Terrain : ContactDropRoute.Sharp;
-    internal bool TryGet(NavLink link, out ContactTerrainDropCertificate? certificate)
+    internal bool TryGet(NavLink link, out ContactTerrainDropCertificate? certificate, ContactTerrainPreparation? preparation = null)
     {
         certificate = null;
         if (Route(link) != ContactDropRoute.Terrain) return false;
@@ -36,12 +36,14 @@ internal sealed class ContactTerrainNavigation
             var from = ContactDropProof.Feet(nav.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
             var to = ContactDropProof.Feet(nav.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
             certificate = ContactTerrainDropCertificate.Create(Evidence, Sources, nav.Footprint, nav.Identity.Tuning,
-                nav.Space, link, from, to, nav.MaxDropMetres, SlopeCos)
+                nav.Space, link, from, to, nav.MaxDropMetres, SlopeCos, preparation)
                 ?? throw new InvalidOperationException("An accepted terrain link has no complete certificate.");
             _certificates.Add(link, certificate);
             return true;
         }
     }
+    internal ContactTerrainPreparation CreatePreparation() =>
+        new(Evidence, _navigation.Footprint.Areas, _navigation.Identity.Tuning);
     internal ContactTerrainNavigation Rebind(PhysicsNavDescentEvidence evidence) => new(_navigation, evidence, _terrainLinks, SlopeCos);
 }
 
@@ -54,8 +56,10 @@ public sealed partial class GroundNavigation
     public void PrepareTerrainDescents()
     {
         if (Terrain is not { } terrain) return;
+        ContactTerrainPreparation? preparation = null;
         foreach (var link in Graph.Links)
-            if (terrain.Route(link) == ContactDropRoute.Terrain) terrain.TryGet(link, out _);
+            if (terrain.Route(link) == ContactDropRoute.Terrain)
+                terrain.TryGet(link, out _, preparation ??= terrain.CreatePreparation());
     }
 
     ContactTerrainNavigation? _terrain;

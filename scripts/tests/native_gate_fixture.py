@@ -31,10 +31,14 @@ RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
 TOOLING = "tools/ScriptProbe.Tests"
 SCRIPT = "scripts/probe.sh"
-OTHER_SCRIPT = "scripts/other-probe.sh"
+OTHER_SCRIPT = "scripts/hooks/other-probe.pl"
+TOOLING_WORKFLOW = ".github/workflows/probe.yml"
+TOOLING_DATA = ".github/fixtures/capture data.ini"
+TOOLING_VERIFY = "tools/ScriptProbe.Verify"
+TOOLING_VERIFY_DEPENDENCY = "tools/ScriptProbe.Support"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
-          "scripts/required_test_lists.py", "scripts/csharp_test_source.py")
+          "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
@@ -191,15 +195,24 @@ def files():
         tooling_project: project("ScriptProbe.Tests", test=True),
         ".github/workflows/tooling-validation.yml": f"steps:\n  - run: dotnet test {tooling_project}\n",
         SCRIPT: "exit 0\n",
-        OTHER_SCRIPT: "exit 0\n",
+        OTHER_SCRIPT: "exit 0;\n",
+        TOOLING_WORKFLOW: "jobs:\n",
+        TOOLING_DATA: "probe=1\n",
+        f"{TOOLING_VERIFY}/ScriptProbe.Verify.csproj":
+            '<Project><ItemGroup><ProjectReference Include="../ScriptProbe.Support/ScriptProbe.Support.csproj" /></ItemGroup></Project>',
+        f"{TOOLING_VERIFY}/Program.cs": "class Verify { }\n",
+        f"{TOOLING_VERIFY_DEPENDENCY}/ScriptProbe.Support.csproj": project("ScriptProbe.Support"),
+        f"{TOOLING_VERIFY_DEPENDENCY}/Support.cs": "class Support { }\n",
         f"{TOOLING}/Launcher.cs": 'record struct LaunchOptions(string Command);\n'
-                                'class Launcher { LaunchOptions Options = new("probe.sh"); }\n',
-        f"{TOOLING}/Fixture.cs": "class ProbeFixture { Launcher Launcher = new(); }\n",
+                                'class Launcher { public const string Script = "probe.sh"; }\n',
+        f"{TOOLING}/Fixture.cs": 'class ProbeFixture { string Script = $"{Launcher.Script}"; }\n',
+        f"{TOOLING}/Inputs.cs": 'class Inputs { string Workflow = "probe.yml", Data = "capture data.ini", '
+                                'Verifier = "ScriptProbe.Verify.dll"; }\n',
         f"{TOOLING}/Direct.cs": 'namespace Tooling; class Direct { string Script = "probe.sh"; [Fact] public void Run() {} }\n'
                                 + cases("Tooling.Direct.Run"),
         f"{TOOLING}/Indirect.cs": "namespace Tooling; class Indirect { ProbeFixture Fixture = new(); [Fact] public void Run() {} }\n"
                                   + cases("Tooling.Indirect.Run"),
-        f"{TOOLING}/Other.cs": 'namespace Tooling; class Other { string Script = "other-probe.sh"; [Fact] public void Run() {} }\n'
+        f"{TOOLING}/Other.cs": 'namespace Tooling; class Other { string Script = "other-probe.pl"; [Fact] public void Run() {} }\n'
                                + cases("Tooling.Other.Run"),
         f"{TOOLING}/Unrelated.cs": "namespace Tooling; class Unrelated { [Fact] public void Run() {} }\n"
                                    + cases("Tooling.Unrelated.Run", outcome="Failed"),

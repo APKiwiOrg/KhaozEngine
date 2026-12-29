@@ -1,5 +1,6 @@
 #include "gpu_framebuffer_fixture.hpp"
 #include "gpu_metal_fixture.hpp"
+#include "gpu_window_close.hpp"
 #include "metal_window_fixture.hpp"
 #include "gpu/metal/cocoa_frame_drawable.hpp"
 #include "gpu/presentation/windowed_api.hpp"
@@ -148,7 +149,7 @@ struct window_device {
     khaoz_gpu_handle owner{};
     ~window_device() {
         if (owner != 0)
-            CHECK(khaoz_gpu_device_destroy(owner, nullptr) == KHAOZ_OK);
+            CHECK(khaoz::gpu::test::close_window_device(owner) == KHAOZ_OK);
     }
 };
 
@@ -251,7 +252,7 @@ struct uniform_readback {
 
 void require_owner_close(window_device& window) {
     const auto owner = window.owner;
-    REQUIRE(khaoz_gpu_device_destroy(owner, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz::gpu::test::close_window_device(owner) == KHAOZ_OK);
     window.owner = 0;
     khaoz_gpu_presentation_snapshot snapshot{};
     snapshot.size = sizeof(snapshot);
@@ -460,7 +461,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(layer.acquireCalls == 2);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).presents == 1);
-            REQUIRE(khaoz_gpu_device_destroy(window.owner, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz::gpu::test::close_window_device(window.owner) == KHAOZ_OK);
             window.owner = 0;
         }
     }

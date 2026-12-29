@@ -48,9 +48,17 @@ bool valid_scene_plant_limits(const scene_plant_limits& limits) noexcept {
 
 scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
                                          const foliage::layer& layer, plant_chunk_request request,
-                                         plant_retention& retention, plant_work& work) {
+                                         plant_retention& retention, plant_work& work,
+                                         plant_clearance_work& clearance_work) {
+    const auto initial_clearance = clearance_work.used();
     const auto failed = [&](plant_failure failure) {
-        return scene_plant_batch{failure.status, failure.refusal, {}, work, {}};
+        return scene_plant_batch{failure.status,
+                                 failure.refusal,
+                                 {},
+                                 work,
+                                 {},
+                                 clearance_work.capacity(),
+                                 clearance_work.used() - initial_clearance};
     };
     plant_chunk_view chunk({0, 0});
     chunk.layer = &layer;
@@ -63,7 +71,11 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     chunk.dependencies = &parts;
     scene_plant_input inputs(kernel);
     auto rows = plant_instances(scope, chunk, {},
-                                {.work = &work, .inputs = &inputs, .retention = &retention, .clip = request.clip});
+                                {.work = &work,
+                                 .inputs = &inputs,
+                                 .retention = &retention,
+                                 .clip = request.clip,
+                                 .clearance_work = &clearance_work});
     if (rows.status != plant_status::complete)
         return failed({rows.status, rows.refusal});
     const auto rectangle = plant_chunk_rectangle(scope, chunk);
@@ -74,7 +86,13 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
         auto digest = plant_dependency_digest(scope, chunk, inputs.assets(), parts, off_raster);
         if (!retention.finish(rows.instances.size()))
             return failed(plant_status::capacity_exceeded);
-        return {plant_status::complete, {}, take_columns(std::move(rows)), work, std::move(digest)};
+        return {plant_status::complete,
+                {},
+                take_columns(std::move(rows)),
+                work,
+                std::move(digest),
+                {},
+                clearance_work.used() - initial_clearance};
     } catch (const refusal_error& error) {
         return failed({plant_status::invalid, error.detail.reason});
     }
@@ -90,8 +108,9 @@ scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel,
         const fp::FpScope scope;
         const auto& description = *captured->description;
         plant_compact_budget budget(description, limits.chunk, work, limits.bytes);
+        plant_clearance_work clearance_work(limits.clearance_limit);
         return scan_scene_plant_chunk(scope, kernel, description, {key, limits.chunk, {}, limits.admission}, budget,
-                                      work);
+                                      work, clearance_work);
     } catch (const std::bad_alloc&) {
         return {plant_status::capacity_exceeded, refusal_reason::out_of_memory, {}, work};
     } catch (const std::length_error&) {

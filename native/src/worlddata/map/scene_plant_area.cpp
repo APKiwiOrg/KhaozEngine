@@ -88,8 +88,10 @@ void accumulate(plant_work& total, const plant_work& work) noexcept {
 scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::string_view layer, plant_rect area,
                                     scene_plant_limits limits) noexcept {
     plant_work work;
+    plant_clearance_work clearance_work(limits.clearance_limit);
     const auto failed = [&](plant_failure failure) {
-        return scene_plant_area{failure.status, failure.refusal, {}, work};
+        return scene_plant_area{failure.status, failure.refusal,           {},
+                                work,           clearance_work.capacity(), clearance_work.used()};
     };
     try {
         const auto* captured = kernel.captured_layer(layer);
@@ -122,7 +124,8 @@ scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::str
                 const auto before = budget.bytes();
                 plant_work chunk_work;
                 auto batch = scan_scene_plant_chunk(scope, kernel, *captured->description,
-                                                    {key, limits.chunk, area, limits.admission}, budget, chunk_work);
+                                                    {key, limits.chunk, area, limits.admission}, budget, chunk_work,
+                                                    clearance_work);
                 batch.work.retained_bytes = budget.bytes() - before;
                 accumulate(work, batch.work);
                 if (batch.status != plant_status::complete)
@@ -130,6 +133,7 @@ scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::str
                 answer.chunks.push_back({key, std::move(batch)});
             }
         answer.work = work;
+        answer.clearance_units = clearance_work.used();
         return answer;
     } catch (const not_exact&) {
         return failed(plant_status::not_representable);

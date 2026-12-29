@@ -14,6 +14,8 @@ struct scene_plant_area {
     std::optional<refusal_reason> refusal{};
     std::vector<scene_plant_area_row> chunks{};
     plant_work work{};
+    std::optional<map::refusal> capacity{};
+    std::size_t clearance_units = 0;
 };
 
 [[nodiscard]] scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::string_view layer,

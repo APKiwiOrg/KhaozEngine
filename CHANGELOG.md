@@ -16,6 +16,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
 - Fixed stale foliage chunk keys when swapping placement tags reassigns clearance rules.
+- **Breaking.** Foliage generation allows 1,048,576 clearance work units per call under `MaxFoliageClearanceWork`, with 32 units per target lookup.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.

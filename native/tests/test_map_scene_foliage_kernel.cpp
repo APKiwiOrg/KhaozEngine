@@ -13,6 +13,7 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -265,7 +266,15 @@ std::string work_text(const plant_work& work) {
     return field(measured, [](auto count) { return std::to_string(count); });
 }
 
-void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::string_view, 16> row) {
+std::string capacity_text(const std::optional<refusal>& detail) {
+    if (!detail)
+        return "-";
+    CHECK(detail->reason == refusal_reason::work_capacity_exceeded);
+    return std::string(detail->budget().view()) + "," + std::to_string(detail->actual_count()) + "," +
+           std::to_string(detail->limit());
+}
+
+void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::string_view, 19> row) {
     scene_plant_limits limits;
     limits.chunk.candidates = integer<std::int32_t>(row[4]);
     limits.chunk.samples = integer<std::int32_t>(row[5]);
@@ -275,7 +284,11 @@ void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::stri
     limits.chunk.rule_candidates = integer<std::int32_t>(row[9]);
     limits.chunk.mask_candidates = integer<std::int32_t>(row[10]);
     const foliage::coord key{integer<std::int32_t>(row[2]), integer<std::int32_t>(row[3])};
+    if (row[16] != "-")
+        limits.clearance_limit = integer<std::size_t>(row[16]);
     const auto batch = generate_scene_plant_chunk(kernel, row[1], key, limits);
+    CHECK(batch.clearance_units == integer<std::size_t>(row[17]));
+    CHECK(capacity_text(batch.capacity) == row[18]);
     CHECK(batch.status == static_cast<plant_status>(integer<std::uint8_t>(row[11])));
     CHECK(batch.columns.xs.size() == integer<std::size_t>(row[12]));
     CHECK(column_digest(batch) == row[13]);
@@ -283,13 +296,15 @@ void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::stri
     CHECK(work_text(batch.work) == row[15]);
 }
 
-void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 9> row) {
+void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 11> row) {
     scene_plant_limits limits;
     limits.query_chunks = integer<std::int32_t>(row[2]);
     limits.chunk.query_samples = integer<std::int64_t>(row[3]);
     limits.bytes = integer<std::int64_t>(row[4]);
     limits.chunk.samples = integer<std::int32_t>(row[5]);
     const auto result = query_scene_plants(kernel, row[1], {-1, -1, 4, 2}, limits);
+    CHECK(result.clearance_units == integer<std::size_t>(row[9]));
+    CHECK(capacity_text(result.capacity) == row[10]);
     CHECK(result.status == static_cast<plant_status>(integer<std::uint8_t>(row[6])));
     CHECK(work_text(result.work) == row[7]);
     map_ground_tests::words words;
@@ -365,10 +380,10 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
             current = capture(row, "roomy");
         } else if (line.starts_with("Q\t")) {
             REQUIRE(current.kernel != nullptr);
-            compare_area(*current.kernel, columns<9>(line, '\t'));
+            compare_area(*current.kernel, columns<11>(line, '\t'));
         } else {
             REQUIRE(current.kernel != nullptr);
-            compare_chunk(*current.kernel, columns<16>(line, '\t'));
+            compare_chunk(*current.kernel, columns<19>(line, '\t'));
         }
     }
 }

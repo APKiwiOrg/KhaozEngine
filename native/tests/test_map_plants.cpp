@@ -755,6 +755,55 @@ TEST_SUITE("map_plants") {
         CHECK(exact == evaluate(true, 0));
     }
 
+    TEST_CASE("repeated door bindings share only the answer at the current point") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules.clear();
+        constexpr std::array<std::string_view, 8> ids{"a", "b", "c", "d", "e", "f", "g", "h"};
+        std::array<std::optional<map::plant_owner>, ids.size()> owners;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            auto owner = fixture.view.blockers.front().owner;
+            owner.pose.x = 8.25 + static_cast<double>(i);
+            owner.pose.z = 4.25;
+            owners[i] = owner;
+            layer.masks.push_back({ids[i],
+                                   {},
+                                   {map::foliage::support_kind::surface, owner.seat},
+                                   map::foliage::clearance_kind::door,
+                                   {-32, -32, 32, 32}});
+        }
+        fixture.view.layer = &layer;
+        fixture.view.mask_owners = owners;
+        fixture.view.masks_inspected = static_cast<std::int64_t>(ids.size());
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto sample = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(sample.reason == map::plant_reason::accepted);
+
+        const auto evaluate = [&](bool keep, std::size_t expected) {
+            std::atomic_size_t questions{0};
+            const auto doors =
+                map::plant_clearance::prepare(scope, ground, {.cache_answers = keep, .target_questions = &questions});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(doors));
+            const auto& clearance = std::get<map::plant_clearance>(doors);
+            map_ground_tests::words answers;
+            for (float x : {4.25F, 4.375F}) {
+                const auto answer = clearance.evaluate(scope, sample, x, 4.25F, worker);
+                CHECK(answer.status == map::plant_status::complete);
+                CHECK(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(questions.load() == expected);
+            return answers.digest();
+        };
+        const auto cold = evaluate(false, 2 * ids.size());
+        CHECK(evaluate(true, 2) == cold);
+    }
+
     TEST_CASE("a door target can refuse outside its radius before a nearer rule door") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("plain");

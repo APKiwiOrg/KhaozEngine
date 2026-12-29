@@ -18,6 +18,7 @@ internal sealed class MapFoliageInstanceBatch
     internal string DependencyDigest { get; }
     internal int DistributionVersion { get; }
     internal MapFoliageWork Work { get; }
+    internal Scene.MapSceneCapacity? Capacity { get; init; }
     internal int Count => _columns?.Count ?? 0;
     internal GroundCoverInstanceColumns Columns => _columns ?? throw new InvalidOperationException("No complete compact product.");
     internal MapFoliagePolicy Policy => _policy ?? throw new InvalidOperationException("No complete compact product.");

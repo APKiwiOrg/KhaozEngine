@@ -24,6 +24,8 @@ struct scene_plant_batch {
     plant_columns columns{};
     plant_work work{};
     std::string digest{};
+    std::optional<map::refusal> capacity{};
+    std::size_t clearance_units = 0;
 };
 
 struct scene_plant_limits {
@@ -31,6 +33,7 @@ struct scene_plant_limits {
     std::int64_t bytes = 67'108'864;
     std::int32_t query_chunks = 64;
     scene_acquisition_admission* admission = nullptr;
+    std::size_t clearance_limit = plant_clearance_work::max_work;
 };
 
 [[nodiscard]] scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,

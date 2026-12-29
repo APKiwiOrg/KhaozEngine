@@ -17,7 +17,8 @@ struct plant_chunk_request {
 [[nodiscard]] bool valid_scene_plant_limits(const scene_plant_limits& limits) noexcept;
 [[nodiscard]] scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
                                                        const foliage::layer& layer, plant_chunk_request request,
-                                                       plant_retention& retention, plant_work& work);
+                                                       plant_retention& retention, plant_work& work,
+                                                       plant_clearance_work& clearance_work);
 
 class scene_plant_input {
   public:

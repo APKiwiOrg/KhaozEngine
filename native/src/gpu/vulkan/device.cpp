@@ -487,8 +487,7 @@ void device::release() noexcept {
         descriptors.clear();
         descriptor_layouts.clear();
         shader_modules.clear();
-        for (auto& chunk : free_uploads_)
-            chunk.reset();
+        uploads_.clear();
         if (allocator != nullptr)
             vmaDestroyAllocator(allocator);
         if (timeline_ != VK_NULL_HANDLE)

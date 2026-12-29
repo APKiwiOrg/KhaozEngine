@@ -19,7 +19,9 @@ internal static class CppMetalStartup
 
     internal static void ReportOpened(ILogger log, int framesInFlight, string? deviceClass)
     {
-        log.Info(MetalFramesInFlight.ActiveDescription(framesInFlight));
+        log.Info($"The native Metal backend uses {framesInFlight} uniform ring segments, one per recording, "
+            + "and the same maximum drawable count on a windowed device. "
+            + $"Set {MetalFramesInFlight.EnvVarName}=<n> to change the depth.");
         if (deviceClass is not null)
             MetalValidationReport.ReportDeviceClass(log, MetalValidationReader.Current(), deviceClass);
     }

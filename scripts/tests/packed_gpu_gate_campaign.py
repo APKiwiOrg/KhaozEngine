@@ -91,7 +91,9 @@ class Campaign:
             return dict(id=index, sha256=sha256(archive), job=job["id"], bytes=archive.stat().st_size)
 
     def product(self):
-        self.job("product", "Linux x64 product", ["Build", "Test: tooling", "Test: product"])
+        self.job("product", "Linux x64 product", ["Build", "Test: product"])
+        self.job("product", "Test: tooling", ["Test: tooling"])
+        self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
         self.job("product", "Test: native-lint", ["Check and test native sources offline", "Check generated bindings",
                                                  "Test: native pack contract"])
         stage = self.root / "stage"

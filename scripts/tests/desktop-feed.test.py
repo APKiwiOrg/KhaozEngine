@@ -50,7 +50,8 @@ DESKTOP_DEPENDENCIES = {
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
-TEST_JOBS = ("Scope", "Linux x64 product", "macOS ARM64 water", "Test: native-lint",
+TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
+             "Test: native-lint", "Build: GPU test output",
              "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",

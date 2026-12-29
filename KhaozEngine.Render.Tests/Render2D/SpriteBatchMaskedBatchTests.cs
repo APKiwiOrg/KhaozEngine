@@ -64,6 +64,7 @@ public class SpriteBatchMaskedBatchTests
     [InlineData("mask")]
     [InlineData("mask sampler")]
     [InlineData("blend")]
+    [Trait("Issue", "1122")]
     public void GroupingUsesTheCompleteMaskedKey(string changed)
     {
         using var rig = Create();
@@ -87,10 +88,12 @@ public class SpriteBatchMaskedBatchTests
         rig.Frame(DrawAba);
         var ungroupedABADraws = rig.Draws.ToList();
         Assert.Equal(3, ungroupedABADraws.Count);
-        Assert.Equal(new[] { 0, 1, 2 }, rig.VertexUploads.SelectMany(OriginalQuadIndices));
+        Assert.Single(rig.VertexUploads);
+        Assert.Equal(new[] { 0, 1, 2 }, ungroupedABADraws.SelectMany(draw => OriginalQuadIndices(draw, rig.VertexUploads)));
         rig.Frame(DrawAba, group: true);
         var groupedABADraws = rig.Draws.ToList();
         Assert.Equal(2, groupedABADraws.Count);
+        Assert.Single(rig.VertexUploads);
         var firstGroupOriginalQuadIndices = OriginalQuadIndices(groupedABADraws[0], rig.VertexUploads);
         Assert.Equal(new[] { 0, 2 }, firstGroupOriginalQuadIndices);
         Assert.Equal(new[] { 1 }, OriginalQuadIndices(groupedABADraws[1], rig.VertexUploads));
@@ -341,7 +344,7 @@ public class SpriteBatchMaskedBatchTests
         Assert.Equal(new[] { maskA.Handle, maskB.Handle, maskA.Handle },
             rig.Draws.Select(draw => Assert.IsType<FakeResourceSet>(draw.Set0).Resources[2]));
         Assert.Equal(new uint[] { 0, 6, 12 }, rig.Draws.Select(draw => draw.VertexStart));
-        Assert.Equal(new uint[] { 0, 384, 768 }, rig.VertexUploads.Select(upload => upload.Offset));
+        Assert.Equal(1152, Assert.Single(rig.VertexUploads).Data.Length);
         Assert.All(rig.Draws, draw => Assert.Equal(6u, draw.VertexCount));
         Assert.All(rig.Draws, draw => Assert.Same(rig.VertexUploads[0].Buffer, draw.VertexBuffer));
         Assert.Same(rig.Draws[0].Set0, rig.Draws[2].Set0);
@@ -423,7 +426,7 @@ public class SpriteBatchMaskedBatchTests
         Assert.Same(rig.Factory.Pipelines[2], rig.Draws[3].Pipeline);
         Assert.Same(rig.Draws[0].Set0, rig.Draws[2].Set0);
         Assert.Equal(2, Assert.IsType<FakeResourceSet>(rig.Draws[2].Set0).Resources.Length);
-        Assert.Equal(rig.VertexUploads[0].Data, rig.VertexUploads[2].Data);
+        Assert.Equal(DrawBytes(rig.Draws[0], rig.VertexUploads), DrawBytes(rig.Draws[2], rig.VertexUploads));
         Assert.Same(rig.Device.PointSampler, Assert.IsType<FakeResourceSet>(rig.Draws[3].Set0).Resources[1]);
         Assert.NotSame(rig.Draws[0].VertexBuffer, rig.Draws[3].VertexBuffer);
         Assert.Equal(1, rig.Batch.FrameStats.TextureSwitches);
@@ -564,7 +567,7 @@ public class SpriteBatchMaskedBatchTests
             batch.Draw(first, new Vector4(8, 0, 4, 4), Color.White);
         });
 
-        Assert.Equal(3, rig.VertexUploads.Count);
+        Assert.Equal(2, rig.VertexUploads.Count);
         Assert.Equal(new uint[] { 0, 6, 0 }, rig.Draws.Select(draw => draw.VertexStart));
         Assert.Equal(new uint[] { 0, 0, 256 }, rig.Draws.Select(draw => draw.DynamicOffset));
         // #1682. A later Begin must not rewrite the slot a committed offscreen prefix already read.
@@ -572,7 +575,7 @@ public class SpriteBatchMaskedBatchTests
         Assert.All(rig.Commands.UniformUploads, upload => Assert.Equal(64, upload.Data.Length));
         Assert.All(rig.Draws, draw => Assert.Same(rig.Factory.ResourceSets[0], draw.Set1));
         Assert.Same(rig.VertexUploads[0].Buffer, rig.Draws[1].VertexBuffer);
-        Assert.Same(rig.VertexUploads[2].Buffer, rig.Draws[2].VertexBuffer);
+        Assert.Same(rig.VertexUploads[1].Buffer, rig.Draws[2].VertexBuffer);
         Assert.Same(rig.Device.PointSampler, Assert.IsType<FakeResourceSet>(rig.Draws[2].Set0).Resources[1]);
     }
 

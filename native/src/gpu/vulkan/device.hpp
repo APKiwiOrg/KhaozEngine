@@ -6,6 +6,7 @@
 #include "geometry_bindings.hpp"
 #include "gpu/backend_device.hpp"
 #include "gpu/device_loss.hpp"
+#include "gpu/upload_blocks.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -58,6 +59,7 @@ VkResult enumerate_adapters(const VolkInstanceTable&, VkInstance, uint32_t* coun
 [[noreturn]] void refuse_no_devices();
 
 class device;
+using upload_pool = gpu::upload_blocks<std::shared_ptr<buffer>>;
 class texture;
 class compute_pipeline;
 class vulkan_timestamp_pool;
@@ -134,7 +136,7 @@ class recording {
 
   private:
     void note_uniform_segment(uint32_t frame) noexcept { uniform_segments_ |= uint32_t{1} << frame; }
-    uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
+    upload_pool::slice stage(std::span<const std::byte> data, uint32_t alignment);
     void copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
                      const VkBufferCopy& range);
     void transfer_barrier();
@@ -165,7 +167,7 @@ class recording {
     std::vector<uint32_t> compute_offsets_;
     shader_access_tracker shader_access_;
     geometry_bindings geometry_;
-    std::vector<std::shared_ptr<buffer>> upload_chunks_;
+    upload_pool::recording upload_blocks_;
     uniform_front front_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
     inline static std::atomic_uint64_t last_id_{};
@@ -173,7 +175,6 @@ class recording {
     std::shared_ptr<timestamp_submission> timestamp_submission_;
     std::shared_ptr<vulkan_timestamp_pool> timestamp_tail_;
     khaoz_gpu_handle timestamp_tail_token_{};
-    uint32_t upload_offset_{};
     uint32_t uniform_segments_{};
     bool updates_all_uniform_frames_{};
     VkCommandPool pool_{};
@@ -296,8 +297,6 @@ class device final : public gpu::backend_device {
     bool supports_linear_blit(VkFormat format) const { return texture_support_.supports_linear_blit(format); }
     bool supports_texture_image(const VkImageCreateInfo& image) const { return texture_support_.admits(image); }
     bool supports_attachment_format(const khaoz_gpu_texture_desc& request) const noexcept;
-    std::shared_ptr<buffer> acquire_upload(uint32_t length);
-    void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
     bool drain(submission_admission admission, uint64_t timeout_ns);
     void drain_for_close(uint64_t timeout_ns);
@@ -343,6 +342,7 @@ class device final : public gpu::backend_device {
     VkPhysicalDeviceFeatures enabled_features{};
 
   private:
+    friend class recording;
     friend class texture_map_test_access;
     friend class device_activity_test_access;
     texture_map_lock texture_map_lock_;
@@ -464,8 +464,7 @@ class device final : public gpu::backend_device {
     std::shared_ptr<recording> texture_setup_;
     std::list<detached_setup> detached_texture_setup_;
     bool timestamp_host_work_{};
-    std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
-    size_t free_upload_count_{};
+    upload_pool uploads_;
     device_activity activity_;
     khaoz_gpu_handle token_{};
     gpu::device_counter_values* counters_{};

@@ -547,6 +547,7 @@ def cmd_expand(_args):
                     continue
                 entries.append(window_contract_filter(dict(
                     row, shard=shard, primary="1" if shard == REST else "",
+                    metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "ordinary" and not native_renderers:
@@ -575,6 +576,8 @@ def cmd_expand(_args):
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
     print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
+    metal_test_output = any(entry.get("metalOutput") for entry in entries)
+    print(f"metal_test_output={'true' if metal_test_output else 'false'}")
     for entry in entries:
         label = entry["leg"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)

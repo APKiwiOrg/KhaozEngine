@@ -3,6 +3,7 @@ set -eu
 target=${1:?A Release build target is required}
 shift
 if [ -n "${KhaozNativeLibPath:-}" ] || [ ! -d native ]; then exit 0; fi
+stage_later=${KhaozNativeStageLater:-false}
 expect_property=false
 for argument do
   case "$argument" in
@@ -22,6 +23,12 @@ for argument do
   expect_property=false
   properties=$(printf '%s' "$property" | tr '[:upper:],' '[:lower:];')
   case ";$properties" in
+    *';khaoznativestagelater='*)
+      stage_later=${properties##*khaoznativestagelater=}
+      stage_later=${stage_later%%;*}
+      ;;
+  esac
+  case ";$properties" in
     *';khaoznativelibpath='*)
       library=";$properties"
       library=${library#*;khaoznativelibpath=}
@@ -31,6 +38,8 @@ for argument do
       ;;
   esac
 done
+
+case "$stage_later" in [tT][rR][uU][eE]) exit 0 ;; esac
 
 python=python3
 if [ "${OS:-}" = Windows_NT ]; then

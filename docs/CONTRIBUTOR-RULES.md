@@ -397,6 +397,12 @@ builds the required domains and only the library, not the native test programs.
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 
+The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
+`KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
+It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
+restores its shard solution and selects and stages the verified `osx-arm64` library. `dotnet test --no-build`
+still checks the output library and required domains before starting VSTest.
+
 ### Linux check
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch

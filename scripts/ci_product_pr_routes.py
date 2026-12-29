@@ -28,7 +28,7 @@ DESKTOP_PACKED_WINDOW_JOBS = {
 GPU_CALLS = ('GPU', 'GPU Metal')
 GPU_NON_TEST_SKIPS = (
     'Build: Linux x64 native stage', 'Build: macOS ARM64 native stage',
-    'Build: Windows x64 native stage', 'Build: Metal window fixture',
+    'Build: Windows x64 native stage', 'Build: Metal window fixture', 'Build: Metal test output',
     'Verify native stage for the Metal candidate',
     'Vulkan sync workflow', 'vulkan-window-system-probe', 'metal-window-system-probe',
     'vulkan-headless-linux-arm64', 'vulkan-headless-windows', 'metal-packed-macos-15',
@@ -46,6 +46,8 @@ def desktop_packed_window_matrix():
 def full_non_test_skips(event):
     skips = ['Terrain format / Scope', 'terrain-pr-macos', 'Terrain format macOS',
              *(f'Tooling validation macOS / {suite}' for suite in ('items', 'nav', 'coverage', 'physics-trace'))]
+    if event != 'merge_group':
+        skips += ['metal-test-output', 'Build: Metal test output']
     for call in GPU_CALLS:
         skips.extend(f'{call} / {job}' for job in GPU_NON_TEST_SKIPS)
         if call == 'GPU' or event != 'merge_group':

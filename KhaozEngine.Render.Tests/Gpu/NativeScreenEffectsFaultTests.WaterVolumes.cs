@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The image of the bodies is larger than the upload buffers a device keeps, so its upload is the first to create one.
+    // The image of the bodies is larger than the free upload blocks, so its upload is the first to create one.
     [NativeRendererFaultTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -28,6 +28,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         (byte[] Before, byte[] After) Draw(bool refused)
         {
             using var rig = new Rig(gpu, 48);
+            rig.ResetsUploadPool = true;
             var scene = rig.Scene;
             var ponds = Ponds(scene);
             // The atlas of the key light exists after the first frames.

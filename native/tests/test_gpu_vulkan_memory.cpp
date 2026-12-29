@@ -204,9 +204,9 @@ TEST_SUITE("GpuVulkanMemory") {
         std::unique_ptr<buffer> storage;
         SUBCASE("texture") { image = gpu.create(2048, 2048, KHAOZ_GPU_TEXTURE_SAMPLED); }
         SUBCASE("buffer") {
-            storage = std::make_unique<buffer>(
-                gpu.owner.allocator, gpu.owner.memory(),
-                buffer_allocation{.size = 16 * mebibyte, .usage = KHAOZ_GPU_BUFFER_VERTEX, .upload = false});
+            storage =
+                std::make_unique<buffer>(gpu.owner.allocator, gpu.owner.memory(),
+                                         buffer_allocation{.size = 16 * mebibyte, .usage = KHAOZ_GPU_BUFFER_VERTEX});
         }
         const auto neighbour = gpu.neighbour();
         const auto held = gpu.driver.committed();

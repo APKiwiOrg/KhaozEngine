@@ -25,6 +25,7 @@ struct submission {
     std::vector<buffer_use> uses;
     submissions prefixes;
     std::vector<texture_upload> uploads;
+    upload_pool::recording buffer_uploads;
     std::shared_ptr<timestamp_recording> timestamp_keepalive;
     std::atomic_bool published{};
 };
@@ -188,6 +189,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     NS::SharedPtr<MTL::CommandQueue> queue_;
     window_trace trace_;
     uniform_upload uniform_upload_;
+    std::shared_ptr<upload_pool> upload_pool_ = std::make_shared<upload_pool>();
     shader_cache programs_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};

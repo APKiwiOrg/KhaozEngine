@@ -190,7 +190,9 @@ jobs:
           sh scripts/check-fp-control-tests.sh --tree
           sh scripts/tests/check-fp-control-tests.test.sh
           python3 -B scripts/check-managed-renderer-tests.py
+          python3 -B scripts/check-vulkan-skips.py
           python3 -B scripts/tests/check-managed-renderer-tests.test.py
+          python3 -B scripts/tests/check-vulkan-skips.test.py
       # Fail fast if the docs' "current version" declarations drifted from Directory.Build.props. Runs
       # on every event, both paths, so a selective docs-only push is still guarded.
       - name: Check doc version consistency

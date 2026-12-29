@@ -12,15 +12,13 @@ public sealed partial class TileWorldView
     readonly TileWaterPublication _publication;
     readonly TileWaterDrawnLook _look;
     readonly Dictionary<RegionCoord, HashSet<RegionCoord>> _waterSourceRefusals = new();
-    // Refused proofs whose present field stayed. The same attempt is not repeated until one of its inputs changes.
-    readonly Dictionary<(RegionCoord Region, int Plane), WaterAttempt> _waterAttempts = new();
     // Profile requests own their preparation stamps until the queue stops tracking that generation.
     readonly Dictionary<TileWorldBuildKey, (long Generation, TileWaterPreparation Water, bool Marked)> _pendingWater = new();
     readonly List<TileWorldBuildKey> _pendingRetired = new();
     readonly List<(RegionCoord Region, int Plane)> _waterReview = new();
+    // As many as the build queue proves at once.
+    const int MaxWaitingFields = 2;
     float _waterTileSize, _waterPlaneHeight;
-
-    readonly record struct WaterAttempt(long Revision, float TileSize, float PlaneHeight, float Padding);
 
     /// <summary>Bounded refusal diagnostics for resident region-planes. The read-only snapshot changes
     /// only when a preparation refusal changes or is resolved.</summary>
@@ -55,13 +53,6 @@ public sealed partial class TileWorldView
 
     TileWaterSourceContext WaterSources => new(_doc, _catalogs, _mesher,
         GroundSurfaceRequested ? _publication.Registry : null, Waits: Waits);
-
-    WaterAttempt AttemptAt(float padding) =>
-        new(_publication.Registry.Revision, _doc.TileSize, _doc.PlaneHeight, padding);
-
-    TileWaterOpticsFailure? LatchedRefusal((RegionCoord Region, int Plane) key) =>
-        _waterAttempts.TryGetValue(key, out WaterAttempt attempt) && attempt == AttemptAt(_look.ProofPadding)
-            ? _publication.FailureOf(key) : null;
 
     // The scene's padding refusal, mapped to its TileWorld kind. A reason without one reports
     // UncertifiedDisplacement.
@@ -134,7 +125,7 @@ public sealed partial class TileWorldView
             WaterDependencies(region, plane, planes), _publication.Registry), _look.ProofPadding, _look.Drawn));
     }
 
-    // A kept refusal suppresses only the field. The ground it belongs to still publishes.
+    // A refused look suppresses only the field. The ground it belongs to still publishes.
     TileWaterPreparation AtPresentLook((RegionCoord Region, int Plane) key, TileWaterPreparation water)
     {
         if (water.Planes.Length == 0) return water;
@@ -142,11 +133,10 @@ public sealed partial class TileWorldView
             return water with
             {
                 Padding = 0f,
-                Uncertified = true,
                 Refusal = new TileWaterOpticsFailure(key.Region, key.Plane, water.Planes[0].SurfaceY, UncertifiedKind(_look.Refusal)),
             };
-        if (water.Uncertified || water.Padding != _look.ProofPadding) EnsureWaterSources(key.Region);
-        return water with { Padding = _look.ProofPadding, Uncertified = false, Refusal = LatchedRefusal(key) };
+        if (water.Refusal is not null || water.Padding != _look.ProofPadding) EnsureWaterSources(key.Region);
+        return water with { Padding = _look.ProofPadding, Refusal = null };
     }
 
     TileWaterPreparation PrepareDependent((RegionCoord Region, int Plane) key)
@@ -266,11 +256,13 @@ public sealed partial class TileWorldView
             if (generation.Planes.Length > 0) _waterReview.Add(key);
         TileWaterOpticsFailureKind kind = UncertifiedKind(_look.Refusal);
         foreach (var (key, refusal) in _publication.Refused)
-            if (!refusal.Preparation.Uncertified || refusal.Failure.Kind != kind) _waterReview.Add(key);
+            if (refusal.Preparation.Refusal is null || refusal.Failure.Kind != kind) _waterReview.Add(key);
         foreach (var key in _waterReview) _publication.Refuse(key, AtPresentLook(key, _publication.PreparationOf(key)!));
     }
 
-    // Every field and refusal that was not proven for the asked wave width gets its own change over the drawn ground.
+    // Every field and refusal that was not proven for the asked wave width gets a change of its own over the drawn
+    // ground. Only a few wait in line at a time, the longest decided ones first, so what arrives meanwhile waits for
+    // those and not for the whole view.
     void AskForProofs()
     {
         _waterReview.Clear();
@@ -283,20 +275,28 @@ public sealed partial class TileWorldView
             FinishLook();
             return;
         }
-        foreach (var key in _waterReview)
-            if (!Waits(key.Region, key.Plane) && !_changes.ContainsKey(key)) _changes[key] = NewChange(key, null, _publication.PreparationOf(key)!);
+        int waiting = 0;
+        foreach (TileWaterChange change in _changes.Values)
+            if (change.Ground is null) waiting++;
+        for (; waiting < MaxWaitingFields; waiting++)
+        {
+            (RegionCoord Region, int Plane)? next = null;
+            foreach (var key in _waterReview)
+                if ((next is null || _publication.AgeOf(key) < _publication.AgeOf(next.Value)) &&
+                    !_changes.ContainsKey(key) && !Waits(key.Region, key.Plane)) next = key;
+            if (next is not { } asked) return;
+            _changes[asked] = NewChange(asked, null, _publication.PreparationOf(asked)!);
+        }
     }
 
+    // A field that covers the asked waves stays, so a swell that calms and picks up again needs no proof.
     bool AsksForProof((RegionCoord Region, int Plane) key)
     {
         if (!_look.Certified) return false;
         if (_publication.Resident.TryGetValue(key, out TileWaterGeneration? generation))
-            return generation.Planes.Length > 0 && (_look.Target is { } target
-                ? generation.Preparation.Padding < target
-                : generation.Preparation.Padding != _look.Padding && LatchedRefusal(key) is null);
+            return generation.Planes.Length > 0 && generation.Preparation.Padding < _look.ProofPadding;
         return _publication.Refused.TryGetValue(key, out TileWaterRefusal? refusal) &&
-            (refusal.Preparation.Uncertified || refusal.Preparation.Padding != _look.ProofPadding ||
-                (refusal.Preparation.Refusal is not null && LatchedRefusal(key) is null));
+            (refusal.Preparation.Refusal is not null || refusal.Preparation.Padding != _look.ProofPadding);
     }
 
     void SweepWaterMetadata()

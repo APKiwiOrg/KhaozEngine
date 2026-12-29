@@ -30,6 +30,18 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         return doc;
     }
 
+    // One pond in the middle of nowhere in each region.
+    static TileWorldDocument Ponds(params RegionCoord[] regions)
+    {
+        TileWorldDocument doc = Doc(regions);
+        foreach (RegionCoord region in regions)
+        {
+            Fill(doc, TileRenderTestData.Grass, region.OriginX + 4, region.OriginZ + 4, region.OriginX + 24, region.OriginZ + 24);
+            Fill(doc, TileRenderTestData.Water, region.OriginX + 10, region.OriginZ + 10, region.OriginX + 13, region.OriginZ + 13);
+        }
+        return doc;
+    }
+
     static void Edit(TileWorldView view, TileWorldDocument doc, int x, int z, short centimetres)
     {
         doc.SetCornerHeightCm(x, z, 0, centimetres);

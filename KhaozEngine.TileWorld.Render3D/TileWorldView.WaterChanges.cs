@@ -166,7 +166,7 @@ public sealed partial class TileWorldView
             foreach (TileWaterChange.Member member in change.Members)
             {
                 member.Preparation = AtPresentLook(member.Key, member.Preparation);
-                if (member.Preparation.Uncertified) member.Outcome = TileWaterTriangleOutcome.Empty.Refused(member.Preparation.Refusal!.Value);
+                if (member.Preparation.Refusal is { } refusal) member.Outcome = TileWaterTriangleOutcome.Empty.Refused(refusal);
             }
         _publication.Upload(change, _look.Drawn);
         if (change.Ground?.Mesh is { } mesh) change.Mesh = _scene.LoadMesh(mesh, _material);
@@ -194,7 +194,7 @@ public sealed partial class TileWorldView
                 handles.Surfaces[change.Plane] = change.Ground.Surface;
                 change.Mesh = null;
             }
-            if (_publication.Commit(change, fields)) _waterAttempts[change.Key] = AttemptAt(change.Padding);
+            _publication.Commit(change, _look.ProofPadding, fields);
         }
         foreach (TileWaterGeneration field in fields) field.Dispose();
         foreach (MeshHandle mesh in meshes) _scene.UnloadMesh(mesh);
@@ -223,7 +223,7 @@ public sealed partial class TileWorldView
     bool HasOlderOverlap(TileWaterChange change)
     {
         foreach (TileWaterChange other in _changes.Values)
-            if (other.Age < change.Age && (!other.Captured || other.Overlaps(change))) return true;
+            if (other.Age < change.Age && other.Overlaps(change)) return true;
         return false;
     }
 

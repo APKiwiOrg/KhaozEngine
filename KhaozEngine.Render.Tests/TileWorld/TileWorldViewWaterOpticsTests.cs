@@ -246,11 +246,11 @@ public sealed class TileWorldViewWaterOpticsTests
     public void FailedReplacementKeepsOnlyACompleteGeneration()
     {
         var doc = World();
-        // A narrower displacement keeps the complete old field, whose certificates still contain it.
-        var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
+        // Wider waves keep the complete old field, in the old look that its certificates contain.
+        var scene = new RecordingTileWorldScene { OpticalPadding = 1f };
         using var view = View(scene, doc);
         view.LoadRegion(Origin);
-        scene.OpticalPadding = 1f;
+        scene.OpticalPadding = 2f;
         scene.ThrowOnOpticalLoad = 2;
         Assert.Throws<InvalidOperationException>(() => view.Flush());
         var retained = Water(view, scene)[0];

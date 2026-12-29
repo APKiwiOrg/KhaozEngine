@@ -9,7 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>Optical water never costs terrain. Source I/O failures, latched field attempts and uncertified looks
+/// <summary>Optical water never costs terrain. Source I/O failures and uncertified looks
 /// all keep ground building, and scene-depth water scans nothing until it draws.</summary>
 public sealed class TileWorldViewWaterOpticsResilienceTests
 {
@@ -142,44 +142,6 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         if (profile) view.Draw(Focus);
         Assert.False(source.IsLoaded(East));
         Assert.Contains(view.WaterOpticsFailures, f => f.Kind == TileWaterOpticsFailureKind.UncertifiedDisplacement);
-    }
-
-    // A refused proof for smaller waves keeps the covering old generation and latches its field attempt. The latch must
-    // not also hold back the ground: a promotion still replaces the coarse ground with full ground.
-    [Fact]
-    public void LatchedRegionIsPromotedFromCoarseToFullTerrain()
-    {
-        var scene = new RecordingTileWorldScene { OpticalPadding = .5f };
-        var dispatcher = new ManualTileBuildDispatcher();
-        var builds = new List<TileWorldBuildKey>();
-        using var view = View(scene, TileWorldViewWaterOpticsTests.World(), Authored(), dispatcher, builds);
-        view.LoadRegion(Origin, TileRegionResidencyState.Decor);
-        view.Draw(Focus);
-        dispatcher.RunAll();
-        view.Draw(Focus);
-        dispatcher.RunAll();
-        view.Draw(Focus);
-        WaterOpticsHandle coarse = Assert.Single(scene.TriangleFields).Key;
-
-        scene.OpticalPadding = .25f;
-        scene.RefuseSurfaceOnOpticalLoad = scene.TriangleLoads.Count + 1;
-        view.Flush();
-        TileWaterOpticsFailure kept = Assert.Single(view.WaterOpticsFailures);
-        Assert.Equal(coarse, Assert.Single(scene.TriangleFields).Key);
-        int loads = scene.TriangleLoads.Count;
-
-        builds.Clear();
-        view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
-        for (int frame = 0; frame < 4; frame++)
-        {
-            dispatcher.RunAll();
-            view.Draw(Focus);
-        }
-        Assert.Contains(builds, b => b.Region == Origin && b.Plane == 0 && b.Kind == TileWorldBuildKind.FullGround);
-        // The field stays refused without a new attempt, and the coarse water is not left over the full mesh.
-        Assert.Equal(loads, scene.TriangleLoads.Count);
-        Assert.Empty(scene.TriangleFields);
-        Assert.Equal(kept, Assert.Single(view.WaterOpticsFailures));
     }
 
     [Theory]

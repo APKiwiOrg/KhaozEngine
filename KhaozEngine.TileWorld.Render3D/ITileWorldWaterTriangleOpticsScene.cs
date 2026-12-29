@@ -22,6 +22,7 @@ public interface ITileWorldWaterTriangleOpticsScene
 
     /// <summary>States every field of <paramref name="into"/> as this scene draws <paramref name="look"/> right now,
     /// so a later change of the look or of the scene's own settings does not reach it. False, the default, means the
-    /// scene cannot say, and a view then hides water whose waves outgrow its proof until the wider proof lands.</summary>
+    /// scene cannot say, and a view then hides water whose waves outgrow its proof until the wider proof lands. Under a
+    /// look that widens in every frame that is only after it has stopped widening.</summary>
     bool TryResolveWaterLook(WaterLook? look, WaterLook into) => false;
 }

@@ -8,7 +8,7 @@ namespace KhaozEngine.TileWorld;
 /// <summary>A refused optical request. Its preparation stays owned, so an awaited source arrival can retry it
 /// within that source's publication, without a remesh.</summary>
 internal sealed record TileWaterRefusal(TileWaterPreparation Preparation, TileWaterOpticsFailure Failure,
-    TileWaterSourceStamp? Availability)
+    TileWaterSourceStamp? Availability, long Age)
 {
     /// <summary>The announced change its region was last queued for, so a failed rebuild is not tried in every frame.</summary>
     internal long QueuedAt { get; set; } = -1;
@@ -35,14 +35,16 @@ internal sealed class TileWaterPublication
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterRefusal> Refused { get; } = new();
     internal TileWaterDependencyRegistry Registry { get; } = new();
     internal IReadOnlyList<TileWaterOpticsFailure> Failures => _failureSnapshot;
-    internal TileWaterOpticsFailure? FailureOf((RegionCoord Region, int Plane) key) =>
-        _failures.TryGetValue(key, out TileWaterOpticsFailure failure) ? failure : null;
     internal int FailureCount => _failures.Count;
     internal bool SweepDue { get; set; }
 
     internal TileWaterPreparation? PreparationOf((RegionCoord Region, int Plane) key) =>
         Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation.Preparation
         : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal.Preparation : null;
+
+    /// <summary>How long ago the present field or refusal was decided, the smallest number first.</summary>
+    internal long AgeOf((RegionCoord Region, int Plane) key) =>
+        Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation.Age : Refused[key].Age;
 
     internal bool HasDependents((RegionCoord Region, int Plane) source)
     {
@@ -85,7 +87,7 @@ internal sealed class TileWaterPublication
             if (member.Outcome.Failure is not null) continue;
             try
             {
-                member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene);
+                member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene) { Age = change.Age };
                 member.Staged.SetLook(look);
             }
             catch (TileWaterFieldRefusedException refused)
@@ -107,21 +109,15 @@ internal sealed class TileWaterPublication
         }
     }
 
-    /// <summary>Swaps every member at once and hands over the retired generations. True when a refused proof left the
-    /// present field in place, because that one still covers the asked waves.</summary>
-    internal bool Commit(TileWaterChange change, List<TileWaterGeneration> retired)
+    /// <summary>Swaps every member at once and hands over the retired generations. A refusal of water alone counts only
+    /// for the wave width that is still asked for, any other leaves the present field in place.</summary>
+    internal void Commit(TileWaterChange change, float askedPadding, List<TileWaterGeneration> retired)
     {
-        bool kept = false;
         foreach (TileWaterChange.Member member in change.Members)
         {
             (RegionCoord Region, int Plane) key = member.Key;
-            if (change.Ground is null && member.Outcome.Failure is { } refused &&
-                Resident.TryGetValue(key, out TileWaterGeneration? present) && present.Preparation.Padding >= change.Padding)
-            {
-                RecordFailure(key, refused);
-                kept = true;
-                continue;
-            }
+            if (change.Ground is null && member.Outcome.Failure is not null && change.Padding != askedPadding &&
+                Resident.ContainsKey(key)) continue;
             Remove(key, retired);
             Registry.Register(key, member.Outcome.SourceKeys);
             if (member.Staged is { } staged)
@@ -131,23 +127,22 @@ internal sealed class TileWaterPublication
                 ForgetFailure(key);
                 continue;
             }
-            Refuse(key, member.Preparation, member.Outcome.Failure!.Value, member.Outcome.Availability);
+            Refuse(key, member.Preparation, member.Outcome.Failure!.Value, member.Outcome.Availability, change.Age);
         }
         SweepDue = true;
-        return kept;
     }
 
     /// <summary>Withdraws water that needs no proof to be refused, and names the reason.</summary>
     internal void Refuse((RegionCoord Region, int Plane) key, TileWaterPreparation water)
     {
         Remove(key, null);
-        Refuse(key, water, water.Refusal!.Value, null);
+        Refuse(key, water, water.Refusal!.Value, null, age: 0);
     }
 
     void Refuse((RegionCoord Region, int Plane) key, TileWaterPreparation water, TileWaterOpticsFailure failure,
-        TileWaterSourceStamp? availability)
+        TileWaterSourceStamp? availability, long age)
     {
-        Refused[key] = new TileWaterRefusal(water, failure, availability);
+        Refused[key] = new TileWaterRefusal(water, failure, availability, age);
         RecordFailure(key, failure);
     }
 
@@ -186,7 +181,7 @@ internal sealed class TileWaterPublication
             var failure = new TileWaterOpticsFailure(dependent.Region, dependent.Plane,
                 preparation.Planes.Length > 0 ? preparation.Planes[0].SurfaceY : 0f,
                 TileWaterOpticsFailureKind.MissingSurfaceData, source.Region);
-            Refused[dependent] = new TileWaterRefusal(preparation, failure, generation.Availability);
+            Refused[dependent] = new TileWaterRefusal(preparation, failure, generation.Availability, generation.Age);
             RecordFailure(dependent, failure);
         }
     }

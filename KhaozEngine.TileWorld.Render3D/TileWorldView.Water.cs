@@ -58,7 +58,8 @@ public sealed partial class TileWorldView
         }
     }
 
-    // Only a scene that cannot state its look ever leaves a field behind the drawn one.
+    // False for a field whose proof landed after the look had outgrown it, and for one that a scene which cannot state
+    // its look has left behind.
     bool IsDrawn(TileWaterGeneration generation) => generation.Preparation.Padding >= _look.Padding;
 
     IReadOnlyList<WaterPlane> PreparedWaterOf(RegionCoord region, int plane)
@@ -97,14 +98,12 @@ public sealed partial class TileWorldView
         CancelChange(region, plane);
         _water.Remove((region, plane));
         _publication.Release((region, plane));
-        _waterAttempts.Remove((region, plane));
     }
 
     void ReleaseAllWater()
     {
         _water.Clear();
         _publication.ReleaseAll();
-        _waterAttempts.Clear();
         _waterSourceRefusals.Clear();
         _pendingWater.Clear();
         _changes.Clear();

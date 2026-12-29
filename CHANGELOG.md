@@ -24,10 +24,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     overlaps with theirs and may take long. From a scene callback during a publication they throw
     `InvalidOperationException`.
   - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
-    every field covers it, where water used to disappear until then.
+    every field covers it, where water used to disappear until then. A calmer swell applies at once and proves nothing,
+    where every field used to be proven again. The wider fields and their memory stay until their ground changes.
   - `ITileWorldWaterTriangleOpticsScene.TryResolveWaterLook` lets a scene state the look it draws. Its default body
-    returns false, and such a view hides the water until the wider proof lands. `Scene3D.ResolveWaterLook` and
-    `WaterLook.CopyFrom` do it for the shipped scene.
+    returns false, and such a view hides water that wider waves outgrow until the wider proof lands, under a look that
+    widens in every frame until it stops. `Scene3D.ResolveWaterLook` and `WaterLook.CopyFrom` do it for the shipped
+    scene.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that

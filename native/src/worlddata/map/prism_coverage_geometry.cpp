@@ -154,7 +154,7 @@ std::optional<exact_value> covered_floor(arithmetic& math, const bounds& room, c
 
 polygon intersect(arithmetic& math, paint::intersection input, std::pmr::memory_resource& storage,
                   occupied_clip_work* work) {
-    if (!work || !occupied_clip_work::tracks(std::max(input.source.size(), input.clip.size())))
+    if (!work || !occupied_clip_work::tracks({input.source.size(), input.clip.size()}))
         return paint::intersect(math, input, storage);
 
     struct stage {

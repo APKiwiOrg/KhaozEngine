@@ -77,7 +77,7 @@ class occupied_geometry {
         std::array<std::optional<paint::arithmetic>, 2> stages;
         polygon current(&memory_);
         const bool counted =
-            clips_ && prism_coverage::occupied_clip_work::tracks(std::max(parent.size(), child.size()));
+            clips_ && prism_coverage::occupied_clip_work::tracks({parent.size(), child.size()});
         for (std::size_t edge = 0; edge < child.size() && !parent.empty(); ++edge) {
             if (counted)
                 clips_->half_plane(parent.size());
@@ -112,7 +112,7 @@ class occupied_geometry {
         std::array<std::optional<paint::arithmetic>, 2> stages;
         polygon remaining(&memory_);
         const bool counted =
-            clips_ && prism_coverage::occupied_clip_work::tracks(std::max(inside.size(), removed.size()));
+            clips_ && prism_coverage::occupied_clip_work::tracks({inside.size(), removed.size()});
         for (std::size_t i = 0; i < removed.size() && !inside.empty(); ++i) {
             if (counted)
                 clips_->half_plane(inside.size());

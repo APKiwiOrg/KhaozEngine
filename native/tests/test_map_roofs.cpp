@@ -273,10 +273,19 @@ void check_clip_work(std::string_view row, bool difference) {
     const auto point = [](std::int64_t x, std::int64_t z) {
         return map::wide_xz{map::wide_rational::from(x), map::wide_rational::from(z)};
     };
-    const std::array outline{point(-2, -2), point(-1, -2), point(1, -2), point(2, -2), point(2, -1), point(2, 1),
-                             point(2, 2),   point(1, 2),   point(-1, 2), point(-2, 2), point(-2, 1), point(-2, -1)};
-    const std::array triangle{point(0, 0), point(1, 0), point(0, 1)};
-    const std::array enclosing{point(-4, -4), point(4, -4), point(4, 4), point(-4, 4)};
+    constexpr std::int64_t side = 48;
+    std::vector<map::wide_xz> outline;
+    outline.reserve(4 * side);
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(i, 0));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(side, i));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(side - i, side));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(0, side - i));
+    const std::array triangle{point(1, 1), point(2, 1), point(1, 2)};
+    const std::array enclosing{point(-1, -1), point(side + 1, -1), point(side + 1, side + 1), point(-1, side + 1)};
     auto steps = number<std::size_t>(columns[0]);
     coverage::occupied_clip_work work(steps);
     std::optional<map::refusal> refused;

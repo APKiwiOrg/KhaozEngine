@@ -77,14 +77,18 @@ public sealed class MapOccupiedClipWorkTests
     public void NativeOccupiedCutReceiptKeepsTheInclusiveLimit(bool difference)
     {
         static MapWideXz P(long x, long z) => new(MapWideRational.From(x), MapWideRational.From(z));
-        MapWideXz[] longOutline =
-        [
-            P(-2, -2), P(-1, -2), P(1, -2), P(2, -2), P(2, -1), P(2, 1),
-            P(2, 2), P(1, 2), P(-1, 2), P(-2, 2), P(-2, 1), P(-2, -1),
-        ];
-        MapWideXz[] triangle = [P(0, 0), P(1, 0), P(0, 1)];
-        MapWideXz[] enclosing = [P(-4, -4), P(4, -4), P(4, 4), P(-4, 4)];
-        int cost = difference ? 364 : 48;
+        const int side = 48;
+        var longOutline = Enumerable.Range(0, 4).SelectMany(edge => Enumerable.Range(0, side).Select(i => edge switch
+        {
+            0 => P(i, 0),
+            1 => P(side, i),
+            2 => P(side - i, side),
+            _ => P(0, side - i),
+        })).ToArray();
+        MapWideXz[] triangle = [P(1, 1), P(2, 1), P(1, 2)];
+        MapWideXz[] enclosing = [P(-1, -1), P(side + 1, -1), P(side + 1, side + 1), P(-1, side + 1)];
+        int corners = longOutline.Length;
+        int cost = difference ? (enclosing.Length + 2 * corners) * (corners + 1) : corners * (triangle.Length + 1);
         long initial = MapOccupiedClipWork.Limit - cost;
         var rows = new StringBuilder();
         foreach (long seed in new[] { initial, initial + 1 })
@@ -102,6 +106,19 @@ public sealed class MapOccupiedClipWorkTests
                     _ = MapOccupiedPartitions.Intersect(triangle, longOutline, work);
             });
             var finding = refusal is null ? null : Assert.IsType<MapDocumentException>(refusal);
+            if (seed == initial)
+            {
+                Assert.Null(finding);
+                Assert.Equal(MapOccupiedClipWork.Limit, work.Charged);
+            }
+            else
+            {
+                Assert.NotNull(finding);
+                Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+                Assert.Equal("MaxOccupiedClipWork", finding.Budget);
+                Assert.Equal(1_048_577, finding.ActualCount);
+                Assert.Equal(1_048_576, finding.Limit);
+            }
             rows.Append(FormattableString.Invariant(
                 $"{seed}\t{work.Charged}\t{finding?.Reason.ToString() ?? "-"}\t{finding?.Budget ?? "-"}\t{finding?.ActualCount ?? 0}\t{finding?.Limit ?? 0}\n"));
         }

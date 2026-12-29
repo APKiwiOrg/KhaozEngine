@@ -194,10 +194,10 @@ public sealed class MapWaterBodyTraceTests
             }
             else if (longCuts)
             {
-                var fine = frame with { CellUnitMetres = new(1, 1 << 20) };
+                var fine = frame with { CellUnitMetres = new(1, 1 << 22) };
                 var nested = new MapRecordRef("nested-room", key);
-                Room(room, space, "volume", new(fine, [], [Outline(256, 65_536, 327_680)]), -1f, 1f);
-                Room(nested, room, "nested-volume", new(fine, [], [Outline(252, 81_920, 311_296)]), -0.5f, 0.5f);
+                Room(room, space, "volume", new(fine, [], [Outline(512, 262_144, 1_310_720)]), -1f, 1f);
+                Room(nested, room, "nested-volume", new(fine, [], [Outline(504, 327_680, 1_245_184)]), -0.5f, 0.5f);
             }
             else if (cycle)
             {
@@ -309,7 +309,7 @@ public sealed class MapWaterBodyTraceTests
 
     static MapWaterRing Outline(int radius, int bottom, int top)
     {
-        const int center = 786_432, stride = 256;
+        const int center = 3_145_728, stride = 512;
         var points = new List<MapLatticeAddress>(2 * radius + 3);
         for (int step = -radius; step <= radius; step++)
             points.Add(MapLatticeAddress.Corner(center + step * stride, bottom + step * step));

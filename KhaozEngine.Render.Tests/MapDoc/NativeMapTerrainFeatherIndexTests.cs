@@ -52,6 +52,36 @@ public sealed class NativeMapTerrainFeatherIndexTests
         AssertMeshBits(expected, actual);
     }
 
+    [Theory]
+    [InlineData(16)]
+    [InlineData(32)]
+    public void CrowdedShortEdgesKeepMeshBitsWithFewerDistanceChecks(int side)
+    {
+        var outline = new MapTerrainPaint.Edge[side * side];
+        for (int z = 0; z < side; z++)
+            for (int x = 0; x < side; x++)
+            {
+                var a = new MapWideXz(MapWideRational.From(new MapExactValue(x + 3, 256)),
+                    MapWideRational.From(new MapExactValue(z + 3, 256)));
+                outline[z * side + x] = new(a, a with { X = a.X.Add(MapWideRational.From(new MapExactValue(1, 512))) });
+            }
+
+        var (actual, work) = Build(0, outline);
+        var (expected, full) = Build(0, outline, fullOutline: true);
+        Assert.Equal(full.Samples, work.Samples);
+        Assert.InRange(work.Distances, 1, full.Distances * 3 / 4);
+        AssertMeshBits(expected, actual);
+    }
+
+    [Fact]
+    public void EdgeWorkRefusesBeforeTheFirstSampleThatDoesNotFit()
+    {
+        var outline = Path(0, 8);
+        var refusal = Assert.Throws<MapSceneCapacityException>(() => Build(0, outline, fullOutline: true, maxEdgeChecks: 15));
+        Assert.Equal(new MapSceneCapacity("MaxTerrainFeatherEdgeChecks", 16, 15), refusal.Capacity);
+        Assert.Equal(KhaozEngine.MapDoc.MapDocumentRefusal.WorkCapacityExceeded, refusal.Capacity.Finding.Reason);
+    }
+
     internal static void AssertMeshBits(MapTerrainResource expected, MapTerrainResource actual)
     {
         Assert.Equal(expected.FaceKeys, actual.FaceKeys);
@@ -70,7 +100,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
         new(new(checked(origin * 16 + x), 16), new(x + z, 32), new(checked(origin * 16 + z), 16));
 
     static (MapTerrainResource Mesh, MapTerrainFeatherIndex.Work Work) Build(long origin,
-        IReadOnlyList<MapTerrainPaint.Edge> outline, bool fullOutline = false)
+        IReadOnlyList<MapTerrainPaint.Edge> outline, bool fullOutline = false, long maxEdgeChecks = MapTerrainFeatherWork.Limit)
     {
         var anchor = new MapSubmissionAnchor(origin, 0, origin);
         var edges = new MapTerrainFeatherIndex.Outline();
@@ -98,7 +128,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
         var admission = new MapSceneAdmission(new(MaxPreparedBytes: 1_000_000));
         using var scratch = admission.Workspace();
         scratch.Reserve(MapTerrainMesh.WorkspaceBytes(partitions, canonical));
-        using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries);
+        using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries, maxEdgeChecks);
         return (MapTerrainMesh.Build(partitions, canonical, anchor, materials, boundaries, outlines), work);
     }
 }

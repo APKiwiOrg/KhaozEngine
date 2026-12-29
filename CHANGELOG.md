@@ -129,9 +129,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   each query, and column carving bounds its temporary index across nested aliases.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
-- Strict room coverage skips clipping against floor pieces with disjoint fragment bounds. Windows
-  above the fixed `MaxPrismFragmentWork` limit report a typed capacity refusal.
   Prepare smaller windows.
+- **Breaking.** Strict room coverage skips clipping against floor pieces with disjoint fragment bounds.
+  Windows above the fixed `MaxPrismFragmentWork` limit report a typed capacity refusal.
+- **Breaking.** Terrain uses finer feather outline cells when they fit the preparation allowance.
+  More than 2,097,152 sample and edge checks in one terrain preparation report
+  `MaxTerrainFeatherEdgeChecks`.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
   bounds and coverage validation reuse boundary source checks and chain resolutions.

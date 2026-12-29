@@ -96,6 +96,10 @@ The same scalar can bound several different sets. These are separate sizing obse
 Derived and context sites report original profile allowances and consumed baselines.
 The source contract below also lists helper expressions whose runtime limit names come from callers.
 
+`MaxTerrainFeatherEdgeChecks` charges each feather sample's complete candidate count before
+measuring distances. The candidate count is the size of its index cell or the full outline when
+no cell index is available. The counter spans all parts in the terrain preparation.
+
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
 count during the cut. This is cumulative across a strict room coverage pass.
@@ -187,6 +191,7 @@ count during the cut. This is cumulative across a strict room coverage pass.
 | `MaxSourceUtf8Bytes` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
 | `MaxSupportIntersections` | `MapSupportSelection` |
 | `MaxSurfacePatches` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
+| `MaxTerrainFeatherEdgeChecks` | `MapTerrainFeatherWork` |
 | `MaxTiles` | `MapSceneSource` |
 | `MaxTransfers` | `MapPrefabPreflight` |
 | `MaxTriangles` | `MapWaterWorkBudget` |
@@ -345,6 +350,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `"MaxContextFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxFacesPerPatch"` | `"MaxFacesPerPatch"` |
+| KhaozEngine.MapDoc.Render3D/MapTerrainFeatherWork.cs | `"MapTerrainFeatherWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxContextPatches.1"` | `"MaxContextPatches"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.1"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.2"` | `"MaxSourceFacesPerBound"` |

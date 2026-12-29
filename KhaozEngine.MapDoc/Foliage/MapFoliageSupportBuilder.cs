@@ -24,6 +24,8 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
     MapPreparedSupport? _support;
     readonly Dictionary<MapPatchKey, (MapCompiledPatch Patch, MapSlotCellMask Mask)> _logical = new();
     long _contextFaces;
+    MapFoliageSparseCells? _sparseCells;
+    internal long CellsVisitedForTests { get; private set; }
 
     // Preparation runs no support query, so SurfaceQueries stays zero.
     internal MapFoliageWork Work() => new(0, 0, 1, checked(_faces + _contextFaces), 0, 0, 0, 0);
@@ -182,18 +184,13 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         if (refused)
             throw new MapFoliageRefusal(MapFoliageStatus.CapacityExceeded, Work(), "support cells");
         var lattice = new MapFoliageLattice(view, surface, layer.Policy.NormalBoundaryHeight);
-        var byPatch = new Dictionary<MapPatchKey, List<(long X, long Z)>>();
-        for (long z = z0; z < z1; z++)
-            for (long x = x0; x < x1; x++)
-            {
-                MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
-                if (Patch(key) is not { } patch) continue;
-                int lx = (int)(x - key.SlotX * MapPatchKey.SlotCells) - patch.CellMinX, lz = (int)(z - key.SlotZ * MapPatchKey.SlotCells) - patch.CellMinZ;
-                if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth || !patch.IsPresent(lx, lz)) continue;
-                if (!byPatch.TryGetValue(key, out var cells)) byPatch.Add(key, cells = new());
-                cells.Add((x, z));
-            }
-        foreach (var (key, cells) in byPatch.OrderBy(p => p.Key))
+        var observed = MapFoliageEvaluationWork.Current;
+        IEnumerable<(MapPatchKey Key, List<(long X, long Z)> Cells)> byPatch = observed is { EveryCellForTests: true }
+            ? ScanCells(surface.Id, x0, z0, x1, z1).OrderBy(p => p.Key).Select(p => (p.Key, p.Value))
+            : (_sparseCells ??= new(view)).Find(surface.Id, x0, z0, x1, z1, Patch);
+        if (observed is { EveryCellForTests: false })
+            CellsVisitedForTests += byPatch.Sum(part => (long)part.Cells.Count);
+        foreach (var (key, cells) in byPatch)
         {
             MapSurfacePatch patch = Patch(key)!;
             var validated = new MapValidatedSurfacePatch(surface, patch);
@@ -239,6 +236,23 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         foreach (var ((sx, sz), patch) in lattice.Slots.OrderBy(s => s.Key))
             Part("normal-slot|" + MapFoliagePatchFaces.Describe(new(surface.Id, sx, sz)) + "|" + (patch is null ? "absent" : MapSurfaceSemantics.PatchDigest(patch)));
         return grid;
+    }
+
+    Dictionary<MapPatchKey, List<(long X, long Z)>> ScanCells(string surface, long x0, long z0, long x1, long z1)
+    {
+        var byPatch = new Dictionary<MapPatchKey, List<(long X, long Z)>>();
+        for (long z = z0; z < z1; z++)
+            for (long x = x0; x < x1; x++)
+            {
+                CellsVisitedForTests++;
+                MapPatchKey key = MapPatchKey.ForCell(surface, x, z);
+                if (Patch(key) is not { } patch) continue;
+                int lx = (int)(x - key.SlotX * MapPatchKey.SlotCells) - patch.CellMinX, lz = (int)(z - key.SlotZ * MapPatchKey.SlotCells) - patch.CellMinZ;
+                if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth || !patch.IsPresent(lx, lz)) continue;
+                if (!byPatch.TryGetValue(key, out var cells)) byPatch.Add(key, cells = new());
+                cells.Add((x, z));
+            }
+        return byPatch;
     }
 
     MapSurfacePatch? Patch(MapPatchKey key)

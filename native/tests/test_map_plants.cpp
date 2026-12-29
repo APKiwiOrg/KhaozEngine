@@ -794,6 +794,67 @@ TEST_SUITE("map_plants") {
         }
     }
 
+    TEST_CASE("sparse floor discovery visits only present cells in the window") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        std::size_t visited = 0;
+        fixture.view.grid_cells_visited = &visited;
+        const auto evaluate = [&](bool sparse) {
+            visited = 0;
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+            REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+            const auto& ground = std::get<map::plant_ground>(prepared);
+            map::plant_worker worker;
+            const auto first = ground.sample(scope, 4.25F, 4.25F, worker);
+            const auto second = ground.sample(scope, 5.25F, 4.25F, worker);
+            REQUIRE(first.reason == map::plant_reason::accepted);
+            REQUIRE(second.reason == map::plant_reason::accepted);
+            map_ground_tests::words answers;
+            point(answers, first);
+            point(answers, second);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false);
+        CHECK(visited > 2);
+        CHECK(evaluate(true) == exact);
+        CHECK(visited == 2);
+    }
+
+    TEST_CASE("a sparse floor over the area limit refuses before discovery") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        auto layer = *fixture.view.layer;
+        layer.cell_size = 1.0F;
+        fixture.view.layer = &layer;
+        fixture.view.limits.faces = 1;
+        std::size_t visited = 0;
+        fixture.view.grid_cells_visited = &visited;
+        for (const bool sparse : {false, true}) {
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+            REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+            CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::capacity_exceeded);
+            CHECK(visited == 0);
+        }
+    }
+
+    TEST_CASE("sparse discovery retains an explicit failed patch in the window") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        auto layer = *fixture.view.layer;
+        layer.cell_size = 2.0F;
+        fixture.view.layer = &layer;
+        const auto reads = fixture.effective.reads;
+        const std::array<map::space_patch_read, 3> captured{
+            reads.front(), map::space_patch_read{{"floor", 1, 0}, map::surface_patch_status::missing, nullptr, {}},
+            reads.back()};
+        fixture.effective.reads = captured;
+        for (const bool sparse : {false, true}) {
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+            REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+            CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::unavailable);
+        }
+    }
+
     TEST_CASE("unrelated material and paint rows leave bounded search work") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("plain");

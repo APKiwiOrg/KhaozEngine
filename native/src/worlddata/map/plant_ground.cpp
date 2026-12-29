@@ -2,6 +2,7 @@
 
 #include "ground_query.hpp"
 #include "map_text.hpp"
+#include "plant_grid_discovery.hpp"
 #include "plant_raster.hpp"
 
 #include <algorithm>
@@ -29,19 +30,12 @@ bool present(const surface_patch_view& patch, std::int64_t x, std::int64_t z) no
     return (patch.presence[index / 64] >> (index % 64) & 1U) != 0;
 }
 
-struct found_cell {
-    std::int64_t slot_x;
-    std::int64_t slot_z;
-    std::int64_t x;
-    std::int64_t z;
-    const surface_patch* patch;
-};
-
 } // namespace
 
 struct plant_ground::builder {
     const fp::FpScope& scope;
     const plant_chunk_view& chunk;
+    bool sparse_discovery;
     std::int64_t faces = 0;
     /// The faces of logical fallback cells, which no membership context holds.
     std::int64_t fallback_faces = 0;
@@ -84,7 +78,7 @@ struct plant_ground::builder {
 
     /// Present cells in patch order, then z and x within each patch.
     [[nodiscard]] plant_status find(const effective_surface& surface, const lattice_rect& range,
-                                    std::vector<found_cell>& out) const {
+                                    std::vector<plant_found_cell>& out) const {
         const auto& view = *chunk.effective;
         for (auto slot_z = floor_slot(range.min_z); slot_z <= floor_slot(range.max_z - 1); ++slot_z) {
             for (auto slot_x = floor_slot(range.min_x); slot_x <= floor_slot(range.max_x - 1); ++slot_x) {
@@ -106,9 +100,12 @@ struct plant_ground::builder {
                 const auto max_x = std::min<std::int64_t>(rect.min_x + rect.width, range.max_x - x);
                 const auto max_z = std::min<std::int64_t>(rect.min_z + rect.depth, range.max_z - z);
                 for (auto row = min_z; row < max_z; ++row)
-                    for (auto col = min_x; col < max_x; ++col)
+                    for (auto col = min_x; col < max_x; ++col) {
+                        if (chunk.grid_cells_visited != nullptr)
+                            ++*chunk.grid_cells_visited;
                         if (present(data, col - rect.min_x, row - rect.min_z))
                             out.push_back({slot_x, slot_z, x + col, z + row, found.payload});
+                    }
             }
         }
         return plant_status::complete;
@@ -116,7 +113,7 @@ struct plant_ground::builder {
 
     [[nodiscard]] plant_status fill(grid& into, plant_lattice& lattice,
                                     std::span<const effective_surface* const> paints,
-                                    std::span<const found_cell> cells) {
+                                    std::span<const plant_found_cell> cells) {
         const auto& surface = *into.surface;
         const auto validated = validate_ground(surface.ground, *cells.front().patch);
         if (const auto* error = std::get_if<refusal>(&validated))
@@ -224,9 +221,11 @@ struct plant_ground::builder {
         if (lattice.error() != plant_status::complete)
             return lattice.error();
 
-        std::vector<found_cell> found;
-        if (const auto status = find(surface, cells, found); status != plant_status::complete)
-            return status;
+        std::vector<plant_found_cell> found;
+        const auto discovery = sparse_discovery ? plant_grid_discovery::find(chunk, surface.ground.id, cells, found)
+                                                : find(surface, cells, found);
+        if (discovery != plant_status::complete)
+            return discovery;
         const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;
@@ -333,7 +332,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         }
 
         std::vector<grid> grids;
-        builder build{scope, chunk};
+        builder build{scope, chunk, cache_cells};
         grids.reserve(floors.size());
         for (const auto* floor : floors) {
             auto& into = grids.emplace_back();

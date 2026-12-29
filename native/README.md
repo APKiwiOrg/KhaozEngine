@@ -4003,6 +4003,9 @@ Doors use a spatial index of the sample point. A rule door can use its distance 
 the original proxy. A targeted door retains the original proxy because selecting its target can
 refuse outside the radius. Both kinds keep their original visit order. The index holds at most
 two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
+Support grids enumerate acquired patches and the set presence bits inside the grid window.
+The area limit still applies to the full window. Failed acquired patches are checked in patch
+order before compiling any faces of that grid.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching

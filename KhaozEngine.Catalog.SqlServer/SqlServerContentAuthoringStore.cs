@@ -15,7 +15,10 @@ namespace KhaozEngine.Catalog.SqlServer;
 /// </summary>
 /// <param name="Connection">The open connection.</param>
 /// <param name="Transaction">The open transaction, or null for a plain read.</param>
-internal readonly record struct SqlServerCatalogScope(SqlConnection Connection, SqlTransaction? Transaction);
+internal readonly record struct SqlServerCatalogScope(SqlConnection Connection, SqlTransaction? Transaction)
+{
+    internal SqlServerCatalogWriteBatch? WriteBatch { get; init; }
+}
 
 /// <summary>
 /// The SQL Server and Azure SQL <see cref="IContentAuthoringStore"/> (spec 4.1, 4.2, 4.5): the nineteen
@@ -230,6 +233,11 @@ public sealed partial class SqlServerContentAuthoringStore : IContentAuthoringSt
         command.Transaction = scope.Transaction;
         return command;
     }
+
+    static Task ExecuteWriteAsync(SqlServerCatalogScope scope, SqlCommand command, CancellationToken cancellationToken)
+        => scope.WriteBatch is { } batch
+            ? batch.AddAsync(command, cancellationToken)
+            : command.ExecuteNonQueryAsync(cancellationToken);
 
     static T RequireMetadataScalar<T>(object? raw)
     {

@@ -68,12 +68,8 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
     {
         await RequireNotFrozenAsync(scope, nameof(ApplyChangesAsync), cancellationToken).ConfigureAwait(false);
         await OpenDraftAsync(scope, actor, note, cancellationToken).ConfigureAwait(false);
-        for (int i = 0; i < changes.RowEdits.Count; i++)
-        {
-            ContentEdit edit = changes.RowEdits[i];
-            await ApplyOneAsync(scope, edit, actor, cancellationToken).ConfigureAwait(false);
-            await AppendEditAuditAsync(scope, edit, actor, operatorId, note, cancellationToken).ConfigureAwait(false);
-        }
+        await WriteDraftRowsAsync(scope, changes.RowEdits, actor, operatorId, note, cancellationToken)
+            .ConfigureAwait(false);
 
         if (changes.TextEdits.Count > 0)
         {
@@ -311,44 +307,36 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The draft's text intents in first-applied order and its introductions. The caller owns the scope.</summary>
+    const string DraftTextSql = """
+        SELECT type_id, content_key, field_name, language_tag, operation, string_value
+        FROM dbo.catalog_draft_text_edit
+        ORDER BY edit_ordinal;
+
+        SELECT language_tag, wire_tag FROM dbo.catalog_draft_text_language ORDER BY language_ordinal;
+        """;
+
+    /// <summary>The draft's text intents in first-applied order and its introductions.</summary>
     static async Task<ContentDraftTextState> ReadDraftTextAsync(
-        SqlServerCatalogScope scope,
-        CancellationToken cancellationToken)
+        SqlDataReader reader, CancellationToken cancellationToken)
     {
         var edits = new List<ContentTextEdit>();
-        await using (SqlCommand command = Command(
-            scope,
-            """
-            SELECT type_id, content_key, field_name, language_tag, operation, string_value
-            FROM dbo.catalog_draft_text_edit
-            ORDER BY edit_ordinal;
-            """))
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                var target = new ContentTextTarget(
-                    new ContentTypeId((ushort)reader.GetInt32(0)),
-                    new ContentKey(reader.GetString(1)),
-                    reader.GetString(2),
-                    reader.GetString(3));
-                edits.Add((ContentTextEditOperation)reader.GetInt32(4) == ContentTextEditOperation.Set
-                    ? ContentTextEdit.Set(target, reader.GetString(5))
-                    : ContentTextEdit.Remove(target));
-            }
+            var target = new ContentTextTarget(
+                new ContentTypeId((ushort)reader.GetInt32(0)),
+                new ContentKey(reader.GetString(1)),
+                reader.GetString(2),
+                reader.GetString(3));
+            edits.Add((ContentTextEditOperation)reader.GetInt32(4) == ContentTextEditOperation.Set
+                ? ContentTextEdit.Set(target, reader.GetString(5))
+                : ContentTextEdit.Remove(target));
         }
 
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
         var introductions = new List<ContentTextLanguageDeclaration>();
-        await using (SqlCommand command = Command(
-            scope,
-            "SELECT language_tag, wire_tag FROM dbo.catalog_draft_text_language ORDER BY language_ordinal;"))
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                introductions.Add(new ContentTextLanguageDeclaration(reader.GetString(0), reader.GetString(1)));
-            }
+            introductions.Add(new ContentTextLanguageDeclaration(reader.GetString(0), reader.GetString(1)));
         }
 
         return edits.Count == 0 && introductions.Count == 0

@@ -843,6 +843,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A row-only catalog publish includes the last edit saved before the draft freezes, with or without a publish
   policy. An empty replacement draft refuses with `NoPendingDraft`.
   [#1701](https://github.com/APKiwiOrg/KhaozEngine/issues/1701)
+- Publishing or upgrading a catalog on SQL Server takes far fewer round trips to the database, so it finishes sooner
+  when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
+  round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
+  are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even

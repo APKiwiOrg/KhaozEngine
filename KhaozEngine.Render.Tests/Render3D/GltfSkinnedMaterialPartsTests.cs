@@ -217,8 +217,16 @@ public sealed class GltfSkinnedMaterialPartsTests
             images.Add(images[0]!.DeepClone());
         const string identity = " body.glb ";
         byte[] embedded = BuildGlb();
-        Assert.NotNull(GltfLoader.LoadSkinnedWithMaterial(embedded, identity).Maps.Roughness);
-        Assert.Empty(GltfLoader.LoadAnimations(embedded, identity));
+        if (repeatedImages)
+        {
+            AssertDuplicateMember(() => GltfLoader.LoadSkinnedWithMaterial(embedded, identity), identity);
+            AssertDuplicateMember(() => GltfLoader.LoadAnimations(embedded, identity), identity);
+        }
+        else
+        {
+            Assert.NotNull(GltfLoader.LoadSkinnedWithMaterial(embedded, identity).Maps.Roughness);
+            Assert.Empty(GltfLoader.LoadAnimations(embedded, identity));
+        }
 
         const string imageName = "surface.png";
         images[imageIndex] = new JsonObject { ["uri"] = imageName };
@@ -227,8 +235,16 @@ public sealed class GltfSkinnedMaterialPartsTests
         string path = dir.Sub("body.glb");
         File.WriteAllBytes(path, external);
         File.WriteAllBytes(dir.Sub(imageName), PngWriter.Encode(pixels, 2, 1));
-        Assert.Equal(pixels, GltfLoader.LoadSkinnedWithMaterial(path).Maps.Roughness!.Value.Rgba);
-        Assert.Empty(GltfLoader.LoadAnimations(path));
+        if (repeatedImages)
+        {
+            AssertDuplicateMember(() => GltfLoader.LoadSkinnedWithMaterial(path), path);
+            AssertDuplicateMember(() => GltfLoader.LoadAnimations(path), path);
+        }
+        else
+        {
+            Assert.Equal(pixels, GltfLoader.LoadSkinnedWithMaterial(path).Maps.Roughness!.Value.Rgba);
+            Assert.Empty(GltfLoader.LoadAnimations(path));
+        }
 
         AssertExternalImageRefusal(
             Assert.Throws<GltfImportDataException>(() => GltfLoader.LoadSkinnedWithMaterial(external, identity)));
@@ -239,11 +255,18 @@ public sealed class GltfSkinnedMaterialPartsTests
         {
             if (!repeatedImages) return fixture.Build();
 
-            // #1876: the decoder appends both occurrences into one logical image list.
+            // The byte image policy counts both occurrences before the reader validates the document.
             string first = string.Join(",", images.Take(materialImageCount).Select(image => image!.ToJsonString()));
             string second = string.Join(",", images.Skip(materialImageCount).Select(image => image!.ToJsonString()));
             return fixture.Build(json => json.Replace($"\"images\":{images.ToJsonString()}",
                 $"\"images\":[{first}],\"images\":[{second}]", StringComparison.Ordinal));
+        }
+
+        static void AssertDuplicateMember(Action load, string model)
+        {
+            var error = Assert.Throws<GltfImportDataException>(load);
+            Assert.Equal(GltfImportRefusal.MalformedModel, error.Reason);
+            Assert.Equal(model, error.Identity);
         }
 
         void AssertExternalImageRefusal(GltfImportDataException error)
@@ -304,7 +327,6 @@ public sealed class GltfSkinnedMaterialPartsTests
     [InlineData("animations", "partial-chunk-header")]
     public void Malformed_bytes_carry_their_reason_identity_and_original_failure(string overload, string input)
     {
-        // #1791: standard reader exceptions must have the same refusal contract as SharpGLTF failures.
         const string identity = " caller-owned-malformed.glb ";
         byte[] glb;
         if (input is "invalid-utf8-clip-name" or "invalid-utf8-node-name")
@@ -438,19 +460,31 @@ public sealed class GltfSkinnedMaterialPartsTests
     }
 
     [Fact]
-    public void Skin_joint_indices_must_fit_the_imported_skin()
+    public void Skin_joint_refusal_names_the_vertex_and_material_part()
     {
-        // SharpGLTF reaches ValidationFailed first for a malformed GLB, so inject the values at the
-        // decoder's defensive guard, leaving public import validation intact.
-        GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 3), 4, "joint-control", 1, 2);
+        var fixture = new SkinnedAttachmentGlbFixture();
+        fixture.SetIndexedMaterialParts([0, 1, 2], 2);
+        fixture.SetUniformSkinning(1, 3, new Vector4(0, 1, 2, 3), new Vector4(.25f));
+        var nodes = fixture.Nodes;
+        int extraJoint = nodes.Count;
+        nodes.Add(new JsonObject());
+        nodes[0]!["children"]!.AsArray().Add(extraJoint);
+        var skins = fixture.Root["skins"]!.AsArray();
+        skins.Add(new JsonObject { ["joints"] = new JsonArray(0, 1, 2, 3, extraJoint) });
+        fixture.Root["scenes"]![0]!["nodes"]!.AsArray().Add(nodes.Count);
+        nodes.Add(new JsonObject { ["mesh"] = 0, ["skin"] = 1 });
+        Assert.Equal(2, GltfLoader.LoadSkinnedPartsWithMaterials(fixture.Build(), "joint-control").Count);
+
+        int joints = fixture.Primitives[1]!["attributes"]!["JOINTS_0"]!.GetValue<int>();
+        fixture.SetElement(joints, 1, 0, 1, 2, 4);
         var error = Assert.Throws<GltfImportStateException>(() =>
-            GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 4), 4, "bad-joint", 1, 2));
+            GltfLoader.LoadSkinnedPartsWithMaterials(fixture.Build(), "bad-joint"));
         Assert.Equal(GltfImportRefusal.SkinJointIndexOutsideRange, error.Reason);
         Assert.Equal("bad-joint", error.Identity);
         Assert.Equal(4, error.JointCount);
         Assert.Equal(new Vector4(0, 1, 2, 4), error.BoneIndices);
         Assert.Equal(1, error.VertexIndex);
-        Assert.Equal(2, error.PartIndex);
+        Assert.Equal(1, error.PartIndex);
     }
 
     static SkinnedAttachmentGlbFixture Fixture(string? colorType = "VEC4", int colorComponentType = 5126, bool dataUri = false)

@@ -730,6 +730,7 @@ def main():
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
+    parser.add_argument("--render", action="store_true", help="Require the render domain for host tests")
     parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
@@ -747,7 +748,7 @@ def main():
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
-            or args.allow_ci_build or args.world_data or stage) and not args.host:
+            or args.allow_ci_build or args.world_data or args.render or stage) and not args.host:
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")

@@ -43,12 +43,26 @@ public static partial class TileEditOps
             throw new ArgumentException(
                 $"the image is {image.Width} by {image.Height} and carries {image.Samples.Length} samples.",
                 nameof(image));
+        int count = ImportSampleCount(cornerRect, minCm, maxCm);
+        return ResampleHeightImage(image, cornerRect, plane, minCm, maxCm, count);
+    }
+
+    static int ImportSampleCount(TileRect cornerRect, short minCm, short maxCm)
+    {
         if (maxCm < minCm)
             throw new ArgumentException(
                 $"the height range runs from {minCm} to {maxCm} cm, which is backwards.", nameof(maxCm));
-        if (cornerRect.IsEmpty) return new SetCornerHeightsCommand(cornerRect, plane, Array.Empty<short>());
+        int count = TileHeightArea.SampleCount(cornerRect);
+        if (count > 0) _ = TileHeightArea.DirtyRect(cornerRect);
+        return count;
+    }
 
-        var cm = new short[cornerRect.Width * cornerRect.Height];
+    static SetCornerHeightsCommand ResampleHeightImage(PgmImage image, TileRect cornerRect, int plane,
+        short minCm, short maxCm, int count)
+    {
+        if (count == 0) return new SetCornerHeightsCommand(cornerRect, plane, Array.Empty<short>());
+
+        var cm = new short[count];
         double span = maxCm - minCm;
         int i = 0;
         // Row-major with z outer and rising, the order every command and factory of this family indexes its
@@ -80,14 +94,17 @@ public static partial class TileEditOps
             16 => 2,
             _ => throw new ArgumentException($"the PNG bit depth {image.BitDepth} is not supported.", nameof(image)),
         };
-        long expected = (long)image.Width * image.Height * image.Channels * bytesPerSample;
-        if (expected != image.Bytes.Length)
+        long pixels = (long)image.Width * image.Height;
+        long bytesPerPixel = (long)image.Channels * bytesPerSample;
+        if (image.Bytes.Length / bytesPerPixel != pixels || image.Bytes.Length % bytesPerPixel != 0)
             throw new ArgumentException(
                 $"the PNG is {image.Width} by {image.Height} with {image.Channels} channels and carries {image.Bytes.Length} bytes.",
                 nameof(image));
 
-        var samples = new ushort[image.Width * image.Height];
-        int pixelStride = image.Channels * bytesPerSample;
+        int count = ImportSampleCount(cornerRect, minCm, maxCm);
+        if (count == 0) return new SetCornerHeightsCommand(cornerRect, plane, Array.Empty<short>());
+        var samples = new ushort[(int)pixels];
+        int pixelStride = (int)bytesPerPixel;
         for (int pixel = 0; pixel < samples.Length; pixel++)
         {
             int offset = pixel * pixelStride;
@@ -95,9 +112,9 @@ public static partial class TileEditOps
                 ? image.Bytes[offset]
                 : (ushort)((image.Bytes[offset] << 8) | image.Bytes[offset + 1]);
         }
-        return ImportHeights(
+        return ResampleHeightImage(
             new PgmImage(image.Width, image.Height, bytesPerSample == 1 ? 255 : 65535, samples),
-            cornerRect, plane, minCm, maxCm);
+            cornerRect, plane, minCm, maxCm, count);
     }
 
     /// <summary>Reads the binary PGM or PNG at <paramref name="pgmPath"/> and resamples it onto the corner rect, the

@@ -4,7 +4,6 @@
 #include "byte_codec.hpp"
 #include "marker_index.hpp"
 #include "region_write.hpp"
-#include "row_codec.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -167,34 +166,6 @@ manifest_parts parts_of(const version& snapshot, refusal_detail& error) {
 }
 
 } // namespace
-
-bool decode_save_rows(std::string_view bytes, save_rows& value) {
-    try {
-        row_codec::reader in(bytes);
-        save_rows rows;
-        const auto hashes = in.count(9);
-        const auto markers = in.count(10);
-        for (std::uint32_t i = 0; i < hashes; ++i) {
-            if (!in.number<bool>(12))
-                return false;
-            rows.hashes.push_back({in.number<std::int32_t>(13), in.number<std::int32_t>(14), in.string(15)});
-        }
-        for (std::uint32_t i = 0; i < markers; ++i) {
-            if (in.number<bool>(16))
-                rows.markers.emplace_back(manifest_marker{in.string(17), in.number<std::int32_t>(18),
-                                                          in.number<std::int32_t>(19), in.number<std::int32_t>(20),
-                                                          in.tags(21)});
-            else
-                rows.markers.emplace_back();
-        }
-        if (!in.done())
-            return false;
-        value = std::move(rows);
-        return true;
-    } catch (const invalid_manifest_row&) {
-        return false;
-    }
-}
 
 std::string write_manifest_file(const version& snapshot, const save_rows& rows, refusal_detail& error) {
     const auto parts = parts_of(snapshot, error);

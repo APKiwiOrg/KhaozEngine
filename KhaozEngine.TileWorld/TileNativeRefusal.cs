@@ -39,7 +39,10 @@ internal static class TileNativeRefusal
         RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
 
     internal static void ThrowIfSaveFailed(int status, in khaoz_tiles_refusal value, TileSaveLock lease) =>
-        Check(status, value, fileOperation: true, TileWorldFile.ManifestPath(lease.Directory), saveLease: lease);
+        Check(status, value, fileOperation: true, TileWorldFile.ManifestPath(lease.Directory), saveLease: lease, writingFile: true);
+
+    internal static void ThrowIfPrefabSaveFailed(int status, in khaoz_tiles_refusal value, string sourceName) =>
+        Check(status, value, fileOperation: true, sourceName, detachedKind: KHAOZ_TILES_FILE_PREFAB_ROWS, writingFile: true);
 
     internal static void ThrowIfDetachedFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
         string absolutePath, khaoz_tiles_file_data_kind kind) =>
@@ -51,7 +54,8 @@ internal static class TileNativeRefusal
 
     private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
         string? sourceName = null, RegionCoord? requestedRegion = null, string? diagnosticPath = null,
-        khaoz_tiles_file_data_kind detachedKind = default, TileFileHandle? diagnosticCapture = null, TileSaveLock? saveLease = null)
+        khaoz_tiles_file_data_kind detachedKind = default, TileFileHandle? diagnosticCapture = null, TileSaveLock? saveLease = null,
+        bool writingFile = false)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
@@ -108,6 +112,17 @@ internal static class TileNativeRefusal
             if (requestedRegion is { } coord) location += $": region {coord}";
             throw new TileWorldException(reason, $"{location}: malformed tile file. {TileRefusalDetails.Preview(cause.Message)}", cause)
             { SourceName = sourceName, Region = requestedRegion, Field = fields.Text(KHAOZ_TILES_FIELD_FIELD) };
+        }
+        if (writingFile && value.family == (byte)KHAOZ_TILES_FAMILY_WRITE)
+        {
+            var fields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
+            throw new TileWriteRefusedException(value.reason)
+            {
+                Region = Has(value, KHAOZ_TILES_HAS_REGION) ? new RegionCoord(value.rx, value.rz) : null,
+                Plane = Has(value, KHAOZ_TILES_HAS_PLANE) ? value.plane : null,
+                ObjectId = Has(value, KHAOZ_TILES_HAS_OBJECT_ID) ? value.object_id : null,
+                Field = fields.Text(KHAOZ_TILES_FIELD_FIELD),
+            };
         }
         if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))
             throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");

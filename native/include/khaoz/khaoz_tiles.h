@@ -208,6 +208,9 @@ enum khaoz_tiles_refusal_reason {
     KHAOZ_TILES_REASON_WORLD_SAVE_LOCK_UNAVAILABLE = 154,
     KHAOZ_TILES_REASON_WORLD_SAVE_REGION_UNAVAILABLE = 155,
     KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED = 156,
+    KHAOZ_TILES_REASON_WORLD_CHANGED_ON_DISK = 157,
+    KHAOZ_TILES_REASON_WORLD_SAVE_REQUIRES_LOADED_REGIONS = 158,
+    KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH = 159,
 };
 
 /* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
@@ -1097,14 +1100,6 @@ enum khaoz_tiles_write_reason {
     KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6
 };
 
-/* Only a completed region write fills sha256. A manifest or a prefab leaves it zero. A prefab has no lineage. */
-typedef struct khaoz_tiles_file_info {
-    uint64_t lineage;
-    uint32_t written;
-    uint32_t required;
-    khaoz_tiles_digest256 sha256;
-} khaoz_tiles_file_info;
-
 typedef struct khaoz_tiles_catalog_source {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -1515,22 +1510,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_region_counts* counts,
                                                           khaoz_tiles_refusal* refusal);
 
-/* Gives the bytes of a file, for a region also their SHA-256, and opens no file. A short buffer reports the required */
-/* size without writes. A refusal comes before any byte. A region needs a resident body and a header. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
-                                                           uint8_t* dst, uint32_t capacity, khaoz_tiles_file_info* info,
-                                                           khaoz_tiles_refusal* refusal);
-/* The rows hold hashes of regions and the markers of the manifest that the save replaces. Every known region that is */
-/* not resident needs its hash. A resident one without a hash gets that of its own file. A hash of an unknown region */
-/* or a second one is KHAOZ_ERROR_INVALID_ARGUMENT. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_manifest(khaoz_worldstore_token lease,
-                                                             const khaoz_tiles_byte_view* rows, uint8_t* dst,
-                                                             uint32_t capacity, khaoz_tiles_file_info* info,
-                                                             khaoz_tiles_refusal* refusal);
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byte_view* rows, uint8_t* dst,
-                                                           uint32_t capacity, khaoz_tiles_file_info* info,
-                                                           khaoz_tiles_refusal* refusal);
-
 /* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no */
 /* texts. Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never */
 /* again: a place outside the texts, a run of tags that ends elsewhere or a size past 32 bits is */
@@ -1896,6 +1875,37 @@ typedef struct khaoz_tiles_shared_region {
     khaoz_tiles_shared_block markers;
 } khaoz_tiles_shared_region;
 
+enum khaoz_tiles_save_flags {
+    KHAOZ_TILES_SAVE_FORCE = 1,
+    KHAOZ_TILES_SAVE_REPLACE = 2,
+    KHAOZ_TILES_SAVE_CREATE = 4,
+    KHAOZ_TILES_SAVE_HOME = 8,
+    KHAOZ_TILES_SAVE_BASELINE_KNOWN = 16,
+    KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN = 32
+};
+
+typedef struct khaoz_tiles_save_version_input {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token lease;
+    uint64_t expected_lineage;
+    khaoz_tiles_file_revision baseline;
+    khaoz_tiles_file_revision uncertain;
+    khaoz_worldstore_token baseline_world;
+    khaoz_worldstore_token uncertain_world;
+    const khaoz_tiles_region_coord* changed;
+    uint32_t changed_count;
+    uint32_t flags;
+} khaoz_tiles_save_version_input;
+
+typedef struct khaoz_tiles_save_prepared {
+    khaoz_worldstore_token plan;
+    khaoz_worldstore_token next_world;
+    khaoz_worldstore_token previous_world;
+    khaoz_tiles_file_revision next_revision;
+    khaoz_tiles_file_revision previous_revision;
+} khaoz_tiles_save_prepared;
+
 enum khaoz_tiles_save_outcome {
     KHAOZ_TILES_SAVE_REFUSED = 0,
     KHAOZ_TILES_SAVE_SAVED = 1,
@@ -1936,9 +1946,27 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lock_world(const khaoz_tiles_file_
                                                          khaoz_tiles_folder_id* folder, uint32_t* exclusive,
                                                          khaoz_tiles_refusal* refusal);
 
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token locked_world,
+                                                                const khaoz_tiles_save_version_input* input,
+                                                                khaoz_tiles_save_prepared* prepared,
+                                                                khaoz_tiles_refusal* refusal);
+
+/* Commit spends the plan once. The caller releases the plan token after every outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token plan, khaoz_tiles_save_reply* reply);
+
 /* Repair completes provable work. Verify also refuses a world with missing or damaged files. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_save(khaoz_worldstore_token locked_world, uint32_t mode,
                                                           khaoz_tiles_save_reply* reply);
+
+/* Saves validated prefab rows through a fresh sibling file. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_save_prefab(const khaoz_tiles_file_path* path,
+                                                          const khaoz_tiles_byte_view* rows,
+                                                          khaoz_tiles_save_reply* reply);
+
+/* Hashes the canonical region text from borrowed blocks. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_region_blocks(const khaoz_tiles_region_blocks* region,
+                                                                 khaoz_tiles_digest256* digest,
+                                                                 khaoz_tiles_refusal* refusal);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,
                                                                khaoz_tiles_region_coord key,

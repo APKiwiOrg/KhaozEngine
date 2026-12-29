@@ -698,9 +698,9 @@ describes as `KhaozEngine.TileWorld.Editing`, so `TileWorldCommands` below is no
 `CreateRegionCommand`, `DeleteRegionCommand`, `CompositeCommand` and `SnapshotRectCommand`, driven through
 `TileEditingDocument` (which also owns the history, the saved marker, the derived collision rebake and the
 dirty rects a remesh consumes) with `TileEditOps` as the brush and batch factories. What R5 still owes is the
-frontend: `TileEditorScene`, the tools below, the overlays and the palettes, hosted over those commands. Brush
-drags coalesce through `ITileCommand.TryMerge`, which the MCP tool deliberately does not use (it seals after
-every verb), so gesture coalescing is a GUI concern that already has its mechanism waiting.
+frontend: `TileEditorScene`, the tools below, the overlays and the palettes, hosted over those commands.
+Successive moves of one object group into one gesture. A game's own commands can coalesce through `ITileCommand.TryMerge`.
+The MCP tool seals the gesture after every verb.
 
 `TileEditorScene : GameScene` + `TileEditorOptions { WorldPath, Catalogs (resolved from the manifest by the
 head, overridable), SettingsStore, RenderDistanceRegions }`.
@@ -863,17 +863,9 @@ Headless, in per-area test projects, per the repo rule.
   (`--filter "FullyQualifiedName~KhaozEngine.Tests.TileWorld"`). The GPU half needs `KE_GPU_TESTS=1` and is
   silently skipped without it, so a plain run proving 0 failed is not evidence the goldens passed: 0 SKIPPED in
   that namespace is.
-- `KhaozEngine.TileWorld.Tests/TileWorld/Editing/`: the command layer, shipped in R3. Every command's undo
-  restores a byte-identical document (compared by `TileWorldHash`) APART FROM four limits, which
-  `KhaozEngine.TileWorld.Editing/README.md` states in full as the canonical list and this suite pins as tests
-  rather than as prose: an object whose ANCHOR falls outside a `SnapshotRectCommand`'s rect, a region created
-  or deleted inside the mutate, `PlacePrefab`'s redo taking fresh object ids, and a `SetCornerHeightsCommand`
-  above plane 0 materialising the derived lattice. Alongside that: capture-once semantics across
-  execute/undo/redo, the dirty rects each command reports, history coalescing and the merge barrier, the
-  editing document's collision upkeep and plane rejection, `IsDirty` against the saved marker, the
-  `TileEditOps` brushes and batches (falloff rings, blur convergence, scatter determinism), and `PgmReader`'s
-  header rules including the one-whitespace delimiter. It lives beside the document's own tests rather than in a
-  `KhaozEngine.TileWorld.Editing.Tests` project, the same repo norm the renderer's tests follow.
+- `KhaozEngine.TileWorld.Tests/TileWorld/Editing/`: atomic commands, recorded undo and redo, conflicts from
+  direct writes, history coalescing, collision and rebuilds, saved positions, brush and batch commands, and
+  the PGM reader. The [editing package README](../../KhaozEngine.TileWorld.Editing/README.md) has the contract.
 - `KhaozEngine.TileEdit.Tests`: the tool, shipped in R3. Session lifecycle (open, create, save, no-world
   errors, path resolution against the world directory), each verb family through its service, the overlay
   painter, the render service, and the verbs at the WIRE through the same `McpBootstrap` composition the stdio

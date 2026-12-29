@@ -13,77 +13,6 @@ public sealed class TileWorldSaveTests
 {
     private static readonly RegionCoord First = new(0, 0);
     private static readonly RegionCoord Second = new(1, 0);
-    private static readonly RegionCoord StaleFirst = new(2, 0);
-    private static readonly RegionCoord StaleSecond = new(3, 0);
-    private static readonly RegionCoord Unloaded = new(4, 0);
-
-    [NativeFact]
-    public void A_stop_at_any_save_step_preserves_the_document_and_leaves_the_expected_files()
-    {
-        (TileSaveFault Fault, bool NewManifest, bool FirstWritten, bool SecondWritten)[] steps =
-        [
-            (new(TileSaveStep.Lock), false, false, false),
-            (new(TileSaveStep.Recover), false, false, false),
-            (new(TileSaveStep.Links), false, false, false),
-            (new(TileSaveStep.Limits), false, false, false),
-            (new(TileSaveStep.Region, First), false, false, false),
-            (new(TileSaveStep.Region, Second), false, true, false),
-            (new(TileSaveStep.Delete, StaleFirst), false, true, true),
-            (new(TileSaveStep.Delete, StaleSecond), false, true, true),
-            (new(TileSaveStep.Manifest), false, true, true),
-            (new(TileSaveStep.Release), true, true, true),
-        ];
-        foreach (var (fault, newManifest, firstWritten, secondWritten) in steps)
-        {
-            using var fixture = new TileFormatParityTests.ManifestFile([]);
-            var original = new TileWorldDocument { Id = "old", PlaneCount = 1 };
-            foreach (var key in new[] { First, Second, StaleFirst, StaleSecond, Unloaded })
-            {
-                original.GetOrCreateRegion(key);
-                original.SetMarker($"marker {key.Rx}", key.OriginX, key.OriginZ, 0);
-            }
-            TileWorldFile.Save(original, fixture.Directory);
-            var before = TileWorldFiles.Open(fixture.Directory);
-            var source = TileWorldSource.Open(fixture.Directory);
-            var first = source.EnsureLoaded(First)!;
-            var second = source.EnsureLoaded(Second)!;
-            var doc = source.Document;
-            Assert.True(doc.DeleteRegion(StaleFirst));
-            Assert.True(doc.DeleteRegion(StaleSecond));
-            doc.Id = "edited";
-            var item = doc.AddObject("changed", First.OriginX, 0, 0, 0);
-            doc.SetMarker("new marker", Second.OriginX, 1, 0);
-            var zeroLayer = new TileLayer<ushort>(TileRegion.TileCount);
-            first.Planes[0].Underlay = zeroLayer;
-            var known = source.KnownRegions.ToArray();
-            var unloadedHashes = doc.UnloadedRegionHashes.ToArray();
-            var markerNames = source.Markers.ToArray();
-
-            Assert.Throws<IOException>(() => TileWorldFile.SaveWithLock(doc, fixture.Directory, force: false, fault));
-
-            Assert.Same(item, Assert.Single(first.Objects));
-            Assert.Same(zeroLayer, first.Planes[0].Underlay);
-            Assert.True(first.Dirty && second.Dirty);
-            Assert.Equal(known, source.KnownRegions);
-            Assert.Equal(unloadedHashes, doc.UnloadedRegionHashes.ToArray());
-            Assert.Equal(markerNames, source.Markers);
-            Assert.Equal(firstWritten, Changed(First));
-            Assert.Equal(secondWritten, Changed(Second));
-            if (fault.Region is { } stale && fault.Step == TileSaveStep.Delete)
-                Assert.True(File.Exists(TileWorldFile.RegionPath(fixture.Directory, stale)));
-            if (newManifest || !firstWritten)
-                Assert.Equal(newManifest ? "edited" : "old", TileWorldFile.Load(fixture.Directory).Id);
-            else
-                Assert.Equal(TileWorldRefusal.RegionHashMismatch,
-                    Assert.Throws<TileWorldException>(() => TileWorldFile.Load(fixture.Directory)).Reason);
-            using var released = TileSaveLock.Acquire(fixture.Directory, create: false);
-            Assert.True(released.Exclusive);
-
-            bool Changed(RegionCoord key) => !string.Equals(before.Regions.Single(row => row.Region == key).Hash,
-                TileWorldHash.OfRegionBytes(File.ReadAllBytes(TileWorldFile.RegionPath(fixture.Directory, key))),
-                StringComparison.Ordinal);
-        }
-    }
 
     [NativeTheory]
     [InlineData(false)]
@@ -184,13 +113,9 @@ public sealed class TileWorldSaveTests
     }
 
     [NativeTheory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, false, true, true)]
-    public void Save_rechecks_a_carried_region_when_another_source_published_a_different_hash(
-        bool staged, bool retainedOldBytes, bool unreadableManifest, bool afterRefusal)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Save_conflict_preserves_the_other_revision_and_its_staged_region(bool staged)
     {
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         string directory = fixture.Directory;
@@ -199,6 +124,7 @@ public sealed class TileWorldSaveTests
         original.GetOrCreateRegion(Second);
         original.SetMarker("first version", 0, 0, 0);
         TileWorldFile.Save(original, directory);
+        byte[] oldManifest = File.ReadAllBytes(fixture.Path);
 
         var earlier = TileWorldSource.Open(directory);
         var edited = Assert.IsType<TileRegion>(earlier.EnsureLoaded(Second));
@@ -207,47 +133,32 @@ public sealed class TileWorldSaveTests
         other.SetMarker("other writer", 1, 1, 0);
         string firstFile = TileWorldFile.RegionPath(directory, First);
         byte[] firstBytes = File.ReadAllBytes(firstFile);
-        string oldHash = TileWorldHash.OfRegionBytes(firstBytes);
         TileWorldFile.Save(other, directory);
-        string newHash = TileWorldHash.OfRegionBytes(File.ReadAllBytes(firstFile));
-        string stagingFile = $"{firstFile}.{newHash}.new";
-        if (staged) File.Move(firstFile, stagingFile);
-        if (staged || retainedOldBytes) File.WriteAllBytes(firstFile, firstBytes);
-        if (!retainedOldBytes)
-            Assert.Equal(staged, TileWorldFile.Load(directory).Source!.UsedStagedRegion);
+        byte[] changed = File.ReadAllBytes(firstFile);
+        string stagingFile = $"{firstFile}.{TileWorldHash.OfRegionBytes(changed)}.new";
+        if (staged)
+        {
+            File.Move(firstFile, stagingFile);
+            File.WriteAllBytes(firstFile, firstBytes);
+        }
         byte[] manifest = File.ReadAllBytes(fixture.Path);
-        byte[] secondBytes = File.ReadAllBytes(TileWorldFile.RegionPath(directory, Second));
+        string secondFile = TileWorldFile.RegionPath(directory, Second);
+        byte[] secondBytes = File.ReadAllBytes(secondFile);
 
-        if (retainedOldBytes)
-        {
-            TileWorldFile.Save(earlier.Document, directory);
-            Assert.False(edited.Dirty);
-            var saved = TileWorldFile.Load(directory);
-            Assert.Single(saved.GetRegion(First)!.Markers);
-            Assert.Equal("pending edit", Assert.Single(saved.GetRegion(Second)!.Markers).Name);
-            return;
-        }
+        var failure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(earlier.Document, directory));
 
-        if (afterRefusal)
-        {
-            var firstFailure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(earlier.Document, directory));
-            Assert.Equal(TileWorldRefusal.RegionHashMismatch, firstFailure.Reason);
-            Assert.False(File.Exists(stagingFile));
-        }
-        var readFault = unreadableManifest ? new TileSaveFault(TileSaveStep.PreviousManifest) : default;
-        var failure = Assert.Throws<TileWorldException>(() =>
-            TileWorldFile.SaveWithLock(earlier.Document, directory, force: false, readFault));
-
-        Assert.Equal(TileWorldRefusal.RegionHashMismatch, failure.Reason);
-        Assert.Equal(First, failure.Region);
-        Assert.Equal(oldHash, failure.ExpectedHash);
-        Assert.Equal(newHash, failure.ActualHash);
+        Assert.Equal(TileWorldRefusal.WorldChangedOnDisk, failure.Reason);
+        Assert.Equal(TileWorldSaveOutcome.Refused, failure.SaveOutcome);
+        Assert.Equal(TileWorldHash.OfRegionBytes(oldManifest), failure.ExpectedHash);
+        Assert.Equal(TileWorldHash.OfRegionBytes(manifest), failure.ActualHash);
+        Assert.Equal([First], failure.DiskChange!.ChangedRegions);
         Assert.True(edited.Dirty);
         Assert.Equal(manifest, File.ReadAllBytes(fixture.Path));
-        Assert.Equal(secondBytes, File.ReadAllBytes(TileWorldFile.RegionPath(directory, Second)));
-        Assert.Equal(newHash, TileWorldHash.OfRegionBytes(File.ReadAllBytes(firstFile)));
-        Assert.False(File.Exists(stagingFile));
+        Assert.Equal(secondBytes, File.ReadAllBytes(secondFile));
+        Assert.Equal(staged ? firstBytes : changed, File.ReadAllBytes(firstFile));
+        if (staged) Assert.Equal(changed, File.ReadAllBytes(stagingFile));
         var reloaded = TileWorldFile.Load(directory);
+        Assert.Equal(staged, reloaded.Source!.UsedStagedRegion);
         Assert.Contains(reloaded.GetRegion(First)!.Markers, marker => marker.Name == "other writer");
         Assert.Empty(reloaded.GetRegion(Second)!.Markers);
     }
@@ -278,7 +189,7 @@ public sealed class TileWorldSaveTests
         Assert.Equal(bytes, File.ReadAllBytes(file));
         Assert.Null(TileWorldFile.Load(fixture.Directory).GetRegion(Second));
         TileWorldFile.Save(document, fixture.Directory);
-        Assert.False(File.Exists(file));
+        Assert.Equal(bytes, File.ReadAllBytes(file));
     }
 
     [NativeFact]

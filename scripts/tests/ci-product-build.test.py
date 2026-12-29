@@ -20,7 +20,7 @@ import textwrap
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
-from packed_gpu_gate_workflows import Context, Document, status_checked
+from packed_gpu_gate_workflows import Context, Document, FUNCTIONS, status_checked
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -148,12 +148,17 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert world_data['physics_rids'] == []
         assert world_data['native_test_rids'] == ['linux-x64']
     assert plan(False, ['compile-map-doc-oracle-harness'], plan_work)['native_test_rids'] == ['linux-x64']
+    for part in ([], ['--test-part', '1/1']):
+        floating_point = planned(['false', '["floating-point"]', '--include-candidate-gate', *part])
+        assert floating_point['physics_rids'] == floating_point['world_data_tests'] == []
+        assert floating_point['native_test_rids'] == ['linux-x64']
 
     fake = scratch / 'physics-resolver'
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid linux-x64 --world-data") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
+        '|"--host --rid linux-x64 --world-data") ;;\n'
         '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -198,6 +203,181 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert json.loads(result.stdout)['native'] == (retained == 'no')
         found = {path.parent.name for path in destination.glob('*/inventory.json')}
         assert found == ({'linux-x64', 'osx-arm64'} if retained == 'yes' else set())
+
+    module, _ = planner()
+    event = scratch / 'tooling-pr.json'
+    event.write_text('{"action":"synchronize","pull_request":{"labels":[]}}')
+    head = head_commit()
+    for suite, changed, expected in (
+        ('renderer', 'tools/Renderer.Perf.Tooling.Tests/Fixture.cs', {'linux-x64', 'osx-arm64', 'win-x64'}),
+        ('coverage', 'tools/Coverage.Verify.Tests/Fixture.cs', {'linux-x64'}),
+        ('items', 'tools/Items.Benchmark.Tests/Fixture.cs', {'linux-x64'}),
+    ):
+        with patch.object(module, 'changed_paths', return_value=[changed]):
+            tooling = planned(['false', '[]', '--native-base', head, '--pr-event-file', str(event)])
+        assert tooling['pr_tooling_suites'] == [suite] and not tooling['pr_physics_rids'], tooling
+        destination = scratch / f'tooling-{suite}'
+        result = subprocess.run(
+            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+            input=json.dumps(tooling), text=True, capture_output=True, cwd=ROOT,
+            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': 'yes'},
+        )
+        assert result.returncode == 0, result.stderr
+        assert {path.parent.name for path in destination.glob('*/inventory.json')} == expected, suite
+        assert not (destination / 'qualification').exists(), suite
+        if suite == 'items':
+            event.write_text('{"action":"unlabeled","label":{"name":"ci/product-only"},"pull_request":{"labels":[]}}')
+            with patch.object(module, 'changed_paths', return_value=[changed]):
+                released = planned(['false', '[]', '--native-base', head, '--pr-event-file', str(event)])
+            assert released['pr_tooling_suites'] == ['items'] and released['pr_tooling_rids'] == ['linux-x64'], released
+        if suite == 'renderer':
+            reducer = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['group_reuse']
+            reduced = reducer(tooling, dict(routes=['tooling'], url='', attempt=1, tree=head))
+            assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
+
+    check_tooling_stage_handoff(scratch)
+    check_vulkan_candidate_stage_handoff(scratch)
+
+
+def check_tooling_stage_handoff(scratch):
+    local_action = '.github/actions/physics-test-stage/action.yml'
+    native_loader = 'KhaozEngine.Render3D/Models/NativeGltfDocument.cs'
+    current = {file for file in (local_action, native_loader) if (ROOT / file).is_file()}
+    workflow_dir = ROOT / '.github/workflows'
+    workflows = {}
+    cases = (
+        ('tooling-validation', 'renderer', 'macOS', 'osx-arm64', ('Build',), 'render'),
+        ('tooling-validation', 'renderer', 'Windows', 'win-x64', ('Build',), 'render'),
+        ('tooling-validation', 'renderer', 'Linux', 'linux-x64', ('Build',), 'render'),
+        ('tooling-validation', 'coverage', 'Linux', 'linux-x64', ('Build',), 'render'),
+        ('tooling-validation', 'items', 'Linux', 'linux-x64', ('Build',), 'physics'),
+        ('foliage-conformance', 'conformance', 'Linux', '', ('Build',), 'host-build'),
+        ('windows-console', 'native-console', 'Windows', '', ('Build: managed tests',), 'host-build'),
+        ('gpu-hosted-bench', 'bench', 'Linux', '', ('Build (Linux)', 'Build (Windows)'), 'ordinary'),
+        ('gpu-hosted-bench', 'renderer-bench', 'Linux', '', ('Build isolated renderer performance project',), 'isolated'),
+    )
+    action_path = ROOT / local_action
+    action = Document(action_path.name, action_path.read_text()).read()
+    resolver = next(step for step in action['runs']['steps'] if step.get('id') == 'resolve')
+    (scratch / 'scripts').mkdir()
+    (scratch / 'scripts/resolve-native-stage.py').write_text(textwrap.dedent('''        import json, os, sys
+        from pathlib import Path
+        Path('resolver.json').write_text(json.dumps([sys.argv[1:], os.environ.get('KHAOZ_NATIVE_STAGE')]))
+        print(Path.cwd() / 'selected/lib')
+    '''))
+
+    for filename, job, runner_os, rid, builds, mode in cases:
+        if filename not in workflows:
+            path = workflow_dir / f'{filename}.yml'
+            workflows[filename] = Document(path.name, path.read_text()).read()['jobs']
+        steps = workflows[filename][job]['steps']
+        stage_index, = (index for index, step in enumerate(steps)
+                        if step.get('uses', '').endswith('/physics-test-stage'))
+        for build in builds:
+            build_index, = (index for index, step in enumerate(steps) if step.get('name') == build)
+            assert stage_index < build_index, (job, build)
+        stage = steps[stage_index]
+        sources = ('', 'hosted', 'current', 'retained', 'unavailable') if filename == 'tooling-validation' else ('',)
+        for source in sources:
+            run = ScopedRun({'inputs.pr-stage-source': source, 'runner.os': runner_os,
+                             'github.workspace': str(scratch)})
+            for files, enabled in ((current, True),
+                                   ({local_action}, mode not in ('render', 'isolated')),
+                                   (set(), mode not in ('render', 'isolated', 'physics'))):
+                with patch.dict(FUNCTIONS, hashFiles=lambda path: 'present' if path in files else ''):
+                    assert run.holds(run.condition(stage.get('if', True))) is enabled, (job, source, files)
+            inputs = {key: item.get('default', '') for key, item in action['inputs'].items()}
+            inputs.update(run.value(stage.get('with', {})))
+            temp = scratch / 'runner'
+            context = {f'inputs.{key}': value for key, value in inputs.items()}
+            context.update({'runner.temp': str(temp), 'github.token': ''})
+            arguments = ['--host']
+            if mode == 'isolated':
+                arguments.extend(['--checkout', str(scratch)])
+            if rid:
+                arguments.extend(['--rid', rid])
+            downloaded = str(temp / 'physics-test-stage')
+            if source == 'current':
+                arguments.extend(['--same-run-stage', downloaded])
+            arguments.append('--world-data')
+            if mode != 'physics':
+                arguments.append('--render')
+            if mode == 'host-build' or (not source and filename == 'tooling-validation'):
+                arguments.append('--allow-ci-build')
+            check_stage_resolver(scratch, resolver, context, source, arguments, downloaded)
+
+
+def check_stage_resolver(scratch, resolver, context, source, arguments, downloaded):
+    recording = scratch / 'resolver.json'
+    recording.unlink(missing_ok=True)
+    exports = scratch / 'stage-env'
+    exports.write_text('')
+    run = ScopedRun(context)
+    stage_env = {key: run.text(value) for key, value in resolver['env'].items()}
+    environment = {**os.environ, **stage_env,
+                   'RUNNER_OS': 'Linux', 'GITHUB_ENV': str(exports), 'GITHUB_OUTPUT': str(scratch / 'outputs'),
+                   'GITHUB_ACTION_PATH': str(scratch / '.github/actions/physics-test-stage')}
+    Path(environment['GITHUB_ACTION_PATH']).mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(['bash', '-c', resolver['run']], cwd=scratch, capture_output=True, text=True,
+                            env=environment)
+    assert result.returncode == (22 if source == 'unavailable' else 0), (arguments, result)
+    if source == 'unavailable':
+        assert not recording.exists() and not exports.read_text()
+    else:
+        expected_stage = {'retained': downloaded, 'current': None}.get(source, '')
+        assert json.loads(recording.read_text()) == [arguments, expected_stage], (arguments, result)
+        assert exports.read_text().splitlines() == [
+            f'KhaozNativeLibPath={scratch.resolve() / "selected/lib"}', 'KhaozNativeLibraryOnly=true'], (source, exports.read_text())
+
+
+def check_vulkan_candidate_stage_handoff(scratch):
+    workflow = ROOT / '.github/workflows/cross-platform-gpu.yml'
+    steps = Document(workflow.name, workflow.read_text()).read()['jobs']['gpu-golden']['steps']
+    download_index, = (i for i, step in enumerate(steps) if step.get('id') == 'vulkan-build-candidate')
+    select_index, = (i for i, step in enumerate(steps)
+                     if step.get('name') == 'Select the verified Vulkan candidate for the build')
+    build_index, = (i for i, step in enumerate(steps) if step.get('name') == 'Build the shard in Release')
+    probe_index, = (i for i, step in enumerate(steps) if step.get('uses') == './.github/actions/vulkan-suite-setup')
+    assert download_index < select_index < build_index < probe_index
+
+    download, select, probe = steps[download_index], steps[select_index], steps[probe_index]
+    action = ROOT / '.github/actions/vulkan-suite-setup/action.yml'
+    downloads = [step for step in Document(action.name, action.read_text()).read()['runs']['steps']
+                 if step.get('uses', '').startswith('actions/download-artifact@')]
+    existing, = downloads
+    assert download['with'] == existing['with']
+    for native, evidence, provider, runner, expected in (
+        (True, True, 'candidate', 'Linux', True),
+        (False, True, 'candidate', 'Linux', False),
+        (True, False, 'candidate', 'Linux', False),
+        (True, True, 'control', 'Linux', False),
+        (True, True, 'candidate', 'Windows', False),
+    ):
+        run = ScopedRun({'matrix.nativeRenderer': native, 'matrix.vulkanEvidence': evidence,
+                         'matrix.provider': provider, 'runner.os': runner,
+                         'steps.vulkan-build-candidate.outcome': 'success' if expected else 'skipped'})
+        assert run.holds(run.condition(download['if'])) is expected
+        assert run.holds(run.condition(select['if'])) is expected
+        downloaded = run.text(probe['with']['candidate-downloaded'])
+        composite = ScopedRun({'inputs.provider': provider, 'inputs.candidate-downloaded': downloaded})
+        assert composite.holds(composite.condition(existing['if'])) is (provider == 'candidate' and not expected)
+
+    library = scratch / 'vulkan-suite-native/libkhaoz_native.so'
+    library.parent.mkdir()
+    library.write_bytes(b'provider image')
+    digest = sha256(library.read_bytes()).hexdigest()
+    exports = scratch / 'vulkan-stage-env'
+    for given, expected in ((digest, True), ('0' * len(digest), False)):
+        exports.write_text('')
+        run = ScopedRun({'needs.vulkan-stage.outputs.digest': given})
+        selected = subprocess.run(
+            ['bash', '-c', select['run']], cwd=scratch, capture_output=True, text=True,
+            env={**os.environ, **run.value(select['env']), 'RUNNER_TEMP': str(scratch), 'GITHUB_ENV': str(exports)},
+        )
+        assert (selected.returncode == 0) is expected, selected
+        expected_env = [f'KhaozNativeLibPath={library.parent}', 'KhaozNativeLibraryOnly=true'] if expected else []
+        assert exports.read_text().splitlines() == expected_env
 
 
 def check_pr_physics_routes():

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -18,6 +21,8 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector3[] firstNormals = OutlineNormalBuilder.Build(first.Vertices, first.Indices32);
             Vector3[] secondNormals = OutlineNormalBuilder.Build(second.Vertices, second.Indices32);
+            AssertBits(OutlineNormalReference.Build(first.Vertices, first.Indices32), firstNormals);
+            AssertBits(OutlineNormalReference.Build(second.Vertices, second.Indices32), secondNormals);
 
             var byPosition = new Dictionary<Vector3, Vector3>();
             for (int i = 0; i < first.Vertices.Length; i++)
@@ -49,11 +54,15 @@ namespace KhaozEngine.Tests.Render3D
                 Vertex(new Vector3(2f, 0f, 0f), Vector3.Zero),
                 Vertex(new Vector3(2f, 0f, 0f), new Vector3(float.NaN)),
                 Vertex(new Vector3(2f, 0f, 0f), Vector3.Zero),
+                Vertex(new Vector3(4f, 0f, 0f), Vector3.Zero),
+                Vertex(new Vector3(5f, 0f, 0f), Vector3.Zero),
+                Vertex(new Vector3(4f, 1f, 0f), Vector3.Zero),
             };
-            uint[] indices = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+            uint[] indices = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10, 9, 10, 11 };
 
             Vector3[] first = OutlineNormalBuilder.Build(vertices, indices);
             Vector3[] second = OutlineNormalBuilder.Build(vertices, indices);
+            AssertBits(OutlineNormalReference.Build(vertices, indices), first);
 
             for (int i = 0; i < first.Length; i++)
             {
@@ -66,6 +75,9 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(first[2], first[4]);
             Assert.Equal(first[6], first[7]);
             Assert.Equal(first[6], first[8]);
+            Assert.Equal(Vector3.UnitZ, first[0]);
+            Assert.Equal(Vector3.UnitY, first[6]);
+            Assert.Equal(-Vector3.UnitZ, first[9]);
         }
 
         [Fact]
@@ -77,11 +89,16 @@ namespace KhaozEngine.Tests.Render3D
             {
                 var vertices = new ModelVertex[4];
                 Array.Copy(box.Vertices, face * 4, vertices, 0, 4);
+                for (int i = 0; i < vertices.Length; i++)
+                    vertices[i].Uv = new Vector2(face, i);
                 parts[face] = new GltfMeshPart(
                     new GltfMesh(vertices, new uint[] { 0, 1, 2, 0, 2, 3 }), default);
             }
 
             Vector3[][] normals = OutlineNormalBuilder.Build(parts);
+            Vector3[][] expectedBits = OutlineNormalReference.Build(parts);
+            for (int i = 0; i < parts.Length; ++i)
+                AssertBits(expectedBits[i], normals[i]);
 
             var byPosition = new Dictionary<Vector3, Vector3>();
             for (int part = 0; part < parts.Length; part++)
@@ -96,6 +113,73 @@ namespace KhaozEngine.Tests.Render3D
                         byPosition.Add(position, normals[part][vertex]);
                 }
         }
+
+        [Fact]
+        public void Exact_position_groups_canonicalize_signed_zeros_and_all_NaN_payloads()
+        {
+            float negativeZero = BitConverter.UInt32BitsToSingle(0x80000000);
+            float otherNaN = BitConverter.UInt32BitsToSingle(0x7fc00001);
+            var first = new[]
+            {
+                Vertex(new Vector3(negativeZero, 0, 0), Vector3.UnitX),
+                Vertex(new Vector3(float.NaN, 1, 0), Vector3.UnitY),
+                Vertex(new Vector3(0, float.PositiveInfinity, 0), new Vector3(float.PositiveInfinity))
+            };
+            var second = new[]
+            {
+                Vertex(Vector3.Zero, Vector3.UnitZ),
+                Vertex(new Vector3(otherNaN, 1, negativeZero), Vector3.UnitZ),
+                Vertex(new Vector3(0, float.NegativeInfinity, 0), Vector3.UnitX)
+            };
+            GltfMeshPart[] parts =
+            [
+                new(new GltfMesh(first, Array.Empty<uint>()), default),
+                new(new GltfMesh(second, Array.Empty<uint>()), default)
+            ];
+
+            Vector3[][] actual = OutlineNormalBuilder.Build(parts);
+            Vector3[][] expected = OutlineNormalReference.Build(parts);
+            AssertBits(expected[0], actual[0]);
+            AssertBits(expected[1], actual[1]);
+            Assert.Equal(actual[0][0], actual[1][0]);
+            Assert.Equal(actual[0][1], actual[1][1]);
+            Assert.Equal(Vector3.UnitY, actual[0][2]);
+            Assert.Equal(Vector3.UnitX, actual[1][2]);
+        }
+
+        [Theory]
+        [MemberData(nameof(RepositoryModels), DisableDiscoveryEnumeration = true)]
+        public void Repository_model_positions_match_the_portable_reference_bit_for_bit(string path)
+        {
+            IReadOnlyList<GltfMeshPart> parts = GltfLoader.LoadMaterialPartGeometry(
+                Path.Combine(SourceSweep.RepositoryRoot(), path));
+            Assert.NotEmpty(parts);
+            Vector3[][] actual = OutlineNormalBuilder.Build(parts);
+            Vector3[][] expected = OutlineNormalReference.Build(parts);
+            for (int i = 0; i < parts.Count; ++i)
+                AssertBits(expected[i], actual[i], $"{path} part {i}");
+        }
+
+        [Fact]
+        public void The_model_roster_covers_every_shipped_model()
+        {
+            string root = SourceSweep.RepositoryRoot();
+            string[] assetRoots = ["KhaozEngine.Render3D/assets", "KhaozEngine.Showcase/assets"];
+            string[] shipped = assetRoots.SelectMany(directory =>
+                    Directory.EnumerateFiles(Path.Combine(root, directory), "*", SearchOption.AllDirectories))
+                .Where(path => Path.GetExtension(path) is ".glb" or ".gltf")
+                .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+            Assert.NotEmpty(shipped);
+            Assert.Equal(shipped, RepositoryModels().Select(row => (string)row[0]).Order(StringComparer.Ordinal));
+        }
+
+        public static IEnumerable<object[]> RepositoryModels() =>
+            File.ReadLines(Path.Combine(SourceSweep.RepositoryRoot(), "native", "tests", "fixtures", "gltf", "repository-models.txt"))
+                .Where(line => line.StartsWith("model ", StringComparison.Ordinal))
+                .Select(line => new object[] { line[6..] });
+
+        static void AssertBits(Vector3[] expected, Vector3[] actual, string? context = null) =>
+            Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(actual.AsSpan())), context);
 
         static GltfMesh FacetedBox(bool flipDiagonals)
         {

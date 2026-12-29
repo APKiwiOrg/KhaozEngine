@@ -124,9 +124,9 @@ public sealed class TileProductCheckpointTests
         }
         CompareProducts(control, subject, catalogs, selected);
 
-        // The edited region is still clean, so only a forced save writes it.
+        // An unmarked edit still belongs to the next published revision.
         TileWorldFile.Save(subject, root);
-        CompareSaved(Shore());
+        CompareSaved(control);
         TileWorldFile.Save(subject, root, force: true);
         CompareSaved(control);
 

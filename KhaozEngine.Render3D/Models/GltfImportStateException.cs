@@ -39,4 +39,13 @@ public sealed class GltfImportStateException : InvalidOperationException
 
     /// <summary>The decoded material part index containing the refused vertex.</summary>
     public int? PartIndex { get; init; }
+
+    /// <summary>The value that exceeded a reader limit.</summary>
+    public ulong? Found { get; init; }
+
+    /// <summary>The inclusive bound for the value that exceeded a reader limit.</summary>
+    public ulong? Bound { get; init; }
+
+    /// <summary>The normalized path of a refused external resource.</summary>
+    public string? ExternalPath { get; init; }
 }

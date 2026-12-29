@@ -5,6 +5,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 
@@ -226,26 +227,7 @@ namespace KhaozEngine.Game
         /// rotate from a stale heading. Normalized to (-pi, pi].</summary>
         public void SetFacingYaw(float yaw) => _facingYaw = CharacterFacing.WrapAngle(yaw);
 
-        /// <summary>Load a rigged glTF character, map its clips to the locomotion states, scale it to the controller's
-        /// capsule height, and compose an avatar - the standard rig-load path every game was writing by hand. Returns
-        /// <c>null</c> (never throws) if the asset is missing/unreadable, has no skeleton, or contains none of the
-        /// expected locomotion clips, so the game can fall back to a greybox capsule; <paramref name="onFailure"/>
-        /// receives the reason for logging. Clip names are mapped by the <see cref="MapLocomotionClips"/> convention
-        /// (<c>Idle/Walk/Run/Jump/Fall/SwimIdle/Swim</c>); a rig with different clip names builds the state map itself
-        /// and uses the constructor.
-        /// <para>A load that returns null LEAVES NO GPU RESOURCE BEHIND, whichever step failed. The skinned mesh is
-        /// uploaded partway through, so a failure after that point (a clip set the rig cannot drive, a parse error in
-        /// the animations, a constructor that rejects its arguments) releases the upload before returning. Only a
-        /// returned avatar owns a handle, and the game frees that one through <see cref="Mesh"/> on teardown.</para></summary>
-        /// <param name="scene">The scene to upload the skinned mesh into.</param>
-        /// <param name="path">Filesystem path to the .glb/.gltf rig.</param>
-        /// <param name="controller">The movement body to drive (its <see cref="CharacterController3D.CapsuleHalfHeight"/>
-        /// sets the model scale). Not null.</param>
-        /// <param name="thresholds">Walk/run speed thresholds for clip selection. Null uses walk 0.1 / run 9 m/s
-        /// (matching the controller's 6/12 walk/run feel).</param>
-        /// <param name="crossfade">Seconds to blend between locomotion clips on a state change.</param>
-        /// <param name="initialFacingYaw">Starting facing yaw (radians).</param>
-        /// <param name="onFailure">Optional callback given the failure reason when the load falls back to null.</param>
+        /// <summary>Loads a rigged glTF character. A rig it cannot use gives null and the reason, and an unavailable native library throws <see cref="ImageDecodeException"/>.</summary>
         public static CharacterAvatar? TryLoadGltf(Scene3D scene, string path, CharacterController3D controller,
             LocomotionThresholds? thresholds = null, float crossfade = 0.15f, float initialFacingYaw = 0f,
             Action<string>? onFailure = null)
@@ -259,7 +241,7 @@ namespace KhaozEngine.Game
             {
                 (mesh, maps) = GltfLoader.LoadSkinnedWithMaterial(path);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 // Nothing has been uploaded at this point, so there is no handle to release.
                 onFailure?.Invoke(e.Message);
@@ -325,7 +307,7 @@ namespace KhaozEngine.Game
                 owned = false;
                 return avatar;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 onFailure?.Invoke(e.Message);
                 return null;

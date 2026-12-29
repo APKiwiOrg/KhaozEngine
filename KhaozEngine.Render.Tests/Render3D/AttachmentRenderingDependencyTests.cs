@@ -6,9 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-/// <summary>SharpGLTF stays inside <see cref="KhaozEngine.Render3D.GltfLoader"/>. The project graph check sees
-/// PackageReferences only, so a SharpGLTF type named in attachment code would arrive transitively and pass it.
-/// This walks the compiled assembly's references instead, as the native GPU backend Veldrid check does.</summary>
+/// <summary>Guards attachment rendering against direct assembly references outside the package graph.</summary>
 public sealed class AttachmentRenderingDependencyTests
 {
     [Fact]
@@ -25,8 +23,6 @@ public sealed class AttachmentRenderingDependencyTests
             .ToArray();
 
         Assert.True(gltf.Length == 0,
-            "KhaozEngine.Attachments.Render3D names a type from a SharpGLTF assembly: [" + string.Join(", ", gltf)
-            + "]. GltfLoader's byte overloads translate SharpGLTF failures to GltfImportDataException so callers "
-            + "never name the importer.");
+            "KhaozEngine.Attachments.Render3D references SharpGLTF assemblies: [" + string.Join(", ", gltf) + "].");
     }
 }

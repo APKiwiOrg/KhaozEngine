@@ -10,6 +10,96 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+- **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
+  stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
+  refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
+- **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
+  reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
+- **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw
+  `ArgumentOutOfRangeException` before allocating layers or writing the world. This replaces the
+  overflow error in extraction and the layer-count mismatch for a wrapped prefab size.
+- **Breaking.** Height brushes and heightmap imports refuse oversized samples with
+  `ArgumentOutOfRangeException` for `cornerRect`, which replaces `OverflowException` for a wrapped size.
+- **Breaking.** Tile object lines exceeding the command array limit now throw
+  `ArgumentOutOfRangeException` for `to`, including distances that previously threw `OverflowException`.
+- Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
+  heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
+  the local brush centre to preserve the brush's shape at large coordinates.
+- Questions about a tile world are faster and answer the same. Medians for 36 regions on Apple silicon, before and after:
+  - A ray to the ground 1.67 to 0.69 us, 32 bilinear heights 0.98 to 0.33 us
+  - The water bodies of all regions 4.33 to 1.22 ms, their ground meshes 32.1 to 10.2 ms with a third of the memory
+  - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
+  - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
+    to 0.59 ms
+  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
+    the same, so a navigation bake stays valid
+- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
+- Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
+  coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
+  in the same order as a walk of the grid.
+- **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
+  map refuse with `StepRunning` inside a command. Schedule them after the command returns.
+- **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.
+  For rows recorded together under one writer key, a change to any member refuses replay of the whole group.
+  Resolve the conflict and retry, or call `History.Clear()` and continue with the current world.
+- **Breaking.** Undo and redo of heights report `RegionNotLoaded` when a recorded region is unloaded. Load
+  the named region and retry.
+- **Breaking.** A recorded edit that replaces an unloaded region reports `RegionNotLoaded`. Load the
+  original region before replacing it.
+- **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
+  `ObjectId` after the execution. Redo keeps the id of the step it restores.
+- **Breaking.** History redo replays a snapshot's world changes and skips its action. A merged game command
+  reruns its snapshot actions. Put work outside the world in a game command. For a nested snapshot that
+  edits an object a game command creates, place the object inside the snapshot or through
+  `PlaceObjectCommand` so redo can restore the same id.
+- **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
+  order before reverting its own. Undo refuses when a skipped absorbed record still stands.
+- **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
+  throws `InvalidOperationException`. Revert the group or undo it through history.
+- **Breaking.** `CommandUndone` and `CommandRedone` hand out the first command of a drag, and its
+  `DirtyRects` name only its own move. Redraw from `PendingRebuilds`, which covers the whole drag.
+- **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
+  engine-only composite or place the objects through the document inside one snapshot.
+- **Breaking.** A snapshot that inserts duplicate ids or names by hand can conflict on redo. Use distinct
+  keys for new objects and markers.
+- Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
+  the command. A listener that throws leaves the committed edit in place.
+- An object or marker that stays in the world through undo or redo keeps its instance, including when it
+  moves. Look up a restored object by id or a restored marker by name to get its new instance.
+- Undo preserves neighbouring paint and restores a following upper floor after it was fixed. A foliage
+  value edit replays at the layer's current position, and an order edit checks the recorded relative
+  order. A snapshot also undoes its writes beyond the declared rect.
+- Compared with the previous editor, rotating one object in a region with 1,000 objects takes 1.7 µs
+  versus 0.6 µs, and placing 4,000 objects individually takes 30 ms versus 4.4 ms. In a history-only
+  fixture, applying drags of 200 and 1,000 moves takes 0.56 and 7.47 ms versus 1.49 and 8.37 ms.
+  Undo of those drags takes 46.1 and 18.8 µs versus 10.6 and 4.8 µs, respectively. Redo takes
+  0.11 ms versus 0.06 ms for 1,000 placements and 2.4 ms versus 0.64 ms for 10,000. Undoing
+  10,000 placements takes 2.2 ms versus 98 ms. A gesture of 1,000 and 10,000 merged game commands takes
+  5.3 and 88 ms versus 0.2 and 3.8 ms, and undoing the longer one takes 63 ms versus 0.3 ms. These are
+  medians from at least five runs on one Mac.
+
+- **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
+  Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
+- **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy
+  can carry through unloaded regions when it already has matching payloads.
+- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Unloading also preserves
+  layers on a held region. Call `TileRegion.Trim()` where you want to drop all-default layers. The files still
+  omit them.
+- **Breaking.** A save to another folder keeps existing `Dirty` marks and the source still reads from home. Save at home
+  before unloading an edited region.
+- **Breaking.** Unloading a region with unsaved changes reports `RegionDirty` even when `Dirty` is clear.
+  Save at home first, or reopen the world to discard the edit.
+- **Breaking.** Catch `TileWorldException` for save I/O failures previously caught as `IOException` or
+  `UnauthorizedAccessException`. Read `SaveOutcome` and inspect `InnerException` for the cause.
+  `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save at the same destination.
+- **Breaking.** A blocked region-file deletion after a committed save reports `WorldSaveIoFailed` with
+  `SavedWithLeftovers`, `Region` and `SourceName`. `WorldStaleRegionDeleteFailed` is no longer raised.
+  A home save clears covered dirty marks and the world loads without the deleted region. The file stays until the
+  region is added again or somebody deletes it. After `SavedWithLeftovers`, delete a normal region file by hand
+  only when `world.json` no longer lists its region. Never delete a `.new` file, because it can be the only copy
+  of a saved region.
+- **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
+  should stay out of the saved world.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
@@ -31,14 +121,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `ke-tileedit` reads the catalogs and models that a world names only inside a content folder. Start it with
     `--content-root <directory>` or give `contentRoot` to `world_open` and `world_create`. Without one it is the world folder,
     so a world with its catalogs beside it needs one. An absolute path or a backslash in such a name is refused.
+  - `ke-tileedit` confines external glTF buffers and images to the session's content root during clearance
+    checks and height measurement, including through links. (Closes #2406)
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.
-- **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
-  Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
-- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
-  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
-  list is null, unloaded markers are kept from the document's source.
+- A world save prepares the manifest and marker index before replacing any region. It refuses a non-finite tile
+  size with `ManifestTileSizeInvalid`. When the save can carry an unloaded region, its marker rows come from
+  the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.
@@ -130,6 +220,36 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` is filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- **Breaking.** The engine's own C++ reader loads glTF models. `GltfLoader` keeps its methods and gives the same meshes,
+  skins, clips and images, loads faster and allocates less managed memory.
+  - Loading a model needs the native library, geometry alone included. It ships for `win-x64`, `linux-x64`,
+    `linux-arm64` and `osx-arm64`. Intel Macs, Windows on ARM and musl Linux such as Alpine loaded models before and no
+    longer can. There, and with a library of another version, a load throws
+    `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable`, and a strict load throws
+    `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable`.
+  - `KhaozEngine.Render3D` no longer depends on `SharpGLTF.Core`. A project that used it through Render3D adds the
+    package itself.
+  - Loads from a path throw the engine's exceptions, as loads from bytes do, and no SharpGLTF type. A malformed model
+    is always `GltfImportDataException`, also where a byte load let `ArgumentException`, `NotSupportedException` or
+    `NotImplementedException` through. A missing model file is `FileNotFoundException` or
+    `DirectoryNotFoundException`, where it was `ArgumentException`.
+  - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
+    [table](native/README.md#model-files-gltf) lists them.
+  - An ordinary load refuses a model whose distinct pictures need more than 1 GiB, encoded or decoded, with
+    `LimitExceeded` too. A strict load refuses more than 1 GiB of encoded pictures, and more than 65,536 accessors,
+    buffer views, buffers, meshes, nodes, materials, textures or images, with `GltfDecodeStatus.CapacityExceeded`.
+  - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
+    accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
+  - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
+  - In an ordinary load a material image that is empty, too short or of an unknown format is an absent map and no
+    longer refuses the model.
+  - A texture whose optional extension image is neither PNG nor JPEG uses its core image if that is usable, in a strict
+    load too. (Closes #1993)
+  - `GltfDecodeAdmission.PeakBytes` counts the memory of the C++ reader too, so its values changed.
+- The native image decoder refuses a JPEG with more than 256 scans as `ImageDecodeStatus.Unsupported`. A normal
+  progressive JPEG has about ten.
+- Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
+  same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create
   a clip with your own list.
 - Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in
@@ -213,16 +333,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
   `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
   `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
-- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
-  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
-  so `IsDirty` stays true until the next save.
 - A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
-- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
-  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
-  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
 - World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
   JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
@@ -310,6 +424,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
+- GPU hosts can read whether a failed close still holds their window, whether they may hide it, and how to proceed. (Closes #2402)
+- `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
+  rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
   `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive
@@ -560,7 +678,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 55 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 57 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

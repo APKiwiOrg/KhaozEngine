@@ -69,17 +69,18 @@ public class TileWorldFileTests
     }
 
     [Fact]
-    public void Save_rewrites_only_dirty_regions_and_removes_deleted_ones()
+    public void Save_repairs_a_damaged_resident_and_removes_deleted_regions()
     {
         using var tmp = new TempDir();
         TileWorldDocument doc = Authored();
         string dir = tmp.Sub("world");
         TileWorldFile.Save(doc, dir);
         string r10 = Path.Combine(dir, "regions", "r_1_0.json");
+        byte[] before = File.ReadAllBytes(r10);
         File.WriteAllText(r10, "sentinel");
         doc.SetUnderlay(1, 1, 0, 3);
         TileWorldFile.Save(doc, dir);
-        Assert.Equal("sentinel", File.ReadAllText(r10));
+        Assert.Equal(before, File.ReadAllBytes(r10));
         doc.RemoveRegion(new RegionCoord(1, 0));
         TileWorldFile.Save(doc, dir);
         Assert.False(File.Exists(r10));
@@ -164,9 +165,6 @@ public class TileWorldFileTests
         TileWorldFile.Save(doc, dir);
         Assert.True(File.Exists(Path.Combine(dir, "regions", "r_-1_-1.json")));
 
-        Assert.True(TileWorldFile.TryParseRegionFileName("r_-1_-1.json", out RegionCoord c));
-        Assert.Equal(new RegionCoord(-1, -1), c);
-
         TileWorldDocument back = TileWorldFile.Load(dir);
         Assert.Equal(7, back.GetUnderlay(-3, -3, 0));
         Assert.True(back.Regions.ContainsKey(new RegionCoord(-1, -1)));
@@ -180,28 +178,33 @@ public class TileWorldFileTests
         var hostile = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         hostile.NumberFormat.NegativeSign = "\u2212";
         string? name = null;
-        bool parsed = false;
-        RegionCoord parsedCoord = default;
         var t = new Thread(() =>
         {
             CultureInfo.CurrentCulture = hostile;
             name = TileWorldFile.RegionFileName(new RegionCoord(-1, -2));
-            parsed = TileWorldFile.TryParseRegionFileName("r_-1_-2.json", out parsedCoord);
         });
         t.Start();
         t.Join();
         Assert.Equal("r_-1_-2.json", name);
-        Assert.True(parsed);
-        Assert.Equal(new RegionCoord(-1, -2), parsedCoord);
     }
 
     [Theory]
     [InlineData("r_+1_2.json")]
     [InlineData("r_ 1_2.json")]
     [InlineData("r_01_2.json")]
-    public void Region_file_names_that_are_not_the_canonical_form_do_not_parse(string name)
+    public void Noncanonical_region_files_survive_save_and_recovery(string name)
     {
-        Assert.False(TileWorldFile.TryParseRegionFileName(name, out _));
+        using var tmp = new TempDir();
+        TileWorldDocument doc = Authored();
+        TileWorldFile.Save(doc, tmp.Path);
+        string foreign = Path.Combine(tmp.Path, TileWorldFile.RegionsDirectoryName, name);
+        File.WriteAllText(foreign, "unlisted content");
+        doc.DisplayName = "Edited";
+
+        TileWorldFile.Save(doc, tmp.Path);
+        TileWorldFiles.FinishSave(tmp.Path);
+
+        Assert.Equal("unlisted content", File.ReadAllText(foreign));
     }
 
     [Fact]
@@ -213,29 +216,24 @@ public class TileWorldFileTests
         TileWorldFile.Save(doc, dir);
 
         string firstPath = TileWorldFile.RegionPath(dir, new RegionCoord(0, 0));
-        string obstacle = TileWorldFile.RegionPath(dir, new RegionCoord(1, 0));
+        string obstacle = TileWorldFile.ManifestPath(dir);
         byte[] firstBefore = File.ReadAllBytes(firstPath);
+        byte[] manifestBefore = File.ReadAllBytes(obstacle);
 
-        // A directory sitting where the SECOND region file wants to be. The first region lands, the second
-        // write throws, and the manifest is never reached, so the OLD world.json and its now-stale hashes stay
-        // on disk. That is the shape that used to poison the NEXT save: clean regions, new bytes, old hashes.
-        // The obstacle used to sit on the manifest's tmp file, which is a per-call name now (#790).
         File.Delete(obstacle);
         Directory.CreateDirectory(obstacle);
         doc.SetUnderlay(2, 2, 0, 9);
         doc.SetUnderlay(70, 6, 0, 9);
         TileRegion region = doc.Regions[new RegionCoord(0, 0)];
         Assert.True(region.Dirty);
-        Assert.ThrowsAny<Exception>(() => TileWorldFile.Save(doc, dir));
-
-        // The first region really did land, so this is the failure the test means rather than one that wrote
-        // nothing. Regions go out in document order, and a flip should go red here rather than quietly stop
-        // covering the early-clear bug.
-        Assert.NotEqual(firstBefore, File.ReadAllBytes(firstPath));
+        var refusal = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, dir));
+        Assert.Equal(TileWorldSaveOutcome.Refused, refusal.SaveOutcome);
+        Assert.Equal(firstBefore, File.ReadAllBytes(firstPath));
         Assert.True(region.Dirty);
         Assert.True(doc.Regions[new RegionCoord(1, 0)].Dirty);
 
         Directory.Delete(obstacle);
+        File.WriteAllBytes(obstacle, manifestBefore);
         TileWorldFile.Save(doc, dir);
         TileWorldDocument back = TileWorldFile.Load(dir);
         Assert.Equal(9, back.GetUnderlay(2, 2, 0));
@@ -251,11 +249,11 @@ public class TileWorldFileTests
         bool isObject, bool outsideBounds, TileWorldRefusal reason)
     {
         var coord = new RegionCoord(0, 0);
-        JsonNode json = JsonNode.Parse(TileRegionFile.WriteCanonical(Authored().GetRegion(coord)!))!;
+        JsonNode json = JsonNode.Parse(TileRegionFile.PreviewCanonical(Authored().GetRegion(coord)!))!;
         JsonNode item = json[isObject ? "objects" : "markers"]![0]!;
         item[outsideBounds ? "x" : "plane"] = outsideBounds ? 200 : 9;
         byte[] bytes = Encoding.UTF8.GetBytes(json.ToJsonString());
-        var ex = Assert.Throws<TileWorldException>(() => TileRegionFile.Parse(bytes, coord, 4, "crafted.json"));
+        var ex = Assert.Throws<TileWorldException>(() => TileRegionFileOracle.Parse(bytes, coord, 4, "crafted.json"));
         Assert.Equal(reason, ex.Reason);
         Assert.Equal("crafted.json", ex.SourceName);
         Assert.Equal(coord, ex.Region);
@@ -273,7 +271,7 @@ public class TileWorldFileTests
         }
 
         item[outsideBounds ? "x" : "plane"] = outsideBounds ? (isObject ? 3 : 8) : 0;
-        TileRegion back = TileRegionFile.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), coord, 4, "crafted.json");
+        TileRegion back = TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), coord, 4, "crafted.json");
         Assert.Equal(isObject ? new TileCoord(3, 4, 0) : new TileCoord(8, 8, 0),
             isObject ? back.Objects.Single(o => o.Id == 1).Coord : Assert.Single(back.Markers).Coord);
     }
@@ -288,7 +286,7 @@ public class TileWorldFileTests
     {
         var coord = new RegionCoord(0, 0);
         var ex = Assert.Throws<TileWorldException>(() =>
-            TileRegionFile.Parse(Encoding.UTF8.GetBytes(json), coord, 4, "header.json"));
+            TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json), coord, 4, "header.json"));
 
         Assert.Equal(reason, ex.Reason);
         Assert.Equal("header.json", ex.SourceName);
@@ -309,7 +307,7 @@ public class TileWorldFileTests
             Assert.Equal(4, ex.ExpectedPlaneCount);
         }
 
-        TileRegion back = TileRegionFile.Parse(
+        TileRegion back = TileRegionFileOracle.Parse(
             "{\"rx\":0,\"rz\":0,\"planes\":[null,null,null,null]}"u8, coord, 4, "header.json");
         Assert.Equal(coord, back.Coord);
         Assert.Equal(4, back.Planes.Length);
@@ -480,7 +478,7 @@ public class TileWorldFileTests
                 File.WriteAllText(source, json.ToJsonString());
                 TilePrefabFile.Load(source);
             }
-            else TileRegionFile.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), new RegionCoord(0, 0), 2, source);
+            else TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), new RegionCoord(0, 0), 2, source);
         }
 
         TileWorldException length = Assert.Throws<TileWorldException>(Load);

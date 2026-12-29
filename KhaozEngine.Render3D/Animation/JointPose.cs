@@ -4,7 +4,7 @@ using KhaozEngine.Render3D.Internal.Animation;
 namespace KhaozEngine.Render3D
 {
     /// <summary>A joint's local transform as a decomposed translation/rotation/scale (TRS), the unit animation
-    /// keyframes interpolate and clips blend at. Composing a clip pose to a matrix uses the glTF / SharpGLTF order
+    /// keyframes interpolate and clips blend at. Composing a clip pose to a matrix uses the glTF order
     /// (scale, then rotation, then translation), which in the engine's row-vector System.Numerics convention is
     /// <c>CreateScale * CreateFromQuaternion * CreateTranslation</c>. Pure presentation: never feed a pose into
     /// simulation/RNG/netcode.</summary>

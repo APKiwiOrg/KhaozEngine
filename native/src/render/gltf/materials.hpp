@@ -20,6 +20,7 @@ struct material_record {
     std::optional<image_index> emissive; // only beside a factor that is not zero
     float alpha_cutoff = 0;              // zero draws opaque
     std::array<float, 3> emissive_factor{};
+    std::uint32_t textured = 0;
 };
 
 // Without a material every map is absent and every number zero.

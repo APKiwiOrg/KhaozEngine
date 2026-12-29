@@ -132,6 +132,8 @@ mesh_corner primitive_stream::untransformed(std::uint32_t vertex) const {
         const auto paint = color.vector_at(vertex);
         for (std::size_t lane = 0; lane < paint.size(); ++lane)
             value.color[lane] *= paint[lane];
+        if (!finite(value.color))
+            refuse(refusal_reason::arithmetic_overflow, at, vertex);
     }
     return result;
 }
@@ -200,6 +202,7 @@ primitive_stream bind_primitive(const primitive_row& primitive, geometry_streams
     result.uv = attribute_of(primitive, attribute_semantic::texcoord_0, streams, at, element_type::vec2);
     result.color = attribute_of(primitive, attribute_semantic::color_0, streams, at, element_type::vec4);
     result.triangles = bind_triangles(primitive, streams, result.position.shape->count, at);
+    result.at = at;
     result.base_color = base_color;
     return result;
 }

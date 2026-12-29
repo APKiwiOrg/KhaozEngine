@@ -66,7 +66,7 @@ public enum TileWorldRefusal
     WorldValidationFailed,
 
     // World files and manifest admission.
-    /// <summary>Refuses a save when a stale region file cannot be deleted.</summary>
+    /// <summary>Legacy reason for blocked region deletion, now reported as WorldSaveIoFailed with SavedWithLeftovers.</summary>
     WorldStaleRegionDeleteFailed,
     /// <summary>Refuses loading a world manifest that cannot be read.</summary>
     ManifestReadFailed,
@@ -104,11 +104,11 @@ public enum TileWorldRefusal
     PrefabPlaneCountMismatch,
     /// <summary>Refuses a prefab layer whose entry count differs from its declared size.</summary>
     PrefabLayerCountMismatch,
-    /// <summary>Refuses a prefab with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range.</summary>
+    /// <summary>Refuses a prefab object outside its footprint on admission, or outside the coordinate range on a turn or stamp.</summary>
     PrefabObjectOutsideBounds,
     /// <summary>Refuses a prefab object on a plane the prefab does not have.</summary>
     PrefabObjectPlaneOutsideRange,
-    /// <summary>Refuses a prefab file with a marker outside its footprint.</summary>
+    /// <summary>Refuses a prefab marker outside its footprint on admission, or outside the coordinate range on a turn or stamp.</summary>
     PrefabMarkerOutsideBounds,
     /// <summary>Refuses a prefab marker on a plane the prefab does not have.</summary>
     PrefabMarkerPlaneOutsideRange,
@@ -366,8 +366,20 @@ public enum TileWorldRefusal
     WorldSaveLockBusy,
     /// <summary>Refuses a save whose lock file cannot be opened, as in a folder without write permission.</summary>
     WorldSaveLockUnavailable,
-    /// <summary>Refuses to finish a save when a region the manifest names is missing or damaged. Carries Region.</summary>
+    /// <summary>Reports a required region payload that save planning or recovery cannot verify.</summary>
     WorldSaveRegionUnavailable,
-    /// <summary>Refuses a save after a file operation failed. Carries the original InnerException.</summary>
+    /// <summary>Reports a file operation failure during save or recovery, with its cause when available.</summary>
     WorldSaveIoFailed,
+    /// <summary>Refuses to overwrite a destination whose manifest changed on disk.</summary>
+    WorldChangedOnDisk,
+    /// <summary>Refuses a save that requires a region the document has not loaded.</summary>
+    WorldSaveRequiresLoadedRegions,
+    /// <summary>Refuses a save whose encoded bytes do not preserve the expected content.</summary>
+    WorldSaveReadBackMismatch,
+    /// <summary>Refuses a copy whose destination is the document's home folder.</summary>
+    WorldSaveCopyIsHome = 10000,
+    /// <summary>Refuses an operation that cannot run inside a world edit.</summary>
+    StepRunning = 10001,
+    /// <summary>Refuses replay when a recorded value or destination no longer matches.</summary>
+    EditConflict = 10002,
 }

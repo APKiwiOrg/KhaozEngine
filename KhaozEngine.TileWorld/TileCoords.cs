@@ -80,12 +80,17 @@ public readonly record struct TileRect(int X, int Z, int Width, int Height)
     }
 
     /// <summary>The rect spanning two INCLUSIVE corners, given in any order.</summary>
-    public static TileRect FromCorners(int x0, int z0, int x1, int z1)
+    public static TileRect FromCorners(int x0, int z0, int x1, int z1) =>
+        FromCornersCore(x0, z0, x1, z1, x1);
+
+    internal static TileRect FromWideCorners(long x0, long z0, long x1, long z1) =>
+        FromCornersCore(x0, z0, x1, z1, x1);
+
+    private static TileRect FromCornersCore<T>(long x0, long z0, long x1, long z1, T actualX1)
     {
-        int minX = Math.Min(x0, x1), maxX = Math.Max(x0, x1);
-        int minZ = Math.Min(z0, z1), maxZ = Math.Max(z0, z1);
-        return Create(minX, minZ, (long)maxX - minX + 1, (long)maxZ - minZ + 1,
-            nameof(x1), x1);
+        long minX = Math.Min(x0, x1), maxX = Math.Max(x0, x1);
+        long minZ = Math.Min(z0, z1), maxZ = Math.Max(z0, z1);
+        return Create(minX, minZ, maxX - minX + 1, maxZ - minZ + 1, nameof(x1), actualX1);
     }
 
     /// <summary>The rect grown by n tiles on every side (shrunk when n is negative).</summary>

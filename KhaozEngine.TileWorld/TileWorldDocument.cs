@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -28,10 +29,18 @@ public sealed partial class TileWorldDocument
     /// <summary>Catalog files this world was authored against, relative to <c>world.json</c>.</summary>
     public TileList<string> CatalogPaths { get; }
     /// <summary>Document-wide object id allocator. Never reused.</summary>
-    public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header); } } = 1;
+    public long NextObjectId
+    {
+        get;
+        set
+        {
+            field = Step is null ? value : Math.Max(field, value);
+            Touch(TileWorldPart.Header, authored: false);
+        }
+    } = 1;
 
     readonly TileRegionTable _regions = new();
-    readonly Dictionary<long, TileRegion> _objectIndex = new(TileFileKeyHash.Instance);
+    readonly TileObjectIndex _objectIndex = new();
     internal IEqualityComparer<long> ObjectIdComparer => _objectIndex.Comparer;
 
     /// <summary>Makes an empty document with the default header.</summary>
@@ -115,11 +124,15 @@ public sealed partial class TileWorldDocument
     {
         if (_regions.ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
         _regions.Reserve();
-        if (region.Objects.Count != 0) _objectIndex.EnsureCapacity(checked(_objectIndex.Count + region.Objects.Count));
-        _regions.Add(region);
+        if (region.Objects.Count != 0) _objectIndex.Reserve(region.Objects.Count);
+        UnloadedRegionHashes.MakeWritable();
+        var memory = EditMemory?.PrepareArrival(region, arrival);
+        NoteJoining(region, arrival);
+        _regions.AddReserved(region);
         region.SetWorld(this, arrival);
         UnloadedRegionHashes.Arrived(region.Coord);
-        foreach (TileObject o in region.Objects) _objectIndex[o.Id] = region;
+        EditMemory?.Arrived(region.Coord, memory);
+        foreach (TileObject o in region.Objects) _objectIndex.Set(o, region, added: true);
     }
 
     /// <summary>Drops the region and its objects from the index. False when it was not there.
@@ -130,14 +143,14 @@ public sealed partial class TileWorldDocument
 
     /// <summary>Permanently deletes a loaded or unloaded region. Unlike <see cref="RemoveRegion"/>, this does
     /// not preserve source state for a later reload and does not refuse dirty regions. A source-backed delete
-    /// drops the known hash and marker-index rows too, so the next <see cref="TileWorldFile.Save"/> removes the
+    /// drops the known hash and marker-index rows too, so the next <see cref="TileWorldFile.Save(TileWorldDocument, string, bool)"/> removes the
     /// region file and manifest row.</summary>
     public bool DeleteRegion(RegionCoord c)
     {
         if (Source is not null) return Source.DeleteRegion(c);
         if (DetachRegion(c, deleted: true)) return true;
         if (!UnloadedRegionHashes.ContainsKey(c)) return false;
-        UnloadedRegionHashes.Deleted(c);
+        DeleteUnloadedRegion(c);
         return true;
     }
 
@@ -149,12 +162,29 @@ public sealed partial class TileWorldDocument
         // Without a source nothing can bring the region back, so its removal is an edit.
         bool edited = deleted || Source is null;
         UnloadedRegionHashes.ReserveDeparture();
+        _objectIndex.ReserveNotes(r.Objects.Count);
+        TileWorldMemory.Rows? rows = null;
+        if (EditMemory is { } memory)
+        {
+            if (edited) memory.PrepareDelete();
+            else rows = memory.PrepareDeparture(r);
+        }
+        NoteLeaving(r);
         _regions.Remove(c, out _);
         if (deleted) UnloadedRegionHashes.Deleted(c);
         else UnloadedRegionHashes.Left(r, edited);
+        if (rows is { } left) EditMemory!.Left(c, left);
+        else EditMemory?.Deleted(c);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
         return true;
+    }
+
+    internal void DeleteUnloadedRegion(RegionCoord key)
+    {
+        EditMemory?.PrepareDelete();
+        UnloadedRegionHashes.Deleted(key);
+        EditMemory?.Deleted(key);
     }
 
     /// <summary>The region holding world tile (x, z), or null when it is not in memory.</summary>
@@ -176,19 +206,30 @@ public sealed partial class TileWorldDocument
         { Region = c, TileX = x, TileZ = z };
     }
 
-    void RequirePlane(int plane)
+    internal void RequirePlane(int plane)
     {
         if ((uint)plane >= (uint)PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane), $"plane {plane} is outside 0..{PlaneCount - 1}");
     }
 
-    /// <summary>Every existing region whose rect intersects the given rect.</summary>
+    /// <summary>Every loaded region intersecting the rect, ordered by region z and then x.</summary>
     public IEnumerable<TileRegion> RegionsTouching(TileRect rect)
     {
         if (rect.IsEmpty) yield break;
         RegionCoord lo = RegionCoord.Of(rect.X, rect.Z);
         RegionCoord hi = RegionCoord.Of(rect.X1 - 1, rect.Z1 - 1);
+        long regionCount = (hi.Rx - lo.Rx + 1L) * (hi.Rz - lo.Rz + 1L);
+        if (regionCount > _regions.Count)
+        {
+            foreach (TileRegion region in LoadedRegionsTouching(lo, hi)) yield return region;
+            yield break;
+        }
         for (int rz = lo.Rz; rz <= hi.Rz; rz++)
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
                 if (_regions.TryGetValue(new RegionCoord(rx, rz), out TileRegion? r)) yield return r;
     }
+
+    private IEnumerable<TileRegion> LoadedRegionsTouching(RegionCoord lo, RegionCoord hi) =>
+        LoadedRegions.Where(r => r.Coord.Rx >= lo.Rx && r.Coord.Rx <= hi.Rx
+            && r.Coord.Rz >= lo.Rz && r.Coord.Rz <= hi.Rz)
+            .OrderBy(static r => r.Coord.Rz).ThenBy(static r => r.Coord.Rx);
 }

@@ -6,6 +6,7 @@ render.Cpu.SkinMotion
 render.Cpu.GroundDecals
 render.Cpu.Highlights
 render.Cpu.OutlinePoses
+render.Cpu.MeshOutlineNormals
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades
 render.Cpu.PointLights
@@ -38,6 +39,7 @@ render.Cpu.InteriorCut
 render.Cpu.Foliage
 render.Cpu.FoliageShadows
 render.Cpu.Animation
+render.Cpu.GltfAbi
 render.Cpu.GltfAccessors
 render.Cpu.GltfAnimations
 render.Cpu.GltfContainer

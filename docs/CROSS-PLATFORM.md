@@ -703,10 +703,15 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
 independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
-its Jolt canary, including the producer attempt and upload digest. Every standalone job on the Vulkan or Metal
-backend reuses a retained stage of a Product CI run for the same `native/` tree, kept for seven days, and fails
-without one. The same rule holds for the sync workflow and the Vulkan legs of the hosted bench.
-Provider comparisons record their own receipts.
+its Jolt canary, including the producer attempt and upload digest. Standalone GPU matrix jobs, Vulkan sync and
+the hosted renderer benchmarks require a verified Product CI stage for the same `native/` tree, kept for seven
+days. Provider comparisons record their own receipts.
+
+Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
+Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group only runs the
+macOS renderer tooling row. Standalone runs can qualify a library on the test runner when no retained stage is
+available. Items requires `physics` and `worlddata`. Renderer and coverage tooling, foliage conformance and
+Windows console regression also need `render` and `gpu` for CPU mesh preparation.
 
 The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
 tiers and the managed renderer row. The standalone workflow calls the Vulkan sync validation workflow when that tier is

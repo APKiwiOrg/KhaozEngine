@@ -604,6 +604,30 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token rend
                                                        khaoz_render_resource_token resource,
                                                        khaoz_render_refusal* refusal);
 
+typedef struct khaoz_assets_outline_part {
+    const void* vertices; /* Position XYZ and normal XYZ as the first six floats of each vertex. */
+    uint64_t vertex_bytes;
+    uint32_t vertex_count;
+    uint32_t vertex_stride;
+    const uint32_t* indices;
+    uint64_t index_bytes;
+    uint32_t index_count;
+    float* normals; /* Three floats per vertex, tightly packed. */
+    uint64_t normal_bytes;
+} khaoz_assets_outline_part;
+
+typedef struct khaoz_assets_outline_desc {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_assets_outline_part* parts;
+    uint32_t part_count;
+} khaoz_assets_outline_desc;
+
+/* Synchronous CPU operation. Parts share exact-position groups. Incomplete or out-of-range triangles are skipped. */
+/* Byte lengths must match the streams. Output spans must be disjoint from each other and from the inputs. */
+/* No output is written on refusal. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_outline_normals(const khaoz_assets_outline_desc* desc);
+
 #ifdef __cplusplus
 }
 #endif

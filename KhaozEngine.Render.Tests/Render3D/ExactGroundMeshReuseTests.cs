@@ -15,7 +15,7 @@ public sealed class ExactGroundMeshReuseTests
     {
         GltfMesh quad = MeshPrimitives.Plane(2, 2);
         ModelVertex[] vertices = quad.Indices32.Select(i => quad.Vertices[i]).ToArray();
-        Vector3[] outlines = OutlineNormalBuilder.Build(vertices, Enumerable.Range(0, vertices.Length).Select(i => (uint)i).ToArray());
+        Vector3[] outlines = vertices.Select(vertex => vertex.Normal).ToArray();
         uint[] indices = Enumerable.Range(0, vertices.Length).Select(i => (uint)i).ToArray();
         GroundUploadStreams actual = ExactGroundMeshReuse.Compact(vertices, outlines, indices);
         Assert.Equal(4, actual.Vertices.Length);

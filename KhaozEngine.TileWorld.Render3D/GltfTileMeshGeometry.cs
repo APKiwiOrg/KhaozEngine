@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.TileWorld;
@@ -15,7 +16,8 @@ namespace KhaozEngine.TileWorld;
 ///
 /// <para>Nothing here throws over bad content or a bad reference. A blank or path-rejected reference, a missing
 /// file, a loader throw and a load that yields no valid <see cref="ClearanceMesh"/> each return false with a reason
-/// naming the reference, and the full path once there is one.</para>
+/// naming the reference, and the full path once there is one. A missing or incompatible native library is not
+/// content, and its <see cref="ImageDecodeException"/> does leave.</para>
 ///
 /// <para>Each load is cached per reference together with its file stamp, the file's last write time and length.
 /// Every ask re-stats the file and reloads when the stamp differs, so a glb exported or re-exported after the first
@@ -27,6 +29,7 @@ namespace KhaozEngine.TileWorld;
 public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 {
     readonly GltfMeshResolver _paths;
+    readonly Func<GltfExternalFileRequest, string?>? _allow;
     readonly Dictionary<string, Entry> _cache = new(StringComparer.Ordinal);
 
     // Path is null for a reference that names no usable path, and then the error stands for good. Otherwise the
@@ -35,10 +38,13 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 
     /// <summary>A mesh source that reads every mesh reference relative to <paramref name="rootDirectory"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="rootDirectory"/> is null.</exception>
-    public GltfTileMeshGeometry(string rootDirectory)
+    public GltfTileMeshGeometry(string rootDirectory) : this(rootDirectory, allow: null) { }
+
+    internal GltfTileMeshGeometry(string rootDirectory, Func<GltfExternalFileRequest, string?>? allow)
     {
         ArgumentNullException.ThrowIfNull(rootDirectory);
         _paths = new GltfMeshResolver(rootDirectory);
+        _allow = allow;
     }
 
     /// <inheritdoc />
@@ -110,11 +116,11 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
         return _cache[meshRef] = Load(meshRef, path, current);
     }
 
-    static Entry Load(string meshRef, string path, (DateTime WriteTimeUtc, long Length) stamp)
+    Entry Load(string meshRef, string path, (DateTime WriteTimeUtc, long Length) stamp)
     {
         try
         {
-            GltfMesh loaded = GltfLoader.Load(path);
+            GltfMesh loaded = GltfLoader.Load(path, _allow);
             var positions = new Vector3[loaded.Vertices.Length];
             for (int i = 0; i < positions.Length; i++) positions[i] = loaded.Vertices[i].Position;
             var indices = new int[loaded.Indices32.Length];
@@ -126,7 +132,7 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 
             return new Entry(path, stamp, new ClearanceMesh(positions, indices), null);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
         {
             // Deliberately broad: a corrupt or unsupported glb surfaces as anything from a format exception to an
             // IO one, and a glb that loads into no valid clearance mesh throws ArgumentException. Each is one

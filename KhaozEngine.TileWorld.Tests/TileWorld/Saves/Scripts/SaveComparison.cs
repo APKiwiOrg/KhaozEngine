@@ -22,6 +22,7 @@ internal static class SaveComparison
     const string NoAnswer = "no answer", EmptyFile = "empty file", EverySave = "*/";
 
     static readonly string Empty = $"0 {Convert.ToHexStringLower(SHA256.HashData([]))}";
+    internal static bool IsEmptyFile(string value) => value == $"left {Empty}" || value == $"new {Empty}";
 
     public static SaveDifference[] Between(IReadOnlyDictionary<string, string> control, IReadOnlyDictionary<string, string> candidate,
         IEnumerable<WantedDifference> wanted, IEnumerable<string> unavailable)

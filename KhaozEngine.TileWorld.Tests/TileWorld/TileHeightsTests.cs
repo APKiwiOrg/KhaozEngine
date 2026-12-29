@@ -112,4 +112,23 @@ public class TileHeightsTests
         doc.TileSize = 2f;
         Assert.Equal(1.0f, doc.HeightAt(21f, -21f, 0), 4);
     }
+
+    [Theory]
+    [InlineData(false, 1.25f)]
+    [InlineData(true, 1.5f)]
+    public void HeightAt_uses_the_north_lattice_before_the_east_when_the_diagonal_is_missing(
+        bool diagonalLoaded, float metres)
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(4, new RegionCoord(0, 0),
+            new RegionCoord(1, 0), new RegionCoord(0, 1));
+        doc.SetCornerHeightCm(64, 63, 0, 100);
+        doc.SetCornerHeightCm(63, 64, 0, 200);
+        if (diagonalLoaded)
+        {
+            doc.GetOrCreateRegion(new RegionCoord(1, 1));
+            doc.SetCornerHeightCm(64, 64, 0, 300);
+        }
+
+        Assert.Equal(metres, doc.HeightAt(63.5f, -63.5f, 0));
+    }
 }

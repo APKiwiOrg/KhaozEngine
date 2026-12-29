@@ -16,6 +16,6 @@ struct checked_content;
                                                    std::span<const checked_accessor> accessors) noexcept;
 
 [[nodiscard]] std::uint32_t budget_geometry(const document_tables& tables, const checked_content& content,
-                                            work_count& work);
+                                            work_count& work, std::uint32_t copies = 1);
 
 } // namespace khaoz::render::gltf

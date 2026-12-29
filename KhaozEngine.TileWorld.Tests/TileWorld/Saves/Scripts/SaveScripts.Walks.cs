@@ -28,20 +28,20 @@ internal static partial class SaveScripts
         foreach (RegionCoord coord in (RegionCoord[])[Home, East])
             for (int i = 0; i < 64; i++) doc.SetUnderlay(doc.GetOrCreateRegion(coord).Coord.OriginX + i, i, 0, 1);
         var editing = new TileEditingDocument(doc, catalogs);
+        c.StartWalk(editing);
         int names = 0;
         for (int at = 0; at < WalkSteps; at++)
         {
             string step = at.ToString("000", CultureInfo.InvariantCulture);
-            int kind = dice.Next(100);
-            c.Try(step, () =>
+            int roll = dice.Next(100);
+            var kind = roll < 50 ? WalkEditKind.Execute : roll < 80 ? WalkEditKind.Undo : WalkEditKind.Redo;
+            c.WalkEdit(step, kind, editing, () =>
             {
-                if (kind < 50)
-                {
-                    if (dice.OneIn(3)) editing.SealGesture();
-                    editing.Execute(Any(0, []));
-                }
-                else if (kind < 80) editing.Undo();
-                else editing.Redo();
+                if (kind == WalkEditKind.Undo) return editing.Undo();
+                if (kind == WalkEditKind.Redo) return editing.Redo();
+                if (dice.OneIn(3)) editing.SealGesture();
+                editing.Execute(Any(0, []));
+                return true;
             });
             c.Save(step, doc, force: dice.OneIn(20));
             if (dice.OneIn(4)) editing.MarkSaved();

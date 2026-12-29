@@ -1087,6 +1087,7 @@ jobs:
         with:
           stage: ${{ env.PHYSICS_STAGE_AVAILABLE == 'true' && format('{0}/suite-physics-stage', runner.temp) || '' }}
           world-data: 'true'
+          render: 'true'
       - uses: ./.github/actions/physics-test-stage
         if: inputs.pr-stage-source != ''
         with:
@@ -1094,6 +1095,33 @@ jobs:
           rid: ${{ matrix.rid }}
           attest: 'true'
           world-data: 'true'
+          render: 'true'
+
+      - name: Fetch the verified Vulkan candidate library
+        id: vulkan-build-candidate
+        if: matrix.nativeRenderer && matrix.vulkanEvidence && matrix.provider == 'candidate' && runner.os == 'Linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vulkan-suite-native-linux-x64
+          path: ${{ runner.temp }}/vulkan-suite-native
+
+      - name: Select the verified Vulkan candidate for the build
+        if: steps.vulkan-build-candidate.outcome == 'success'
+        shell: bash
+        env:
+          EXPECTED_DIGEST: ${{ needs.vulkan-stage.outputs.digest }}
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"
+          digest=$(sha256sum "$library")
+          if [ "$EXPECTED_DIGEST" != "${digest%% *}" ]; then
+            echo "::error::Vulkan candidate digest does not match the prepared stage" >&2
+            exit 1
+          fi
+          {
+            echo "KhaozNativeLibPath=${library%/*}"
+            echo "KhaozNativeLibraryOnly=true"
+          } >> "$GITHUB_ENV"
 
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
@@ -1138,6 +1166,7 @@ jobs:
           provider: ${{ matrix.provider }}
           validation: strict
           native-digest: ${{ needs.vulkan-stage.outputs.digest }}
+          candidate-downloaded: ${{ steps.vulkan-build-candidate.outcome == 'success' }}
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash

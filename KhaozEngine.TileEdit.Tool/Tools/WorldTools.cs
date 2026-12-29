@@ -26,12 +26,22 @@ public sealed class WorldTools(TileEditSession session, QueryService query, Muta
         [Description("Number of vertical planes (storeys), at least 1. Defaults to 4, the OSRS-style ground plus three.")] int planeCount = 4,
         [Description("Tile edge length in world metres. Defaults to 1.")] float tileSize = 1f,
         [Description("Directory containing the world and its referenced assets. Defaults to the server content root or the world directory.")] string? contentRoot = null)
-        => ToolGuard.Guard(() => session.Create(path, id, displayName, planeCount, tileSize, catalogPaths, contentRoot));
+        => ToolGuard.Save(() => session.Create(path, id, displayName, planeCount, tileSize, catalogPaths, contentRoot), create: true);
 
     /// <summary>Validates and checks clearance, then writes the open world back to its own directory.</summary>
+    public SaveResult WorldSave() => WorldSave(replace: false);
+
+    /// <summary>Writes the open world to its directory and accepts an explicit replacement request.</summary>
     [McpServerTool(Name = "world_save"), Description("Validates the open world and checks its clearance rules against the meshes on disk and, when both pass, writes it back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Each clearance glb is re-read when its last write time or length changes, so a glb exported or re-exported while the world is open is seen at the next save. Returns the directory and the world hash of what landed there.")]
-    public SaveResult WorldSave()
-        => ToolGuard.Guard(session.Save);
+    public SaveResult WorldSave(
+        [Description("Explicitly replace a changed destination when the whole world is loaded.")] bool replace = false)
+        => ToolGuard.Save(() => session.Save(replace));
+
+    /// <summary>Saves a copy without moving the home save point.</summary>
+    [McpServerTool(Name = "world_save_copy"), Description("Saves the open world to another directory and reports catalog references that do not resolve there.")]
+    public SaveResult WorldSaveCopy(
+        [Description("Directory to save the copy into.")] string path)
+        => ToolGuard.Save(() => session.SaveCopy(path));
 
     /// <summary>Completes and verifies an interrupted save.</summary>
     [McpServerTool(Name = "world_finish_save"), Description("Finishes an interrupted world save and verifies the normal region files under the writer lock. Works without an open world.")]
@@ -81,7 +91,7 @@ public sealed class WorldTools(TileEditSession session, QueryService query, Muta
         => ToolGuard.Guard(() => mutate.Undo(steps));
 
     /// <summary>Steps the history forwards.</summary>
-    [McpServerTool(Name = "redo"), Description("Redoes up to the given number of undone edits, stopping early when the stack runs out. Returns how many steps actually moved, the dirty flag, the undo and redo depths with their labels, and the world hash after the move.")]
+    [McpServerTool(Name = "redo"), Description("Redoes up to the given number of undone edits, stopping early when the stack runs out. Replays the recorded edits with their original object ids. Returns how many steps actually moved, the dirty flag, the undo and redo depths with their labels, and the world hash after the move.")]
     public UndoResult Redo(
         [Description("How many edits to step forward. Defaults to 1.")] int steps = 1)
         => ToolGuard.Guard(() => mutate.Redo(steps));

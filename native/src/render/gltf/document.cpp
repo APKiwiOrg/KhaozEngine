@@ -101,6 +101,9 @@ void read_root(json_node root, const khaoz::fp::FpScope& fp, file_access access,
         if (!known_extension(required))
             refuse(refusal_reason::required_extension_unknown, json_root, position);
         document.tables.quantized = document.tables.quantized || required == "KHR_mesh_quantization";
+        document.tables.required_dds = document.tables.required_dds || required == "MSFT_texture_dds";
+        document.tables.required_webp = document.tables.required_webp || required == "EXT_texture_webp";
+        document.tables.required_ktx2 = document.tables.required_ktx2 || required == "KHR_texture_basisu";
         ++position;
     }
     read_context context{number_reader{fp}, sizes_of(root), access, document};
@@ -179,7 +182,8 @@ byte_source external_source(std::string_view uri, read_context& context, subject
         refuse(refusal_reason::external_without_files, at);
     const auto [kept, added] = context.requested.try_emplace(path.path, context.document.requests.size());
     if (added)
-        context.document.requests.push_back({std::move(path.path), path.levels_up, at.table, at.index});
+        context.document.requests.push_back(
+            {std::string(uri), std::move(path.path), path.levels_up, at.table, at.index});
     byte_source source;
     source.origin = byte_origin::external;
     source.request = kept->second;
@@ -187,14 +191,19 @@ byte_source external_source(std::string_view uri, read_context& context, subject
 }
 
 opened_document open_document(std::span<const std::byte> file, file_access access, work_count& work) {
-    const glb parts = read_glb(file);
-    const std::span<const std::byte> json = parts.json.bytes();
+    opened_document document;
+    auto json = file;
+    if (access == file_access::none || has_glb_magic(file)) {
+        const glb parts = read_glb(file);
+        json = parts.json.bytes();
+        document.binary = parts.binary;
+    } else {
+        require_within(limits::json_bytes, json.size(), json_root);
+    }
     std::string text;
     text.reserve(json.size());
     for (const std::byte value : json)
         text.push_back(static_cast<char>(value));
-    opened_document document;
-    document.binary = parts.binary;
     const bool parsed = khaoz::worlddata::json::reader::read(
         text, [&](const khaoz::fp::FpScope& fp, json_node root) { read_root(root, fp, access, document, work); },
         {.strict = true, .max_depth = limits::json_depth.most});
@@ -205,7 +214,7 @@ opened_document open_document(std::span<const std::byte> file, file_access acces
     return document;
 }
 
-loaded_document load_document(opened_document opened, std::span<const std::span<const std::byte>> files,
+loaded_document load_document(opened_document&& opened, std::span<const std::span<const std::byte>> files,
                               work_count& work) {
     if (files.size() != opened.requests.size())
         throw std::invalid_argument("One span of bytes for each file the document asks for");

@@ -12,8 +12,12 @@ public enum VulkanPresentationRefusal
 }
 
 public sealed class VulkanPresentationException(VulkanPresentationRefusal reason, string message)
-    : InvalidOperationException(message)
+    : InvalidOperationException(message), IGpuCloseOutcome
 {
+    internal GpuCloseRefusal? CloseRefusal { get; init; }
+
+    GpuCloseRefusal? IGpuCloseOutcome.CloseRefusal => CloseRefusal;
+
     public VulkanPresentationRefusal Reason { get; } = reason;
     public string? Command { get; init; }
     public ulong? SubjectHandle { get; init; }

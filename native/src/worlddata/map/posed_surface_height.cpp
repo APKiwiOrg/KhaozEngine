@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <exception>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -187,7 +186,7 @@ lattice_result<std::optional<posed_patch>> transform_patch(const fp::FpScope& sc
         result.view_.offsets = result.offsets_;
         result.view_.faces = result.faces_;
         return std::optional<posed_patch>{std::move(result)};
-    } catch (const std::exception&) {
+    } catch (...) {
         return refusal(refusal_reason::out_of_memory);
     }
 }

@@ -502,7 +502,7 @@ ground_shape_result compile_ground(const validated_ground& ground, const ground_
     try {
         const fp::FpScope scope;
         return ground_shape_builder::compile(scope, ground, request, memory);
-    } catch (const std::exception&) {
+    } catch (...) {
         // Only an allocation can throw here, the length check of a vector included.
         return refusal(out_of_memory);
     }

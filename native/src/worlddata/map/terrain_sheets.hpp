@@ -18,6 +18,7 @@ struct terrain_sheets {
 
 [[nodiscard]] terrain_sheets connect_terrain_sheets(const fp::FpScope& scope, const map_effective_view& view,
                                                     std::span<const terrain_coverage_view> partitions,
-                                                    terrain_admission& admission, std::pmr::memory_resource& memory);
+                                                    scene_acquisition_admission::workspace& admission,
+                                                    std::pmr::memory_resource& memory);
 
 } // namespace khaoz::worlddata::map

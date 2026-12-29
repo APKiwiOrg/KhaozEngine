@@ -39,11 +39,12 @@ std::optional<cell_bounds> bounds(const fp::FpScope& scope, const terrain_outlin
 std::optional<terrain_feather_index> terrain_feather_index::create(const fp::FpScope& scope,
                                                                    std::span<const terrain_outline_edge> edges,
                                                                    std::uint64_t available,
-                                                                   std::pmr::memory_resource& memory) {
-    if (edges.size() <= 4 || available < 128)
+                                                                   std::pmr::memory_resource& memory,
+                                                                   scene_acquisition_admission::workspace* admission) {
+    if (edges.size() <= 4)
         return std::nullopt;
-    constexpr auto max_entries = std::uint64_t{0x7fffffc7};
-    const auto capacity = std::min((available - 128) / 24, max_entries);
+    constexpr auto max_entries = static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max());
+    const auto capacity = std::min(available / terrain_byte_sizes::feather_cell, max_entries);
     if (capacity < edges.size())
         return std::nullopt;
     std::uint64_t count = 0;
@@ -57,6 +58,9 @@ std::optional<terrain_feather_index> terrain_feather_index::create(const fp::FpS
             return std::nullopt;
         count += width * depth;
     }
+    static_assert(sizeof(terrain_feather_cell) <= terrain_byte_sizes::feather_cell);
+    if (admission != nullptr)
+        admission->reserve(count * terrain_byte_sizes::feather_cell);
     terrain_feather_index result(memory);
     result.entries_.reserve(static_cast<std::size_t>(count));
     for (std::size_t i = 0; i < edges.size(); ++i) {

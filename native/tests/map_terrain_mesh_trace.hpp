@@ -29,8 +29,13 @@ inline std::string mesh_digest(std::span<const terrain_vertex> vertices, std::sp
         out << index << ',';
     for (const auto& triangle : triangles) {
         const auto& key = triangle.face;
-        out << '|' << key.owner << ',' << key.primitive << ',' << static_cast<unsigned>(key.parent) << ',' << key.child
-            << ',' << static_cast<unsigned>(key.side);
+        out << '|' << key.owner << ',';
+        if (const auto patch = key.patch)
+            out << patch->surface_id << ',' << patch->slot_x << ',' << patch->slot_z;
+        else
+            out << "-,,";
+        out << ',' << key.primitive << ',' << static_cast<unsigned>(key.parent) << ',' << key.child << ','
+            << static_cast<unsigned>(key.side);
     }
     const auto contents = out.str();
     std::ostringstream hex;

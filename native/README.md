@@ -6059,13 +6059,20 @@ The reader takes a complete acquired surface view and returns ordered canonical
 faces with exact triangles, anchors, original vertex indices and paint coverage.
 It applies whole-face overrides by ascending priority and descending source ID,
 then transforms the physical patch. Wall strips resolve both acquired chains
-and preserve their front and back face keys. Published partial paint regions
-remain separate from physical faces.
+and preserve their front and back face keys. The wall pass resolves the requested
+addresses of each source patch in one walk. It retains requested fractional
+vertices and the current fractional boundary rows needed to check shared heights.
+Integral corners are checked during the walk and resolved from the stored height
+table on demand, including corners beside holes. The wall pass sorts references
+to the acquired strips and skips the chain index when there are no strips. A
+disabled capture returns empty geometry without taking an allowance. Published
+partial paint regions remain separate from physical faces.
 
 The managed trace compares five public scenes over two windows and both whole
-and tiled sources. It compares every encoded face field, cumulative compilation
-counts, peak and retained bytes, and the first byte or face allowance refusal.
-The reader borrows the view's owner IDs and releases its draft on refusal.
+and tiled sources. Each encoded face field and the cumulative compilation count
+match the managed trace. The native capture fits within the managed peak and
+reports the first face limit with its exact demand. The reader borrows the
+view's owner IDs and releases its draft on refusal.
 
 ### Terrain paint partitions
 
@@ -6075,27 +6082,34 @@ the uncovered polygons with base paint. It keeps the vertices on the canonical
 plane. A wall emits its uncut triangle with base paint. Palette selection,
 material lookup and mesh subdivision belong to later stages.
 
-The input keeps the region IDs alive. The output owns its polygons and charges
-16 bytes per published region reference, the managed clipping workspace, and
-128 bytes plus 48 per vertex for each output partition. A refusal drops the
-entire draft and preserves the first prepared-byte demand. The managed oracle
-covers four material and shape arrangements across four sizes, four capacity
-refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
-painted face and checks that preparation can be retried.
+The input keeps the region IDs alive. The output owns its polygons. Native
+storage is charged to the scene before allocation, including the clipping
+workspace. Bare nondegenerate faces reuse their exact vertices in normalized
+order. Painted faces release temporary rational limbs as clipping advances. A
+refusal drops the entire draft. The managed oracle covers the regular material
+and shape arrangements, a wide turned face and painted complement, a degenerate
+face and intermediate byte refusals. The native allocation test interrupts each
+allocation of the wide painted face and retries on the same ledger.
 
 ### Terrain sheets and feather outlines
 
 Exact three-dimensional edges connect patches of the same owner or patches
 joined by a validated seam of the same role. A point contact leaves the sheets
 separate. The ordinal-lowest sheet represents each connected component.
+Seam validation checks shared vertices once per source patch during sheet
+connection. Later seams read the cells along their own edges. Between seams,
+the source keeps validation metadata and authored subdivision counts.
+Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
+the preparation. Geometry findings still leave the affected seam disconnected.
 Feather outlines cancel opposing runs of matching visible material, including
 bare coverage, and preserve the source edge order. The optional one-metre
 cell index is admitted before its entries are allocated. A point outside the
 indexed coordinate range uses the complete outline.
 
-The managed outline trace covers eight arrangements over four sizes and four
+The managed outline trace covers nine arrangements over four sizes and four
 first-demand refusals. It compares the returned edge order and seam findings,
-including duplicate pairs and mismatched heights.
+including duplicate pairs and mismatched heights. Two additional arrangements
+sweep the byte allowance for subdivided and invalid seam sources.
 
 ### Terrain mesh rows
 
@@ -6115,20 +6129,27 @@ binary32 positions, reversed winding and feathered polygons.
 
 The first pass publishes the acquired canonical faces and ordered render
 coverage for material admission by the adapter. The second pass reads that
-same view and emits one part per owner, optional patch and anchor. Each part
+same view, groups drawable coverage by ordinal and emits one part per owner, optional patch and anchor. Each part
 names its vertex and triangle ranges and absolute bounds. The indices within
 a part are local to its vertex range.
 
+Both terrain passes use a workspace of the scene admission. The published
+geometry owns its native storage charge. The scene records compiled faces
+cumulatively even when a later preparation is refused. Triangle counts from
+admission size the part workspaces. Required work can drop the optional feather
+index and retry against the full outline.
+
 The content stamp covers the ordered vertices, indices, material IDs and face
 keys. The dependency stamp uses the acquired patch or wall record and the
-coverage and feather outline used by the part. Unrelated window changes can
+coverage, contributing paint IDs and priorities, and feather outline used by the part. Unrelated window changes can
 leave both stamps equal. Resource identities and palette capacity are checked
 by the adapter before refinement.
 
-The managed window trace compares six scenarios across whole and tiled
-reads, including a whole-face override priority tie, a neighbour change,
-overlapping windows and an early palette refusal. The native allocation
-sweep checks both passes.
+The managed window trace compares eight scenarios across whole and tiled
+reads. It checks submitted rows with their full face keys and reproduces the
+palette-aware upload digest separately. The same refinement fits the managed
+peak for invisible and mixed material windows. The native allocation sweep
+checks both passes.
 
 ### Public map oracles
 

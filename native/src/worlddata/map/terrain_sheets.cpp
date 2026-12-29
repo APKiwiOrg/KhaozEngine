@@ -1,14 +1,13 @@
 #include "terrain_sheets.hpp"
 
 #include "space_geometry.hpp"
+#include "terrain_byte_sizes.hpp"
 #include "terrain_line.hpp"
 #include "terrain_seam.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <numeric>
 #include <ranges>
 #include <vector>
@@ -16,27 +15,17 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-std::uint64_t seam_patch_bytes(const map_effective_view& view, patch_key_view key) noexcept {
-    const auto* row = view.read(key);
-    if (row == nullptr || row->status != surface_patch_status::present || row->payload == nullptr)
-        return 0;
-    const auto& patch = row->payload->data();
-    const auto width = static_cast<std::uint64_t>(patch.rectangle.width);
-    const auto depth = static_cast<std::uint64_t>(patch.rectangle.depth);
-    auto vertices = (width + 1) * (depth + 1);
-    for (const auto word : patch.presence)
-        vertices += 4U * static_cast<unsigned>(std::popcount(word));
-    for (const auto& edge : patch.edge_subdivisions)
-        vertices += static_cast<std::uint64_t>(edge.segments - 1);
-    return 16U * patch.cells.size() + 512U * vertices +
-           128U * (patch.corner_dependencies.size() + patch.edge_subdivisions.size());
-}
+namespace charge = terrain_byte_sizes;
 
 struct interval {
+    terrain_line line;
     exact_value start;
     exact_value end;
     std::size_t sheet;
 };
+
+static_assert(sizeof(interval) <= charge::supporting_line + charge::sheet_interval);
+static_assert(sizeof(terrain_sheet) <= charge::sheet);
 
 struct active_interval {
     std::size_t line = 0;
@@ -69,15 +58,16 @@ terrain_sheet terrain_sheets::representative(terrain_sheet sheet) const noexcept
 }
 
 terrain_sheets connect_terrain_sheets(const fp::FpScope& scope, const map_effective_view& view,
-                                      std::span<const terrain_coverage_view> partitions, terrain_admission& admission,
+                                      std::span<const terrain_coverage_view> partitions,
+                                      scene_acquisition_admission::workspace& admission,
                                       std::pmr::memory_resource& memory) {
     std::uint64_t edges = 0;
     for (const auto& partition : partitions)
         edges += partition.polygon.size();
     const auto present = [](const space_patch_read& read) { return read.status == surface_patch_status::present; };
     const auto patch_count = static_cast<std::size_t>(std::ranges::count_if(view.reads, present));
-    admission.reserve(256U * (view.surfaces.size() + patch_count + partitions.size()) + 1024U * edges +
-                      512U * view.records.size());
+    const auto nodes = patch_count + partitions.size();
+    admission.reserve(nodes * charge::sheet);
     terrain_sheets sheets{std::pmr::vector<terrain_sheet>(&memory), std::pmr::vector<std::size_t>(&memory)};
     sheets.nodes.reserve(patch_count + partitions.size());
     for (const auto& read : view.reads)
@@ -88,6 +78,7 @@ terrain_sheets connect_terrain_sheets(const fp::FpScope& scope, const map_effect
     std::ranges::sort(sheets.nodes);
     const auto duplicates = std::ranges::unique(sheets.nodes);
     sheets.nodes.erase(duplicates.begin(), duplicates.end());
+    admission.reserve(sheets.nodes.size() * charge::reference);
     sheets.roots.resize(sheets.nodes.size());
     std::iota(sheets.roots.begin(), sheets.roots.end(), std::size_t{0});
     const auto find = [&](terrain_sheet sheet) -> std::optional<std::size_t> {
@@ -97,65 +88,90 @@ terrain_sheets connect_terrain_sheets(const fp::FpScope& scope, const map_effect
         return static_cast<std::size_t>(row - sheets.nodes.begin());
     };
 
-    paint::arithmetic math(memory);
-    std::pmr::map<terrain_line, std::pmr::vector<interval>, terrain_line_less> lines(terrain_line_less{math}, &memory);
+    auto scratch = admission.subscope();
+    paint::arithmetic math(memory, &scratch);
+    scratch.reserve(edges * (charge::supporting_line + charge::sheet_interval));
+    std::pmr::vector<interval> lines(&memory);
+    lines.reserve(static_cast<std::size_t>(edges));
     for (const auto& partition : partitions) {
-        const auto sheet = *find(partition.sheet());
+        const auto sheet =
+            static_cast<std::size_t>(std::ranges::lower_bound(sheets.nodes, partition.sheet()) - sheets.nodes.begin());
         for (std::size_t i = 0; i < partition.polygon.size(); ++i) {
             const auto first = partition.polygon[i], last = partition.polygon[(i + 1) % partition.polygon.size()];
             if (horizontal(first) == horizontal(last))
                 continue;
             const auto line = terrain_line::through(math, first, last);
             const auto a = line.coordinate(first), b = line.coordinate(last);
-            lines[line].push_back({std::min(a, b), std::max(a, b), sheet});
+            lines.push_back({line, std::min(a, b), std::max(a, b), sheet});
         }
     }
 
-    std::pmr::vector<std::pmr::vector<std::size_t>> authorized(sheets.nodes.size(), &memory);
-    for (const auto& witnessed : view.records) {
-        const auto found = view.record(witnessed.reference);
-        const auto* seam = found.record == nullptr ? nullptr : std::get_if<surface_seam>(&found.record->value);
-        if (seam == nullptr)
-            continue;
-        const auto first = find({seam->first.patch.surface_id, seam->first.patch});
-        const auto second = find({seam->second.patch.surface_id, seam->second.patch});
-        const auto* left = view.surface(seam->first.patch.surface_id);
-        const auto* right = view.surface(seam->second.patch.surface_id);
-        if (!first || !second || left == nullptr || right == nullptr || left->ground.role != right->ground.role)
-            continue;
-        const auto bytes = 4096U + seam_patch_bytes(view, seam->first.patch) +
-                           seam_patch_bytes(view, seam->second.patch) + 512U * seam->pairs.size();
-        admission.reserve(bytes);
-        const bool valid = validate_terrain_seam(scope, view, found.record->id, *seam, memory);
-        admission.release(bytes);
-        if (valid && *first != *second) {
-            authorized[*first].push_back(*second);
-            authorized[*second].push_back(*first);
+    using neighbours = std::pair<std::size_t, std::size_t>;
+    static_assert(sizeof(neighbours) <= 2 * charge::reference);
+    scratch.reserve(4U * view.records.size() * charge::reference);
+    std::pmr::vector<neighbours> authorized(&memory);
+    authorized.reserve(2U * view.records.size());
+    {
+        terrain_seam_sources sources(view, memory, &scratch);
+        for (const auto& witnessed : view.records) {
+            const auto found = view.record(witnessed.reference);
+            const auto* seam = found.record == nullptr ? nullptr : std::get_if<surface_seam>(&found.record->value);
+            if (seam == nullptr)
+                continue;
+            const auto first = find({seam->first.patch.surface_id, seam->first.patch});
+            const auto second = find({seam->second.patch.surface_id, seam->second.patch});
+            const auto* left = view.surface(seam->first.patch.surface_id);
+            const auto* right = view.surface(seam->second.patch.surface_id);
+            if (!first || !second || left == nullptr || right == nullptr || left->ground.role != right->ground.role)
+                continue;
+            const auto bytes =
+                2U * (sources.boundary_bytes(seam->first.patch) + sources.boundary_bytes(seam->second.patch)) +
+                (seam->pairs.size() + 1U) * 2U * (charge::seam_address + charge::tree_links);
+            scratch.reserve(bytes);
+            const bool valid = validate_terrain_seam(scope, sources, found.record->id, *seam, memory);
+            scratch.release(bytes);
+            if (valid && *first != *second) {
+                authorized.emplace_back(*first, *second);
+                authorized.emplace_back(*second, *first);
+            }
         }
     }
 
+    std::ranges::sort(authorized);
+    authorized.erase(std::ranges::unique(authorized).begin(), authorized.end());
+    terrain_line_less before{math};
+    std::ranges::sort(lines, [&](const auto& a, const auto& b) {
+        if (before(a.line, b.line))
+            return true;
+        if (before(b.line, a.line))
+            return false;
+        return a.start < b.start;
+    });
+    static_assert(sizeof(active_interval) <= charge::active_interval);
+    scratch.reserve(sheets.nodes.size() * (charge::reference + 2U * charge::active_interval));
     std::pmr::vector<std::size_t> owner(sheets.nodes.size(), &memory);
     for (std::size_t i = 0; i < owner.size(); ++i)
         owner[i] = i > 0 && sheets.nodes[i - 1].owner == sheets.nodes[i].owner ? owner[i - 1] : i;
     std::pmr::vector<active_interval> recent_sheet(sheets.nodes.size(), &memory);
     std::pmr::vector<active_interval> recent_owner(sheets.nodes.size(), &memory);
     std::size_t line_id = 0;
-    for (auto& [line, intervals] : lines) {
-        ++line_id;
-        std::ranges::sort(intervals, {}, &interval::start);
-        for (const auto& next : intervals) {
-            auto& group = recent_owner[owner[next.sheet]];
-            if (group.reaches(line_id, next.start))
-                join(sheets.roots, group.sheet, next.sheet);
-            for (const auto connected : authorized[next.sheet])
-                if (recent_sheet[connected].reaches(line_id, next.start))
-                    join(sheets.roots, connected, next.sheet);
-            auto& same = recent_sheet[next.sheet];
-            if (same.line != line_id || same.end < next.end)
-                same = {line_id, next.sheet, next.end};
-            if (group.line != line_id || group.end < next.end)
-                group = {line_id, next.sheet, next.end};
-        }
+    const terrain_line* previous = nullptr;
+    for (const auto& next : lines) {
+        if (previous == nullptr || before(*previous, next.line))
+            ++line_id;
+        previous = &next.line;
+        auto& group = recent_owner[owner[next.sheet]];
+        if (group.reaches(line_id, next.start))
+            join(sheets.roots, group.sheet, next.sheet);
+        const auto adjacent = std::ranges::equal_range(authorized, next.sheet, {}, &neighbours::first);
+        for (const auto& [source, connected] : adjacent)
+            if (recent_sheet[connected].reaches(line_id, next.start))
+                join(sheets.roots, connected, next.sheet);
+        auto& same = recent_sheet[next.sheet];
+        if (same.line != line_id || same.end < next.end)
+            same = {line_id, next.sheet, next.end};
+        if (group.line != line_id || group.end < next.end)
+            group = {line_id, next.sheet, next.end};
     }
     for (std::size_t i = 0; i < sheets.roots.size(); ++i)
         sheets.roots[i] = root(sheets.roots, i);

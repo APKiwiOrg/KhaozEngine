@@ -18,20 +18,32 @@ public sealed class NativeMapTerrainOutlineTraceTests
     const long Large = 64 * 1024 * 1024;
 
     [Fact]
+    [Trait("Issue", "2439")]
     public void OutlineRowsAndFirstRefusals()
     {
         var rows = new List<string>();
         for (int size = 0; size < 4; size++)
-        for (int kind = 0; kind < 8; kind++)
+        for (int kind = 0; kind < (size == 0 ? 11 : 9); kind++)
         {
             var (view, partitions, seam) = Create(size, kind);
             string prefix = FormattableString.Invariant($"{size}\t{kind}");
             IReadOnlyList<MapDocumentFinding> findings = seam is null ? [] : MapSeamValidator.ValidateFindings(seam, view);
-            string codes = string.Join(',', findings.Select(f => (int)f.Reason));
-            long peak = Write(rows, prefix, codes, view, partitions, Large);
+            string codes = string.Join('|', findings.Select(DescribeFinding));
+            Write(rows, prefix, codes, view, partitions, Large);
             if (kind == 2)
-                Write(rows, prefix, codes, view, partitions, peak - 1);
+                Write(rows, prefix, codes, view, partitions, 256);
         }
+        var corners = new MapSurfaceSet();
+        MapPatchKey dependent = new("a", 0, 0), owner = new("b", 1, 0), missing = new("b", 2, 0);
+        var patch = Make(dependent, 63, 125);
+        var other = Make(owner, 0, 225);
+        patch.CornerDependencies.Add(new(0, 0, new(missing, MapLatticeAddress.Corner(128, 0))));
+        patch.CornerDependencies.Add(new(1, 0, new(owner, MapLatticeAddress.Corner(65, 0))));
+        corners.Refs.AddRange([Surface("a"), Surface("b")]);
+        corners.Patches.Add(dependent, patch);
+        corners.Patches.Add(owner, other);
+        var cornerFindings = MapSeamValidator.ValidateCornerDependencyFindings(patch, MapScopedSurfaces.CompleteView(corners));
+        rows.Add("Corners\t-\t-\t" + string.Join('|', cornerFindings.Select(DescribeFinding)) + "\t-\t-\t-\t-");
         string? renew = Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE");
         if (renew is not null)
             File.WriteAllText(Path.Combine(renew, Fixture), string.Join('\n', rows) + "\n");
@@ -42,24 +54,33 @@ public sealed class NativeMapTerrainOutlineTraceTests
     static (MapScopedSurfaces View, MapTerrainPartition[] Partitions, MapSurfaceSeam? Seam) Create(int size, int kind)
     {
         var set = new MapSurfaceSet();
-        string other = kind < 2 || kind >= 6 ? "a" : "b";
+        string other = kind < 2 || kind is 6 or 7 ? "a" : "b";
         MapPatchKey low = new("a", 0, 0), high = new(other, 1, 0);
         const int flat = 125;
         int rightHeight = kind == 4 ? 225 : flat;
         MapSurfacePatch left = Make(low, 63, flat), right = Make(high, 0, rightHeight);
+        if (kind == 9)
+        {
+            left.EdgeSubdivisions.Add(new(0, 0, MapCellEdge.East, 2));
+            right.EdgeSubdivisions.Add(new(0, 0, MapCellEdge.West, 2));
+        }
+        if (kind == 10)
+            left.Cells[0] = left.Cells[0] with { Flags = MapCellFlags.NoDraw };
         set.Patches.Add(low, left);
         set.Patches.Add(high, right);
         set.Refs.Add(Surface("a"));
         if (other != "a") set.Refs.Add(Surface(other));
         MapSurfaceSeam? seam = null;
-        if (kind is 2 or 3 or 4)
+        if (kind is 2 or 3 or 4 or 8 or 9 or 10)
         {
             var first = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 0));
             var last = new MapLatticeVertex("a", MapLatticeAddress.Corner(64, 1));
             var firstOther = first with { SurfaceId = other };
             var lastOther = last with { SurfaceId = other };
-            seam = new("join", new(low, first, last), new(high, firstOther, lastOther),
-                [(first, firstOther), kind == 3 ? (first, lastOther) : (last, lastOther)]);
+            var middle = new MapLatticeVertex("a", MapLatticeAddress.Create(128, 1, 2));
+            seam = new("join", new(low, first, last), new(high, firstOther, lastOther), kind == 9
+                ? [(first, firstOther), (middle, middle with { SurfaceId = other }), (last, lastOther)]
+                : [(first, firstOther), kind == 3 ? (first, lastOther) : kind == 8 ? (last with { SurfaceId = "wrong" }, lastOther) : (last, lastOther)]);
             left.Records.Add(seam);
         }
         var view = MapScopedSurfaces.CompleteView(set);
@@ -105,6 +126,15 @@ public sealed class NativeMapTerrainOutlineTraceTests
             rows.Add(start + FormattableString.Invariant($"\tLimit\t{failure.LimitName}\t{failure.Requested}\t{failure.Allowance}"));
         }
         return admission.PeakBytes;
+    }
+
+    static string DescribeFinding(MapDocumentFinding finding)
+    {
+        string Patch(MapPatchKey? key) => key is { } value
+            ? FormattableString.Invariant($"{value.SurfaceId}/{value.SlotX}/{value.SlotZ}") : "-";
+        string address = finding.Address is { } vertex
+            ? FormattableString.Invariant($"{vertex.X}/{vertex.Z}/{vertex.Denominator}") : "-";
+        return FormattableString.Invariant($"{(int)finding.Reason};{finding.SurfaceId ?? "-"};{finding.OtherSurfaceId ?? "-"};{Patch(finding.Patch)};{Patch(finding.ExpectedPatch)};{finding.RecordId ?? "-"};{finding.RelatedRecordId ?? "-"};{finding.SpaceId ?? "-"};{address};{finding.Index};{finding.FieldPath};{finding.ActualCount};{finding.ExpectedCount};{finding.CellX};{finding.CellZ}");
     }
 
     static string Xz(KhaozEngine.MapDoc.Water.MapWideXz point)

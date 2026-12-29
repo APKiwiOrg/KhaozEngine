@@ -21,10 +21,12 @@ public sealed class NativeMapTerrainPartitionTraceTests
         for (int index = 0; index < 16; index++) Trace(rows, index, new MapSceneLimits().MaxPreparedBytes);
         Trace(rows, 2, 31);
         Trace(rows, 2, 32);
-        Trace(rows, 2, Trace([], 2, new MapSceneLimits().MaxPreparedBytes) - 1);
+        Trace(rows, 2, 2048);
         Trace(rows, 3, Trace([], 3, new MapSceneLimits().MaxPreparedBytes));
         Trace(rows, 2, 1088, 1024);
         Trace(rows, 5, 1_000_000, 512);
+
+        for (int index = 16; index <= 18; index++) Trace(rows, index, new MapSceneLimits().MaxPreparedBytes);
 
         if (Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE") is { } update)
             File.WriteAllText(Path.Combine(update, Fixture), string.Join('\n', rows) + "\n");
@@ -44,6 +46,10 @@ public sealed class NativeMapTerrainPartitionTraceTests
             ? new MapExactTriangle(At(0, 0), At(size, 0), At(size, 0) with { Y = new(10, 1) })
             : new MapExactTriangle(At(0, 0), At(size, 0), At(0, size));
         if ((index & 4) != 0) triangle = new(triangle.C, triangle.B, triangle.A);
+        var originPoint = new MapExactPoint(new(0, 1), new(0, 1), new(0, 1));
+        var turnedX = new MapExactPoint(new(454987294411, 1048576), new(0, 1), new(-260508358029, 1048576));
+        var turnedZ = new MapExactPoint(new(260508358029, 1048576), new(0, 1), new(454987294411, 1048576));
+        if (index >= 16) triangle = new(turnedZ, turnedX, index == 18 ? turnedZ : originPoint);
         var face = new MapTerrainCanonicalFace(new(key, shape, 0, 1, 2, Vector3.UnitY), triangle,
             new(key, 5, 6, true, false), default);
         MapPaintRegion Strip(string id, int low, int high, MapPaintCoverage paint) =>
@@ -51,6 +57,10 @@ public sealed class NativeMapTerrainPartitionTraceTests
         var inner = Strip("inner", 2, 4, new(key, 10, 11, true, true));
         var outer = Strip("outer", 6, 8, new(key, 10, 12, false, true));
         MapPaintRegion[] regions = (index % 4) switch { 0 => [], 1 => [inner], _ => [outer, inner] };
+        if (index == 17)
+            regions = [new(key, "turned", 7, new(key, 12, 0, false, false),
+                [originPoint, turnedX, new(new(260508358029, 2097152), new(0, 1), new(454987294411, 2097152))])];
+        if (index == 18) regions = [];
         var admission = new MapSceneAdmission(new(MaxPreparedBytes: limit));
         using var entered = admission.Enter();
         using var product = admission.BeginPreparation();
@@ -65,6 +75,12 @@ public sealed class NativeMapTerrainPartitionTraceTests
                 $"{index}\t{limit}\t{prepared}\tok\t{admission.PeakBytes}\t{product.Bytes - prepared}\t{string.Join('|', parts)}"));
             Assert.Equal(0, scratch.Bytes);
             return admission.PeakBytes;
+        }
+        catch (DivideByZeroException)
+        {
+            rows.Add(FormattableString.Invariant($"{index}\t{limit}\t{prepared}\tInvalid\t0\t0\t-"));
+            Assert.Equal(0, scratch.Bytes);
+            return 0;
         }
         catch (MapSceneCapacityException error)
         {

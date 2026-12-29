@@ -494,9 +494,9 @@ public class FootSupportNeighborhoodTests
                 if (oracle is not null)
                 {
                     var request = FootSupport.DescribeFootprint(query);
-                    oracle.AssertWinner(whole, wholeFaces!, request, reference);
-                    oracle.AssertWinner(quarters, quarterFaces!, request, split);
-                    oracle.AssertWinner(each, triangleFaces!, request, singleTriangles);
+                    oracle.AssertWinner(whole, wholeFaces, request, reference);
+                    oracle.AssertWinner(quarters, quarterFaces, request, split);
+                    oracle.AssertWinner(each, triangleFaces, request, singleTriangles);
                 }
                 AssertPartitionAgreement(wholeDrift, quarterDrift, query, reference, split,
                     $"Four pieces at {query.Axis}");
@@ -510,9 +510,14 @@ public class FootSupportNeighborhoodTests
         Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
             .ToDictionary(handle => handle, scene.InstallationDrift);
 
-    static OracleFace[]? TerrainFaces(FootSupportScene scene, int pieces) =>
+    static TerrainFace[] TerrainFaces(FootSupportScene scene, int pieces) =>
         Enumerable.Range(0, pieces).SelectMany(i => scene.InstalledFaces($"piece{i}"))
+            .Select(face => new TerrainFace(face, face.Vertices.Min(v => v.X), face.Vertices.Max(v => v.X),
+                face.Vertices.Min(v => v.Z), face.Vertices.Max(v => v.Z), InstalledGrade(face, CosMaxSlope)))
             .ToArray();
+
+    readonly record struct TerrainFace(OracleFace Face, double MinX, double MaxX, double MinZ, double MaxZ,
+        SupportStatus Grade);
 
     sealed class TerrainWinnerOracle
     {
@@ -524,17 +529,19 @@ public class FootSupportNeighborhoodTests
 
         readonly Dictionary<(OracleFace, OracleFace, float), Join> _geometricJoins = new();
 
-        internal void AssertWinner(FootSupportScene scene, OracleFace[] faces,
+        internal void AssertWinner(FootSupportScene scene, TerrainFace[] faces,
             SupportFootprintRequest request, SupportSample sample)
         {
             double radius = (double)request.Radius + request.ContactBand;
-            var expected = faces.Where(face =>
-                !face.Vertices.All(v => v.X < request.Axis.X - radius) &&
-                !face.Vertices.All(v => v.X > request.Axis.X + radius) &&
-                !face.Vertices.All(v => v.Z < request.Axis.Y - radius) &&
-                !face.Vertices.All(v => v.Z > request.Axis.Y + radius))
-                .Select(face => SupportFootprintOracle.Polygon(face, request)).OfType<FootprintOracleMember>()
-                .ToDictionary(member => (member.Static, member.ElementId));
+            double minX = request.Axis.X - radius, maxX = request.Axis.X + radius;
+            double minZ = request.Axis.Y - radius, maxZ = request.Axis.Y + radius;
+            var expected = new Dictionary<(StaticHandle Static, int ElementId), (FootprintOracleMember Member, SupportStatus Grade)>();
+            foreach (ref readonly TerrainFace face in faces.AsSpan())
+            {
+                if (face.MaxX < minX || face.MinX > maxX || face.MaxZ < minZ || face.MinZ > maxZ) continue;
+                if (SupportFootprintOracle.Polygon(face.Face, request) is { } member)
+                    expected.Add((member.Static, member.ElementId), (member, face.Grade));
+            }
 
             var provider = (IPhysicsSupportFootprint)scene.Physics;
             var result = provider.QuerySupportFootprint(scene.Lease, request, _members, _joins, QueryFilter.StaticsOnly);
@@ -543,24 +550,24 @@ public class FootSupportNeighborhoodTests
             Assert.Equal(expected.Keys.OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId),
                 actual.Select(m => (m.Static, m.ElementId)).OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId));
             var polygons = actual.Select(m => expected[(m.Static, m.ElementId)]).ToArray();
-            var grades = polygons.Select(p => InstalledGrade(p.Face!, request.CosMaxSlope)).ToArray();
             var heights = new Dictionary<int, Bounds>();
             for (int i = 0; i < polygons.Length; i++)
             {
-                var polygon = polygons[i];
+                var (polygon, grade) = polygons[i];
                 Assert.Equal(polygon.HasDiscMaximum, actual[i].HasDiscMaximum);
                 Bounds height = polygon.PlaneBounds!.Value;
                 bool suppressed = false;
                 for (int j = 0; j < polygons.Length; j++)
                 {
                     if (i == j) continue;
-                    Join expectedJoin = ClassifyJoin(polygon.Face!, polygons[j].Face!, request.ContactBand);
+                    var neighbor = polygons[j];
+                    Join expectedJoin = ClassifyJoin(polygon.Face!, neighbor.Member.Face!, request.ContactBand);
                     bool reported = (_joins[i * result.JoinWordsPerRow + j / 64] & (1UL << (j % 64))) != 0;
                     if (expectedJoin != Join.Possible) Assert.Equal(expectedJoin == Join.Required, reported);
                     suppressed |= expectedJoin == Join.Required &&
-                        grades[i] == SupportStatus.Steep && grades[j] == SupportStatus.Walkable;
-                    if (reported && grades[i] == grades[j])
-                        height = Min(height, polygons[j].PlaneBounds!.Value);
+                        grade == SupportStatus.Steep && neighbor.Grade == SupportStatus.Walkable;
+                    if (reported && grade == neighbor.Grade)
+                        height = Min(height, neighbor.Member.PlaneBounds!.Value);
                 }
                 if (!suppressed && polygon.MaximumBounds is { } maximum) heights.Add(i, Min(height, maximum));
             }
@@ -571,7 +578,7 @@ public class FootSupportNeighborhoodTests
             foreach (var row in _certificates.AsSpan(0, count))
             {
                 var interval = heights[row.MemberIndex];
-                Assert.Equal(grades[row.MemberIndex], row.Contribution.Kind == CertifiedSupportKind.Walkable
+                Assert.Equal(polygons[row.MemberIndex].Grade, row.Contribution.Kind == CertifiedSupportKind.Walkable
                     ? SupportStatus.Walkable : SupportStatus.Steep);
                 Assert.True(R.From(row.Contribution.Lower) <= interval.Upper && interval.Lower <= R.From(row.Contribution.Upper),
                     $"{request.Axis}: {row.Contribution.FeatureId} at {interval.Middle:R} against [{row.Contribution.Lower:R}, {row.Contribution.Upper:R}]");

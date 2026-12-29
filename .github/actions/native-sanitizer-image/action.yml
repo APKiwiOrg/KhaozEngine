@@ -8,7 +8,7 @@ inputs:
     description: The linux_verification entry of native/ci/build-recipe.json
     required: true
   save-layers:
-    description: "'true' also exports the image layers. One job per run is enough."
+    description: "'true' also exports the image layers, about 470 MB. Only the cache workflow on main does."
     default: 'false'
 outputs:
   cmake:

@@ -6395,8 +6395,9 @@ image copies the script, and any change to it rebuilds the sanitizer image from 
 The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
+[cache workflow](#sanitizer-and-lint-caches) keeps the image layers, so other runs can skip downloads from the Ubuntu
+snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
 and sanitizer jobs allow 90 minutes for the image and the work after it.

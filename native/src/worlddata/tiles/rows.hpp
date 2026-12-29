@@ -8,12 +8,14 @@
 
 namespace khaoz::worlddata::tiles {
 
-/// The 32-bit FNV-1a of all units, which only finds the texts that may be equal.
-[[nodiscard]] std::uint32_t text_hash(std::u16string_view units) noexcept;
+[[nodiscard]] std::size_t text_hash(std::u16string_view units);
 
 /// Makes the rows of a list in C++. Equal texts are stored once.
 template <row_slot Slot> class row_builder {
   public:
+    using text_hasher = std::size_t (*)(std::u16string_view);
+    explicit row_builder(text_hasher hash = text_hash) : hash_(hash) {}
+
     [[nodiscard]] khaoz_tiles_text_place place(std::optional<std::u16string_view> text);
     [[nodiscard]] khaoz_tiles_text_place place_tags(std::span<const std::optional<std::u16string_view>> tags);
     void add(const Slot& row) { rows_.push_back(row); }
@@ -28,7 +30,8 @@ template <row_slot Slot> class row_builder {
 
     std::vector<Slot> rows_;
     std::u16string texts_;
-    std::unordered_multimap<std::uint32_t, khaoz_tiles_text_place> places_;
+    text_hasher hash_;
+    std::unordered_multimap<std::size_t, khaoz_tiles_text_place> places_;
 };
 
 } // namespace khaoz::worlddata::tiles

@@ -1,5 +1,7 @@
 #include "rows.hpp"
 
+#include "manifest_text.hpp"
+
 #include <stdexcept>
 
 namespace khaoz::worlddata::tiles {
@@ -39,7 +41,8 @@ tag_run::iterator& tag_run::iterator::operator++() noexcept {
 }
 
 template <row_slot Slot>
-row_list<Slot>::row_list(const native_block& block) : share_(block.share()), count_(block.count()) {
+row_list<Slot>::row_list(const native_block& block)
+    : share_(block.share()), count_(block.count()), text_units_(block.text_units()) {
     if (block.kind() != kind_of_rows<Slot>)
         throw std::invalid_argument("A list of rows needs a block of its own kind");
 }
@@ -57,12 +60,7 @@ template <row_slot Slot> std::optional<tag_run> row_list<Slot>::tags(khaoz_tiles
     return run ? std::optional<tag_run>(std::in_place, *run) : std::nullopt;
 }
 
-std::uint32_t text_hash(std::u16string_view units) noexcept {
-    std::uint32_t hash = 2166136261U;
-    for (const char16_t unit : units)
-        hash = (hash ^ static_cast<std::uint32_t>(unit)) * 16777619U;
-    return hash;
-}
+std::size_t text_hash(std::u16string_view units) { return ordinal_hash{}(units); }
 
 template <row_slot Slot> khaoz_tiles_text_place row_builder<Slot>::place(std::optional<std::u16string_view> text) {
     if (!text)
@@ -104,7 +102,7 @@ template <row_slot Slot> void row_builder<Slot>::append_number(std::uint32_t num
 
 template <row_slot Slot> khaoz_tiles_text_place row_builder<Slot>::keep(std::size_t start) {
     const auto made = std::u16string_view(texts_).substr(start);
-    const auto hash = text_hash(made);
+    const auto hash = hash_(made);
     for (auto [candidate, last] = places_.equal_range(hash); candidate != last; ++candidate) {
         const auto place = candidate->second;
         if (std::u16string_view(texts_).substr(place.offset, place.length) == made) {

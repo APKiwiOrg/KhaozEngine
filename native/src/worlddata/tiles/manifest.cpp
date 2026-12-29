@@ -1,5 +1,7 @@
 #include "manifest.hpp"
 
+#include "file_limits.hpp"
+
 #include "../common/base64.hpp"
 #include "../common/ordinal_fold.hpp"
 #include "../json/json_reader.hpp"
@@ -317,6 +319,10 @@ bool validate_header(const manifest& decoded, manifest_input input, refusal_deta
     if (decoded.plane_count < 1) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_PLANE_COUNT_INVALID, "planeCount");
         refusal.plane_count = decoded.plane_count;
+    } else if (input.disk_limits && std::cmp_greater(decoded.plane_count, file_limits::planes)) {
+        refusal.set(input, KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED, "planeCount");
+        refusal.actual = decoded.plane_count;
+        refusal.limit = file_limits::planes;
     } else if (!(decoded.tile_size > 0.0F)) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_TILE_SIZE_INVALID, "tileSize");
         refusal.tile_size = decoded.tile_size;

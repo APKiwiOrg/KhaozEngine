@@ -25,6 +25,7 @@ namespace khaoz::worlddata::tiles {
 struct catalog_source {
     std::string_view text, name;
     bool is_file;
+    bool store_row_sources = true;
 };
 
 struct catalog_feather {

@@ -29,6 +29,11 @@ internal static class TileTestProcess
                 TileLayerTests.CheckWithoutLibrary(world);
                 return 0;
             }
+            if (args is ["tile-save-busy", var destination])
+            {
+                TileWorldSaveTests.CheckBusy(destination);
+                return 0;
+            }
             if (args is not ["tile-ordinal"]) return 2;
             Assert.Equal(10, Environment.Version.Major);
             Assert.Equal(CultureInfo.InvariantCulture, Assert.Single(CultureInfo.GetCultures(CultureTypes.AllCultures)));

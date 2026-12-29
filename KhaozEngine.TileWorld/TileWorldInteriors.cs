@@ -104,7 +104,7 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     HashSet<TileCoord> IndoorTiles()
     {
-        var indoor = new HashSet<TileCoord>();
+        var indoor = new HashSet<TileCoord>(TileFileKeyHash.Instance);
         foreach (TileRegion region in _document.Regions.Values)
             for (int p = 0; p < _document.PlaneCount; p++)
             {
@@ -120,7 +120,7 @@ public sealed class TileWorldInteriors : IInteriorSource
     void ExcludeUnsafeWalls(HashSet<TileCoord> indoor, InteriorWindow window, List<TileWorldIssue> issues)
     {
         var walls = new List<(TileObject Object, int Edges, bool Diagonal)>();
-        var owned = new HashSet<(TileCoord Tile, TileDirection Edge)>();
+        var owned = new HashSet<(TileCoord Tile, TileDirection Edge)>(TileFileKeyHash.Instance);
         foreach (TileObject o in _document.AllObjects().OrderBy(o => o.Id))
         {
             TileCollisionKind? kind = _catalogs.Archetype(o.ArchetypeId)?.CollisionKind;
@@ -138,7 +138,7 @@ public sealed class TileWorldInteriors : IInteriorSource
                 owned.Add((o.Coord.Offset(dx, dz), Opposite(edge)));
             }
         }
-        var excluded = new HashSet<TileCoord>();
+        var excluded = new HashSet<TileCoord>(TileFileKeyHash.Instance);
         foreach ((TileObject o, int edges, bool diagonal) in walls)
         {
             if (!indoor.Contains(o.Coord)) continue;
@@ -193,7 +193,7 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     List<IndoorRect> Rectangles(HashSet<TileCoord> indoor)
     {
-        var columns = new Dictionary<(int X, int Z), Planes>();
+        var columns = new Dictionary<(int X, int Z), Planes>(TileFileKeyHash.Instance);
         foreach (TileCoord tile in indoor)
         {
             var key = (tile.X, tile.Z);

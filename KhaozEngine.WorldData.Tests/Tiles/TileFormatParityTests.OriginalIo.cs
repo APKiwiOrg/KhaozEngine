@@ -76,7 +76,7 @@ public sealed partial class TileFormatParityTests
         var held = Assert.IsType<TileRegion>(reader.EnsureLoaded(default));
         File.Delete(fixture.Path);
         File.Delete(TileWorldFile.RegionPath(fixture.Directory, default));
-        var failure = Assert.Throws<OriginalOperationFailure>(() => reader.LoadWithShortReadbackForTests(new(1, 0)));
+        var failure = Assert.Throws<TileNativeOperationException>(() => reader.LoadWithShortReadbackForTests(new(1, 0)));
         Assert.Equal(khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY, failure.Status);
         Assert.Null(failure.Family);
         Assert.Null(failure.Reason);

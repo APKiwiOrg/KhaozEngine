@@ -69,17 +69,19 @@ its call is still queued settles that call in the same transport order: the call
 response, and the next call starts once the calls ahead of it finish. A cancellation read after the call
 started reaches the running tool through its cancellation token.
 
-**The world is self-describing.** `world_open(path)` takes a directory and reads its `world.json`, which names
-the catalogs, so opening is one argument. `world_create` stores the catalog paths in the manifest EXACTLY as
-given, so a relative entry keeps the world portable. `world_open` replaces whatever was open with no dirty
-guard: the client's git diff is the safety net, and `world_summary` reports the dirty flag.
+**World content.** `world_open` reads the catalogs listed in `world.json`. Catalog references and clearance
+model paths must stay within the selected content root. Use `contentRoot` on `world_open` or `world_create`,
+or start the server with `--content-root <directory>` for a default shared by all worlds. Without either
+setting, the world directory is the root. References use relative paths with forward slashes, such as `../shared/catalog.json`
+when the selected root contains both directories. `world_create` stores catalog references as supplied.
+`world_open` replaces the open world, and `world_summary` reports unsaved changes.
 
-**Catalog paths, and every other path, resolve against the WORLD directory.** An MCP server is started by a
-client whose working directory is its own business, so a world that only loaded from one directory would be a
-world that only loaded for one client. The two verbs that OPEN a world (`world_open`, `world_create`) name a
-directory before there is a world to be relative to, so a relative path THERE resolves against the process
-working directory: prefer an absolute path for both. Every other path-taking verb (the heightmap import, the
-three prefab verbs, both renders' save paths) resolves a relative path against the open world's directory.
+World directories supplied to `world_open`, `world_create` and `world_finish_save` resolve from the process
+working directory when relative, as does a relative `contentRoot`. Other caller-supplied paths resolve from
+the open world directory. After an open uses staged regions, the server warns on stderr if it is writable.
+Run `world_finish_save` before
+copying or committing that world. Saving works on drives without locks, where simultaneous writers can still
+leave an unreadable world. The server warns on stderr when it saves without an exclusive lock.
 
 **One verb is one undo step.** The session seals the gesture after every command, so the drag coalescing the
 command layer offers never fires over MCP, where each call is a discrete instruction rather than one sample of
@@ -169,15 +171,16 @@ Post-edit loader validation propagates the loader's catalog reason and source un
 the rect, each row running west to east, which is the way round a top-down render reads. `height_get_rect`
 hands its rows straight to `height_set` without flipping the terrain.
 
-## Verb surface (55 tools)
+## Verb surface (56 tools)
 
 ### World, catalogs, regions, history
 
 | Verb | What it does |
 |---|---|
-| `world_open(path)` | Opens the world in a directory (its `world.json` plus the regions it names), replacing any open world. Returns the path, identity and a full summary. |
-| `world_create(path, id, displayName, catalogPaths, planeCount = 4, tileSize = 1)` | Creates an empty world with one region at (0, 0), validates and saves it, and keeps it open. Refuses a directory that already holds a world. |
+| `world_open(path, contentRoot?)` | Opens the world in a directory, replacing any open world. Returns the path, identity and a full summary. |
+| `world_create(path, id, displayName, catalogPaths, planeCount = 4, tileSize = 1, contentRoot?)` | Creates a world with one empty region at (0, 0) and keeps it open. Checks whether the directory already holds a world under the save lock. |
 | `world_save()` | Validates, checks the clearance rules against the meshes on disk, then writes the world back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Returns the directory and the world hash of what landed. |
+| `world_finish_save(path)` | Completes a staged save and verifies its region files under the save lock. Reports promoted regions, removed staging files and leftover scratch files. Works without an open world. |
 | `world_summary()` | Id, display name, directory, plane count, tile size, region/object/marker counts, world hash, dirty flag, undo and redo depths with their labels, and the manifest's catalog paths. |
 | `world_validate()` | Every validator issue, then every clearance issue, as `[code] message` rather than a failed call. Returns a valid flag and the list. |
 | `catalog_list(kind)` | The loaded catalogs' `materials` or `archetypes`, so a client knows the legal ids before it paints or places. Each archetype carries its footprint, collision kind and authored `collisionBoxes` in the mesh's local metres. |
@@ -268,8 +271,9 @@ dirty state is retained. Fix the placement, or tag a deliberate overlap with the
 for the world's owner. `world_validate` reports the same issues without failing. MCP text responses still list every
 issue one per line.
 
-Meshes are read through one `GltfTileMeshGeometry` per open world, resolved as `meshRef` under the mesh root and
-reused across saves and checks, so an unchanged glb is parsed once. It is replaced lazily at the next check after
+The editor resolves `meshRoot` from the world directory and each `meshRef` from the mesh root. Both stay inside
+the content root. A `GltfTileMeshGeometry` caches the resolved meshes across saves and checks, so an unchanged glb
+is parsed once. It is replaced lazily at the next check after
 the resolved root changes, whether through `clearance_set` or an undo or redo of one, and on `world_open` or
 `world_create`. Each glb is stamped with its last write time and length and re-read when the stamp changes, and a
 missing glb is probed again on every check, so a glb exported or re-exported while the world is open is seen at
@@ -377,7 +381,8 @@ than a verdict on the world. Widen `maxRadius` before concluding a place is cut 
 
 A physics consumer needs a height on every `Wall` and `WallCorner` archetype and on every `Solid` and `Diagonal`
 one that lists no `collisionBoxes` (each box carries its own top), and these two
-fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist. Measuring
+fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist.
+Choose a `kitRoot` that contains the models and give each model a `meshRef` relative to it with forward slashes. Measuring
 uses the transformed geometry of each material part and preserves its weld boundaries. It needs no native image
 library. A missing or unreadable glb is an error entry, and so is a model top
 at or below 0, which the catalog loader would refuse. Those archetypes take a hand-set height. The good rows of
@@ -437,7 +442,7 @@ a precise error rather than hanging.
 
 ```text
 world_create("/abs/path/assets/worlds/hollowmere", "hollowmere", "Hollowmere",
-             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"])
+             ["../../catalogs/ground.json", "../../catalogs/archetypes.json"], contentRoot: "/abs/path/assets")
 catalog_list("materials")                      # learn the legal ids before painting
 tiles_fill(0, 0, 64, 64, 0, underlay: 2)       # grass over the whole starter region
 height_raise(20, 20, 13, 13, 0, 220, 0.8)      # a hill, faded out at its edge ring

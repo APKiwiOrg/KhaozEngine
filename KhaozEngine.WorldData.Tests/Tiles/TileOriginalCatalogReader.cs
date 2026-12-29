@@ -31,7 +31,7 @@ internal sealed unsafe class TileOriginalCatalogReader
             _sources[ordinal] = source;
         });
         status = khaoz_tiles_finish_catalog(token, &info, &error);
-        OriginalRefusal.Check(status, error);
+        TileNativeRefusal.ThrowIfFileFailed(status, error);
         if (info.lineage != lineage || info.selection != (uint)KHAOZ_TILES_COMPLETE || info.binding == 0)
             throw new InvalidDataException();
         Info = info;
@@ -60,7 +60,7 @@ internal sealed unsafe class TileOriginalCatalogReader
 
     private static void CheckBuilding(ulong lineage, int status, khaoz_tiles_publication_info info, khaoz_tiles_refusal error)
     {
-        OriginalRefusal.Check(status, error);
+        TileNativeRefusal.ThrowIfFileFailed(status, error);
         if (info.lineage != lineage || info.binding != 0 || info.selection != (uint)KHAOZ_TILES_BUILDING)
             throw new InvalidDataException();
     }
@@ -98,7 +98,7 @@ internal sealed unsafe class TileOriginalCatalogReader
         int status = khaoz_tiles_copy_catalog(lease, &context, &buffers, &counts, &error);
         if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY || error.present != 0)
         {
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
             throw new InvalidDataException();
         }
         if (counts.lineage != Info.lineage || counts.binding != Info.binding ||
@@ -113,7 +113,7 @@ internal sealed unsafe class TileOriginalCatalogReader
                 material_capacity = counts.materials_required, archetype_capacity = counts.archetypes_required,
             };
             status = khaoz_tiles_copy_catalog(lease, &context, &buffers, &counts, &error);
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
         }
         if (counts.lineage != Info.lineage || counts.binding != Info.binding ||
             counts.materials_written != buffers.material_capacity || counts.archetypes_written != buffers.archetype_capacity)

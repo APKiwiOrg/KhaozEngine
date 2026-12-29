@@ -61,7 +61,6 @@ internal static partial class SaveScripts
             SaveObstacle.Folder(c.RegionFile(1, 0));
             StopAndGoOn(c, doc, () => Directory.Delete(c.RegionFile(1, 0)));
         });
-        // The manifest is text of the header, and a number it cannot hold stops the save after the regions and the deletes.
         Case("by a number the manifest cannot hold", c =>
         {
             TileWorldDocument doc = Four();

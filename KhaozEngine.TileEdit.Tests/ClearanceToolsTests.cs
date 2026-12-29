@@ -42,11 +42,12 @@ public class ClearanceToolsTests
         /// <summary>A one-plane grass world over the tree and wall catalog, with both meshes written under
         /// <c>models</c>. Each mesh is centred on its footprint with its base at y 0, and the tree box sits inside
         /// the wall slab when both stand on one tile.</summary>
-        public Fixture()
+        public Fixture(bool narrowRoot = false, string catalog = Catalog)
         {
             Directory.CreateDirectory(World);
-            File.WriteAllText(Path.Combine(World, "props.json"), Catalog);
-            Session.Create(World, "clearance", "Clearance", 1, 1f, new[] { "props.json" });
+            File.WriteAllText(Path.Combine(World, "props.json"), catalog);
+            Session.Create(World, "clearance", "Clearance", 1, 1f, new[] { "props.json" },
+                contentRoot: narrowRoot ? World : Temp.Path);
             var query = new QueryService(Session);
             Mutate = new MutationService(Session);
             Clearance = new ClearanceTools(query, Mutate);
@@ -233,6 +234,49 @@ public class ClearanceToolsTests
         Assert.Equal(Path.GetFullPath(f.Temp.Sub("absent")), refusal.ResolvedMeshRoot);
         Assert.Equal(before, File.ReadAllBytes(f.Manifest));
         Assert.True(f.Worlds.Summary().Dirty);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clearance_requires_both_the_mesh_root_and_each_model_to_stay_inside_the_content_root(bool escapingModel)
+    {
+        string catalog = escapingModel
+            ? Catalog.Replace("kit/tree.glb", "../../models/kit/tree.glb", StringComparison.Ordinal)
+            : Catalog;
+        using var f = new Fixture(narrowRoot: true, catalog);
+        Directory.CreateDirectory(Path.Combine(f.World, "mesh-base"));
+        string meshRoot = escapingModel ? "mesh-base" : "../models";
+        f.DeclareRule(meshRoot);
+        if (escapingModel)
+            f.Mutate.ObjectPlace("tree", 5, 5, 0);
+        string region = TileWorldFile.RegionPath(f.World, new RegionCoord(0, 0));
+        byte[] manifestBefore = File.ReadAllBytes(f.Manifest);
+        byte[] regionBefore = File.ReadAllBytes(region);
+        int undoDepth = f.Worlds.Summary().UndoDepth;
+
+        var check = f.Clearance.ClearanceCheck();
+        Assert.False(check.Clear);
+        Assert.Single(check.Issues);
+        var validation = f.Worlds.WorldValidate();
+        Assert.False(validation.Valid);
+        Assert.Single(validation.Issues);
+        var error = Assert.Throws<McpException>(() => f.Worlds.WorldSave());
+        var refusal = Assert.IsType<TileWorldException>(error.InnerException);
+        Assert.Equal(TileWorldRefusal.SessionClearanceFailed, refusal.Reason);
+        Assert.Equal(TileWorldClearance.MeshCode, Assert.Single(refusal.Issues!).Code);
+        Assert.Equal(manifestBefore, File.ReadAllBytes(f.Manifest));
+        Assert.Equal(regionBefore, File.ReadAllBytes(region));
+        Assert.True(f.Worlds.Summary().Dirty);
+        Assert.Equal(undoDepth, f.Worlds.Summary().UndoDepth);
+
+        f.Worlds.WorldOpen(f.World, contentRoot: f.Temp.Path);
+        f.DeclareRule(meshRoot);
+        f.Mutate.ObjectPlace("tree", 5, 5, 0);
+        Assert.True(f.Clearance.ClearanceCheck().Clear);
+        Assert.True(f.Worlds.WorldValidate().Valid);
+        f.Worlds.WorldSave();
+        Assert.False(f.Worlds.Summary().Dirty);
     }
 
     [Fact]

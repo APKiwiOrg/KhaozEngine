@@ -5,15 +5,15 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_set>
+#include <set>
 
 namespace khaoz::worlddata::tiles {
 namespace {
 
 constexpr std::int32_t max_samples = 16'777'216;
 
-bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t planes,
-                    std::unordered_set<std::string>& ids, manifest_input input, refusal_detail& error) {
+bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t planes, std::set<std::string>& ids,
+                    manifest_input input, refusal_detail& error) {
     const auto reject = [&](khaoz_tiles_refusal_reason reason) {
         error.source_name.emplace(input.source_name);
         error.reason = reason;
@@ -100,7 +100,7 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
             return reject(KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_NULL);
         }
     }
-    std::unordered_set<std::string> model_ids;
+    std::set<std::string> model_ids;
     float total = 0;
     for (std::size_t i = 0; i < models.size(); ++i) {
         const auto& model = required_row(models[i]);
@@ -147,7 +147,7 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
 bool validate_foliage(const fp::FpScope& scope, manifest& value, manifest_input input, refusal_detail& refusal) {
     if (!value.foliage_layers)
         return true;
-    std::unordered_set<std::string> ids;
+    std::set<std::string> ids;
     for (auto& layer : *value.foliage_layers) {
         if (!layer) {
             refusal.set(input, KHAOZ_TILES_REASON_FOLIAGE_LAYER_NULL);

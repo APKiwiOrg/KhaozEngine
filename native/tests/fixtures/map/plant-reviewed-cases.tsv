@@ -23,3 +23,4 @@ band-missing-density	6	-	af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328
 band-ordinary	6	-	af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc
 height-below-limit	0	0/0/1=48 0/7/1=16	ddf0a4f6ce0c9cf4805028787b831237958e3e6e72884ece9ee4de7ec3735d17
 height-rounds-over-limit	0	2/12/0=64	9494c10a22cbb835208ac587591f90e4b9160e046933fc71fee5dc0fd5b2e57e
+cardinal-height-outside	0	2/12/0=64	9494c10a22cbb835208ac587591f90e4b9160e046933fc71fee5dc0fd5b2e57e

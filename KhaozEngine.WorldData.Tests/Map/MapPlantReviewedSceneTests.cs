@@ -27,7 +27,7 @@ public sealed class MapPlantReviewedSceneTests
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
         "band-no-candidates", "band-missing-density", "band-ordinary",
-        "height-below-limit", "height-rounds-over-limit",
+        "height-below-limit", "height-rounds-over-limit", "cardinal-height-outside",
     ];
 
     [Fact]
@@ -38,6 +38,9 @@ public sealed class MapPlantReviewedSceneTests
         MapPlantGroundTraceTests.Fixture("plant-reviewed-cases.tsv", rows);
     }
 
+    [Fact]
+    public void ACardinalHeightOutsideTheWorldRefusesTheChunk() => Run("cardinal-height-outside");
+
     private static string Run(string scene)
     {
         bool band = scene.StartsWith("band-", StringComparison.Ordinal);
@@ -46,6 +49,9 @@ public sealed class MapPlantReviewedSceneTests
         var floor = Patch("floor", 16, 1);
         set.Patches.Add(floor.Key, floor);
         if (scene.StartsWith("height-", StringComparison.Ordinal)) Array.Fill(floor.Heights, 99_999_006);
+        if (scene == "cardinal-height-outside")
+            for (int i = 0; i < floor.Heights.Length; i++)
+                floor.Heights[i] = i % 17 >= 5 ? 99_999_006 : 99_998_900;
         if (scene is "opening-after-budget" or "patch-fault-after-budget")
         {
             set.Refs.Add(new("second-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
@@ -107,7 +113,7 @@ public sealed class MapPlantReviewedSceneTests
             scene == "band-no-candidates" ? 100f : 1f,
             1f, 1f, 0f, [new("tuft", 1f)], [],
             [new(1, "g", MapFoliageMaterialKind.Ordinary), new(3, "g", MapFoliageMaterialKind.Water)],
-            new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
+            new("legacy-tile", 1, 0f), false, true, 0f, scene is "edge-of-fade" or "cardinal-height-outside" ? 0.5f : 0f, [],
             rules, masks, [], chunks);
         if (scene == "band-missing-density")
             layer = MapFoliageLayer.FromStorage(layer, layer.ChunkDigests, []);
@@ -124,6 +130,16 @@ public sealed class MapPlantReviewedSceneTests
             return FormattableString.Invariant($"{scene}\t{(int)batch.Status}\t-\t{batchWords.Digest()}");
         }
         var made = MapFoliageClearance.Prepare(inputs, layer, new(0, 0), limits);
+
+        if (scene == "cardinal-height-outside")
+        {
+            var root = made.Support.Sample(4.25f, 4.25f);
+            Assert.Equal(MapFoliageReason.Accepted, root.Reason);
+            Assert.Equal(MapFoliageStatus.Unavailable, made.Evaluate(root, 4.25f, 4.25f).Status);
+            var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits);
+            Assert.Equal(MapFoliageStatus.Unavailable, batch.Status);
+            Assert.Equal(0, batch.Count);
+        }
 
         var tally = new SortedDictionary<(int Status, int Reason, int Material), int>();
         var words = new MapGroundWords();
@@ -201,7 +217,7 @@ public sealed class MapPlantReviewedSceneTests
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0, 0, 0, 0, 1));
             if (scene == "posed-floor")
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, .5, 0, .0625, 1.125));
-            bool sampleHeight = scene.StartsWith("height-", StringComparison.Ordinal);
+            bool sampleHeight = scene.StartsWith("height-", StringComparison.Ordinal) || scene == "cardinal-height-outside";
             if (sampleHeight)
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"),
                     new(0, scene == "height-below-limit" ? 9 : 9.94, 0, 0, 1));

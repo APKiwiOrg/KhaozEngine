@@ -304,18 +304,21 @@ TEST_SUITE("map_plant_allocations") {
         }
     }
 
-    TEST_CASE("a cell centre out of range is no centre, but missing memory is no answer") {
+    TEST_CASE("a posed centre outside the world is unavailable, with missing memory still retryable") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(2);
         auto surface = *fixture.view.surface("floor");
         surface.pose = map::space_pose{0, 2e6, 0, 0, 1};
         const map::plant_grid_coordinates grid(scope, surface, 1.0F);
+        const auto centre = grid.centre(scope, {0, 0});
+        REQUIRE(std::holds_alternative<map::plant_status>(centre));
+        CHECK(std::get<map::plant_status>(centre) == map::plant_status::unavailable);
         sweep_allocations([&] { return &grid; },
                           [&](const map::plant_grid_coordinates& of) {
                               try {
-                                  return read_plant(of.centre(scope, {0, 0}) ? map::plant_status::complete
-                                                                             : map::plant_status::not_representable,
-                                                    {});
+                                  const auto found = of.centre(scope, {0, 0});
+                                  const auto* status = std::get_if<map::plant_status>(&found);
+                                  return read_plant(status == nullptr ? map::plant_status::complete : *status, {});
                               } catch (const std::bad_alloc&) {
                                   const auto failure = map::plant_allocation_failure();
                                   return read_plant(failure.status, failure.refusal);

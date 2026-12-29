@@ -30,6 +30,9 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     auto* heights = storage->allocate<std::int32_t>(corners);
     const bool high = id == "floor" && scene.starts_with("height-");
     std::fill_n(heights, corners, high ? 99'999'006 : 100);
+    if (id == "floor" && scene == "cardinal-height-outside")
+        for (std::size_t i = 0; i < corners; ++i)
+            heights[i] = i % (side + 1) >= 5 ? 99'999'006 : 99'998'900;
     auto* cells = storage->allocate<map::surface_cell>(count);
     std::fill_n(cells, count, map::surface_cell{underlay, 0, 0, 0, 0, 0});
     auto* presence = storage->allocate<std::uint64_t>(words);
@@ -73,7 +76,7 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
 reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
     add_patch("floor", 16, scene, 1);
-    const bool sample_height = scene.starts_with("height-");
+    const bool sample_height = scene.starts_with("height-") || scene == "cardinal-height-outside";
     std::optional<map::space_pose> floor_pose;
     if (scene == "posed-floor")
         floor_pose = map::space_pose{0, 0.5, 0, 0.0625, 1.125};
@@ -129,7 +132,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     layer_.materials = {{1, "g", foliage::material_kind::ordinary}, {3, "g", foliage::material_kind::water}};
     layer_.sampling = {"legacy-tile", 1, 0.0F};
     layer_.exclude_solid_objects = true;
-    layer_.edge_fade = scene == "edge-of-fade" ? 0.5F : 0.0F;
+    layer_.edge_fade = (scene == "edge-of-fade" || scene == "cardinal-height-outside") ? 0.5F : 0.0F;
     for (std::int32_t z = 0; z < 2; ++z)
         for (std::int32_t x = 0; x < 2; ++x)
             layer_.chunks.push_back({{x, z}, {}, layer_.chunks.size()});

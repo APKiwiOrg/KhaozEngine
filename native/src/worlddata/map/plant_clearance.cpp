@@ -347,9 +347,9 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
         return plant_reason::outside_domain;
     const auto at = grid->coordinates.locate({x, z});
     const auto centre = grid->coordinates.centre(scope, {at.column, at.row});
-    if (!centre)
-        return plant_status::not_representable;
-    const auto [centre_x, centre_z] = *centre;
+    if (const auto* error = std::get_if<plant_status>(&centre))
+        return *error;
+    const auto [centre_x, centre_z] = *std::get_if<float_xz>(&centre);
     const auto ordinal = grid_ordinals_.empty()
                              ? std::nullopt
                              : grid_ordinals_[static_cast<std::size_t>(grid - ground_->grids_.begin())];
@@ -423,9 +423,11 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
         auto outcome = word == nullptr ? 0U : (word->load(std::memory_order_relaxed) >> shift) & 15U;
         if (outcome == 0) {
             const auto centre = grid->coordinates.centre(scope, {column, row});
-            tile found = plant_status::not_representable;
-            if (centre) {
-                const auto [centre_x, centre_z] = *centre;
+            tile found;
+            if (const auto* error = std::get_if<plant_status>(&centre))
+                found = *error;
+            else {
+                const auto [centre_x, centre_z] = *std::get_if<float_xz>(&centre);
                 const auto neighbour = ground_->decide(scope, {centre_x, centre_z}, 1.0F, worker);
                 found = tile_reason(scope, neighbour, centre_x, centre_z);
             }

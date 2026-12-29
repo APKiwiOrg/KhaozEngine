@@ -1,9 +1,11 @@
 #pragma once
 
+#include "plant_chunk_view.hpp"
 #include "space_geometry.hpp"
 
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -31,7 +33,7 @@ class plant_grid_coordinates {
     plant_grid_coordinates(const fp::FpScope& scope, const effective_surface& surface, float unit) noexcept;
 
     [[nodiscard]] plant_tile_location locate(float_xz world) const noexcept;
-    [[nodiscard]] std::optional<float_xz> centre(const fp::FpScope& scope, lattice_cell cell) const;
+    [[nodiscard]] std::variant<float_xz, plant_status> centre(const fp::FpScope& scope, lattice_cell cell) const;
     [[nodiscard]] const resource_pose* pose() const noexcept { return pose_ptr(pose_); }
     [[nodiscard]] float world_cell_size() const noexcept;
 

@@ -103,9 +103,9 @@ plane_tile unpack_local(std::int32_t packed) noexcept {
     return {static_cast<std::int32_t>(bits & coord_mask), static_cast<std::int32_t>(bits >> coord_bits)};
 }
 
-std::int32_t packed_cell(std::int32_t packed, std::int32_t side) noexcept {
+std::int32_t packed_cell(std::int32_t packed, const path_record& window) noexcept {
     const auto [x, z] = unpack_local(packed);
-    return z * side + x;
+    return z * window.side + x;
 }
 
 struct flood_end {
@@ -171,7 +171,7 @@ std::int32_t nearest_reached(const path_record& window, const path_workspace& sc
     std::int32_t best = outside;
     wide65 least;
     for (const auto packed : scratch.queue.first(visited)) {
-        const auto cell = Packed ? packed_cell(packed, window.side) : packed;
+        const auto cell = Packed ? packed_cell(packed, window) : packed;
         const auto local = unpack_local(packed);
         const auto [x, z] =
             Packed ? plane_tile{window.origin.x + local.x, window.origin.z + local.z} : tile_of(window, cell);
@@ -400,7 +400,7 @@ path_result find_live_path(const live_map::reading& map, const live_path_plan& p
         }
     }
     for (const auto packed : work.queue.first(visited))
-        work.distances[at(packed_cell(packed, path.side))] = unvisited;
+        work.distances[at(packed_cell(packed, path))] = unvisited;
     return found;
 }
 

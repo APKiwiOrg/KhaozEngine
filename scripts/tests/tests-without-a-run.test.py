@@ -1,6 +1,6 @@
-"""A landing is red for a test that nothing ran, a list that is out of date and a result file that is missing."""
+"""Test the landing census and the early pull request check."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
@@ -63,13 +63,13 @@ RUNS, SKIPS, LATER = "Example.Window.Opens", "Example.Window.Closes(depth: 1)", 
 NATIVE = "gpu.Metal.Timestamps"
 
 
-def trx(**outcomes):
+def trx(project=PROJECT, **outcomes):
     root = ET.Element("{ns}TestRun")
     definitions, found = (ET.SubElement(root, "{ns}" + name) for name in ("TestDefinitions", "Results"))
     for number, (test, reason) in enumerate(outcomes.items()):
         owner, _, method = test.partition("(")[0].rpartition(".")
         unit = ET.SubElement(definitions, "{ns}UnitTest", id=str(number))
-        ET.SubElement(unit, "{ns}TestMethod", className=owner, name=method, codeBase=f"D:\\out\\{PROJECT}.dll")
+        ET.SubElement(unit, "{ns}TestMethod", className=owner, name=method, codeBase=f"D:\\out\\{project}.dll")
         row = ET.SubElement(found, "{ns}UnitTestResult", testId=str(number), outcome="NotExecuted" if reason else "Passed")
         ET.SubElement(ET.SubElement(row, "{ns}Output"), "{ns}Message").text = reason
     return ET.tostring(root)
@@ -157,6 +157,132 @@ class JudgementTests(unittest.TestCase):
         self.assertEqual(0, self.landing(short)[0])
 
 
+class PullRequestJudgementTests(unittest.TestCase):
+    GPU_PROJECT = "KhaozEngine.Render.Tests"
+    GPU_REASON = "set KE_GPU_TESTS=1 (strict) or KE_GPU_TESTS=probe (skip if no device) to run GPU golden tests"
+    GPU_FACT = "KhaozEngine.Tests.Gpu.SceneGpuTests.DrawsNewScene"
+    EXISTING_GPU_FACT = "KhaozEngine.Tests.Gpu.SceneGpuTests.DrawsScene"
+    RECEIPT = "KhaozEngine.Tests.Gpu.ManagedRendererReceiptTests.WeeklyRowFinishesAFrameWithTheManagedRenderer"
+
+    def compare(self, pr, queue, entries=(), names=()):
+        with tempfile.TemporaryDirectory() as scratch, redirect_stdout(StringIO()) as output:
+            runs = []
+            for run, archives in (("pull-request", pr), ("queue", queue)):
+                folder = Path(scratch) / run
+                folder.mkdir()
+                kept = {name: name for name in archives}
+                (folder / "run.json").write_text(json.dumps(dict(run=run, full=False, kept=kept)))
+                for name, content in archives.items():
+                    (folder / name).mkdir()
+                    (folder / name / "tests.trx").write_bytes(content)
+                if run == "pull-request" and names:
+                    (folder / next(iter(archives)) / RULE.NAMES).write_text(
+                        "".join(f"{project}\t{test}\n" for project, test in names))
+                evidence, missing = RULE.read([folder])
+                self.assertFalse(missing)
+                runs.append(evidence)
+            status = RULE.check_pull_request(*runs, entries)
+        return status, output.getvalue()
+
+    def test_a_new_gpu_fact_can_run_in_metal_rest(self):
+        old = {self.EXISTING_GPU_FACT: self.GPU_REASON}
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **old, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **old),
+                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(0, status, output)
+
+    def test_a_new_tile_edit_native_fact_needs_a_job_for_its_project(self):
+        project = "KhaozEngine.TileEdit.Tests"
+        test = "KhaozEngine.Tests.TileEdit.ArchetypeHeightProcessTests.MeasuresTexturedArchetypeWithoutDecodingItsDamagedTexture"
+        native_reason = "Set KE_NATIVE_TESTS=1 to run native tests."
+        other = "KhaozEngine.Tests.Native.NativeLoaderTests.LoadsLibrary"
+        headless = trx(project, **{RUNS: None})
+        pr = {"Linux x64 product": trx(project, **{RUNS: None, test: native_reason})}
+        queue = {"Linux x64 product": headless,
+                 "Linux x64 native skips": trx("KhaozEngine.Native.Tests", **{other: native_reason}),
+                 "Native managed": trx("KhaozEngine.Native.Tests", **{other: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(1, status)
+        self.assertIn(test, output)
+        self.assertIn("::error ", output)
+
+    def test_the_weekly_managed_renderer_receipt_needs_its_entry(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.RECEIPT: "Requires the weekly managed renderer receipt."})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(1, status)
+        self.assertIn(self.RECEIPT, output)
+        entry, = (entry for entry in ROSTER["tests"] if entry["test"] == self.RECEIPT)
+        self.assertEqual(0, self.compare(pr, queue, [entry])[0])
+
+    def test_a_job_that_skipped_for_the_reason_cannot_vouch_for_it(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, LATER: self.GPU_REASON})}
+        self.assertEqual(1, self.compare(pr, queue)[0])
+
+    def test_a_test_already_known_to_the_landing_needs_its_own_run(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON, self.GPU_FACT: self.GPU_REASON}),
+                 "Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        self.assertEqual(1, self.compare(pr, queue)[0])
+
+    def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
+        queue = {"Metal rest": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        self.assertEqual(0, self.compare(pr, queue, names=[(self.GPU_PROJECT, self.EXISTING_GPU_FACT)])[0])
+
+    def test_a_test_in_an_unknown_project_warns(self):
+        pr = {"New project": trx("New.Tests", **{LATER: "needs a window"})}
+        status, output = self.compare(pr, {"Metal rest": trx(**{RUNS: None})})
+        self.assertEqual(0, status)
+        self.assertIn("::warning ", output)
+        self.assertIn("New.Tests", output)
+        self.assertIn(LATER, output)
+
+    def test_selective_pr_posts_notices_for_listed_test_sources(self):
+        entries = [
+            dict(test="Example.Window.Opens", reason="Local window", runs="By hand"),
+            dict(test="Example.Other", reason="Private case", runs="By hand"),
+            dict(test="Example.Oracle", reason="Private inputs", runs="By hand"),
+            dict(test="gpu.Metal.Timestamps", reason="Physical GPU", runs="On a Mac"),
+        ]
+        with tempfile.TemporaryDirectory() as scratch, chdir(scratch), redirect_stdout(StringIO()) as output:
+            RULE.git("init", "-q")
+            native = Path("native/tests/test_metal.cpp")
+            native.parent.mkdir(parents=True)
+            sources = {
+                Path("Window.With Space.cs"): "namespace Example; class Window { public void Opens() {} }",
+                Path("Other.cs"): "namespace Example; class Other {}",
+                Path("OracleCases.cs"): "namespace Example.Oracle; class Cases { [Fact] public void Checks() {} }",
+                native: 'TEST_CASE("Timestamps") {}',
+            }
+            for path, source in sources.items():
+                path.write_text(source)
+            RULE.git("add", "--all")
+            commit = ("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm")
+            RULE.git(*commit, "base")
+            for path in sources.keys() - {Path("Other.cs"), native}:
+                path.write_text(sources[path] + "\n")
+            native.unlink()
+            RULE.git("add", "--all")
+            RULE.git(*commit, "pull request checkout")
+            head = RULE.git("rev-parse", "HEAD").decode().strip()
+            args = ["script", "pull-request", scratch, "--run", "7", "--full", "false", "--head", head]
+            with patch.object(sys, "argv", args), patch.object(RULE, "GitHub", side_effect=AssertionError("selective run used API")):
+                roster = Path("roster.json")
+                roster.write_text(json.dumps(dict(groups=[], tests=entries)))
+                with patch.object(RULE, "ROSTER", roster):
+                    self.assertEqual(0, RULE.main())
+        notices = [line for line in output.getvalue().splitlines() if line.startswith("::notice ")]
+        self.assertEqual(3, len(notices))
+        for entry in (entries[0], entries[2], entries[3]):
+            self.assertTrue(any(entry["test"] in line and entry["reason"] in line for line in notices), notices)
+
+
+
 def archive(**files):
     content = BytesIO()
     with ZipFile(content, "w", ZIP_DEFLATED) as target:
@@ -185,6 +311,7 @@ LINUX = job("Linux", (RULE.KEEP + "linux", "success"), (RULE.KEEP + "other", "sk
 VERDICT = job(RULE.VERDICT, ("Check", None), conclusion=None)
 ARCHIVE = dict(id=1, name="linux", expired=False, created_at="2026-01-01T10:00:00Z")
 MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T11:00:00Z")
+LANDINGS = "workflows/product-ci.yml/runs"
 GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
 # The middle of the compressed data, so that the archive itself still opens.
 DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
@@ -257,6 +384,44 @@ class DownloadTests(unittest.TestCase):
 
         return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
                                  (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
+
+    def pull_request(self, answers):
+        def action(folder):
+            command = ["script", "pull-request", str(folder), "--run", "7", "--full", "true"]
+            with patch.object(sys, "argv", command):
+                return RULE.main()
+
+        return self.ask(action, {
+            "runs/7/jobs": listing("jobs", LINUX, VERDICT),
+            "runs/7/artifacts": listing("artifacts", ARCHIVE),
+            "runs/8/jobs": listing("jobs", LINUX, VERDICT),
+            "runs/8/artifacts": listing("artifacts", ARCHIVE, MARKER),
+            LANDINGS: listing("workflow_runs", dict(id=8)),
+            "artifacts/1/zip": GOOD,
+            **answers,
+        })
+
+    def test_the_pr_uses_the_newest_landing_with_a_full_pass_marker(self):
+        status = self.pull_request({
+            LANDINGS: listing("workflow_runs", *(dict(id=number) for number in (10, 9, 8))),
+            "runs/10/artifacts": listing("artifacts", dict(MARKER, expired=True)),
+            "runs/9/artifacts": listing("artifacts", ARCHIVE),
+        })
+        self.assertEqual(0, status)
+        self.assertIn("full landing run 8", self.output.getvalue())
+        self.assertIn("No unlisted tests lack landing coverage.", self.output.getvalue())
+
+    def test_unavailable_or_incomplete_run_results_cannot_fail_a_pr(self):
+        for label, answers in (
+                ("no baseline", {LANDINGS: listing("workflow_runs")}),
+                ("unreadable baseline", {"runs/8/jobs": refused(403)}),
+                ("missing baseline artifact", {"runs/8/artifacts": listing("artifacts", MARKER)}),
+                ("incomplete current job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
+                ("failed current job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))})):
+            with self.subTest(label):
+                self.assertEqual(0, self.pull_request(answers))
+                self.assertNotIn("::error ", self.output.getvalue())
+                self.assertNotIn("No unlisted tests lack landing coverage.", self.output.getvalue())
 
     def test_a_fault_is_repeated_three_times_with_longer_waits(self):
         for name, endpoint, fault in (
@@ -444,6 +609,28 @@ class RepositoryTests(unittest.TestCase):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
                 self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
                 self.assertEqual(expected, keep["with"]["path"].rsplit("/", 1)[1])
+
+    def test_pr_and_landing_censuses_run_before_the_full_marker(self):
+        workflow = WORKFLOWS["product-ci.yml"]
+        verdict = workflow["jobs"]["ci-passed"]
+        steps = verdict["steps"]
+        finish, = (step for step in steps if "/ci-finish@" in step.get("uses", ""))
+        landing, = (step for step in steps if "tests-without-a-run.py landing" in step.get("run", ""))
+        pr, = (step for step in steps if "tests-without-a-run.py pull-request" in step.get("run", ""))
+        self.assertEqual("CI passed", verdict["name"])
+        self.assertEqual({"actions": "read", "contents": "read"}, verdict["permissions"])
+        self.assertLess(steps.index(pr), steps.index(finish))
+        self.assertLess(steps.index(landing), steps.index(finish))
+        self.assertLess(pr["timeout-minutes"], verdict["timeout-minutes"])
+        self.assertNotIn("${{", pr["run"])
+        self.assertEqual("${{ github.token }}", pr["env"]["GH_TOKEN"])
+        self.assertEqual("${{ needs.scope.outputs.pr-full == 'true' }}", pr["env"]["FULL"])
+        for event in ("pull_request", "merge_group", "push"):
+            row = LoggerTests.Row(workflow, "ci-passed", {}, event)
+            self.assertEqual(event == "pull_request", row.holds(row.condition(pr["if"])))
+        checkout = steps[0]["with"]
+        self.assertFalse(checkout["persist-credentials"])
+        self.assertEqual(2, LoggerTests.Row(workflow, "ci-passed", {}, "pull_request").resolve(checkout["fetch-depth"]))
 
     def test_every_job_that_runs_tests_keeps_its_results(self):
         found = 0

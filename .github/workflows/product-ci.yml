@@ -1962,6 +1962,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
@@ -2026,6 +2027,20 @@ jobs:
           reused=()
           if [[ -n "$REUSED" ]]; then reused=(--reused "$REUSED"); fi
           python3 -B scripts/tests-without-a-run.py landing "$RUNNER_TEMP/landing" --run "$GITHUB_RUN_ID" --full "$FULL" "${reused[@]}"
+      - name: Check pull request test coverage against the last full landing
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          FULL: ${{ needs.scope.outputs.pr-full == 'true' }}
+        run: |
+          if jq -e 'any(.result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
+            echo 'A job failed, so its results are incomplete.'
+            exit 0
+          fi
+          python3 -B scripts/tests-without-a-run.py pull-request "$RUNNER_TEMP/pull-request-tests" \
+            --run "$GITHUB_RUN_ID" --full "$FULL" --head "$GITHUB_SHA"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}

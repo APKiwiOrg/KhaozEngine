@@ -360,8 +360,19 @@ instead.
 Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
 reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
 file is missing or damaged, and the next full one is judged. So a landing can turn red for a test that an earlier one
-brought in, and the message says so. A pull request run is never judged, because the full Metal suite runs only in the
-queue.
+brought in, and the message says so.
+
+The pull request's `CI passed` also looks for unlisted tests with no run. It compares a full PR run with the newest
+successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered.
+For a test absent from the landing's inventory, a landing job must have results for its project and have passed
+tests that other jobs skipped for the same reason. The job must have no skips for that reason. A new GPU fact
+can meet this rule when the Metal `rest` shard runs its project, even though the PR runs only a subset of the
+GPU suite. An unknown project produces a warning. A missing or unreadable result leaves the check undecided.
+
+Scope's `pr-full` output tells the PR check when every PR suite was selected. A selective or held PR and a
+label-removal run have an incomplete inventory, so they skip gap detection. A failed or cancelled job prevents
+judgement. When a PR changes a listed test's source file, including on a selective run, the check posts a notice
+with its roster entry and asks whether it still holds. The landing still judges whether any listed test ran.
 
 The check does not see everything:
 

@@ -344,7 +344,9 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         Keeper?.Changed(first, end);
     }
 
-    private void ThrowIfCalling()
+    internal bool IsCalling => _calling;
+
+    internal void ThrowIfCalling()
     {
         if (_calling) throw new InvalidOperationException("The list cannot change while one of its calls runs code of the caller.");
     }

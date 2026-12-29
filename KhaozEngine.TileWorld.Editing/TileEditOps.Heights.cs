@@ -7,27 +7,19 @@ namespace KhaozEngine.TileWorld.Editing;
 /// keeps every path through the tool undoable and the collision map in step.</summary>
 public static partial class TileEditOps
 {
-    /// <summary>Raises (or lowers, with a negative delta) every corner of the rect. With
-    /// <paramref name="falloff"/> at 0 the whole rect moves by the flat delta. Above 0 the delta is scaled by
-    /// 1 - falloff * (distance / halfExtent) clamped into 0..1, where distance is the Chebyshev distance from
-    /// the rect centre in corner units and halfExtent is the distance from that centre out to the rect's
-    /// OUTERMOST ring, half of the larger dimension less one. That makes falloff 1 fade a square brush to
-    /// exactly nothing on its edge ring and 0.5 fade it to half there. A rect one corner wide or tall has no
-    /// extent to fade across, so every corner keeps the full delta whatever the falloff.</summary>
+    /// <summary>Raises or lowers each corner by a delta with optional Chebyshev falloff from the brush centre.</summary>
     public static SetCornerHeightsCommand Raise(TileWorldDocument doc, TileRect cornerRect, int plane, int deltaCm,
         float falloff = 0f)
     {
         ArgumentNullException.ThrowIfNull(doc);
         short[] cm = ReadCorners(doc, cornerRect, plane);
         if (cm.Length == 0) return new SetCornerHeightsCommand(cornerRect, plane, cm);
-        float centreX = (cornerRect.X + cornerRect.X1 - 1) * 0.5f;
-        float centreZ = (cornerRect.Z + cornerRect.Z1 - 1) * 0.5f;
-        // Rings, not dimensions: a 5 wide rect reaches 2 corners out from its centre, not 2.5, and dividing by
-        // the half-dimension would leave the edge ring at a fifth of the delta on a falloff of 1.
+        float centreX = (cornerRect.Width - 1) * 0.5f;
+        float centreZ = (cornerRect.Height - 1) * 0.5f;
         float halfExtent = (Math.Max(cornerRect.Width, cornerRect.Height) - 1) * 0.5f;
         int i = 0;
-        for (int z = cornerRect.Z; z < cornerRect.Z1; z++)
-            for (int x = cornerRect.X; x < cornerRect.X1; x++, i++)
+        for (int z = 0; z < cornerRect.Height; z++)
+            for (int x = 0; x < cornerRect.Width; x++, i++)
             {
                 float weight = 1f;
                 if (falloff > 0f && halfExtent > 0f)
@@ -60,30 +52,14 @@ public static partial class TileEditOps
         return new SetCornerHeightsCommand(cornerRect, plane, cm);
     }
 
-    /// <summary>Runs an iterated 3 by 3 box blur over the corner rect. Each pass averages the nine corners
-    /// around each one, taking the neighbours that fall outside the rect from the document (they are read
-    /// fresh, never written, so the smoothed patch blends into the terrain around it instead of stepping off
-    /// it), and rounds back to whole centimetres before the next pass runs. Takes 1 to 64 iterations: the
-    /// result has long since converged by 64, and the ceiling stops a mistyped count from walking the rect
-    /// billions of times inside a tool call that cannot be cancelled.</summary>
+    /// <summary>Runs 1 to 64 passes of a 3 by 3 box blur with fixed surrounding heights and whole-centimetre rounding.</summary>
     public static SetCornerHeightsCommand Smooth(TileWorldDocument doc, TileRect cornerRect, int plane, int iterations)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, 64);
-        short[] current = ReadCorners(doc, cornerRect, plane);
-        if (current.Length == 0) return new SetCornerHeightsCommand(cornerRect, plane, current);
-        short[] next = new short[current.Length];
-        for (int pass = 0; pass < iterations; pass++)
-        {
-            int i = 0;
-            for (int z = cornerRect.Z; z < cornerRect.Z1; z++)
-                for (int x = cornerRect.X; x < cornerRect.X1; x++, i++)
-                    next[i] = Blur(doc, cornerRect, plane, current, x, z);
-            // Double buffered on purpose: a pass that wrote in place would feed its own half-blurred output to
-            // the corners it visits later, which skews the result along the walk order rather than symmetrically.
-            (current, next) = (next, current);
-        }
+        short[] current = ReadCorners(doc, cornerRect, plane, includeHalo: true);
+        if (current.Length > 0) TileCornerBlur.Apply(doc, cornerRect, plane, iterations, current);
         return new SetCornerHeightsCommand(cornerRect, plane, current);
     }
 
@@ -96,29 +72,17 @@ public static partial class TileEditOps
         return new SetCornerHeightsCommand(cornerRect, plane, cm);
     }
 
-    // One corner's blurred value: the nine-corner average, taken from the working buffer inside the rect and
-    // from the document outside it.
-    static short Blur(TileWorldDocument doc, TileRect cornerRect, int plane, short[] current, int x, int z)
+    static short[] ReadCorners(TileWorldDocument doc, TileRect cornerRect, int plane, bool includeHalo = false)
     {
-        int sum = 0;
-        for (int nz = z - 1; nz <= z + 1; nz++)
-            for (int nx = x - 1; nx <= x + 1; nx++)
-                sum += cornerRect.Contains(nx, nz)
-                    ? current[(nz - cornerRect.Z) * cornerRect.Width + (nx - cornerRect.X)]
-                    : doc.CornerHeightCm(nx, nz, plane);
-        return ClampCm((long)Math.Round(sum / 9.0, MidpointRounding.AwayFromZero));
-    }
-
-    // The corner rect's current heights, row-major with z outer, which is the order every command and factory
-    // in this family indexes its value array in.
-    static short[] ReadCorners(TileWorldDocument doc, TileRect cornerRect, int plane)
-    {
-        if (cornerRect.IsEmpty) return Array.Empty<short>();
-        var cm = new short[cornerRect.Width * cornerRect.Height];
-        int i = 0;
-        for (int z = cornerRect.Z; z < cornerRect.Z1; z++)
-            for (int x = cornerRect.X; x < cornerRect.X1; x++, i++)
-                cm[i] = doc.CornerHeightCm(x, z, plane);
+        int count = TileHeightArea.SampleCount(cornerRect);
+        if (count == 0) return Array.Empty<short>();
+        _ = cornerRect.Z1;
+        _ = cornerRect.X1;
+        doc.RequirePlane(plane);
+        _ = TileHeightArea.DirtyRect(cornerRect);
+        if (includeHalo) _ = TileHeightArea.SampleCount(cornerRect, margin: 1);
+        var cm = new short[count];
+        TileWorldRowReader.ReadCorners(doc, cornerRect, plane, cm);
         return cm;
     }
 

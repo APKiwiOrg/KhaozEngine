@@ -104,11 +104,11 @@ public enum TileWorldRefusal
     PrefabPlaneCountMismatch,
     /// <summary>Refuses a prefab layer whose entry count differs from its declared size.</summary>
     PrefabLayerCountMismatch,
-    /// <summary>Refuses a prefab with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range.</summary>
+    /// <summary>Refuses a prefab object outside its footprint on admission, or outside the coordinate range on a turn or stamp.</summary>
     PrefabObjectOutsideBounds,
     /// <summary>Refuses a prefab object on a plane the prefab does not have.</summary>
     PrefabObjectPlaneOutsideRange,
-    /// <summary>Refuses a prefab file with a marker outside its footprint.</summary>
+    /// <summary>Refuses a prefab marker outside its footprint on admission, or outside the coordinate range on a turn or stamp.</summary>
     PrefabMarkerOutsideBounds,
     /// <summary>Refuses a prefab marker on a plane the prefab does not have.</summary>
     PrefabMarkerPlaneOutsideRange,

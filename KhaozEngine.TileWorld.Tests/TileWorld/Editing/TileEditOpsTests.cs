@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
@@ -85,17 +86,27 @@ public class TileEditOpsTests
         Assert.Empty(Anchors(doc, "tree"));
     }
 
-    [Fact]
-    public void Scatter_over_a_region_that_does_not_exist_places_nothing()
+    [Theory]
+    [InlineData(200, 8, 0)]
+    [InlineData(int.MaxValue - 1, 1, 0)]
+    [InlineData(int.MaxValue - 1, 1, int.MaxValue)]
+    public void Scatter_over_a_region_that_does_not_exist_places_nothing(int origin, int size, int jitter)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
 
-        // The collision map answers Blocked for a region it does not have, which is the same skip as a wall.
-        CompositeCommand scatter = TileEditOps.Scatter(ed, "tree", new TileRect(200, 200, 8, 8), 0, 2, 0, 3);
+        CompositeCommand scatter = TileEditOps.Scatter(ed, "tree", new TileRect(origin, origin, size, size), 0, 2, jitter, 3);
         ed.Execute(scatter);
 
         Assert.Empty(scatter.Commands);
         Assert.Empty(doc.AllObjects());
+    }
+
+    [Theory]
+    [InlineData(0, int.MinValue)]
+    [InlineData(int.MinValue, int.MaxValue)]
+    public void Line_refuses_a_walk_longer_than_the_command_array_limit(int from, int to)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>("to", () => TileEditOps.Line(Cat, "tree", (from, 0), (to, 0), 0));
     }
 
     [Fact]
@@ -186,6 +197,16 @@ public class TileEditOpsTests
         src.AddObject("tree", 2, 2, 0, 1, new[] { "prefab" });
         src.SetMarker("prefab_spawn", 3, 4, 0, null);
         return TilePrefabs.Extract(src, Cat, new TileRect(2, 2, 2, 3), 0, 1, name: "cottage");
+    }
+
+    [Fact]
+    public void PlacePrefab_cannot_declare_a_plane_whose_number_wraps()
+    {
+        var prefab = SamplePrefab();
+        prefab.PlaneCount = 2;
+        prefab.Planes.Add(null);
+
+        Assert.Throws<ArgumentOutOfRangeException>("plane", () => TileEditOps.PlacePrefab(prefab, 20, 20, int.MaxValue, 0));
     }
 
     [Theory]

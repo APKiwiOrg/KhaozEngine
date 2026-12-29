@@ -1,0 +1,12 @@
+river	whole	original	328	8192	8520
+river	whole	legacy-no-medium	320	8192	8512
+river	whole	ambiguous	520	8192	8712
+river	whole	first-invalid	680	8192	8872
+river	whole	indexed-first-invalid	2792	8192	10984
+river	tiled	original	328	8192	8520
+river	tiled	legacy-no-medium	320	8192	8512
+river	tiled	ambiguous	520	8192	8712
+river	tiled	first-invalid	680	8192	8872
+river	tiled	indexed-first-invalid	2792	8192	10984
+stacked	whole	original	520	8192	8712
+stacked	tiled	original	520	8192	8712

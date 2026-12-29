@@ -16,8 +16,6 @@ class water_bounds_index {
     [[nodiscard]] std::vector<std::size_t> overlapping(const water_geometry::bounds& query,
                                                        water_pair_budget* budget = nullptr) const;
 
-    [[nodiscard]] std::vector<std::size_t> containing(const wide_xz& point) const;
-
   private:
     struct node {
         water_geometry::bounds extent;
@@ -26,9 +24,6 @@ class water_bounds_index {
         std::size_t left;
         std::size_t right;
     };
-
-    template <typename Match>
-    [[nodiscard]] std::vector<std::size_t> collect(Match match, water_pair_budget* budget) const;
 
     class build;
     std::span<const water_geometry::bounds> bounds_;

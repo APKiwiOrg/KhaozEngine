@@ -43,6 +43,8 @@ worlddata.MapWaterScopedSeeds
 worlddata.MapWaterScopedOwnership
 worlddata.MapWaterScopedRefusals
 worlddata.MapWaterQuerySeeds
+worlddata.MapWaterQueryAdmissionSeeds
+worlddata.MapWaterQueryFindings
 worlddata.MapWaterDependencies
 worlddata.MapWaterDependencySeeds
 worlddata.MapPayloads
@@ -54,6 +56,7 @@ worlddata.MapAssetGraph
 worlddata.MapAssetGraphSeeds
 worlddata.MapAssetAllocations
 worlddata.MapWaterAllocations
+worlddata.MapWaterScopedAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations
 worlddata.MapOpen

@@ -71,19 +71,20 @@ water_bounds_index::water_bounds_index(std::span<const water_geometry::bounds> b
         build(*this).append(order_, true);
 }
 
-template <typename Match>
-std::vector<std::size_t> water_bounds_index::collect(Match match, water_pair_budget* budget) const {
+std::vector<std::size_t> water_bounds_index::overlapping(const water_geometry::bounds& query,
+                                                         water_pair_budget* budget) const {
     std::vector<std::size_t> result;
     if (nodes_.empty())
         return result;
 
+    paint::arithmetic math(*std::pmr::new_delete_resource());
     std::vector<std::size_t> pending{0};
     while (!pending.empty()) {
         if (budget != nullptr)
             budget->charge(1);
         const auto& next = nodes_[pending.back()];
         pending.pop_back();
-        if (!match(next.extent))
+        if (!overlaps(math, next.extent, query))
             continue;
         if (next.left != no_child) {
             pending.push_back(next.left);
@@ -91,26 +92,11 @@ std::vector<std::size_t> water_bounds_index::collect(Match match, water_pair_bud
             continue;
         }
         for (auto i = next.begin; i < next.end; ++i)
-            if (match(bounds_[order_[i]]))
+            if (overlaps(math, bounds_[order_[i]], query))
                 result.push_back(order_[i]);
     }
     std::ranges::sort(result);
     return result;
-}
-
-std::vector<std::size_t> water_bounds_index::overlapping(const water_geometry::bounds& query,
-                                                         water_pair_budget* budget) const {
-    paint::arithmetic math(*std::pmr::new_delete_resource());
-    return collect([&](const auto& box) { return overlaps(math, box, query); }, budget);
-}
-
-std::vector<std::size_t> water_bounds_index::containing(const wide_xz& point) const {
-    paint::arithmetic math(*std::pmr::new_delete_resource());
-    const auto contains = [&](const water_geometry::bounds& box) {
-        return math.compare(box.minimum.x, point.x) <= 0 && math.compare(point.x, box.maximum.x) <= 0 &&
-               math.compare(box.minimum.z, point.z) <= 0 && math.compare(point.z, box.maximum.z) <= 0;
-    };
-    return collect(contains, nullptr);
 }
 
 } // namespace khaoz::worlddata::map

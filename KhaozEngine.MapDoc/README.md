@@ -710,7 +710,9 @@ checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
 The native point and column kernel borrows the immutable scene view and water records that it prepares.
 It indexes bodies by covered space and inclusive XZ bounds, then applies the exact domain rule in authored
-order. It preserves occupied fragment identity and bound provenance in the sample.
+order. It preserves occupied fragment identity and bound provenance in the sample. Failed samples
+carry the originating typed finding and its identifiers. The query uses the scene's admission for
+compiled geometry and indexes, and releases its receipt with the query.
 A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
 A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.

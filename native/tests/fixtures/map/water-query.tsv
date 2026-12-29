@@ -170,6 +170,49 @@ column	7	1	-2	0
 point	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	30caed63e4cf381362e3e5d1cc3fcdde6f3dc7a43e2dee54f4d691b10501fafe	0	-
 exact	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	30caed63e4cf381362e3e5d1cc3fcdde6f3dc7a43e2dee54f4d691b10501fafe	1	-
 column	7	3	-2	0
+query	river	whole	indexed-first-invalid	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6
+point	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+exact	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	water body 'z-incomplete': water domain: domain is empty.
+column	0	-1	0	1
+interval	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+exact	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	water body 'z-incomplete': water domain: domain is empty.
+column	0	0	0	1
+interval	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	1	-1	1	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	1	-1	1	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	1	-1	1	1
+interval	1	-1	1	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	4	-1	4	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	4	-1	4	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	4	-1	4	0
+point	7	-2	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	-2	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	-2	2	0
+point	7	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	0	2	0
+point	7	1	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	1	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	1	2	0
+point	7	3	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	3	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	3	2	0
+point	9	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	9	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	9	0	2	0
+point	7	-2	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	-2	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	-2	-2	0
+point	7	0	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	0	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	0	-2	0
+point	7	1	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	1	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	1	-2	0
+point	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	ab712822fdc9e71be1ee29b8f37fd12db0483e3317238f3abbc80fb0de2f0254	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	3	-2	0
 query	river	tiled	original	4ea6914257aeb5d8bf2ea134b9f19961d8edd8dba17e0b470be429e52d5b5d41
 point	0	-1	0	Wet	river	outside	fresh	bfa00000	00000000	00000000	1	floor	water:river	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	4ea6914257aeb5d8bf2ea134b9f19961d8edd8dba17e0b470be429e52d5b5d41	0	-
 exact	0	-1	0	Wet	river	outside	fresh	bfa00000	00000000	00000000	1	floor	water:river	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	4ea6914257aeb5d8bf2ea134b9f19961d8edd8dba17e0b470be429e52d5b5d41	1	-
@@ -341,6 +384,49 @@ exact	7	1	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4f
 column	7	1	-2	0
 point	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	30caed63e4cf381362e3e5d1cc3fcdde6f3dc7a43e2dee54f4d691b10501fafe	0	-
 exact	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	30caed63e4cf381362e3e5d1cc3fcdde6f3dc7a43e2dee54f4d691b10501fafe	1	-
+column	7	3	-2	0
+query	river	tiled	indexed-first-invalid	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6
+point	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+exact	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	water body 'z-incomplete': water domain: domain is empty.
+column	0	-1	0	1
+interval	0	-1	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+exact	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	water body 'z-incomplete': water domain: domain is empty.
+column	0	0	0	1
+interval	0	0	0	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	1	-1	1	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	1	-1	1	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	1	-1	1	1
+interval	1	-1	1	Invalid	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	water body 'z-incomplete': water domain: domain is empty.
+point	4	-1	4	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	4	-1	4	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	4	-1	4	0
+point	7	-2	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	-2	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	-2	2	0
+point	7	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	0	2	0
+point	7	1	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	1	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	1	2	0
+point	7	3	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	3	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	3	2	0
+point	9	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	9	0	2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	9	0	2	0
+point	7	-2	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	-2	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	-2	-2	0
+point	7	0	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	0	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	0	-2	0
+point	7	1	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	1	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
+column	7	1	-2	0
+point	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	0	-
+exact	7	3	-2	Dry	-	-	-	ffc00000	ffc00000	ffc00000	0	-	-	-	d35ebe21e2f88497fd8d4fa23e4038cb398890182f947093402be32e46d090ce	e8bb152d066490db6cc51645c80b964abd8bf9dfe0eb8bcae2d38e8aebe654c6	1	-
 column	7	3	-2	0
 query	stacked	whole	original	a8973b348ef7502434dd55e75b2a1ee28248b012fe94a97a58ea3c28c2837fb3
 point	0	-1	0	Dry	-	sea	-	ffc00000	ffc00000	ffc00000	0	-	-	-	46257dbd19d26280cbf46cf3c1f8a6f78f32c77baed1dc67ad701bf13845513f	a8973b348ef7502434dd55e75b2a1ee28248b012fe94a97a58ea3c28c2837fb3	0	-

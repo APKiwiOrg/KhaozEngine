@@ -229,6 +229,12 @@ bool water_domain_piece::contains(exact_xz point) const {
     return extent_.contains(point) && water_geometry::ring_contains(widened_, wide_xz::from(point));
 }
 
+std::uint64_t water_domain_piece::inventory() const noexcept {
+    return sizeof(exact_xz) * ring_.size() + sizeof(wide_xz) * widened_.size() +
+           sizeof(std::array<wide_xz, 3>) * triangulated_.size() +
+           (convex_ ? sizeof(water_convex_part) * convex_->size() : 0U);
+}
+
 std::span<const water_convex_part> water_domain_piece::convex_parts(const fp::FpScope& scope,
                                                                     water_pair_budget& pairs) {
     if (const auto& compiled = convex_; compiled)
@@ -267,6 +273,13 @@ std::span<const water_convex_part> water_domain_piece::convex_parts(const fp::Fp
 bool water_domain_shape::contains(exact_xz point) const {
     return extent.contains(point) &&
            std::ranges::any_of(pieces, [&](const auto& piece) { return piece.contains(point); });
+}
+
+std::uint64_t water_domain_shape::inventory() const noexcept {
+    auto bytes = sizeof(water_domain_piece) * pieces.size();
+    for (const auto& piece : pieces)
+        bytes += piece.inventory();
+    return bytes;
 }
 
 water_domain_result compile_water_domain(const fp::FpScope& scope, const water_domain& domain,

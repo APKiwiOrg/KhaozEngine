@@ -64,13 +64,13 @@ bool holds(paint::arithmetic& math, const surface_triangle& triangle, const wide
     return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
 }
 
-bool holds(paint::arithmetic& math, const water_region& region, const wide_xz& point) {
+bool holds(paint::arithmetic& math, const water_query_entry::region& region, const wide_xz& point) {
     if (!region.semantic.empty())
         return std::ranges::any_of(region.semantic, [&](const auto& polygon) { return holds(math, polygon, point); });
     return std::ranges::any_of(region.triangles, [&](const auto& triangle) { return holds(math, triangle, point); });
 }
 
-bool contour_holds(paint::arithmetic& math, const water_closed_contour& contour, const wide_xz& point) {
+bool contour_holds(paint::arithmetic& math, const water_query_entry::contour& contour, const wide_xz& point) {
     if (math.cross(contour.from, contour.to, point).sign() != 0)
         return false;
     const auto between = [&](const wide_rational& a, const wide_rational& b, const wide_rational& x) {
@@ -82,34 +82,14 @@ bool contour_holds(paint::arithmetic& math, const water_closed_contour& contour,
 
 } // namespace
 
-void water_query_entry::index_geometry() {
-    if (domain) {
-        auto& index = pieces.emplace();
-        for (std::size_t i = 0; i < domain->pieces.size(); ++i)
-            index.add(i, &domain->pieces[i].extent());
-        index.seal();
-    }
-    if (!effective || !effective->occupied)
-        return;
-    for (const auto& part : effective->occupied->parts) {
-        auto id = occupied_fragment(
-            {part.space, {}, {}, {}, part.lower.identity, part.upper.identity, part.path, part.parent, false});
-        if (!id.empty())
-            fragments[std::move(id)].parts.push_back(&part);
-    }
-    for (const auto& region : effective->regions.regions)
-        if (region.fragment)
-            fragments[region.fragment->id].regions.push_back(&region);
-    for (const auto& contour : effective->regions.closed_contours)
-        if (contour.fragment)
-            fragments[*contour.fragment].contours.push_back(&contour);
-}
-
 bool water_query_entry::contains(exact_xz point) const {
-    if (!domain || !pieces)
+    const auto* domain_shape = shape();
+    if (!domain_shape)
         return false;
+    if (!pieces)
+        return domain_shape->contains(point);
     for (const auto rank : pieces->containing(point))
-        if (domain->pieces[rank].contains(point))
+        if (domain_shape->pieces[rank].contains(point))
             return true;
     return false;
 }
@@ -120,69 +100,23 @@ std::optional<water_region_kind> water_query_entry::classify(std::string_view fr
         return std::nullopt;
     const auto& rows = selected->second;
     const auto point = wide_xz::from(exact);
-    if (!std::ranges::any_of(rows.parts,
-                             [&](const auto* part) { return water_geometry::ring_contains(part->polygon, point); }))
+    if (!std::ranges::any_of(rows.parts, [&](const auto& part) { return water_geometry::ring_contains(part, point); }))
         return std::nullopt;
 
     paint::arithmetic math(*std::pmr::new_delete_resource());
     const auto holds_kind = [&](water_region_kind kind) {
         return std::ranges::any_of(
-            rows.regions, [&](const auto* region) { return region->kind == kind && holds(math, *region, point); });
+            rows.regions, [&](const auto& region) { return region.kind == kind && holds(math, region, point); });
     };
     if (holds_kind(water_region_kind::closed) ||
-        std::ranges::any_of(rows.contours, [&](const auto* contour) { return contour_holds(math, *contour, point); }))
+        std::ranges::any_of(rows.contours, [&](const auto& contour) { return contour_holds(math, contour, point); }))
         return water_region_kind::closed;
     return holds_kind(water_region_kind::free_surface) ? water_region_kind::free_surface
                                                        : water_region_kind::unresolved;
 }
 
-void water_query_candidates::add(std::size_t rank, const membership_rect* extent) {
-    if (last_ == rank)
-        return;
-    last_ = rank;
-    if (extent) {
-        bounded_.push_back(rank);
-        extents_.push_back({wide_xz::from(extent->minimum), wide_xz::from(extent->maximum)});
-    } else if (!first_unknown_) {
-        first_unknown_ = rank;
-    }
-}
-
-void water_query_candidates::seal() { index_.emplace(extents_); }
-
-std::vector<std::size_t> water_query_candidates::containing(exact_xz point) const {
-    auto known = index_ ? index_->containing(wide_xz::from(point)) : std::vector<std::size_t>{};
-    for (auto& candidate : known)
-        candidate = bounded_[candidate];
-    if (first_unknown_) {
-        const auto after = std::ranges::lower_bound(known, *first_unknown_);
-        known.erase(after, known.end());
-        known.push_back(*first_unknown_);
-    }
-    return known;
-}
-
-water_query::water_query(const membership_cold_view& view, std::vector<water_query_entry> entries, std::string digest)
-    : view_(view), bodies_(std::move(entries)), digest_(std::move(digest)) {
-    for (std::size_t rank = 0; rank < bodies_.size(); ++rank) {
-        auto& body = bodies_[rank];
-        body.index_geometry();
-        const auto* extent = body.domain ? &body.domain->extent : nullptr;
-        for (const auto& cover : body.authored->covers)
-            by_space_[cover.id].add(rank, extent);
-        if (body.effective) {
-            has_effective_ = true;
-            if (body.effective->status != water_body_status::complete)
-                incomplete_.add(rank, extent);
-        }
-    }
-    for (auto& [id, candidates] : by_space_)
-        candidates.seal();
-    incomplete_.seal();
-}
-
 water_sample water_query::fail(membership_frame_point point, water_sample_status status,
-                               std::optional<std::string> detail) const {
+                               std::optional<std::string> detail, const std::optional<space_refusal>& finding) const {
     return {status,
             point,
             {},
@@ -198,13 +132,15 @@ water_sample water_query::fail(membership_frame_point point, water_sample_status
             view_.source().witness,
             digest_,
             {},
+            {},
+            finding,
             {}};
 }
 
 const water_query_entry* water_query::unavailable(exact_xz point) const {
     for (const auto rank : incomplete_.containing(point)) {
         const auto& body = bodies_[rank];
-        if (!body.domain || body.contains(point))
+        if (!body.shape() || body.contains(point))
             return &body;
     }
     return nullptr;
@@ -212,22 +148,34 @@ const water_query_entry* water_query::unavailable(exact_xz point) const {
 
 water_sample water_query::wet_at(membership_frame_point point, exact_point exact,
                                  const membership_occupied_part& interval, bool column) const try {
-    const auto candidates = by_space_.find(interval.space);
     const water_query_entry* found = nullptr;
     const exact_xz xz{exact.x, exact.z};
-    if (candidates != by_space_.end()) {
-        for (const auto rank : candidates->second.containing(xz)) {
-            const auto& body = bodies_[rank];
-            if (!body.domain)
-                return fail(point, body.failure, "water body '" + std::string(body.authored->id) + "': " + body.detail);
-            if (!body.contains(xz))
-                continue;
-            if (const auto& prepared = body.effective; prepared && prepared->status != water_body_status::complete)
-                return fail(point, body.failure, body.detail);
-            if (found != nullptr)
-                return fail(point, water_sample_status::ambiguous, "ambiguous water bodies");
-            found = &body;
+    const auto consider = [&](std::size_t rank) -> std::optional<water_sample> {
+        const auto& body = bodies_[rank];
+        if (!body.shape())
+            return fail(point, body.failure, "water body '" + std::string(body.authored->id) + "': " + body.detail,
+                        body.finding);
+        if (!body.contains(xz))
+            return std::nullopt;
+        if (body.effective && body.effective->status != water_body_status::complete)
+            return fail(point, body.failure, body.detail, body.finding);
+        if (found) {
+            space_refusal finding(refusal_reason::water_bodies_overlap);
+            finding.space_id = interval.space;
+            finding.detail.space_id(interval.space).entity_id(found->authored->id).related_record_id(body.authored->id);
+            return fail(point, water_sample_status::ambiguous, "ambiguous water bodies", finding);
         }
+        found = &body;
+        return std::nullopt;
+    };
+    if (const auto indexed = spatial_.find(interval.space); indexed != spatial_.end()) {
+        for (const auto rank : indexed->second.containing(xz))
+            if (auto error = consider(rank); error)
+                return std::move(*error);
+    } else {
+        for (const auto& row : std::ranges::equal_range(covers_, interval.space, ordinal_less{}, &cover::space))
+            if (auto error = consider(row.rank); error)
+                return std::move(*error);
     }
 
     if (found == nullptr) {
@@ -254,16 +202,24 @@ water_sample water_query::wet_at(membership_frame_point point, exact_point exact
     }
     if (fragment && found->effective) {
         if (const auto kind = found->classify(fragment->id, xz); kind) {
-            if (*kind == water_region_kind::unresolved)
+            if (*kind == water_region_kind::unresolved) {
+                space_refusal failure(refusal_reason::acquisition_incomplete);
+                failure.detail.entity_id(found->authored->id)
+                    .space_id(interval.space)
+                    .actual_text(std::string_view(fragment->id));
                 return fail(point, water_sample_status::missing_geometry,
-                            "water fragment '" + fragment->id + "' is unresolved");
+                            "water fragment '" + fragment->id + "' is unresolved", failure);
+            }
             free = *kind == water_region_kind::free_surface;
         }
     }
     const auto lower_y = interval.lower.to_single();
     const auto upper_y = free ? found->nominal : upper.to_single();
-    if (lower_y >= upper_y)
-        return fail(point, water_sample_status::not_representable, "wet interval below float resolution");
+    if (lower_y >= upper_y) {
+        space_refusal failure(refusal_reason::geometry_not_representable);
+        failure.detail.entity_id(found->authored->id).space_id(interval.space);
+        return fail(point, water_sample_status::not_representable, "wet interval below float resolution", failure);
+    }
 
     auto result = fail(point, water_sample_status::wet);
     result.body = found->authored->id;
@@ -278,16 +234,21 @@ water_sample water_query::wet_at(membership_frame_point point, exact_point exact
     result.fragment = fragment;
     return result;
 } catch (const paint::precision_error&) {
-    return fail(point, water_sample_status::not_representable, "overflow");
+    return fail(point, water_sample_status::not_representable, "overflow",
+                space_refusal(refusal_reason::geometry_not_representable));
 } catch (const membership_cold_failure& error) {
-    return fail(point, convert(error.status()));
+    return fail(point, convert(error.status()), {}, error.reason());
 }
 
 water_sample water_query::from_observation(const membership_cold_observation& observation) const {
-    auto result = fail(observation.presentation, convert(observation.status()));
+    auto result = fail(observation.presentation, convert(observation.status()), {}, observation.reason());
+    result.overlap_owners = observation.overlap_owners;
+    if (auto& finding = result.finding; finding && !result.overlap_owners.empty())
+        finding->detail.space_ids(std::make_shared<const std::vector<std::string>>(result.overlap_owners.begin(),
+                                                                                   result.overlap_owners.end()));
     if (observation.status() == membership_status::missing_geometry) {
         if (const auto* body = unavailable({observation.point.x, observation.point.z}))
-            result = fail(observation.presentation, body->failure, body->detail);
+            result = fail(observation.presentation, body->failure, body->detail, body->finding);
     } else if (observation.status() == membership_status::resolved && observation.selected) {
         result = wet_at(observation.presentation, observation.point, *observation.selected, false);
     }
@@ -316,14 +277,21 @@ std::vector<water_sample> water_query::column(membership_frame_point point, memb
     query_cold_membership(view_, point, std::nullopt, {}, nullptr, true, false, scratch, membership);
     if (membership.observation.status() != membership_status::resolved &&
         membership.observation.status() != membership_status::outside)
-        return {fail(point, convert(membership.observation.status()))};
+        return {fail(point, convert(membership.observation.status()), {}, membership.observation.reason())};
     const auto rows = std::span(membership.column.begin(), membership.column.end());
-    const auto parts = water_column_parts(rows);
-    if (!parts)
-        return {fail(point, water_sample_status::ambiguous, "ambiguous occupied spaces")};
+    const auto column = water_column_parts(rows);
+    if (const auto* overlap = std::get_if<water_column_overlap>(&column)) {
+        space_refusal finding(refusal_reason::space_occupied_overlap);
+        finding.detail.space_ids(
+            std::make_shared<const std::vector<std::string>>(overlap->owners.begin(), overlap->owners.end()));
+        auto sample = fail(point, water_sample_status::ambiguous, "ambiguous occupied spaces", finding);
+        sample.overlap_owners.assign(overlap->owners.begin(), overlap->owners.end());
+        return {std::move(sample)};
+    }
+    const auto& parts = std::get<std::vector<membership_occupied_part>>(column);
     std::vector<water_sample> result;
-    result.reserve(parts->size());
-    for (const auto& interval : *parts) {
+    result.reserve(parts.size());
+    for (const auto& interval : parts) {
         auto floor = point;
         floor.y = interval.lower.to_single();
         auto tested = wet_at(floor, membership.observation.point, interval, true);

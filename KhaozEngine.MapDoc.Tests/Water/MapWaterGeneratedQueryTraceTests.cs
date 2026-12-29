@@ -19,6 +19,7 @@ public sealed class MapWaterGeneratedQueryTraceTests
     public void Shaped_water_queries_keep_the_effective_level_and_fragment()
     {
         var rows = new StringBuilder();
+        var receipts = new StringBuilder();
         int fragments = 0, wet = 0;
         foreach (var entry in new[]
                  {
@@ -42,7 +43,16 @@ public sealed class MapWaterGeneratedQueryTraceTests
             try
             {
                 var water = Assert.IsType<MapWaterSet>(scene.Water);
-                var read = new MapWaterQuery(scene.SurfaceView, water);
+                var admission = Assert.IsType<MapSceneAdmission>(scene.SurfaceView.Scope.SceneAdmission);
+                long acquiredBytes = admission.RetainedBytes;
+                MapWaterQuery read;
+                using (admission.Enter())
+                {
+                    using var peak = admission.ObservePeak();
+                    read = new MapWaterQuery(scene.SurfaceView, water);
+                    Append(receipts, "packed-" + entry.Item1, "whole", "original", admission.RetainedBytes,
+                        peak.WorkspaceBytes, peak.Bytes);
+                }
                 Row("query", "packed-" + entry.Item1, "whole", "original", read.WaterDigest, minX, minZ, maxX, maxZ);
                 foreach (var (x, y, z) in entry.Item2)
                 {
@@ -82,14 +92,10 @@ public sealed class MapWaterGeneratedQueryTraceTests
 
         Assert.True(wet > 0);
         Assert.True(fragments > 0);
-        const string name = "water-query-shaped.tsv";
-        if (Environment.GetEnvironmentVariable("KE_WATER_QUERY_OUTPUT") is { } output)
-            File.WriteAllText(Path.Combine(output, name), rows.ToString());
-        else
-            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)).ReplaceLineEndings("\n"), rows.ToString());
+        Check("water-query-shaped.tsv", rows.ToString());
+        Check("water-query-shaped-receipts.tsv", receipts.ToString());
 
-        void Row(params object[] values) => rows.AppendJoin('\t',
-            values.Select(value => Convert.ToString(value, CultureInfo.InvariantCulture))).Append('\n');
+        void Row(params object[] values) => Append(rows, values);
 
         void Sample(string kind, object x, object y, object z, MapWaterSample sample)
         {
@@ -102,5 +108,16 @@ public sealed class MapWaterGeneratedQueryTraceTests
         }
 
         static string Bits(float value) => BitConverter.SingleToInt32Bits(value).ToString("x8", CultureInfo.InvariantCulture);
+    }
+
+    static void Append(StringBuilder rows, params object[] values) => rows.AppendJoin('\t',
+        values.Select(value => Convert.ToString(value, CultureInfo.InvariantCulture))).Append('\n');
+
+    static void Check(string name, string text)
+    {
+        if (Environment.GetEnvironmentVariable("KE_WATER_QUERY_OUTPUT") is { } output)
+            File.WriteAllText(Path.Combine(output, name), text);
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)).ReplaceLineEndings("\n"), text);
     }
 }

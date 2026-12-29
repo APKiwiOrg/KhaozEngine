@@ -29,6 +29,7 @@ class water_domain_piece {
     [[nodiscard]] std::span<const exact_xz> ring() const noexcept { return ring_; }
     [[nodiscard]] const membership_rect& extent() const noexcept { return extent_; }
     [[nodiscard]] bool contains(exact_xz point) const;
+    [[nodiscard]] std::uint64_t inventory() const noexcept;
     [[nodiscard]] std::span<const water_convex_part> convex_parts(const fp::FpScope& scope, water_pair_budget& pairs);
 
   private:
@@ -46,6 +47,7 @@ struct water_domain_shape {
     membership_rect extent;
 
     [[nodiscard]] bool contains(exact_xz point) const;
+    [[nodiscard]] std::uint64_t inventory() const noexcept;
 };
 
 struct water_domain_failure {

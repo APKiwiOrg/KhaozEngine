@@ -59,8 +59,12 @@ public sealed partial class TileWorldView
         if (!GroundStampCurrent(candidate, pending.Water) ||
             candidate?.SourceWitness.IsCurrent(_doc, _catalogs, _mesher, reads) == false)
         {
-            CancelWaterCertification(key);
-            Queue(key.Region, key.Plane);
+            if (_waterSettle?.Forces(key) != true)
+            {
+                CancelWaterCertification(key);
+                Queue(key.Region, key.Plane);
+            }
+            _waterSettle?.Reject(key);
             return false;
         }
         pending.PreviousSurface = AcceptedGroundSurface(key.Region, key.Plane);
@@ -127,6 +131,7 @@ public sealed partial class TileWorldView
         bool committed = false;
         bool recapture = false;
         bool rebuild = false;
+        using var publication = EnterPublication();
         try
         {
             if (CertificationCurrent(key, pending, reads: null))
@@ -136,14 +141,14 @@ public sealed partial class TileWorldView
                 {
                     committed = true;
                     CommitGround(_loaded[key.Region], group);
-                    return;
                 }
-                DiscardGround(group);
+                else DiscardGround(group);
             }
-            if (GroundRequestCurrent(key, pending, out _))
+            if (!committed && GroundRequestCurrent(key, pending, out _))
             {
-                if (rebuild) Queue(key.Region, key.Plane);
+                if (rebuild && _waterSettle?.Forces(key) != true) Queue(key.Region, key.Plane);
                 else recapture = true;
+                _waterSettle?.Reject(key);
             }
         }
         catch
@@ -163,6 +168,7 @@ public sealed partial class TileWorldView
                 _waterCertifications.Remove(key);
             _publication.SweepDue = true;
         }
+        if (committed && _waterSettle?.IsPrime == true) AdvanceAfterSynchronousGround([group]);
         if (recapture && pending.SynchronousReplacements >= MaxSynchronousCertificationReplacements)
             SettleOvertakenCertification(key, pending);
     }
@@ -247,18 +253,21 @@ public sealed partial class TileWorldView
 
     void PrimeProfileGround(RegionCoord focus, IReadOnlySet<RegionCoord>? regions)
     {
+        WaterSettle? previous = _waterSettle;
+        _waterSettle = new WaterSettle(regions);
         try
         {
             while (true)
             {
                 if (regions is null) _profileBuilds.PrimeForCapture(focus, includeCertifications: false);
                 else _profileBuilds.PrimeGameplay(focus, regions, includeCertifications: false);
-                if (AdvanceWaterCertification(regions, settle: true)) continue;
+                while (AdvanceWaterCertification(regions, settle: true)) { }
                 if (!SubmitDirtyPrimeRebuilds(regions)) break;
             }
         }
         finally
         {
+            _waterSettle = previous;
             RetireWaterCertifications();
             SweepWaterMetadata();
         }

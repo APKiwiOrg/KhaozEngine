@@ -35,13 +35,16 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
 
     [Theory]
     [Trait("Issue", "2423")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DrawDefersWiderPaddingProofWhileAnAcceptedCoarseRegionIsPromoting(bool dependent)
+    [InlineData("own")]
+    [InlineData("registered")]
+    [InlineData("new reach")]
+    public void DrawDefersWiderPaddingProofWhileAnAcceptedCoarseRegionIsPromoting(string path)
     {
         var scene = new RecordingTileWorldScene { OpticalPadding = .25f };
         var dispatcher = new ManualTileBuildDispatcher();
-        using var view = View(scene, dependent ? Border() : Interior(), dispatcher: dispatcher);
+        bool dependent = path != "own";
+        using var view = View(scene, path switch { "registered" => Border(), "new reach" => InteriorBesideEast(), _ => Interior() },
+            dispatcher: dispatcher);
         RegionCoord promoted = dependent ? East : Origin;
         view.LoadRegion(promoted, TileRegionResidencyState.Decor);
         view.SettleForCapture(Origin);
@@ -50,15 +53,26 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Single(scene.TriangleFields);
         BeginPromotion(view, dispatcher, promoted);
 
-        scene.OpticalPadding = 1f;
-        bool proved = false;
-        view.OnWaterProof = () => proved = true;
+        if (path == "new reach") Assert.DoesNotContain(coarse.Id, view.WaterSourcesOf(Origin, 0));
+        scene.OpticalPadding = 2f;
+        bool worker = false, proved = false;
+        view.OnWaterProof = () =>
+        {
+            Assert.True(worker);
+            proved = true;
+        };
         view.Draw(Focus);
 
         Assert.False(proved);
         Assert.Same(coarse, view.AcceptedGroundSurface(promoted, 0));
         Assert.Empty(scene.TriangleFields);
-        Settle(view, dispatcher);
+        for (int turn = 0; turn < 5; turn++)
+        {
+            worker = true;
+            dispatcher.RunAll();
+            worker = false;
+            view.Draw(Focus);
+        }
         Assert.True(proved);
         var full = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(promoted, 0));
         Assert.Equal(TileGroundLod.Full, full.Lod);
@@ -148,9 +162,11 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(view.WaterOpticsFailures);
     }
 
-    [Fact]
+    [Theory]
     [Trait("Issue", "2423")]
-    public void ThirdSynchronousNeighbourReplacementFinishesAFirstPublication()
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThirdSynchronousNeighbourReplacementWaitsOnlyInDraw(bool inDraw)
     {
         TileWorldDocument doc = InteriorBesideEast();
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
@@ -160,13 +176,23 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         BeginPromotion(view, dispatcher, Origin);
         Assert.Null(view.AcceptedGroundSurface(Origin, 0));
 
+        bool proved = false;
+        view.OnWaterProof = () => proved = true;
         for (int change = 1; change <= 3; change++)
         {
+            TileGroundSurfaceSnapshot? previous = view.AcceptedGroundSurface(East, 0);
             doc.SetCornerHeightCm(68, 10, 0, (short)(10 * change));
             view.MarkDirty(East, 0);
-            view.Flush();
-            if (change < 3) Assert.Null(view.AcceptedGroundSurface(Origin, 0));
+            if (inDraw)
+            {
+                view.Draw(Focus);
+                Assert.False(proved);
+                if (change == 3) Assert.Same(previous, view.AcceptedGroundSurface(East, 0));
+            }
+            else view.Flush();
+            if (inDraw || change < 3) Assert.Null(view.AcceptedGroundSurface(Origin, 0));
         }
+        if (inDraw) Settle(view, dispatcher);
 
         Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(Origin, 0)?.Lod);
         Assert.Contains(view.AcceptedGroundSurface(East, 0)!.Id, view.WaterSourcesOf(Origin, 0));
@@ -192,27 +218,43 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(small, large);
     }
 
-    static (int Capture, int Comparison) PromotionReads(int distantRegions)
+    static (int Capture, int Comparison, int ManifestReads, int ManifestCopies) PromotionReads(int distantRegions)
     {
         TileWorldDocument doc = Border();
         for (int region = 0; region < distantRegions; region++)
-            doc.GetOrCreateRegion(new RegionCoord(10 + region, 10));
+        {
+            var far = new RegionCoord(10 + region, 10);
+            doc.GetOrCreateRegion(far);
+            doc.SetUnderlay(far.OriginX, far.OriginZ, 0, TileRenderTestData.Grass);
+        }
+        using var tmp = new TempDir();
+        string directory = tmp.Sub("crossing");
+        TileWorldFile.Save(doc, directory);
+        TileWorldSource source = TileWorldSource.Open(directory);
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
         var dispatcher = new ManualTileBuildDispatcher();
-        using var view = View(scene, doc, dispatcher: dispatcher);
-        view.LoadRegion(East, TileRegionResidencyState.Decor);
+        using var view = View(scene, source.Document, dispatcher: dispatcher);
+        var residency = new TileRegionResidency(source, view, new TileResidencyConfig(1, 2, int.MaxValue),
+            new TileRegionResidencyProfile(0, 1, 2));
+        residency.PrimeAround(TileRenderTestData.CentreOf(Origin));
         view.SettleForCapture(Origin);
-        view.LoadRegion(Origin);
-        int capture = 0, comparison = 0;
+        Assert.Equal(distantRegions, source.Document.UnloadedRegionHashes.Count);
+        int capture = 0, comparison = 0, manifestReads = 0, manifestCopies = 0;
+        view.GroundManifestRead = (reads, copies) => { manifestReads += reads; manifestCopies += copies; };
         view.WaterPhaseMeasured = (phase, _, reads) =>
         {
             if (phase == TileWaterPublicationPhase.Capture) capture += reads;
             if (phase == TileWaterPublicationPhase.Comparison) comparison += reads;
         };
-        BeginPromotion(view, dispatcher, East);
-        dispatcher.RunAll();
-        view.Draw(Focus);
+        residency.Update(TileRenderTestData.CentreOf(East));
+        for (int turn = 0; turn < 10 && view.TrackedProfileBuilds > 0; turn++)
+        {
+            dispatcher.RunAll();
+            view.Draw(Focus);
+        }
         Assert.Equal(TileGroundLod.Full, view.AcceptedGroundSurface(East, 0)?.Lod);
-        return (capture, comparison);
+        Assert.Equal(0, view.TrackedProfileBuilds);
+        Assert.True(manifestReads > 0);
+        return (capture, comparison, manifestReads, manifestCopies);
     }
 }

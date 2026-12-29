@@ -19,7 +19,7 @@ internal sealed class TileWaterPublicationValidation(TileWaterPublication public
     {
         var key = (group.Region, group.Plane);
         _dependents.Clear();
-        publication.Registry.CollectDependents(key, _dependents);
+        publication.CollectDependents(key, _dependents);
         int memberIndex = 1;
         foreach (var dependent in _dependents)
         {

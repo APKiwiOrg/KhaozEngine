@@ -87,7 +87,7 @@ internal static partial class TileWaterTrianglePreparation
     {
         TileWorldDocument document = context.Document;
         float tileSize = document.TileSize;
-        double budget = Math.Min(0.0001, (double)tileSize / 1024);
+        double budget = PositionBudget(tileSize);
         TileRect domain = default;
         var selected = new List<SelectedSurface>();
         var support = new List<TileWaterTriangleOutcome.Support>();
@@ -103,11 +103,8 @@ internal static partial class TileWaterTrianglePreparation
         for (int i = 0; i < rects.Count; i++)
         {
             WaterPlane p = rects[i];
-            var world = new Bounds((double)p.CenterX - p.HalfExtentX - reach, (double)p.CenterZ - p.HalfExtentZ - reach,
-                (double)p.CenterX + p.HalfExtentX + reach, (double)p.CenterZ + p.HalfExtentZ + reach);
-            // World Z is minus tile Z, so the tile-space Z interval is reversed.
-            var tile = new Bounds(world.MinX / tileSize, -world.MaxZ / tileSize, world.MaxX / tileSize,
-                -world.MinZ / tileSize);
+            Bounds world = WorldBounds(p, reach);
+            Bounds tile = TileBounds(world, tileSize);
             certificates[i] = world;
             tiles[i] = tile;
             domainX0 = Math.Min(domainX0, Math.Ceiling(tile.MinX) - 1);
@@ -187,6 +184,38 @@ internal static partial class TileWaterTrianglePreparation
         var ids = new TileGroundSurfaceId[selected.Count];
         for (int i = 0; i < ids.Length; i++) ids[i] = selected[i].Snapshot.Id;
         return new(geometry, ids, support.ToArray(), Distinct(keys), Stamp(inspected, context), null);
+    }
+
+    static double PositionBudget(float tileSize) => Math.Min(0.0001, (double)tileSize / 1024);
+
+    static Bounds WorldBounds(WaterPlane plane, double reach) =>
+        new((double)plane.CenterX - plane.HalfExtentX - reach, (double)plane.CenterZ - plane.HalfExtentZ - reach,
+            (double)plane.CenterX + plane.HalfExtentX + reach, (double)plane.CenterZ + plane.HalfExtentZ + reach);
+
+    // World Z is minus tile Z, so the tile-space Z interval is reversed.
+    static Bounds TileBounds(Bounds world, float size) =>
+        new(world.MinX / size, -world.MaxZ / size, world.MaxX / size, -world.MinZ / size);
+
+    internal static RegionCoord? FindSourceInReach(WaterPlane[] planes, float padding, float tileSize,
+        Func<RegionCoord, bool> match)
+    {
+        using var fp = DeterministicFpScope.Enter();
+        foreach (WaterPlane plane in planes)
+        {
+            Bounds tiles = TileBounds(WorldBounds(plane, (double)padding + PositionBudget(tileSize)), tileSize);
+            double x0 = Math.Ceiling(tiles.MinX) - 1, z0 = Math.Ceiling(tiles.MinZ) - 1;
+            double x1 = Math.Floor(tiles.MaxX), z1 = Math.Floor(tiles.MaxZ);
+            if (!(x0 >= int.MinValue && z0 >= int.MinValue && x1 <= int.MaxValue && z1 <= int.MaxValue &&
+                x1 - x0 < WaterOpticsTriangleField.MaxDimension && z1 - z0 < WaterOpticsTriangleField.MaxDimension)) continue;
+            RegionCoord min = RegionCoord.Of((int)x0, (int)z0), max = RegionCoord.Of((int)x1, (int)z1);
+            for (int z = min.Rz; z <= max.Rz; z++)
+                for (int x = min.Rx; x <= max.Rx; x++)
+                {
+                    var region = new RegionCoord(x, z);
+                    if (match(region)) return region;
+                }
+        }
+        return null;
     }
 
     // Closed support: a block touching a certificate boundary participates.

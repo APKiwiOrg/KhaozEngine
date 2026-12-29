@@ -13,7 +13,7 @@ internal static class TileWaterPublicationOverlap
         return false;
     }
 
-    static bool Touches(TileWaterPublication.Group group, RegionCoord region, int plane)
+    internal static bool Touches(TileWaterPublication.Group group, RegionCoord region, int plane)
     {
         if (group.Region == region && group.Plane == plane) return true;
         foreach (TileWaterPublication.Member member in group.Members)

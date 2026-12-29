@@ -15917,13 +15917,14 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies completed generations nearest
-first with independent caps for full ground, cover, coarse ground and HLOD. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready certifications first,
+then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 certifies the promoted ground's water and dependent beds. The scene thread captures the inputs, uploads the
-result and compares the live sources once before the swap. The previous ground and valid water stay visible
-until the group swaps together, which can take an extra frame or more. `PrimeAround` settles synchronously only the regions it loaded from `Unloaded` straight into
+result and compares the live sources once before the swap. Old water stays visible while its binding covers the
+displacement. A binding that no longer covers it is withdrawn immediately until its replacement lands.
+`PrimeAround` settles synchronously the regions it loaded from `Unloaded` straight into
 gameplay and the already gameplay ground borders its arrivals dirty, including their authored beds. Promotions, coarse ground, HLOD and all cover
 stay budgeted, so arrival cover lands a few frames after its ground. Missing LOD1 retains LOD0. Flattened HLOD
 availability is decided per cluster from the archetypes it actually places. A cluster containing a missing source

@@ -41,6 +41,8 @@ public sealed partial class TileWorldView
     /// <summary>Ground ring and material captures taken on the frame thread for profile builds.</summary>
     internal int GroundCaptures { get; private set; }
 
+    internal Action<int, int>? GroundManifestRead { get; set; }
+
     internal int MaterialCaptures { get; private set; }
 
     long NextProfileGeneration() => ++_profileGeneration;
@@ -49,7 +51,7 @@ public sealed partial class TileWorldView
     {
         EnsureWaterSources(region);
         GroundCaptures++;
-        return TileWorldBuildSnapshot.CaptureGround(_doc, region, GroundSurfaceRequested);
+        return TileWorldBuildSnapshot.CaptureGround(_doc, region, GroundSurfaceRequested, GroundManifestRead);
     }
 
     TileWorldCatalogs CaptureMaterials()

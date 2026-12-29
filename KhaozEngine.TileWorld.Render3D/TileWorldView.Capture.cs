@@ -15,6 +15,7 @@ public sealed partial class TileWorldView
     /// <paramref name="focus"/>.</param>
     public void SettleForCapture(RegionCoord focus, Vector3? interiorFocus = null)
     {
+        RequireOutsidePublication();
         Flush(int.MaxValue);
         PrimeProfileGround(focus, regions: null);
         _propClusters.PrimeForCapture(focus);
@@ -30,6 +31,7 @@ public sealed partial class TileWorldView
     /// <param name="focus">World-space focus for the interior-cut window.</param>
     public void SettleInteriorCutForCapture(Vector3 focus)
     {
+        RequireOutsidePublication();
         if (_interiorMeshes is null || _cutArchetypeIds.Count == 0) return;
         PumpInteriorCut(focus);
         _interiorBuilds.PrimeForCapture(default);

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -31,9 +30,6 @@ internal sealed class TileWaterDependencyRegistry
 
     /// <summary>Registered water keys, resident or refused.</summary>
     internal int DependentCount => _sources.Count;
-
-    internal ReadOnlySpan<(RegionCoord Region, int Plane)> SourcesOf((RegionCoord Region, int Plane) water) =>
-        _sources.GetValueOrDefault(water);
 
     internal long Acquire(TileWaterOpticsDependency dependency)
     {

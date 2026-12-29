@@ -41,6 +41,15 @@ public sealed partial class TileWorldView
     /// <param name="maxRebuilds">Mesh-producing rebuilds this call may perform, treated as 1 when below 1.</param>
     public void Flush(int maxRebuilds)
     {
+        RequireOutsidePublication();
+        WaterSettle? previous = _waterSettle;
+        _waterSettle ??= new WaterSettle(regions: null, selectedPrime: false);
+        try { DrainDirty(maxRebuilds, inDraw: false); }
+        finally { _waterSettle = previous; }
+    }
+
+    void DrainDirty(int maxRebuilds, bool inDraw)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         // One settings lookup a frame, which is what it costs to stay right when the tile UNDER a stationary
         // observer is edited: the setter alone only sees the observer moving. A flip refills the interior, and
@@ -60,12 +69,20 @@ public sealed partial class TileWorldView
         int budget = Math.Max(1, maxRebuilds);
         int taken = 0;
         int scanned = 0;
+        int limit = inDraw ? _dirtyOrder.Count : int.MaxValue;
+        List<(RegionCoord Region, int Plane)>? deferred = null;
         try
         {
-            while (scanned < _dirtyOrder.Count && taken < budget)
+            while (scanned < limit && scanned < _dirtyOrder.Count && taken < budget)
             {
                 (RegionCoord region, int plane) = _dirtyOrder[scanned];
                 scanned++;
+                if (inDraw && _loaded.TryGetValue(region, out RegionHandles? legacy) &&
+                    !legacy.ProfileManaged && WouldOvertakeInDraw(region, plane))
+                {
+                    (deferred ??= new()).Add((region, plane));
+                    continue;
+                }
                 _dirty.Remove((region, plane));
                 // A mark on a region that is not loaded costs nothing to drop, so it must not spend the budget:
                 // the residency marks eight neighbours per streamed region and most of them are never loaded.
@@ -81,7 +98,7 @@ public sealed partial class TileWorldView
                 InvalidateGround(region, handles, plane);
                 TileWaterPreparation water = CaptureWater(region, plane);
                 TileGroundCpuBuild rebuilt = BuildGroundCpu(region, plane);
-                if (!PublishGround(region, plane, handles, rebuilt, water)) continue;
+                if (!PublishGround(region, plane, handles, rebuilt, water, inDraw)) continue;
                 handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
                 _propClusters.Request(handles.Props[plane]);
                 ReleaseAnimatedFoliage(handles, plane);
@@ -96,6 +113,7 @@ public sealed partial class TileWorldView
             // In a finally so a throwing mesher cannot leave the set and the list disagreeing, which would let a
             // later MarkDirty push a duplicate of an entry the list still holds.
             _dirtyOrder.RemoveRange(0, scanned);
+            if (deferred is not null) _dirtyOrder.InsertRange(0, deferred);
             _flushCover.Clear();
             _flushSnapshots.Clear();
             _flushMaterials = null;
@@ -138,6 +156,7 @@ public sealed partial class TileWorldView
     internal void FlushProfilePrime(RegionCoord focus, IReadOnlySet<RegionCoord> arrivals,
                                     IReadOnlySet<RegionCoord> promotions)
     {
+        RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(arrivals);
         ArgumentNullException.ThrowIfNull(promotions);

@@ -388,11 +388,7 @@ public sealed partial class TileWorldView : IDisposable
         return false;
     }
 
-    /// <summary>Builds and uploads every plane of one region. Loading a region that is already loaded rebuilds it
-    /// from the document rather than doubling up, so a caller may use this as a whole-region refresh.
-    /// <para>A throw part way through the region leaves nothing loaded and nothing uploaded: the planes already
-    /// on the device are freed before the exception propagates, so a caller that retries the load or gives up on
-    /// the region either way does not strand handles.</para></summary>
+    /// <summary>Synchronously loads or replaces every plane of a region before settling overtaken water work.</summary>
     public void LoadRegion(RegionCoord region)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -504,10 +500,11 @@ public sealed partial class TileWorldView : IDisposable
     /// indoor observer still draws the props around it.</summary>
     public void Draw(Vector3 focus)
     {
+        RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
         ValidateAnimatedFoliageStyles();
         RefreshInteriorLayers();
-        Flush();
+        DrainDirty(_options.MaxRebuildsPerFlush, inDraw: true);
         PumpInteriorCut(focus);
         PumpProfileBuilds(focus);
         _propClusters.Pump(focus);

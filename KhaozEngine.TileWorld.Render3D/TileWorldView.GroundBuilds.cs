@@ -21,6 +21,7 @@ public sealed partial class TileWorldView
     // are staged. Source arrivals consumed by this capture must not cause a redundant upload on the first draw.
     void LoadGameplayRegion(RegionCoord region, TileRegionProps[]? props)
     {
+        using var publication = EnterPublication();
         WaterAvailabilityChanged(region);
         var groups = new TileWaterPublication.Group?[_planes];
         _loaded.EnsureCapacity(_loaded.Count + 1);
@@ -63,12 +64,10 @@ public sealed partial class TileWorldView
         _loaded[region] = handles;
         foreach (TileWaterPublication.Group? group in groups)
             if (group is not null)
-            {
                 CommitGround(handles, group);
-                AdvanceAfterSynchronousGround(group);
-            }
         RequestPropClusters(snapshots);
         GeneratedCoverCount += cover.Count;
+        AdvanceAfterSynchronousGround(groups);
     }
 
     // The synchronous factory used by both initial load and flush. Legacy views skip optical work entirely.

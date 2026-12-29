@@ -18,6 +18,7 @@ internal sealed class TileWaterPublication
     readonly ITileWorldWaterTriangleOpticsScene? _scene;
     readonly Dictionary<(RegionCoord Region, int Plane), TileWaterOpticsFailure> _failures = new();
     readonly List<(RegionCoord Region, int Plane)> _dependents = new();
+    readonly Dictionary<(RegionCoord Region, int Plane), (RegionCoord Region, int Plane)> _refreshSources = new();
     IReadOnlyList<TileWaterOpticsFailure> _failureSnapshot = Array.Empty<TileWaterOpticsFailure>();
 
     internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene)
@@ -85,6 +86,20 @@ internal sealed class TileWaterPublication
         Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation
         : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal : null;
 
+    internal void FollowSource((RegionCoord Region, int Plane) water, (RegionCoord Region, int Plane) source) =>
+        _refreshSources[water] = source;
+
+    internal bool IsFollowingSource((RegionCoord Region, int Plane) water) => _refreshSources.ContainsKey(water);
+
+    internal void StopFollowingSource((RegionCoord Region, int Plane) water) => _refreshSources.Remove(water);
+
+    internal void CollectDependents((RegionCoord Region, int Plane) source, List<(RegionCoord Region, int Plane)> into)
+    {
+        Registry.CollectDependents(source, into);
+        foreach (var (water, pendingSource) in _refreshSources)
+            if (pendingSource == source && !into.Contains(water)) into.Add(water);
+    }
+
     internal Group Capture(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
         TileWaterPreparation? own, Func<RegionCoord, int, TileGroundSurfaceSnapshot?> accepted,
         in TileWaterSourceContext context, Func<TileWaterPreparation, bool>? inputsCurrent = null,
@@ -96,7 +111,7 @@ internal sealed class TileWaterPublication
         if (changesSource && _scene is not null)
         {
             _dependents.Clear();
-            Registry.CollectDependents(key, _dependents);
+            CollectDependents(key, _dependents);
             foreach ((RegionCoord Region, int Plane) dependent in _dependents)
             {
                 if (dependent == key) continue;
@@ -214,6 +229,7 @@ internal sealed class TileWaterPublication
 
     void Remove((RegionCoord Region, int Plane) key, List<TileWaterGeneration>? retired)
     {
+        StopFollowingSource(key);
         if (Resident.Remove(key, out TileWaterGeneration? old))
         {
             if (retired is null) old.Dispose();
@@ -257,6 +273,7 @@ internal sealed class TileWaterPublication
         foreach (TileWaterGeneration generation in Resident.Values) generation.Dispose();
         Resident.Clear();
         Refused.Clear();
+        _refreshSources.Clear();
         Registry.Clear();
         SweepDue = false;
         if (_failures.Count == 0) return;

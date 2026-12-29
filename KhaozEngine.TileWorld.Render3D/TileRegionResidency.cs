@@ -189,6 +189,7 @@ public sealed class TileRegionResidency
     /// <param name="observer">The tile the ring is centred on.</param>
     public void PrimeAround(TileCoord observer)
     {
+        _view.RequireOutsidePublication();
         if (_profile is null)
         {
             MoveLegacy(observer, int.MaxValue);

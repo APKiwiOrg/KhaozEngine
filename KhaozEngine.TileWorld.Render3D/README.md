@@ -390,11 +390,12 @@ return withdraws the water, as an FFT look does.
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
   The scene thread captures a queued profile replacement and checks its live bed sources once after upload.
   The build worker certifies the beds. Overlapping groups take turns by age, and capture and swap use separate
-  draws. A synchronous source change can turn a pending group away twice before the third change settles it
-  in the same call, with the promotion's old mesh and valid water visible until the swap and a new arrival
-  starting without a picture until it first publishes.
+  draws. An explicit source change can turn a pending group away twice before the third change settles it in
+  the same call. During `Draw`, a legacy rebuild that would cause a third rejection stays queued until the
+  pending group ends. A new arrival has no previous picture until it first publishes.
   When displacement changes during profile work, dependent fields refresh with the pending source group.
-  A field that cannot cover the new displacement is withdrawn immediately.
+  Old water stays visible while its binding covers the displacement. A binding that no longer covers it is
+  withdrawn immediately until its replacement lands.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
@@ -921,13 +922,14 @@ collision, navigation, simulation, replication or hashes.
 - **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
-  marks no neighbour for remeshing. With `AuthoredBed`, the coarse mesh and its water stay on screen while
-  the worker certifies the promoted ground and dependent beds. They can take an extra frame or more to arrive,
-  then switch together. A synchronous load, a settled prime arrival and an offline capture finish certification
-  before returning.
+  marks no neighbour for remeshing. With `AuthoredBed`, the worker certifies the promoted ground and dependent
+  beds before they switch together. Old water stays visible while its binding covers the displacement. A
+  binding that no longer covers it is withdrawn immediately until its replacement lands. A synchronous load,
+  a settled prime arrival and an offline capture finish certification before returning.
 - Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
-  applied on the scene thread, nearest region first, with independent full-ground, cover, coarse-ground and HLOD
-  caps. Water certification shares the apply budget of its ground LOD. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
+  applied on the scene thread, with ready certifications before distance and nearest region first within each
+  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water certification shares the
+  apply budget of its ground LOD. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.
 - With `WaterDepthMode.AuthoredBed`, ground CPU results pair the uploaded mesh with an internal immutable

@@ -284,8 +284,9 @@ public sealed partial class TileWorldView
     }
 
     bool PublishGround(RegionCoord region, int plane, RegionHandles handles, TileGroundCpuBuild ground,
-        TileWaterPreparation water)
+        TileWaterPreparation water, bool inDraw = false)
     {
+        using var publication = EnterPublication();
         TileWaterPublication.Group? group = StageGround(region, plane, ground, water);
         if (group is not null && !SealGround(group))
         {
@@ -295,10 +296,11 @@ public sealed partial class TileWorldView
         if (group is null)
         {
             Queue(region, plane);
+            _waterSettle?.Reject(new TileWorldBuildKey(region, plane, TileWorldBuildKind.FullGround));
             return false;
         }
         CommitGround(handles, group);
-        AdvanceAfterSynchronousGround(group);
+        AdvanceAfterSynchronousGround([group], allowSettlement: !inDraw);
         return true;
     }
 
@@ -353,9 +355,6 @@ public sealed partial class TileWorldView
                     for (int plane = 0; plane < _planes; plane++) Queue(entry.Key, plane);
             }
             InvalidateWaterSources();
-            WaterAttempt current = CurrentWaterAttempt();
-            foreach (var entry in _waterAttempts)
-                if (entry.Value.IsStale(current) && !RefreshFollowsPendingSource(entry.Key)) Queue(entry.Key.Region, entry.Key.Plane);
         }
         _waterRefresh.Clear();
         foreach (var entry in _publication.Resident)
@@ -371,6 +370,9 @@ public sealed partial class TileWorldView
             else _waterRefresh.Add(entry.Key);
         }
         foreach (var key in _waterRefresh) RefreshWater(key, padding);
+        WaterAttempt current = CurrentWaterAttempt();
+        foreach (var entry in _waterAttempts)
+            if (entry.Value.IsStale(current) && !_publication.IsFollowingSource(entry.Key)) Queue(entry.Key.Region, entry.Key.Plane);
         SupersedeObsoleteDisplacementCertifications();
     }
 
@@ -379,15 +381,19 @@ public sealed partial class TileWorldView
     // for a ground rebuild only when no replacement or refusal was committed here.
     void RefreshWater((RegionCoord Region, int Plane) key, float padding)
     {
+        using var publication = EnterPublication();
         _publication.Resident.TryGetValue(key, out TileWaterGeneration? old);
         bool withdrawn = old is not null && (!_waterCertified || !old.Covers(padding));
         bool groundPending = HasPendingProfileGround(key.Region, key.Plane);
-        if (!groundPending && RefreshFollowsPendingSource(key))
+        TileWaterPreparation? previous = old?.Preparation ?? _publication.Refused.GetValueOrDefault(key)?.Preparation;
+        if (!groundPending && previous is not null && FindPendingRefreshSource(key, previous.Planes, padding) is { } source)
         {
             // Keep the reverse dependency so the pending source can replace this field.
             if (withdrawn) old!.WithdrawBinding();
+            _publication.FollowSource(key, (source, key.Plane));
             return;
         }
+        _publication.StopFollowingSource(key);
         if (withdrawn)
         {
             _publication.Withdraw(key);

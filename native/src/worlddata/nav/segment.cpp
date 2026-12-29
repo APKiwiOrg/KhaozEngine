@@ -128,8 +128,8 @@ void segment_request::finish_sweep() noexcept {
         return;
     const auto& grid = view_->owner->layers[static_cast<std::size_t>(from_.layer)].grid;
     cell_ = {from_.x, from_.z};
-    x_.start(cell_.x, to_.x, segment_.from.x, segment_.to.x, grid.origin_x, grid.cell_size);
-    z_.start(cell_.z, to_.z, segment_.from.z, segment_.to.z, grid.origin_z, grid.cell_size);
+    x_.start(cell_.x, to_.x, segment_.from.x, segment_.to.x, {grid.origin_x, grid.cell_size});
+    z_.start(cell_.z, to_.z, segment_.from.z, segment_.to.z, {grid.origin_z, grid.cell_size});
 }
 
 void segment_request::step_crossing() noexcept {
@@ -153,12 +153,13 @@ void segment_request::step_crossing() noexcept {
         finish(true);
 }
 
-void segment_request::axis::start(int cell, int target, float from, float to, float origin, float size) noexcept {
+void segment_request::axis::start(int cell, int target, float from, float to, grid_axis grid) noexcept {
     const double delta = static_cast<double>(to) - from;
     direction = delta > 0.0 ? 1 : delta < 0.0 ? -1 : 0;
-    stride = direction == 0 ? infinity : size / std::abs(delta);
-    next = cell == target || direction == 0 ? infinity
-                                            : (origin + (cell + (direction > 0 ? 1.0 : 0.0)) * size - from) / delta;
+    stride = direction == 0 ? infinity : grid.size / std::abs(delta);
+    next = cell == target || direction == 0
+               ? infinity
+               : (grid.origin + (cell + (direction > 0 ? 1.0 : 0.0)) * grid.size - from) / delta;
 }
 
 void segment_request::axis::crossed(int cell, int target) noexcept { next = cell == target ? infinity : next + stride; }

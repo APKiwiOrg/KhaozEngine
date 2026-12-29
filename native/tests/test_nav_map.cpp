@@ -52,7 +52,7 @@ TEST_SUITE("nav_map") {
         CHECK(grid.key(63, 0) != grid.key(64, 0));
         CHECK(first->cells[page::offset(63, 0)].exits == 1);
         CHECK(second->cells[page::offset(64, 0)].exits == 0);
-        CHECK(grid.feet(64, 0).y == doctest::Approx(0.0));
+        CHECK(grid.feet(64, 0).y == 0.0F);
         CHECK(std::signbit(grid.feet(64, 0).y));
     }
 }

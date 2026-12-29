@@ -30,10 +30,12 @@ cell_key layer::key(int x, int z) const noexcept {
     return first_key + static_cast<cell_key>(z) * static_cast<cell_key>(grid.width) + static_cast<cell_key>(x);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 std::size_t layer::page_index(int x, int z) const noexcept {
     return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 const page* layer::page_at(int x, int z) const noexcept {
     return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
 }
@@ -43,6 +45,7 @@ cell_state layer::cell(int x, int z) const noexcept {
     return cells ? cells->cells[page::offset(x, z)] : cell_state{};
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 std::optional<direction> layer::cell_of(float x, float z) const noexcept {
     const float dx = x - grid.origin_x;
     const float dz = z - grid.origin_z;
@@ -55,6 +58,7 @@ std::optional<direction> layer::cell_of(float x, float z) const noexcept {
 
 khaoz_nav_vector layer::feet(int x, int z) const noexcept { return feet(x, z, cell(x, z)); }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 khaoz_nav_vector layer::feet(int x, int z, const cell_state& state) const noexcept {
     const float dx = (static_cast<float>(x) + 0.5F) * grid.cell_size;
     const float dz = (static_cast<float>(z) + 0.5F) * grid.cell_size;

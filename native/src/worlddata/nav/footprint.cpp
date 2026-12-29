@@ -7,8 +7,8 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-std::optional<int> cell_index(double value, float origin, float size) noexcept {
-    const double cell = std::floor((value - origin) / size);
+std::optional<int> cell_index(double value, grid_axis grid) noexcept {
+    const double cell = std::floor((value - grid.origin) / grid.size);
     if (!(cell >= 0.0 && cell < std::numeric_limits<int>::max()))
         return std::nullopt;
     return static_cast<int>(cell);
@@ -24,10 +24,10 @@ std::optional<cell_box> sweep_bounds(khaoz_nav_segment sweep, const capture& cap
     const double max_z = maximum(from.z, to.z) + radius;
     if (min_x < capture.min_x || min_z < capture.min_z || max_x >= capture.max_x || max_z >= capture.max_z)
         return std::nullopt;
-    const auto x0 = cell_index(min_x, capture.min_x, capture.cell_size);
-    const auto x1 = cell_index(max_x, capture.min_x, capture.cell_size);
-    const auto z0 = cell_index(min_z, capture.min_z, capture.cell_size);
-    const auto z1 = cell_index(max_z, capture.min_z, capture.cell_size);
+    const auto x0 = cell_index(min_x, {capture.min_x, capture.cell_size});
+    const auto x1 = cell_index(max_x, {capture.min_x, capture.cell_size});
+    const auto z0 = cell_index(min_z, {capture.min_z, capture.cell_size});
+    const auto z1 = cell_index(max_z, {capture.min_z, capture.cell_size});
     if (!x0 || !x1 || !z0 || !z1)
         return std::nullopt;
     return cell_box{*x0, *x1, *z0, *z1};
@@ -75,7 +75,7 @@ void footprint_request::step() noexcept {
     case operation::footprint_column: {
         const auto size = static_cast<double>(map_->columns.cell_size);
         const double left = map_->columns.min_x + x_ * size;
-        if (touches(sweep_, left, bottom_, size, map_->body.radius) && !accepts_column())
+        if (touches(sweep_, {left, bottom_, size}, map_->body.radius) && !accepts_column())
             finish(false);
         else if (x_ == last_)
             finish_row();

@@ -7,20 +7,20 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-constexpr uint64_t intrinsic = uint64_t{1} << 32;
+constexpr uint64_t intrinsic = uint64_t{1} << 32u;
 
 bool allows(const map& owner, khaoz_nav_vector from, khaoz_nav_vector to, uint32_t areas) noexcept {
     return footprint_allows(owner, {from, to}, areas, footprint_rule::exclusions);
 }
 
-uint8_t refused_exits(const map& owner, const layer& grid, const cell_state& cell, int x, int z, khaoz_nav_vector from,
-                      uint32_t areas, uint8_t intrinsic_exits) noexcept {
+uint8_t refused_exits(const map& owner, uint32_t areas, const layer& grid, const cell_state& cell, direction at,
+                      khaoz_nav_vector from, uint8_t intrinsic_exits) noexcept {
     uint8_t refused = 0;
     unsigned exits = cell.exits & ~static_cast<unsigned>(intrinsic_exits);
     while (exits) {
         const auto bit = static_cast<std::size_t>(std::countr_zero(exits));
         const auto [dx, dz] = directions[bit];
-        if (!allows(owner, from, grid.feet(x + dx, z + dz), areas))
+        if (!allows(owner, from, grid.feet(at.x + dx, at.z + dz), areas))
             refused |= static_cast<uint8_t>(1u << bit);
         exits &= exits - 1;
     }
@@ -34,8 +34,8 @@ const refusal_page* intrinsic_page(const page& source) noexcept {
     return nullptr;
 }
 
-std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, const page& source, int first_x,
-                                           int first_z, uint64_t mask) {
+std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, const page& source, direction first,
+                                           uint64_t mask) {
     const auto areas = static_cast<uint32_t>(mask);
     const auto* base = areas ? intrinsic_page(source) : nullptr;
     std::unique_ptr<refusal_page> refused;
@@ -46,18 +46,19 @@ std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, 
         }
         return *refused;
     };
-    for (int dz = 0; dz < page_side && dz < grid.grid.height - first_z; ++dz)
-        for (int dx = 0; dx < page_side && dx < grid.grid.width - first_x; ++dx) {
+    for (int dz = 0; dz < page_side && dz < grid.grid.height - first.z; ++dz)
+        for (int dx = 0; dx < page_side && dx < grid.grid.width - first.x; ++dx) {
             const auto at = page::offset(dx, dz);
             const auto& cell = source.cells[at];
             if (!cell.accepted)
                 continue;
-            const int x = first_x + dx;
-            const int z = first_z + dz;
+            const int x = first.x + dx;
+            const int z = first.z + dz;
             const auto from = grid.feet(x, z, cell);
             if (!(base && base->cells[at]) && !allows(owner, from, from, areas))
                 payload().cells.set(at);
-            if (const auto exits = refused_exits(owner, grid, cell, x, z, from, areas, base ? base->exits[at] : 0))
+            if (const auto exits =
+                    refused_exits(owner, areas, grid, cell, {x, z}, from, base ? base->exits[at] : uint8_t{0}))
                 payload().exits[at] = exits;
         }
     for (std::size_t i = 0; i < source.links.size(); ++i) {
@@ -108,7 +109,7 @@ void exclusion_cache::prepare_plane(const map& owner, unsigned bit) {
                     continue;
                 const auto x = static_cast<int>((i % grid.page_width) * page_side);
                 const auto z = static_cast<int>((i / grid.page_width) * page_side);
-                if (auto refused = compute_page(owner, grid, *source, x, z, uint64_t{1} << bit))
+                if (auto refused = compute_page(owner, grid, *source, {x, z}, uint64_t{1} << bit))
                     pending.emplace_back(source, std::move(refused));
             }
         target.pages.reserve(pending.size());

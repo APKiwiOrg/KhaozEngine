@@ -4,7 +4,7 @@
 
 namespace khaoz::worlddata::nav {
 
-enum class operation {
+enum class operation : uint8_t {
     endpoint_start,
     footprint_row,
     footprint_column,
@@ -50,7 +50,7 @@ class footprint_rows {
     double start_x_{}, start_z_{}, dx_{}, dz_{}, strip_{};
 };
 
-enum class footprint_rule { full, exclusions };
+enum class footprint_rule : uint8_t { full, exclusions };
 
 class footprint_request {
   public:

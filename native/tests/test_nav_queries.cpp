@@ -91,15 +91,20 @@ TEST_SUITE("nav_queries") {
 
     TEST_CASE("navigation refuses overlapping output storage and retired handles") {
         fixture data;
-        REQUIRE(khaoz_nav_map_create(&data.input, static_cast<khaoz_worldstore_token*>(static_cast<void*>(
-                                                      &data.input))) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(data.input.byte_size == sizeof(data.input));
+        union {
+            khaoz_nav_map_desc input;
+            khaoz_worldstore_token output;
+        } aliased_desc{data.input};
+        REQUIRE(khaoz_nav_map_create(&aliased_desc.input, &aliased_desc.output) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(aliased_desc.input.byte_size == sizeof(aliased_desc.input));
         nav_test::token token;
         data.create(token);
-        khaoz_nav_segment segment{{0.5F, 0, 0.5F}, {1.5F, 0, 0.5F}};
-        CHECK(khaoz_nav_check_segments(token.value, KHAOZ_NAV_SEGMENT_WALK, &segment, 1,
-                                       static_cast<uint8_t*>(static_cast<void*>(&segment))) ==
-              KHAOZ_ERROR_INVALID_ARGUMENT);
+        union {
+            khaoz_nav_segment input;
+            uint8_t output;
+        } aliased_segment{{{0.5F, 0, 0.5F}, {1.5F, 0, 0.5F}}};
+        CHECK(khaoz_nav_check_segments(token.value, KHAOZ_NAV_SEGMENT_WALK, &aliased_segment.input, 1,
+                                       &aliased_segment.output) == KHAOZ_ERROR_INVALID_ARGUMENT);
         std::array<uint32_t, 2> starts{};
         CHECK(khaoz_nav_read_columns(token.value, 0, 0, 1, 1, starts.data(), nullptr, 0, starts.data()) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -107,7 +112,7 @@ TEST_SUITE("nav_queries") {
         REQUIRE(khaoz_nav_map_release(retired) == KHAOZ_OK);
         token.value = 0;
         uint8_t answer{};
-        CHECK(khaoz_nav_check_segments(retired, KHAOZ_NAV_SEGMENT_WALK, &segment, 1, &answer) ==
+        CHECK(khaoz_nav_check_segments(retired, KHAOZ_NAV_SEGMENT_WALK, &aliased_segment.input, 1, &answer) ==
               KHAOZ_ERROR_STALE_HANDLE);
         CHECK(khaoz_nav_map_release(retired) == KHAOZ_ERROR_STALE_HANDLE);
     }

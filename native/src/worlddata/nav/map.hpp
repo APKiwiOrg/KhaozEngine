@@ -23,6 +23,10 @@ struct node {
     friend bool operator==(node, node) = default;
 };
 
+struct grid_axis {
+    float origin, size;
+};
+
 struct direction {
     int32_t x, z;
 };
@@ -37,7 +41,7 @@ struct cell_state {
     float resting{std::numeric_limits<float>::quiet_NaN()};
 
     [[nodiscard]] bool passable(float cell_size, float radius) const noexcept {
-        return clearance != 0 && clearance * cell_size * 0.5F >= radius;
+        return clearance != 0 && static_cast<float>(clearance) * cell_size * 0.5F >= radius;
     }
 };
 
@@ -56,7 +60,7 @@ struct page {
     mutable std::atomic<refusal_page*> exclusions{};
 
     [[nodiscard]] static constexpr std::size_t offset(int x, int z) noexcept {
-        return static_cast<std::size_t>((z % page_side) * page_side + x % page_side);
+        return static_cast<std::size_t>(z % page_side) * page_side + static_cast<std::size_t>(x % page_side);
     }
     [[nodiscard]] std::span<const khaoz_nav_link> links_at(std::size_t offset) const noexcept;
 };

@@ -25,15 +25,19 @@ template <std::size_t Size> bool disjoint(const std::array<output_range, Size>& 
     return true;
 }
 
-template <class Visitor>
-void visit_columns(const capture& capture, int x, int z, int width, int height, Visitor visit) {
-    for (int row = z; row < z + height; ++row)
-        for (int col = x; col < x + width; ++col)
+struct column_rect {
+    int x, z, width, height;
+};
+
+template <class Visitor> void visit_columns(const capture& capture, column_rect rect, Visitor visit) {
+    for (int row = rect.z; row < rect.z + rect.height; ++row)
+        for (int col = rect.x; col < rect.x + rect.width; ++col)
             visit(capture.column(col, row));
 }
 
 } // namespace
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C entry point preserves the public ABI signature.
 khaoz_status KHAOZ_CALL khaoz_nav_map_exclude(khaoz_worldstore_token token, uint32_t areas,
                                               khaoz_worldstore_token* output) {
     const khaoz::fp::FpScope scope;
@@ -52,6 +56,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_map_exclude(khaoz_worldstore_token token, uint
     });
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C entry point preserves the public ABI signature.
 khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token token, uint32_t rule,
                                                  const khaoz_nav_segment* segments, uint32_t count, uint8_t* allowed) {
     const khaoz::fp::FpScope scope;
@@ -96,6 +101,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_list_cells(khaoz_worldstore_token token, khaoz
     });
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C entry point preserves the public ABI signature.
 khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token token, int32_t x, int32_t z, int32_t width,
                                                int32_t height, uint32_t* starts, khaoz_nav_surface* surfaces,
                                                uint32_t capacity, uint32_t* needed) {
@@ -118,7 +124,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token token, int
             return KHAOZ_ERROR_INVALID_ARGUMENT;
 
         uint32_t size = 0;
-        visit_columns(capture, x, z, width, height, [&](auto column) { size += static_cast<uint32_t>(column.size()); });
+        visit_columns(capture, {x, z, width, height},
+                      [&](auto column) { size += static_cast<uint32_t>(column.size()); });
         *needed = size;
         if (size > capacity)
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
@@ -126,7 +133,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token token, int
             return KHAOZ_OK;
         uint32_t written = 0;
         *starts++ = 0;
-        visit_columns(capture, x, z, width, height, [&](auto column) {
+        visit_columns(capture, {x, z, width, height}, [&](auto column) {
             if (!column.empty())
                 std::ranges::copy(column, surfaces + written);
             written += static_cast<uint32_t>(column.size());

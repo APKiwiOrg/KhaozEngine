@@ -44,10 +44,10 @@ class reader {
         return static_cast<std::size_t>(value);
     }
 
-    [[nodiscard]] std::size_t grid_count(int32_t width, int32_t height, std::size_t cell_bytes) const {
-        if (width <= 0 || height <= 0)
+    [[nodiscard]] std::size_t grid_count(const auto& grid, std::size_t cell_bytes) const {
+        if (grid.width <= 0 || grid.height <= 0)
             throw std::runtime_error("Invalid KENC grid dimensions");
-        const auto size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+        const auto size = static_cast<std::size_t>(grid.width) * static_cast<std::size_t>(grid.height);
         if (size > remaining() / cell_bytes)
             throw std::runtime_error("Truncated KENC grid");
         return size;
@@ -68,7 +68,7 @@ void read_columns(reader& input, corpus& result) {
     capture.max_x = input.read<float>();
     capture.max_z = input.read<float>();
     capture.cell_size = input.read<float>();
-    const auto count = input.grid_count(capture.width, capture.height, 4);
+    const auto count = input.grid_count(capture, 4);
     result.starts.reserve(count + 1);
     result.starts.push_back(0);
     for (std::size_t i = 0; i < count; ++i) {
@@ -97,7 +97,7 @@ void read_layer(reader& input, khaoz_nav_layer& row, layer_rows& cells) {
 
     const bool surface = input.flag() != 0;
     const bool resting = input.flag() != 0;
-    const auto count = input.grid_count(row.width, row.height, 4u + (surface ? 4u : 0u) + (resting ? 4u : 0u));
+    const auto count = input.grid_count(row, 4u + (surface ? 4u : 0u) + (resting ? 4u : 0u));
     cells.clearance.resize(count);
     cells.accepted.resize(count);
     cells.exits.resize(count);
@@ -213,7 +213,8 @@ khaoz_nav_map_desc corpus::descriptor() {
 corpus read(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto length = file.tellg();
-    if (length < 16 || length > 512 * 1024 * 1024)
+    constexpr auto max_file_bytes = std::streamoff{512} * 1024 * 1024;
+    if (length < 16 || length > max_file_bytes)
         throw std::runtime_error("Invalid KENC file size");
     file.seekg(0);
     std::vector<char> bytes(static_cast<std::size_t>(length));

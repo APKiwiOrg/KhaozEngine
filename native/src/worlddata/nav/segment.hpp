@@ -31,12 +31,12 @@ class segment_request {
     void step() noexcept;
 
   private:
-    enum class stage { from, to, sweep, crossing, done };
+    enum class stage : uint8_t { from, to, sweep, crossing, done };
 
     struct axis {
         int direction{};
         double next{}, stride{};
-        void start(int cell, int target, float from, float to, float origin, float size) noexcept;
+        void start(int cell, int target, float from, float to, grid_axis grid) noexcept;
         void crossed(int cell, int target) noexcept;
     };
 

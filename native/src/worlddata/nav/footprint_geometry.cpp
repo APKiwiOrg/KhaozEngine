@@ -9,6 +9,14 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
+struct point {
+    double x, z;
+};
+
+struct rectangle {
+    point low, high;
+};
+
 bool clip(double start, double delta, double low, double high, double& enter, double& exit) noexcept {
     if (delta == 0.0)
         return start >= low && start <= high;
@@ -19,27 +27,28 @@ bool clip(double start, double delta, double low, double high, double& enter, do
     return enter <= exit;
 }
 
-double point_rectangle(double x, double z, double left, double right, double bottom, double top) noexcept {
-    const double dx = x - std::clamp(x, left, right);
-    const double dz = z - std::clamp(z, bottom, top);
+double point_rectangle(point p, rectangle box) noexcept {
+    const double dx = p.x - std::clamp(p.x, box.low.x, box.high.x);
+    const double dz = p.z - std::clamp(p.z, box.low.z, box.high.z);
     return dx * dx + dz * dz;
 }
 
-double point_segment(double x, double z, khaoz_nav_segment sweep) noexcept {
+double point_segment(point p, khaoz_nav_segment sweep) noexcept {
     const auto [a, b] = sweep;
     const double dx = static_cast<double>(b.x) - a.x;
     const double dz = static_cast<double>(b.z) - a.z;
     const double length = dx * dx + dz * dz;
-    const double fraction = length == 0.0 ? 0.0 : std::clamp(((x - a.x) * dx + (z - a.z) * dz) / length, 0.0, 1.0);
-    const double gap_x = x - a.x - fraction * dx;
-    const double gap_z = z - a.z - fraction * dz;
+    const double fraction = length == 0.0 ? 0.0 : std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length, 0.0, 1.0);
+    const double gap_x = p.x - a.x - fraction * dx;
+    const double gap_z = p.z - a.z - fraction * dz;
     return gap_x * gap_x + gap_z * gap_z;
 }
 
 } // namespace
 
-bool touches(khaoz_nav_segment sweep, double left, double bottom, double size, double radius) noexcept {
+bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexcept {
     const auto [a, b] = sweep;
+    const auto [left, bottom, size] = column;
     const double right = left + size;
     const double top = bottom + size;
     double enter = 0.0;
@@ -47,12 +56,12 @@ bool touches(khaoz_nav_segment sweep, double left, double bottom, double size, d
     if (clip(a.x, static_cast<double>(b.x) - a.x, left, right, enter, exit) &&
         clip(a.z, static_cast<double>(b.z) - a.z, bottom, top, enter, exit))
         return true;
-    double distance = minimum(point_rectangle(a.x, a.z, left, right, bottom, top),
-                              point_rectangle(b.x, b.z, left, right, bottom, top));
-    distance = minimum(distance, point_segment(left, bottom, sweep));
-    distance = minimum(distance, point_segment(left, top, sweep));
-    distance = minimum(distance, point_segment(right, bottom, sweep));
-    distance = minimum(distance, point_segment(right, top, sweep));
+    const rectangle box{{left, bottom}, {right, top}};
+    double distance = minimum(point_rectangle({a.x, a.z}, box), point_rectangle({b.x, b.z}, box));
+    distance = minimum(distance, point_segment({left, bottom}, sweep));
+    distance = minimum(distance, point_segment({left, top}, sweep));
+    distance = minimum(distance, point_segment({right, bottom}, sweep));
+    distance = minimum(distance, point_segment({right, top}, sweep));
     return distance <= radius * radius;
 }
 
@@ -68,7 +77,7 @@ void footprint_rows::set(khaoz_nav_segment sweep, const capture& capture, double
         maximum(std::abs(static_cast<double>(capture.min_z)), std::abs(static_cast<double>(capture.max_z)));
     const double grid_extent = (std::max(bounds.x1, bounds.z1) + 1.0) * size;
     const double scale = maximum(1.0, maximum(maximum(world_x, world_z), maximum(grid_extent, radius)));
-    const double pad = scale * (1.0 / (uint64_t{1} << 40));
+    const double pad = scale * (1.0 / (uint64_t{1} << 40u));
     if (!(radius >= 0.0 && std::isfinite(pad) && pad < size * 0.125))
         return;
     if (from.z > to.z)

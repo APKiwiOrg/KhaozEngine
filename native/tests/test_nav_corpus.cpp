@@ -169,7 +169,27 @@ TEST_SUITE("nav_corpus") {
             const auto view = token.hold();
             std::cout << "KENC create_ns=" << create_ns << " map_storage_bytes=" << view->owner->storage_bytes()
                       << " pages=" << view->owner->page_count << '\n';
+            const auto known = view->owner->known_areas;
+            const auto unknown = ~known;
+            const auto absent = unknown & (0u - unknown);
+            if (absent) {
+                nav_test::token intrinsic_view;
+                const auto intrinsic_start = clock_type::now();
+                REQUIRE(khaoz_nav_map_exclude(token.value, absent, &intrinsic_view.value) == KHAOZ_OK);
+                std::cout << "KENC intrinsic_ns=" << elapsed_ns(intrinsic_start) << '\n';
+            }
             CHECK(check_segments(corpus, token.value, true) > 0);
+            for (uint32_t bits = known; bits; bits &= bits - 1)
+                check_planes(token.value, bits & (0u - bits));
+            if (absent)
+                check_planes(token.value, absent);
+            const auto first = known & (0u - known);
+            const auto remaining = known & ~first;
+            const auto second = remaining ? remaining & (0u - remaining) : absent;
+            if (first && second)
+                check_planes(token.value, first | second);
+            std::cout << "KENC verified_present_areas=" << known << " verified_absent_area=" << absent
+                      << " verified_combined_areas=" << (first | second) << '\n';
         }
     }
 

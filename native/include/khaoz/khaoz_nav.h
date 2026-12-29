@@ -115,13 +115,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_toke
                                                            const khaoz_nav_segment* segments, uint32_t count,
                                                            uint8_t* allowed);
 
-/* Accepted cells whose feet lie in the square around the anchor, ordered by layer, Z and X.
- * With insufficient capacity, only needed is written. */
+/* Accepted cells whose feet lie in the square around the anchor, ordered by layer, Z and X. */
+/* With insufficient capacity, only needed is written. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_list_cells(khaoz_worldstore_token view, khaoz_nav_vector anchor,
                                                        float extent, khaoz_nav_cell* cells, uint32_t capacity,
                                                        uint32_t* needed);
-/* A rectangle's row-major column prefixes and surfaces. Starts holds width * height + 1 entries.
- * Pass null buffers and zero capacity to query needed surfaces. */
+/* A rectangle's row-major column prefixes and surfaces. Starts holds width * height + 1 entries. */
+/* Pass null buffers and zero capacity to query needed surfaces. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token view, int32_t x, int32_t z,
                                                          int32_t width, int32_t height, uint32_t* starts,
                                                          khaoz_nav_surface* surfaces, uint32_t capacity,

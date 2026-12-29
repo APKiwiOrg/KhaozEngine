@@ -7,9 +7,14 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-std::pair<int, int> cell_span(double centre, double reach, float size, int cells) noexcept {
-    const double low = std::max(0.0, std::floor((centre - reach) / size - 0.5) - 1.0);
-    const double high = std::min(cells - 1.0, std::ceil((centre + reach) / size - 0.5) + 1.0);
+struct interval {
+    double lower, upper;
+};
+
+std::pair<int, int> cell_span(interval range, const layer& grid, int cells) noexcept {
+    const float size = grid.grid.cell_size;
+    const double low = std::max(0.0, std::floor(range.lower / size - 0.5) - 1.0);
+    const double high = std::min(cells - 1.0, std::ceil(range.upper / size - 0.5) + 1.0);
     if (!(low <= high))
         return {1, 0};
     return {static_cast<int>(low), static_cast<int>(high)};
@@ -26,8 +31,8 @@ goal_box goal_bounds(const layer& layer, khaoz_nav_vector anchor, float extent) 
     const double local_x = dx * cos + dz * sin;
     const double local_z = -dx * sin + dz * cos;
     const double reach = extent * (std::abs(cos) + std::abs(sin));
-    const auto [x0, x1] = cell_span(local_x, reach, grid.cell_size, grid.width);
-    const auto [z0, z1] = cell_span(local_z, reach, grid.cell_size, grid.height);
+    const auto [x0, x1] = cell_span({local_x - reach, local_x + reach}, layer, grid.width);
+    const auto [z0, z1] = cell_span({local_z - reach, local_z + reach}, layer, grid.height);
     return {x0, x1, z0, z1};
 }
 

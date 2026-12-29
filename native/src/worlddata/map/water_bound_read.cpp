@@ -161,10 +161,14 @@ water_bound_read read_water_bound(const fp::FpScope& scope, const map_effective_
                     return failed(result, cell_capacity(key, limits.source_faces_per_bound, chunk));
                 if (chunk.faces == 0 && !legacy)
                     return true;
-                meter.charge_read(chunk.faces);
+                std::optional<scene_acquisition_admission::workspace> chunk_work;
+                if (auto* scene = meter.scene())
+                    chunk_work.emplace(scene->subscope());
+                auto* preparation = chunk_work ? &*chunk_work : nullptr;
+                meter.charge_read(chunk.faces, preparation);
                 auto read = read_water_bound_faces(
                     scope, view, {request.footprint_id, request.footprint, bound, rectangle(frame, chunk.bounds)},
-                    limits);
+                    limits, nullptr, preparation);
                 if (auto* failure = std::get_if<water_bound_gap>(&read)) {
                     if (failure->status != status::missing_geometry)
                         return failed(result, std::move(*failure));
@@ -176,6 +180,8 @@ water_bound_read read_water_bound(const fp::FpScope& scope, const map_effective_
                 }
                 auto& contents = std::get<water_bound_faces>(read);
                 auto& output = result.geometry;
+                if (auto* scene = meter.scene())
+                    scene->reserve(224U * contents.faces.size() + 40U * contents.compatibility.size());
                 if (upper)
                     meter.count_upper_faces(static_cast<std::int32_t>(contents.faces.size()));
                 else

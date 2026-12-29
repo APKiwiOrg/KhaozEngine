@@ -204,6 +204,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_bounds_index.cpp
     map/water_bounds_sweep.cpp
     map/water_cell_rounding.cpp
+    map/water_cell_plan.cpp
+    map/water_cell_leaf.cpp
+    map/water_cell_schedule.cpp
     map/water_connectivity.cpp
     map/water_containment.cpp
     map/water_domain.cpp
@@ -528,6 +531,8 @@ target_compile_definitions(khaoz_native_worlddata_objects PRIVATE
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_hacl)
 target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 
+set_property(SOURCE map/water_cell_plan.cpp map/water_cell_leaf.cpp map/water_cell_schedule.cpp
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
@@ -760,6 +765,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterBody 1 --test-suite=map_water_body)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-body-compile.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-body-compile.tsv" COPYONLY)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_leaves.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_leaves.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-cell-leaves.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-cell-leaves.tsv" COPYONLY)
+    khaoz_add_doctest(worlddata.MapWaterCellLeaves 1 --test-suite=map_water_cell_leaves)
+    set_tests_properties(worlddata.MapWaterCellLeaves PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_body.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterBody PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

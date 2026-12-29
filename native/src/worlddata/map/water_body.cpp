@@ -168,7 +168,7 @@ class body_compile {
   public:
     body_compile(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
                  const water_work_limits& limits)
-        : scope_(scope), view_(view), input_(input), limits_(limits), meter_(limits), result_{} {
+        : scope_(scope), view_(view), input_(input), limits_(limits), meter_(limits, input.scene), result_{} {
         result_.body = &input.authored;
         result_.level = input.authored.surface_y;
     }
@@ -186,6 +186,10 @@ class body_compile {
             fail(water_body_status::capacity_exceeded, std::string(capacity_detail(failed.finding.budget().view())),
                  std::move(finding));
         } catch (const refusal_error& failed) {
+            if (input_.scene && failed.detail.reason == reason::work_capacity_exceeded &&
+                (failed.detail.budget().view() == "MaxPreparedFaces" ||
+                 failed.detail.budget().view() == "MaxPreparedBytes"))
+                throw;
             space_refusal finding(failed.detail.reason);
             finding.detail = failed.detail;
             project(std::move(finding), domain_detail(failed.detail));
@@ -360,10 +364,16 @@ void body_compile::build_regions() {
 
     std::map<std::string_view, std::vector<const water_occupied_part*>, ordinal_less> parts;
     std::map<std::string_view, std::vector<water_occupied_outline>, ordinal_less> outlines;
+    const auto exact_storage = [&]() -> water_exact_storage& {
+        if (!result_.limb_storage)
+            result_.limb_storage = std::make_unique<water_exact_storage>(*input_.limbs);
+        return *result_.limb_storage;
+    };
     const auto fetch_occupied = [&] {
         if (result_.occupied)
             return;
-        auto attempt = prepare_water_occupied(scope_, view_, {shape.extent, input_.declared}, limits_.reads, meter_);
+        auto attempt = prepare_water_occupied(scope_, view_, {shape.extent, input_.declared, &exact_storage()},
+                                              limits_.reads, meter_);
         if (auto* failure = std::get_if<water_bound_gap>(&attempt))
             throw occupied_failure(std::move(*failure));
         result_.occupied = std::move(std::get<std::unique_ptr<const water_occupied_storage>>(attempt));
@@ -424,8 +434,7 @@ void body_compile::build_regions() {
             }
         }
 
-    result_.limb_storage = std::make_unique<water_exact_storage>(*std::pmr::new_delete_resource());
-    water_region_builder builder(scope_, view_, shape, level_, limits_.reads, meter_, *result_.limb_storage);
+    water_region_builder builder(scope_, view_, shape, level_, limits_.reads, meter_, exact_storage());
     const auto record = [&](water_region_geometry geometry) {
         geometry.patches.insert(geometry.patches.end(), result_.regions.patches.begin(), result_.regions.patches.end());
         geometry.surfaces.insert(geometry.surfaces.end(), result_.regions.surfaces.begin(),

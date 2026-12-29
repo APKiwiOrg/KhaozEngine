@@ -31,6 +31,7 @@ worlddata.MapWaterRefinement
 worlddata.MapWaterBoundSource
 worlddata.MapWaterOccupied
 worlddata.MapWaterBody
+worlddata.MapWaterCellLeaves
 worlddata.MapPayloads
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations

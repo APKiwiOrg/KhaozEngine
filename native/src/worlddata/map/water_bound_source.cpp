@@ -91,7 +91,7 @@ bound_source_result read_water_bound_plan(const membership_bound_context& contex
 
 bound_source_result read_water_bound_faces(const fp::FpScope& scope, const map_effective_view& view,
                                            const water_bound_request& request, const space_refinement_limits& limits,
-                                           water_work_meter* meter) {
+                                           water_work_meter* meter, scene_acquisition_admission::workspace* scene) {
     water_bound_planner planner(view, limits, meter);
     auto collected = planner.plan(scope, request);
     if (auto* gap = std::get_if<water_bound_gap>(&collected))
@@ -101,7 +101,8 @@ bound_source_result read_water_bound_faces(const fp::FpScope& scope, const map_e
         return water_bound_faces{{}, plan.compatibility};
 
     const membership_context_limits context_limits{static_cast<std::size_t>(limits.context_patches),
-                                                   static_cast<std::size_t>(limits.context_faces)};
+                                                   static_cast<std::size_t>(limits.context_faces), nullptr, false,
+                                                   scene_bound_preparation(scene)};
     auto prepared =
         membership_bound_context::prepare(view, plan.cells, context_limits, std::move(planner).take_validation(),
                                           membership_opening_mode::exact_triangles);

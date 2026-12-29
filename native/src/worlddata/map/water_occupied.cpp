@@ -261,7 +261,8 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     }
     auto context = membership_bound_context::prepare(
         view, demands,
-        {static_cast<std::size_t>(limits.context_patches), static_cast<std::size_t>(limits.context_faces)},
+        {static_cast<std::size_t>(limits.context_patches), static_cast<std::size_t>(limits.context_faces), nullptr,
+         false, scene_bound_preparation(meter.scene())},
         std::move(planner).take_validation(), membership_opening_mode::exact_triangles);
     if (const auto* error = std::get_if<membership_cold_failure>(&context)) {
         require_memory(error->reason());
@@ -272,8 +273,8 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (patch_capacity)
         return std::move(*patch_capacity);
 
-    auto storage = std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource());
-    water_occupied_collector raw(storage->exact, limits);
+    auto storage = std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs);
+    water_occupied_collector raw(storage->exact(), limits);
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::validation, &meter.pairs());
     const auto& held = std::get<membership_bound_context>(context);
     water_bound_planner planned(held, limits, meter);
@@ -316,6 +317,10 @@ water_occupied_result prepare_water_occupied(const fp::FpScope& scope, const map
     } catch (const refusal_error& failure) {
         if (failure.detail.reason == reason::out_of_memory)
             throw std::bad_alloc{};
+        if (meter.scene() && failure.detail.reason == reason::work_capacity_exceeded &&
+            (failure.detail.budget().view() == "MaxPreparedFaces" ||
+             failure.detail.budget().view() == "MaxPreparedBytes"))
+            throw;
         const auto code = failure.detail.reason == reason::work_capacity_exceeded       ? status::capacity_exceeded
                           : failure.detail.reason == reason::geometry_not_representable ? status::not_representable
                                                                                         : status::missing_geometry;

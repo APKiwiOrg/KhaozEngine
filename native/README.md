@@ -3905,6 +3905,13 @@ inventory and workspace until the returned scene or the temporary scope is relea
 prepares with the previous scene still charged. The trace compares the logical counts and refusal
 fields, and checks native preparation against the managed byte allowance.
 
+**Canonical water leaves**
+
+The water planner selects owner-local cells in body and cell order. A draw crop or motion halo
+selects cells, then each leaf acquires the complete cell extent and compiles it with its own water
+work meter. Paired leaves and sliced schedules retain identical dependency witnesses, body digests
+and work in the managed comparison. The leaf owns one arena for retained exact rational limbs.
+
 **Native scene dependencies**
 
 [Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys

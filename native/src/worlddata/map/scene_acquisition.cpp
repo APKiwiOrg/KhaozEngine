@@ -295,10 +295,8 @@ class acquisition {
                 admission.observe_payloads(payloads->observer());
             }
             ++result_.work.resolutions;
-            admission.count_resolution_work(!same);
             product = resolve_product(*generation_, input, !request, scope_.surfaces.limits, input_bytes, limits_,
                                       result_.work, admission, work_of(input_work));
-            admission.count_resolution_work(true);
             admission.observe_payloads({});
         }
         const auto native_patch_count = input.native_patch_count;

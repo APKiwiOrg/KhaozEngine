@@ -7,6 +7,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <limits>
 #include <set>
 #include <stdexcept>
 
@@ -111,6 +112,40 @@ void select_roof_inventory(std::vector<prefab_reference>& rows, effective_author
     std::ranges::sort(rows, id_order);
 }
 
+std::uint64_t effective_roof_intent::reference_count() const noexcept {
+    std::uint64_t count = 0;
+    for (const auto& group : groups)
+        count += group.rooms.size();
+    for (const auto& link : links)
+        count += link.rooms.size() + link.groups.size();
+    return count;
+}
+
+std::uint64_t effective_roof_intent::publication_bytes() const noexcept {
+    return 16U * (roof_ids.size() + roofs.size() + reference_ids.size() + reference_count()) +
+           104U * (compact_links.size() + links.size()) + 40U * (compact_groups.size() + groups.size());
+}
+
+std::uint64_t roof_draft_bytes(const effective_roof_input& input) noexcept {
+    const auto link_bytes = [](const prefab_roof_link& row) {
+        return 144U + 48U * (row.rooms.size() + row.groups.size());
+    };
+    const auto group_bytes = [](const prefab_roof_group& row) { return 64U + 48U * row.rooms.size(); };
+    std::uint64_t bytes = 0;
+    for (const auto& link : input.links)
+        bytes += link_bytes(link);
+    for (const auto& group : input.groups)
+        bytes += group_bytes(group);
+    for (const auto& child : input.children)
+        if (child.payload) {
+            if (const auto* link = std::get_if<prefab_roof_link>(&child.payload->value))
+                bytes += link_bytes(*link);
+            else if (const auto* group = std::get_if<prefab_roof_group>(&child.payload->value))
+                bytes += group_bytes(*group);
+        }
+    return bytes;
+}
+
 void effective_roof_intent::seal_roofs(std::span<const std::string_view> live_placements) {
     roof_ids.reserve(roofs.size());
     for (const auto& roof : roofs) {
@@ -120,6 +155,24 @@ void effective_roof_intent::seal_roofs(std::span<const std::string_view> live_pl
         roof_ids.push_back(*position);
     }
     std::vector<prefab_reference>().swap(roofs);
+    const auto count = reference_count();
+    if (count > std::numeric_limits<std::uint32_t>::max())
+        reject(refusal(reason::out_of_memory));
+    reference_ids.reserve(static_cast<std::size_t>(count));
+    compact_groups.reserve(groups.size());
+    compact_links.reserve(links.size());
+    const auto retain = [&](std::span<const prefab_reference> rows) {
+        const auto first = static_cast<std::uint32_t>(reference_ids.size());
+        for (const auto& row : rows)
+            reference_ids.push_back(row.id);
+        return roof_id_range{first, static_cast<std::uint32_t>(rows.size())};
+    };
+    for (const auto& group : groups)
+        compact_groups.push_back({group.id, retain(group.rooms)});
+    for (const auto& link : links)
+        compact_links.push_back({link.id, link.roof.id, retain(link.rooms), retain(link.groups), link.above_y});
+    std::vector<prefab_roof_group>().swap(groups);
+    std::vector<prefab_roof_link>().swap(links);
 }
 
 effective_roof_result build_effective_roof_intent(const effective_roof_input& input) noexcept {

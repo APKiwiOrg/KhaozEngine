@@ -10,14 +10,12 @@ map_effective_view effective_product::bind_building_intent(map_effective_view vi
 }
 
 void effective_product::prepare_membership_and_plants() {
-    for (const auto& group : roof_.groups)
+    group_ids_.reserve(roof_.compact_groups.size());
+    links_.reserve(roof_.compact_links.size());
+    for (const auto& group : roof_.compact_groups)
         group_ids_.push_back(group.id);
-    for (const auto& link : roof_.links) {
-        auto& groups = link_groups_.emplace_back();
-        for (const auto& group : link.groups)
-            groups.push_back(group.id);
-        links_.push_back({link.roof.id, groups, link.above_y});
-    }
+    for (const auto& link : roof_.compact_links)
+        links_.push_back({link.roof, link.groups.select(roof_.reference_ids), link.above_y});
     for (const auto& set : paint_)
         for (const auto& region : set.regions) {
             auto& polygon = plant_polygons_.emplace_back();

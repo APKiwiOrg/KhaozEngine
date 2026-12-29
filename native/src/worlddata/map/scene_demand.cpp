@@ -168,7 +168,9 @@ class scene_discovery {
     }
 
     void reserve(std::uint64_t amount) {
-        if (workspace_)
+        if (owner_workspace_)
+            owner_workspace_->reserve(amount);
+        else if (workspace_)
             workspace_->reserve(amount);
         const auto attempted = prepared_ + amount;
         if (attempted > static_cast<std::uint64_t>(limits_.prepared_bytes) || attempted < prepared_)
@@ -289,6 +291,8 @@ class scene_discovery {
 
     void visit(const fp::FpScope& scope, const scene_owner& owner) {
         const auto preparation = prepared_;
+        if (workspace_)
+            owner_workspace_.emplace(workspace_->subscope());
         for (const auto edge : owner.owner_edges) {
             ++result_.memberships;
             add_owner(edge);
@@ -343,6 +347,7 @@ class scene_discovery {
             const auto [x, z] = support_marker_position(scope, marker);
             discover_seat(x, z);
         }
+        owner_workspace_.reset();
         prepared_ = preparation;
     }
 
@@ -355,6 +360,7 @@ class scene_discovery {
     scene_demand_limits limits_;
     scene_acquisition_admission* shared_;
     scene_acquisition_admission::workspace* workspace_;
+    std::optional<scene_acquisition_admission::workspace> owner_workspace_;
     std::uint64_t prepared_ = 0;
     scene_foliage_discovery_work foliage_work_;
     std::set<scene_dependency_key, scene_key_less> required_;

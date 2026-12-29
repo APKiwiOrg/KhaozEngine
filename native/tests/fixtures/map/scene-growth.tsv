@@ -14,3 +14,13 @@ digest-parts	8	CompleteForScope	16200	164236
 digest-parts	32	CompleteForScope	17160	164236
 attachments	8	CompleteForScope	2584	45964
 attachments	32	CompleteForScope	2776	144268
+roof-links	8	CompleteForScope	7584	60116
+roof-links	32	CompleteForScope	14112	173780
+roof-groups	8	CompleteForScope	7072	60116
+roof-groups	32	CompleteForScope	12064	173780
+lights	8	CompleteForScope	5968	46348
+lights	32	CompleteForScope	17456	160012
+markers	8	CompleteForScope	5216	46348
+markers	32	CompleteForScope	15008	160012
+water-bodies	8	CompleteForScope	7352	20668
+water-bodies	32	CompleteForScope	15032	42028

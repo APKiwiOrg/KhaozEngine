@@ -55,16 +55,31 @@ std::array<std::uint8_t, 4> cell_segments(const surface_patch_view& patch, const
 }
 
 /// Corners first, then the middles of edges along x, then the middles of edges along z.
-std::size_t point_slot(const surface_patch_view& patch, const cell_at& at, lattice_point point) noexcept {
-    const auto width = static_cast<std::size_t>(patch.rectangle.width);
-    const auto x = static_cast<std::size_t>(at.x), z = static_cast<std::size_t>(at.z);
-    const auto local = local_twice(point);
-    if (local.x != 1 && local.z != 1)
-        return (z + static_cast<std::size_t>(local.z / 2)) * (width + 1) + x + static_cast<std::size_t>(local.x / 2);
-    if (local.x == 1)
-        return corner_slots + (z + static_cast<std::size_t>(local.z / 2)) * width + x;
-    return corner_slots + edge_slots + z * (width + 1) + x + static_cast<std::size_t>(local.x / 2);
-}
+class patch_point_slots {
+  public:
+    explicit patch_point_slots(patch_rectangle rectangle) noexcept
+        : width_(static_cast<std::size_t>(rectangle.width)), depth_(static_cast<std::size_t>(rectangle.depth)),
+          corners_((width_ + 1) * (depth_ + 1)), x_edges_(width_ * (depth_ + 1)) {}
+
+    [[nodiscard]] std::size_t size() const noexcept { return corners_ + x_edges_ + (width_ + 1) * depth_; }
+
+    [[nodiscard]] std::size_t slot(const cell_at& at, lattice_point point) const noexcept {
+        const auto x = static_cast<std::size_t>(at.x), z = static_cast<std::size_t>(at.z);
+        const auto local = local_twice(point);
+        const auto cx = x + static_cast<std::size_t>(local.x / 2), cz = z + static_cast<std::size_t>(local.z / 2);
+        if (local.x != 1 && local.z != 1)
+            return cz * (width_ + 1) + cx;
+        if (local.x == 1)
+            return corners_ + cz * width_ + x;
+        return corners_ + x_edges_ + z * (width_ + 1) + cx;
+    }
+
+  private:
+    std::size_t width_;
+    std::size_t depth_;
+    std::size_t corners_;
+    std::size_t x_edges_;
+};
 
 struct tally {
     std::int64_t faces = 0;
@@ -104,6 +119,7 @@ std::int64_t cell_faces(const surface_patch_view& patch, const cell_at& at, edge
 void count(const validated_ground& ground, const cell_mask& mask, bool logical, const segment_table& segments,
            tally& result) noexcept {
     const auto& patch = ground.patch();
+    const patch_point_slots slots(patch.rectangle);
     cell_triangles parents{};
     for (std::int32_t z = 0; z < patch.rectangle.depth; ++z) {
         for (std::int32_t x = 0; x < patch.rectangle.width; ++x) {
@@ -122,7 +138,7 @@ void count(const validated_ground& ground, const cell_mask& mask, bool logical, 
                 if (children > 1)
                     result.inner_vertices += children - 3 + 1;
                 for (const auto point : {parents[p].a, parents[p].b, parents[p].c})
-                    result.points[point_slot(patch, at, point)] = true;
+                    result.points[slots.slot(at, point)] = true;
             }
         }
     }
@@ -201,8 +217,8 @@ class emitter {
   public:
     emitter(const fp::FpScope& scope, const validated_ground& ground, submission_anchor anchor, const arrays& out,
             std::pmr::memory_resource& memory)
-        : scope_(scope), ground_(ground), builder_(scope, ground, anchor), out_(out),
-          index_(corner_slots + 2 * edge_slots, unused, &memory), boundary_(max_parent_children, &memory) {}
+        : scope_(scope), ground_(ground), builder_(scope, ground, anchor), out_(out), slots_(ground.patch().rectangle),
+          index_(slots_.size(), unused, &memory), boundary_(max_parent_children, &memory) {}
 
     std::optional<refusal> cell(const cell_at& at, edge_segments segments) noexcept;
 
@@ -221,6 +237,11 @@ class emitter {
         return refusal(geometry_not_representable).patch(key).surface_id(ground_.surface().id).operation("Compile");
     }
 
+    [[nodiscard]] std::uint32_t* index_at(const cell_at& at, lattice_point point) noexcept {
+        const auto slot = slots_.slot(at, point);
+        return slot < index_.size() ? &index_[slot] : nullptr;
+    }
+
     bool point(const cell_at& at, lattice_point which, boundary_point& out) noexcept;
     bool corner(const cell_at& at, lattice_point which, ground_vertex& out) noexcept;
     bool parent(const cell_at& at, const lattice_triangle& triangle, edge_segments segments,
@@ -233,6 +254,7 @@ class emitter {
     const validated_ground& ground_;
     vertex_builder builder_;
     arrays out_;
+    patch_point_slots slots_;
     std::pmr::vector<std::uint32_t> index_;
     std::pmr::vector<boundary_point> boundary_;
     std::array<std::optional<ground_vertex>, 4> corners_{};
@@ -245,7 +267,10 @@ bool emitter::corner(const cell_at& at, lattice_point which, ground_vertex& out)
     const auto local = local_twice(which);
     auto& cached = corners_[static_cast<std::size_t>(std::int64_t{local.z} + local.x / 2)];
     if (!cached) {
-        const auto seen = index_[point_slot(ground_.patch(), at, which)];
+        const auto* index = index_at(at, which);
+        if (index == nullptr)
+            return false;
+        const auto seen = *index;
         if (seen != unused) {
             cached = ground_vertex{out_.addresses[seen], out_.exact[seen], out_.offsets[seen]};
         } else {
@@ -260,7 +285,9 @@ bool emitter::corner(const cell_at& at, lattice_point which, ground_vertex& out)
 }
 
 bool emitter::point(const cell_at& at, lattice_point which, boundary_point& out) noexcept {
-    out.index = &index_[point_slot(ground_.patch(), at, which)];
+    out.index = index_at(at, which);
+    if (out.index == nullptr)
+        return false;
     const auto [first, second] = ends(which);
     if (first == second)
         return corner(at, which, out.vertex);

@@ -27,6 +27,7 @@ internal sealed class TileWaterPublication
     }
 
     internal TileWaterPublicationValidation Validation { get; }
+    internal Action? OnProof { get; set; }
 
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterGeneration> Resident { get; } = new();
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterRefusal> Refused { get; } = new();
@@ -124,7 +125,7 @@ internal sealed class TileWaterPublication
         in TileWaterSourceContext context)
     {
         Group group = Capture(region, plane, changesSource, candidate, own, accepted, context);
-        foreach (Member member in group.Members) member.Outcome = member.Request.Certify();
+        foreach (Member member in group.Members) member.Outcome = member.Request.Certify(OnProof);
         Upload(group);
         return group;
     }

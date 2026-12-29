@@ -98,6 +98,7 @@ public sealed class TileWorldGroundSurfacePairTests
         view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
+        view.Draw(Focus);
         TileGroundSurfaceSnapshot coarse = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(Origin, 0));
         Assert.Equal(TileGroundLod.Coarse4, coarse.Lod);
         AssertUploaded(scene, coarse);
@@ -107,6 +108,7 @@ public sealed class TileWorldGroundSurfacePairTests
         {
             view.Draw(Focus);
             dispatcher.RunAll();
+            view.Draw(Focus);
             view.Draw(Focus);
         }
         TileGroundSurfaceSnapshot full = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(Origin, 0));

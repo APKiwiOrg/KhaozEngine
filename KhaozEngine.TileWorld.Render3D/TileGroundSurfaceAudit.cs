@@ -28,6 +28,7 @@ internal readonly struct TileGroundHeightWitness
     internal short SourceHeightCm { get; }
     internal short GeometryHeightCm { get; }
     internal ReadOnlySpan<RegionCoord> InspectedRegions => _inspected;
+    internal ReadOnlySpan<byte> InspectedAvailability => _availability;
     internal long ArrayBytes => checked(9L * _inspected.Length);
 
     internal TileGroundHeightWitness(TileWorldDocument document, int x, int z, int plane, short geometryHeightCm)
@@ -82,7 +83,7 @@ internal sealed class TileGroundSurfaceAudit
     readonly int _planeCount, _plane;
 
     // The coordinate-indexed grid supplies X and Z, so each witness stores only the values it must compare.
-    readonly record struct Topology(ushort Underlay, ushort Overlay, TileOverlayShape Shape,
+    internal readonly record struct Topology(ushort Underlay, ushort Overlay, TileOverlayShape Shape,
         int Rotation, TileSettings Settings, GroundMaterialKind UnderlayKind, GroundMaterialKind OverlayKind,
         byte Availability, float? OverlayFeatherWidth)
     {
@@ -150,12 +151,21 @@ internal sealed class TileGroundSurfaceAudit
     internal const int StackValidationWords = 384;
 
     internal bool IsRangeCurrent(int range, TileWorldDocument document, TileWorldCatalogs catalogs,
-        TileGroundMesherOptions options, Span<uint> visited = default)
+        TileGroundMesherOptions options, Span<uint> visited = default, TileGroundReadValidation? validation = null)
     {
         if (_tileSize != document.TileSize || _planeHeight != document.PlaneHeight ||
             _planeCount != document.PlaneCount || _featherWidth != options.OverlayFeatherWidthMetres) return false;
         foreach (int index in HeightIndices(range))
-            if (FirstRead(visited, index) && !_heights[index].IsCurrent(document)) return false;
+        {
+            if (!FirstRead(visited, index))
+            {
+                if (validation?.IsStale(this, index) == true) return false;
+                continue;
+            }
+            if (validation?.HeightCurrent(document, _heights[index]) ?? _heights[index].IsCurrent(document)) continue;
+            validation?.MarkStale(this, index);
+            return false;
+        }
         // Currentness is separate from representability, so unsupported edge ranges do not abort ground
         // admission or refuse another range's valid interior optical domain.
         TileGroundAuditExtent inputs = _ranges[range].TopologyExtent.AddressablePart;
@@ -163,20 +173,30 @@ internal sealed class TileGroundSurfaceAudit
             for (long x = inputs.X; x < inputs.X1; x++)
             {
                 int at = checked((int)((z - _topologyZ) * _topologyWidth + x - _topologyX));
-                if (FirstRead(visited, (long)_heights.Length + at) &&
-                    _topology[at] != Topology.Read(document, catalogs, checked((int)x), checked((int)z), _plane))
-                    return false;
+                long index = (long)_heights.Length + at;
+                if (!FirstRead(visited, index))
+                {
+                    if (validation?.IsStale(this, index) == true) return false;
+                    continue;
+                }
+                Topology live = validation?.Topology(document, catalogs, checked((int)x), checked((int)z), _plane)
+                    ?? Topology.Read(document, catalogs, checked((int)x), checked((int)z), _plane);
+                if (_topology[at] == live) continue;
+                validation?.MarkStale(this, index);
+                return false;
             }
         return true;
     }
 
-    internal bool IsCurrent(TileWorldDocument document, TileWorldCatalogs catalogs, TileGroundMesherOptions options)
+    internal bool IsCurrent(TileWorldDocument document, TileWorldCatalogs catalogs, TileGroundMesherOptions options,
+        TileGroundReadValidation? validation = null)
     {
         int words = ValidationWordCount;
-        Span<uint> visited = words <= StackValidationWords ? stackalloc uint[words] : new uint[words];
-        visited.Clear();
+        Span<uint> visited = validation is not null ? validation.Visited(this)
+            : words <= StackValidationWords ? stackalloc uint[words] : new uint[words];
+        if (validation is null) visited.Clear();
         for (int i = 0; i < _ranges.Length; i++)
-            if (!IsRangeCurrent(i, document, catalogs, options, visited)) return false;
+            if (!IsRangeCurrent(i, document, catalogs, options, visited, validation)) return false;
         return true;
     }
 

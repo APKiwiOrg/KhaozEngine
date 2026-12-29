@@ -62,7 +62,11 @@ public sealed partial class TileWorldView
             profileManaged: false);
         _loaded[region] = handles;
         foreach (TileWaterPublication.Group? group in groups)
-            if (group is not null) CommitGround(handles, group);
+            if (group is not null)
+            {
+                CommitGround(handles, group);
+                AdvanceAfterSynchronousGround(group);
+            }
         RequestPropClusters(snapshots);
         GeneratedCoverCount += cover.Count;
     }

@@ -113,6 +113,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Contains(fullEast.Id, view.WaterSourcesOf(Origin, 0));
         Assert.Contains(coarseSouth.Id, view.WaterSourcesOf(Origin, 0));
 
+        view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
         TileGroundSurfaceSnapshot fullSouth = view.AcceptedGroundSurface(South, 0)!;

@@ -16,7 +16,7 @@ internal sealed record TileWaterTriangleBuild(WaterOpticsTriangleField Field, Ve
 /// <summary>Document inputs that witness validation reads. Never captured by a worker. The registry owns the
 /// availability epochs of every region a consumed strict read inspected.</summary>
 internal readonly record struct TileWaterSourceContext(TileWorldDocument Document, TileWorldCatalogs Catalogs,
-    TileGroundMesherOptions Options, TileWaterDependencyRegistry? Registry);
+    TileGroundMesherOptions Options, TileWaterDependencyRegistry? Registry, TileGroundReadValidation? Reads = null);
 
 /// <summary>Every reference level of one region-plane prepared against one candidate source table. A refusal
 /// carries every source key of its certified domain, so any of those sources publishing retries it. Availability

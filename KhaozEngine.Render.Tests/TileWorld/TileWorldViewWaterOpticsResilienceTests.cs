@@ -108,12 +108,7 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         using var view = View(scene, source.Document, Authored(), dispatcher);
         view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
         view.LoadRegion(East, TileRegionResidencyState.Gameplay);
-        for (int frame = 0; frame < 3; frame++)
-        {
-            view.Draw(Focus);
-            dispatcher.RunAll();
-        }
-        view.Draw(Focus);
+        view.SettleForCapture(Origin);
         Assert.Contains(Water(view, scene), p => p.CenterX > 60f && p.Optics.IsBound);
         BreakEast(tmp, source, view);
         int meshes = scene.MeshLoads.Count;
@@ -121,6 +116,7 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         view.MarkDirty(Origin, 0);
         view.Flush();
         dispatcher.RunAll();
+        view.Draw(Focus);
         view.Draw(Focus);
         Assert.Equal(meshes + 1, scene.MeshLoads.Count);
         AssertEastDiagnosed(view);
@@ -143,6 +139,7 @@ public sealed class TileWorldViewWaterOpticsResilienceTests
         view.Flush();
         dispatcher.RunAll();
         view.Draw(Focus);
+        if (profile) view.Draw(Focus);
         Assert.False(source.IsLoaded(East));
         Assert.Contains(view.WaterOpticsFailures, f => f.Kind == TileWaterOpticsFailureKind.UncertifiedDisplacement);
     }

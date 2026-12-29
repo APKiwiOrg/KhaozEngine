@@ -388,8 +388,11 @@ return withdraws the water, as an FFT look does.
 - **Publication.** A source replacement rebuilds every dependent field against one candidate surface table,
   uploads them all, validates again and swaps the mesh and the fields together. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles.
-  A queued profile ground replacement captures its sources on the scene thread and certifies its beds on the
-  build worker. If a source changes before the swap, the group is captured and certified again.
+  The scene thread captures a queued profile replacement and checks its live bed sources once after upload.
+  The build worker certifies the beds. Overlapping groups take turns by age, and capture and swap use separate
+  draws. A synchronous source change can turn a pending group away twice before the third change settles it
+  in the same call, with the promotion's old mesh and valid water visible until the swap and a new arrival
+  starting without a picture until it first publishes.
 - **Frame and lifetime.** Bound water follows the scene's preparation rule: call `Scene3D.PrepareFrame(width,
   height)` after `Draw` and before recording. Handles belong to the view's scene. A recreated scene needs a new
   view, which prepares its own fields. `WaterOpticsSourceBytes` returns `TileWaterOpticsSourceBytes(Resident,
@@ -913,7 +916,7 @@ collision, navigation, simulation, replication or hashes.
   settled. A prime with no arrivals builds nothing on the calling thread. Promotions, coarse ground, HLOD and
   every cover build, arrival cover included, stay on the budgeted background path. A teleport therefore
   restores the interactive ground immediately, and arrival cover lands a few frames after its ground.
-- **A promotion never stalls the frame.** A `Decor` region that moves into the gameplay radius, through
+- **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
   marks no neighbour for remeshing. With `AuthoredBed`, the coarse mesh and its water stay on screen while

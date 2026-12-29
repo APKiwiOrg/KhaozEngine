@@ -123,6 +123,7 @@ public sealed class TileGroundOpticsOptInTests
         options.Mesher = new TileGroundMesherOptions { OverlayFeatherWidthMetres = 0.1f };
         dispatcher.RunAll();
         view.Draw(Focus);
+        view.Draw(Focus);
         Assert.NotNull(view.AcceptedGroundSurface(Origin, 0));
     }
 

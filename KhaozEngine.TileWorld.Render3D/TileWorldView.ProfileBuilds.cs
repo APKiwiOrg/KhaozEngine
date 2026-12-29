@@ -36,7 +36,7 @@ public sealed partial class TileWorldView
     long _profileGeneration;
 
     /// <summary>Profile builds still queued, running or awaiting their frame apply.</summary>
-    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount;
+    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount + WaitingWaterCertificationCount();
 
     /// <summary>Ground ring and material captures taken on the frame thread for profile builds.</summary>
     internal int GroundCaptures { get; private set; }
@@ -93,7 +93,12 @@ public sealed partial class TileWorldView
     {
         int x = (int)MathF.Floor(TileWorldSpace.TileX(focus.X, _doc.TileSize));
         int z = (int)MathF.Floor(TileWorldSpace.TileZ(focus.Z, _doc.TileSize));
-        try { _profileBuilds.Pump(RegionCoord.Of(x, z)); }
+        _usedWaterPublicationStep = false;
+        try
+        {
+            _profileBuilds.Pump(RegionCoord.Of(x, z), CanApplyProfileBuild);
+            if (!_usedWaterPublicationStep) AdvanceWaterCertification();
+        }
         finally { RetireWaterCertifications(); }
     }
 }

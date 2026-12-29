@@ -140,6 +140,12 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         RemovePending(key);
     }
 
+    internal void Ready(TileWorldBuildResult<TOutput> result)
+    {
+        _tracked[result.Key] = new Slot(result.Generation, WorkState.Ready);
+        _ready[result.Key] = result;
+    }
+
     public void CollectCompleted()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -147,7 +153,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         DispatchAvailable();
     }
 
-    public void Pump(RegionCoord focus)
+    public void Pump(RegionCoord focus, Func<TileWorldBuildKey, bool>? eligible = null)
     {
         CollectCompleted();
         ApplyReady(focus,
@@ -155,19 +161,23 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             _options.MaxCoarseGroundAppliesPerPump,
             _options.MaxHlodAppliesPerPump,
             _options.MaxCoverAppliesPerPump,
-            _options.MaxInteriorCutAppliesPerPump);
+            _options.MaxInteriorCutAppliesPerPump, eligible);
     }
 
-    public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions)
+    public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions, bool includeCertifications = true)
     {
         ArgumentNullException.ThrowIfNull(regions);
-        Prime(focus, key => (key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.WaterCertification) &&
+        Prime(focus, key => (key.Kind == TileWorldBuildKind.FullGround ||
+            (includeCertifications && key.Kind == TileWorldBuildKind.WaterCertification)) &&
             regions.Contains(key.Region));
     }
 
-    public void PrimeForCapture(RegionCoord focus) =>
-        Prime(focus, key => key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.CoarseGround or TileWorldBuildKind.Cover or TileWorldBuildKind.InteriorCut or TileWorldBuildKind.WaterCertification
-            or TileWorldBuildKind.CoarseWaterCertification);
+    public void PrimeForCapture(RegionCoord focus, bool includeCertifications = true) =>
+        Prime(focus, key => key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.CoarseGround or
+            TileWorldBuildKind.Cover or TileWorldBuildKind.InteriorCut ||
+            (includeCertifications && key.Kind is TileWorldBuildKind.WaterCertification or TileWorldBuildKind.CoarseWaterCertification));
+
+    internal void PrimeCertification(TileWorldBuildKey key) => FinishAndApply(key.Region, candidate => candidate == key);
 
     internal void PrimeHlod(RegionCoord focus) =>
         Prime(focus, key => key.Kind == TileWorldBuildKind.Hlod);

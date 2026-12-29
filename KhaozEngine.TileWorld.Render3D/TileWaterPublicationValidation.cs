@@ -15,7 +15,7 @@ internal sealed class TileWaterPublicationValidation(TileWaterPublication public
         (member.Outcome.Failure is not null || SourcesCurrent(member.Outcome, group.Table, context));
 
     internal bool IsGroupCurrent(TileWaterPublication.Group group, Func<TileWaterPreparation, bool> inputsCurrent,
-        in TileWaterSourceContext context, TileGroundSurfaceSnapshot? validatedCandidate)
+        in TileWaterSourceContext context, bool compareValues)
     {
         var key = (group.Region, group.Plane);
         _dependents.Clear();
@@ -30,34 +30,34 @@ internal sealed class TileWaterPublicationValidation(TileWaterPublication public
         foreach (TileWaterPublication.Member member in group.Members)
             if (!ReferenceEquals(publication.Previous(member.Key), member.Previous) ||
                 !inputsCurrent(member.Preparation) ||
-                !SourcesCurrent(member.Request, group.Table, context, validatedCandidate))
+                !SourcesCurrent(member.Request, group.Table, context, compareValues))
                 return false;
         return true;
     }
 
     static bool SourcesCurrent(TileWaterTrianglePreparation.Request request,
         Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context,
-        TileGroundSurfaceSnapshot? validatedCandidate)
+        bool compareValues)
     {
         foreach (var source in request.Observed)
             if (!ReferenceEquals(source.Snapshot, sources(source.Region))) return false;
         foreach (TileWaterTrianglePreparation.CapturedLevel level in request.Levels)
-            if (!SourcesCurrent(level.Availability, level.Support, sources, context, validatedCandidate))
+            if (!SourcesCurrent(level.Availability, level.Support, sources, context, compareValues))
                 return false;
         return true;
     }
 
-    /// <summary>The second validation before a swap. Availability decisions must still hold, and every consumed
-    /// range must still belong to the table's current snapshot and match live source data.</summary>
+    /// <summary>Checks the availability and live source data behind a synchronous field.</summary>
     internal static bool SourcesCurrent(TileWaterTriangleOutcome outcome,
         Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
         SourcesCurrent(outcome.Availability, outcome.Supporting, sources, context);
 
     static bool SourcesCurrent(TileWaterSourceStamp? availability, ReadOnlySpan<TileWaterTriangleOutcome.Support> support,
         Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context,
-        TileGroundSurfaceSnapshot? validatedCandidate = null)
+        bool compareValues = true)
     {
         if (availability?.IsCurrent(context.Document, context.Registry) == false) return false;
+        if (!compareValues) return true;
         using var fp = DeterministicFpScope.Enter();
         Span<uint> validation = stackalloc uint[TileGroundSurfaceAudit.StackValidationWords];
         scoped Span<uint> visited = default;
@@ -65,17 +65,17 @@ internal sealed class TileWaterPublicationValidation(TileWaterPublication public
         foreach (TileWaterTriangleOutcome.Support consumed in support)
         {
             TileGroundSurfaceSnapshot snapshot = consumed.Snapshot;
-            if (ReferenceEquals(snapshot, validatedCandidate)) continue;
             if (!ReferenceEquals(snapshot, previous))
             {
                 if (!ReferenceEquals(sources(snapshot.Id.Region), snapshot)) return false;
                 previous = snapshot;
                 int words = snapshot.SourceWitness.ValidationWordCount;
-                visited = words <= validation.Length ? validation[..words] : new uint[words];
-                visited.Clear();
+                visited = context.Reads is not null ? context.Reads.Visited(snapshot.SourceWitness)
+                    : words <= validation.Length ? validation[..words] : new uint[words];
+                if (context.Reads is null) visited.Clear();
             }
             if (!snapshot.SourceWitness.IsRangeCurrent(consumed.Range, context.Document, context.Catalogs,
-                context.Options, visited)) return false;
+                context.Options, visited, context.Reads)) return false;
         }
         return true;
     }

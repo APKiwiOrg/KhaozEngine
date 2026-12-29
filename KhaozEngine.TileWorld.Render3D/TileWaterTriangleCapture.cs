@@ -55,7 +55,7 @@ internal static partial class TileWaterTrianglePreparation
         internal ReadOnlySpan<CapturedLevel> Levels => levels;
         internal ReadOnlySpan<(RegionCoord Region, TileGroundSurfaceSnapshot? Snapshot)> Observed => observed;
 
-        internal TileWaterTriangleOutcome Certify()
+        internal TileWaterTriangleOutcome Certify(Action? onProof = null)
         {
             if (refusal is { } refused) return TileWaterTriangleOutcome.Empty.Refused(refused);
             if (levels.Length == 0) return TileWaterTriangleOutcome.Empty;
@@ -66,6 +66,7 @@ internal static partial class TileWaterTrianglePreparation
             for (int i = 0; i < levels.Length; i++)
             {
                 CapturedLevel level = levels[i];
+                if (level.Geometry is not null) onProof?.Invoke();
                 LevelResult result = level.Geometry?.Certify() ?? new(null, level.Failure);
                 if (result.Failure is { } failure)
                     return new TileWaterTriangleOutcome([], [], level.SourceKeys, [], failure, level.Availability);
@@ -151,8 +152,9 @@ internal static partial class TileWaterTrianglePreparation
                 }
                 TileGroundSurfaceAudit audit = snapshot.SourceWitness;
                 int words = audit.ValidationWordCount;
-                Span<uint> visited = words <= validation.Length ? validation[..words] : new uint[words];
-                visited.Clear();
+                Span<uint> visited = context.Reads is not null ? context.Reads.Visited(audit)
+                    : words <= validation.Length ? validation[..words] : new uint[words];
+                if (context.Reads is null) visited.Clear();
                 var ranges = new List<int>();
                 for (int k = 0; k < audit.Ranges.Length; k++)
                 {
@@ -165,7 +167,7 @@ internal static partial class TileWaterTrianglePreparation
                         inspected.Add(new TileWaterOpticsDependency(unavailable, null));
                         return Stop(TileWaterOpticsFailureKind.MissingHeightData, unavailable);
                     }
-                    if (!audit.IsRangeCurrent(k, document, context.Catalogs, context.Options, visited))
+                    if (!audit.IsRangeCurrent(k, document, context.Catalogs, context.Options, visited, context.Reads))
                     {
                         missingSurface ??= source;
                         break;

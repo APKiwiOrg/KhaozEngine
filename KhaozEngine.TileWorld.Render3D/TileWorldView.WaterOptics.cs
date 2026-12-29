@@ -225,8 +225,11 @@ public sealed partial class TileWorldView
         water.Stamp.IsCurrent(_doc, _waterDepthMode == TileWaterDepthMode.AuthoredBed ? _publication.Registry : null) &&
         DisplacementCurrent(water);
 
+    bool GroundStampCurrent(TileGroundSurfaceSnapshot? surface, TileWaterPreparation water) =>
+        WaterInputsCurrent(water) && (surface is not null) == GroundSurfaceRequested;
+
     bool GroundInputsCurrent(TileGroundSurfaceSnapshot? surface, TileWaterPreparation water) =>
-        WaterInputsCurrent(water) && (surface is not null) == GroundSurfaceRequested &&
+        GroundStampCurrent(surface, water) &&
         (surface is null || surface.SourceWitness.IsCurrent(_doc, _catalogs, _mesher));
 
     // Stage one source replacement with every dependent optical field. No GPU ownership escapes until all of the
@@ -294,6 +297,7 @@ public sealed partial class TileWorldView
             return false;
         }
         CommitGround(handles, group);
+        AdvanceAfterSynchronousGround(group);
         return true;
     }
 
@@ -339,7 +343,6 @@ public sealed partial class TileWorldView
         float padding = _waterPadding;
         if (_waterDepthMode == TileWaterDepthMode.AuthoredBed)
         {
-            SupersedeObsoleteDisplacementCertifications();
             if (_waterTileSize != _doc.TileSize || _waterPlaneHeight != _doc.PlaneHeight)
             {
                 _waterTileSize = _doc.TileSize;
@@ -367,6 +370,7 @@ public sealed partial class TileWorldView
             else _waterRefresh.Add(entry.Key);
         }
         foreach (var key in _waterRefresh) RefreshWater(key, padding);
+        SupersedeObsoleteDisplacementCertifications();
     }
 
     // A padding change rebuilds against unchanged accepted sources. A refused wider preparation may keep its old
@@ -380,6 +384,11 @@ public sealed partial class TileWorldView
         {
             _publication.Withdraw(key);
             old = null;
+        }
+        if (HasPendingProfileGround(key.Region, key.Plane))
+        {
+            if (!HasPendingProfileGround(key.Region, key.Plane, currentDisplacement: true)) Queue(key.Region, key.Plane);
+            return;
         }
         bool committed = false;
         try

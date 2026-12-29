@@ -105,15 +105,27 @@ internal sealed class TileCollisionUnion(TileCollisionMap map, TileWorldDocument
         reach = reach.Intersect(_box);
         if (reach.IsEmpty) return false;
         var window = Window.Of(reach);
+        // An object can span more regions than the areas dirtied, so the shorter of the two walks answers.
+        if (window.Count > _dirty.Count)
+        {
+            foreach (var ((coord, dirtyPlane), rows) in _dirty)
+                if (dirtyPlane == plane && window.Contains(coord) && Touches(rows, coord, reach)) return true;
+            return false;
+        }
         for (int rz = window.First.Rz; rz <= window.Last.Rz; rz++)
             for (int rx = window.First.Rx; rx <= window.Last.Rx; rx++)
             {
                 var coord = new RegionCoord(rx, rz);
-                if (!_dirty.TryGetValue((coord, plane), out ulong[]? rows)) continue;
-                var tiles = TileRowMask.Of(coord, reach);
-                for (int z = tiles.Z; z < tiles.FarZ; z++)
-                    if ((rows[z] & tiles.Columns) != 0) return true;
+                if (_dirty.TryGetValue((coord, plane), out ulong[]? rows) && Touches(rows, coord, reach)) return true;
             }
+        return false;
+    }
+
+    static bool Touches(ulong[] rows, RegionCoord coord, TileRect reach)
+    {
+        var tiles = TileRowMask.Of(coord, reach);
+        for (int z = tiles.Z; z < tiles.FarZ; z++)
+            if ((rows[z] & tiles.Columns) != 0) return true;
         return false;
     }
 }

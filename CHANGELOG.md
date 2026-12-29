@@ -8,8 +8,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- Full tile collision bakes write flags directly to each region plane. On 36 regions the median fell from
-  1.29 ms to 0.23 ms on Apple silicon.
+- A full tile collision bake without a ground rule of the game writes flags directly to each region plane. On 36
+  regions the median fell from 1.29 ms to 0.23 ms on Apple silicon.
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
@@ -28,8 +28,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
-- An edit with many objects rebakes collision once over all their tiles. The rebake for the 7,275 objects of a
-  256 by 256 tile scatter fell from 49.3 ms to 0.60 ms on Apple silicon.
+- An edit with many objects close together rebakes collision once over all their tiles. The rebake for the 7,275
+  objects of a 256 by 256 tile scatter fell from 49.3 ms to 0.60 ms on Apple silicon.
 - `TileCollisionBaker.Rebake` writes the ground by rows. A 64 by 64 tile rect fell from 62 us to 6.4 us on
   Apple silicon. A call that is refused because the document lacks the plane no longer clears the rect first.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision

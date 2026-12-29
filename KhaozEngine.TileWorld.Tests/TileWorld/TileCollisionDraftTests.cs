@@ -138,6 +138,23 @@ public sealed class TileCollisionDraftTests
     }
 
     [Fact]
+    [Trait("Issue", "2445")]
+    public void Joined_areas_keep_an_object_that_spans_more_regions_than_they_dirtied()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1, default, new(1, 0), new(0, 1), new(1, 1));
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        doc.AddObject("hall", 63, 63, 0, 0);
+        var map = TileCollisionBaker.Bake(doc, catalogs);
+        (TileRect Rect, int Plane)[] areas =
+            [(new(65, 65, 1, 1), 0), .. Enumerable.Range(0, 128).Select(i => (new TileRect(8 + i % 48, 22 + i / 48, 1, 1), 0))];
+
+        Assert.True(TileCollisionUnion.TryRebake(map, doc, catalogs, areas));
+
+        Assert.Equal(TileCollisionFlags.Blocked, map.Get(64, 64, 0));
+        Assert.Equal(TileCollisionFlags.None, map.Get(65, 65, 0));
+    }
+
+    [Fact]
     public void The_first_mirror_read_can_come_between_reservation_and_installation()
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld(1);

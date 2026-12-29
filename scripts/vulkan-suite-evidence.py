@@ -36,9 +36,16 @@ def stage_hosts(source, checkout, rid="linux-x64"):
     stage_gpu_hosts(source, checkout, rid)
 
 
-def required_rows(roster, scope, leg=LINUX):
+def required_rows(roster, scope, leg=LINUX, *, provider="stock"):
     """The required rows and theory rows of one shard. The roster lists them by the Linux leg's shards."""
     rows, theories = roster["required"], roster.get("required_theory_rows", {})
+    candidate = roster.get("candidate_required", {})
+    if provider == "control":
+        candidate_only = {tuple(row) for group in candidate.values() for row in group}
+        theories = {name: [row for row in group if (row["assembly"], row["method"]) not in candidate_only]
+                    for name, group in theories.items()}
+    else:
+        rows = {name: rows.get(name, []) + candidate.get(name, []) for name in rows | candidate}
     if leg == LINUX or scope not in SHARDS["shards"](leg):
         return rows.get(scope, []), theories.get(scope, [])
     planned = [name for name in rows if name in SHARDS["shards"](LINUX)]
@@ -46,8 +53,10 @@ def required_rows(roster, scope, leg=LINUX):
     def here(assembly, method):
         return SHARDS["test_shard"](leg, assembly, method) == scope
 
-    return ([row for name in planned for row in rows[name] if here(*row)],
-            [row for name in planned for row in theories.get(name, []) if here(row["assembly"], row["method"])])
+    facts = [row for name in planned for row in rows[name] if here(*row)]
+    if leg == WINDOWS:
+        facts.extend(row for row in roster.get("windows_required", []) if here(*row))
+    return facts, [row for name in planned for row in theories.get(name, []) if here(row["assembly"], row["method"])]
 
 
 def observations(directory, provider, digest, validation, hosts, problems):
@@ -137,7 +146,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if any(census.values()):
         problems.append("TEST_CENSUS_MISMATCH")
 
-    declared, theories = required_rows(roster, scope, leg)
+    declared, theories = required_rows(roster, scope, leg, provider=provider)
     discovered_assemblies = {assembly for assembly, _, _, _ in inventory}
     hosts = discovered_assemblies & set(roster["gpu_hosts"])
     hosts.update(assembly for assembly, _ in declared)

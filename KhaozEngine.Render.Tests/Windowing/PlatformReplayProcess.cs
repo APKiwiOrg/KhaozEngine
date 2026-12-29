@@ -103,6 +103,7 @@ internal static class PlatformReplayProcess
             case "disposal-from-filter": AppWindowDisposalTests.ReplayNativeFrameDisposal("filter"); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
+            case "unshown-pace": AppWindowDisposalTests.ReplayUnshownPace(); break;
             case "scaled-place": AppWindowDisposalTests.ReplayScaledPlace(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: false); break;
             case "shipping-window-gone": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: true); break;
@@ -113,6 +114,7 @@ internal static class PlatformReplayProcess
             case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
             case "d3d11-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayDirect3D11Life(); break;
+            case "vulkan-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayVulkanLife(); break;
             case "host-choice-window": AppWindowDisposalTests.ReplayHostChoice(scaled: false); break;
             case "host-choice-scaled": AppWindowDisposalTests.ReplayHostChoice(scaled: true); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
@@ -357,6 +359,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_cut_height", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void CutHeight(int height);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_zoom_when_framed", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void ZoomWhenFramed();
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_next", CallingConvention = CallingConvention.Cdecl)]
     static extern int AnswerNextRequest(uint window);

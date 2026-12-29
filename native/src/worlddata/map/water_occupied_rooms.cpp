@@ -32,18 +32,17 @@ const topology_record& space_row(const map_effective_view& view, record_ref ref)
     reject(error.detail);
 }
 
-void require_storey(const map_effective_view& view, std::span<const space_storey* const> storeys,
-                    const topology_record& record, const prism_domain& prism) {
+void require_storey(const membership_prism_storeys& storeys, const topology_record& record, const prism_domain& prism) {
     auto finding =
         refusal(reason::reference_missing).record_id(record.id).space_id(prism.space.id).subject_kind("storey");
     const auto id = prism.storey_id;
     if (!id)
         reject(finding.field_path("StoreyId"));
     finding.entity_id(*id);
-    const auto found = std::ranges::lower_bound(storeys, *id, ordinal_less{}, &space_storey::id);
-    if (!view.has_effective_context || found == storeys.end() || (*found)->id != *id)
+    const auto* found = storeys.find(*id);
+    if (found == nullptr)
         reject(finding.field_path("StoreyId"));
-    const auto& storey = **found;
+    const auto& storey = *found;
     if (storey.version == 1 && prism.instance_id && storey.instance.value_or("") == *prism.instance_id)
         return;
 
@@ -158,7 +157,7 @@ class rooms {
     rooms(const fp::FpScope& scope, const map_effective_view& view, water_occupied_storage& storage,
           water_occupied_collector& raw, std::span<const topology_record* const> prisms, water_pair_budget& pairs)
         : scope_(scope), view_(view), storage_(storage), raw_(raw), prisms_(prisms), pairs_(pairs),
-          storeys_(order_storeys(view)) {}
+          storeys_(view, prisms, prisms.size()) {}
 
     void run() {
         std::vector<const topology_record*> roots(prisms_.begin(), prisms_.end());
@@ -199,7 +198,7 @@ class rooms {
                        .record_id(row.id)
                        .space_id(prism.space.id)
                        .related_record_id(prism.parent.id));
-        require_storey(view_, storeys_, row, prism);
+        require_storey(storeys_, row, prism);
         const auto& space = space_row(view_, prism.space);
         const auto& parent = space_row(view_, prism.parent);
         const auto owner = water_space_owner(view_, parent);
@@ -257,7 +256,7 @@ class rooms {
     water_occupied_collector& raw_;
     std::span<const topology_record* const> prisms_;
     water_pair_budget& pairs_;
-    std::vector<const space_storey*> storeys_;
+    membership_prism_storeys storeys_;
     std::set<std::string_view, ordinal_less> visiting_, done_;
     std::vector<room_walk> pending_;
 };

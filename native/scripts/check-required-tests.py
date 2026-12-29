@@ -1098,6 +1098,9 @@ REQUIRED = {
             "CountersFollowTheFramesAndTheDeferredWrites",
             "DeviceLossIsQuietAndSaysWhyOnce",
             "FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+            "PresentingASteadyTemporalFrameAllocatesNothing",
+            "PresentingASteadyTemporalFrameWithBloomAllocatesNothing",
+            "TheFrameRecorderKeepsTheClipAndTheScreenshot",
             "HeadlessCloseDrainCanRetry",
             "PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
             "ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
@@ -1219,7 +1222,9 @@ REQUIRED = {
             "ResourceSetReportsMissingBufferUsage",
             "UniformLayoutRefusesNonUniformBufferWithControlReason",
             "StorageLayoutRefusesUniformOnlyBufferWithControlReason",
-            "DynamicWritableLayoutReportsUniformOnlyOptionFirst",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: TextureReadWrite)",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: StructuredBufferReadOnly)",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: StructuredBufferReadWrite)",
             "ResourceLayoutAdmitsComputeVisibility",
             "CompiledGraphicsProgramCreatesShaderSet",
             "InvalidCompiledComputeEntryRemainsObservable",
@@ -1261,6 +1266,31 @@ REQUIRED = {
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: False)",
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: True)",
             "CubeArrayShaderSamplesTheSecondCube",
+            "AOneLayerArrayShaderSamplesTheArrayTexture",
+            "AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner",
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "map-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "unmap-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "update-buffer", parameter: "b")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "read-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "read-fence", parameter: "completion")',
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: UniformBuffer)",
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: TextureReadOnly)",
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: Sampler)",
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "map")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "fenced-map")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "unmap")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "update")',
+            "APipelineWithAMissingLayoutSlotIsRefused",
+            'ARecordingRefusesAnotherProvidersBinding(operation: "framebuffer", parameter: "framebuffer", kind: "framebuffer", context: "a native Vulkan framebuffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "vertex", parameter: "buffer", kind: "buffer", context: "a native Vulkan vertex buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "index", parameter: "buffer", kind: "buffer", context: "a native Vulkan index buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "set", parameter: "set", kind: "resource set", context: "a native Vulkan bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "graphics", parameter: "pipeline", kind: "graphics pipeline", context: "a native Vulkan graphics pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "compute", parameter: "pipeline", kind: "compute pipeline", context: "a native Vulkan compute pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-source", parameter: "src", kind: null, context: "CopyBuffer")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-destination", parameter: "dst", kind: null, context: "CopyBuffer")',
+            "TimestampTailRefusalsLeaveTheRecordingAdmitted",
+            "DisposingAnArmedRecordingLeavesItsPoolUnresolved",
             "CubeAttachmentWritesTheFirstFaceOnly",
             "StorageAndSampledUsageCanShareATexture",
             "MipCreationRejectsCombinedStagingUsage",
@@ -1390,6 +1420,7 @@ REQUIRED = {
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "single-fence", parameter: "fence")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "fence-span", parameter: "completions")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "readback", parameter: "completion")',
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "readback-staging", parameter: "staging")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "copy-source", parameter: "src")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "copy-destination", parameter: "dst")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "subresource-source", parameter: "src")',
@@ -1520,7 +1551,8 @@ REQUIRED = {
             "OrdinaryTextureReadMapDrainsSubmittedWork",
             "IdleTextureWriteMapDoesNotDrainUnrelatedWork",
             "InUseTextureWriteMapWaitsOnlyForItsLastSubmission",
-            "SignaledTextureFenceMapsWhileAnotherDrainWaits",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: True)",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: False)",
             "TextureRemapReportsBothModesWhileSubmissionOwnsDevice",
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
@@ -1551,6 +1583,10 @@ REQUIRED = {
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "old-loader-api")',
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "image")',
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "subresource")',
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "staging")',
+            "ANonCoherentStagingTextureIsInvalidatedBeforeItIsRead",
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: False)',
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: True)',
             "EnumeratedExecutablesSurviveAnEmptyStatisticSet",
@@ -2018,6 +2054,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSkinnedMeshesAndTheirViews",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalPacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {
@@ -2080,7 +2117,7 @@ COCOA_TESTS = {
     "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
-METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes"}
 # They skip on a GPU without timestamp counters.
 TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
@@ -2187,9 +2224,14 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
-REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
-    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
+WINDOW_LIFE_CASES = {
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life": "d3d11-native",
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life": "vulkan-native",
 }
+WINDOW_LIFE_STEPS = ("show", "resize", "borderless", "windowed after borderless",
+                     "exclusive", "windowed after exclusive", "minimize", "restore")
+REQUIRED["managed-render-windows-window-life"] = set(WINDOW_LIFE_CASES)
+REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | REQUIRED["managed-render-windows-window-life"]
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
@@ -2220,6 +2262,40 @@ def ctest_groups(domain, native):
     if len(abi) + len(driver) != len(names):
         raise ValueError(f"{domain} required CTest roster contains an unrecognised case group")
     return abi, driver
+
+
+def check_window_life_proof(root):
+    pin = json.loads((NATIVE.parent / "scripts/windows-vulkan-leg-driver.json").read_text(encoding="utf-8"))
+    prefix = "KE_WINDOW_LIFE "
+    for item in root.findall(".//{*}UnitTestResult"):
+        name = item.attrib["testName"]
+        if name not in WINDOW_LIFE_CASES:
+            continue
+        stdout = item.findtext(".//{*}StdOut", "")
+        records = [line.strip().removeprefix(prefix) for line in stdout.splitlines() if line.strip().startswith(prefix)]
+        if len(records) != 1:
+            raise ValueError(f"Expected one window life completion record for {name}")
+        try:
+            receipt = json.loads(records[0])
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid window life completion record for {name}") from error
+        backend = WINDOW_LIFE_CASES[name]
+        if not isinstance(receipt, dict) or receipt.get("Backend") != backend:
+            raise ValueError(f"Unexpected window life backend for {name}")
+        adapter, driver = receipt.get("Adapter"), receipt.get("DriverVersion")
+        if not all(isinstance(value, str) and value.strip() for value in (adapter, driver)):
+            raise ValueError(f"Missing active adapter or driver for {name}")
+        steps = receipt.get("Steps")
+        if not isinstance(steps, list) or len(steps) != len(WINDOW_LIFE_STEPS) or any(
+                not isinstance(step, dict) or step.get("Name") != expected
+                or type(step.get("Presents")) is not int or step["Presents"] < 0
+                or (step["Presents"] > 0) != (expected != "minimize")
+                for step, expected in zip(steps, WINDOW_LIFE_STEPS)):
+            raise ValueError(f"Invalid window life steps for {name}")
+        if backend == "vulkan-native" and (
+                driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
+                or pin["compiler"] not in adapter):
+            raise ValueError(f"Unexpected active Vulkan driver {driver} on {adapter} for {name}")
 
 
 def check_textured_golden_proof(root, identity):
@@ -2534,6 +2610,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         raise ValueError(f"Cases that ran without an entry in {suite}: {unlisted}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    if suite in ("managed-render-windows", "managed-render-windows-window-life"):
+        check_window_life_proof(root)
     if trace_side:
         check_tile_trace(root, trace_side, counts, native)
     if suite in TEXTURED_GOLDEN_IDENTITIES:

@@ -5,11 +5,13 @@
 
 #include "worlddata/tiles/vector_math.hpp"
 
+#include <algorithm>
 #include <bitset>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -447,9 +449,9 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                        .faces = faces,
                        .offsets = vertices,
                        .fallback = counted.fallbacks,
-                       .first_face = patch.cells.size() + 1,
+                       .first_face = request.table ? patch.cells.size() + 1 : 0,
                        .paint = faces,
-                       .text = patch.key.surface_id.size()};
+                       .text = request.table ? patch.key.surface_id.size() : 0};
     const auto bytes = sizes.bytes();
     if (request.storage != nullptr) {
         static_assert(sizeof(boundary_point) <= membership_byte_sizes::ground_boundary_point);
@@ -465,14 +467,16 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
     shape.size_ = bytes;
     shape.block_ = memory.allocate(shape.size_, alignof(exact_point));
     const auto out = carve_all(shape.block_, sizes);
-    std::copy(patch.key.surface_id.begin(), patch.key.surface_id.end(), out.text.begin());
+    if (request.table)
+        std::ranges::copy(patch.key.surface_id, out.text.begin());
 
     emitter emit(scope, ground, *anchor, out, memory);
     std::size_t fallbacks = 0;
     for (std::int32_t z = 0; z < patch.rectangle.depth; ++z) {
         for (std::int32_t x = 0; x < patch.rectangle.width; ++x) {
             const auto at = cell_of(patch, x, z);
-            out.first_face[at.index] = emit.faces();
+            if (request.table)
+                out.first_face[at.index] = emit.faces();
             if (!request.cells.contains(at.slot) || !present(patch, at.index))
                 continue;
             if (!request.logical && ground.fallback(patch.cells[at.index])) {
@@ -483,12 +487,14 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                 return *error;
         }
     }
-    out.first_face[patch.cells.size()] = emit.faces();
+    if (request.table)
+        out.first_face[patch.cells.size()] = emit.faces();
     // The count and the emission follow one rule, so a difference is a fault of this file.
     if (emit.faces() != faces || emit.vertices() != vertices)
         std::abort();
 
-    shape.view_ = {.key = {{out.text.data(), out.text.size()}, patch.key.slot_x, patch.key.slot_z},
+    const auto name = request.table ? std::string_view{out.text.data(), out.text.size()} : patch.key.surface_id;
+    shape.view_ = {.key = {name, patch.key.slot_x, patch.key.slot_z},
                    .role = ground.role(),
                    .rectangle = patch.rectangle,
                    .frame = ground.surface().frame,

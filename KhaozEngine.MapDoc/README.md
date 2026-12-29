@@ -505,6 +505,10 @@ exact aperture columns whose provenance is in the acquisition witness.
 `NotConnectedWithinBound` is never a disconnection claim, and `Occlusion` and `Clearance` stay
 `NotEvaluated`. Membership, support and relation results are factory-only and immutable.
 
+Larger cold room queries reuse successful boundary and record lookups for the life of the query.
+Column carving indexes cuts by ancestry, uses the outermost alias for each owner on a branch, and
+reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
+
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,
@@ -642,6 +646,9 @@ Placement admission uses `ValueNonfinite` or `ValueOutsideRange` with the failed
 Count and pair-check refusals use `WorkCapacityExceeded`, `ActualCount`, `Limit` and a `Budget`
 of `WaterDomainPieces`, `WaterDomainVertices` or `WaterDomainPairChecks`.
 Forwarded lattice and placement refusals retain the original exception as the inner cause.
+Ring simplicity checks use exact integer segment predicates on a common grid or with one denominator per corner.
+Coordinates outside the integer predicate's range use wide rational predicates. Every path uses the same sweep
+order and pair charges.
 
 One canonical codec (`MapWaterSetJsonConverter` over `MapWaterJson`) writes the section in the monolithic file,
 the tiled manifest and every identity. It writes media by key and bodies by id in ordinal order, each record's
@@ -1910,10 +1917,33 @@ O(k) per query, and works on both forms, so a whole-document workflow keeps regi
 `MapRuntime.BuildPlacements` grows a rect overload and two index overloads beside the untouched
 whole-document one.
 
-### Saving without materializing the document
+### The size of a map file
 
-`SaveTo(doc, stream)` serializes straight through a `Utf8JsonWriter`, and `Save` is reimplemented over it,
-so peak managed memory is the writer's buffer rather than the document's serialized size. `SaveTiled`
+`MapDocumentLimits` holds the largest files that the engine reads and writes, because a map can come from
+somebody else and a small file can need many times its size in memory.
+
+| Limit | Value | `Budget` |
+|---|---|---|
+| `MaxRootBytes` | 128 MiB for a one-file map and for the `map.json` of a tiled one | `MaxRootBytes` |
+| `MaxConvertedRootBytes` | 48 MiB for such a file of an older format version, which a load copies to convert it | `MaxConvertedRootBytes` |
+| `MaxRootContainers` | 4,194,304 objects and lists in such a file together | `MaxRootContainers` |
+| `MaxTileBytes` | 128 MiB for a tile file | `MaxTileBytes` |
+| `MaxTileRows` | 1,048,576 placements, spawns, player spawns and sculpt tiles in one tile file together | `MaxTileRows` |
+
+A file beyond a limit is refused with `WorkCapacityExceeded`, the `Budget`, `ActualByteCount` or `ActualCount`,
+the inclusive `Limit`, and the `Tile` where there is one. A load refuses by the length of the file, before it is
+read, and counts the rows, objects and lists before it makes one. A save refuses before the first byte is written, so
+the files on disk and the document in memory stay as they are. The way out is `SaveTiled` for a one-file map, a smaller
+`TileSize` for a tile and a larger one for a `map.json`. An engine version before 25.0.0 has no limits. It can load a
+larger map and save it that way, and it saves an older map in format version 9.
+
+Objects and lists have a limit of their own because an empty one takes three bytes in the file and about 200 in
+memory. A saved map has many more bytes for each. The shortest is a corner of an area in a changed copy of a building,
+with at least 24 bytes.
+
+### Saving
+
+`Save` and `SaveTo(doc, stream)` build the whole text in small pieces of memory and then write it. `SaveTiled`
 writes one tile at a time and **does not rewrite a tile whose canonical hash is unchanged**, which is what
 makes a windowed save over a huge world touch only what the author actually edited.
 

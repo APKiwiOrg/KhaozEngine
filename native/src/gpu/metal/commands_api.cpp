@@ -97,19 +97,18 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
         }
         if (work.front.take(transfer, {static_cast<const std::byte*>(data), length}, work.uses))
             return;
-        auto upload = allocate_shared(device.adapter(), transfer.window.length);
-        auto* destination = static_cast<std::byte*>(upload->contents());
-        if (destination == nullptr)
-            refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Metal upload buffer has no CPU address", id);
+        const auto upload = work.stage_upload(transfer);
+        auto& source = *upload.buffer.storage.get();
+        auto* destination = static_cast<std::byte*>(source.contents()) + upload.offset;
         std::memcpy(destination, data, length);
         std::memset(destination + length, 0, transfer.window.length - length);
         work.reserve_uses(1);
         device.route().require_live();
         if (partial_uniform) {
             work.close_encoders();
-            device.partial_uniform_upload().encode(device, work, *upload.get(), transfer);
+            device.partial_uniform_upload().encode(device, work, source, upload.offset, transfer);
         } else
-            work.copy(*upload.get(), 0, *target->storage.get(), transfer.window);
+            work.copy(source, upload.offset, *target->storage.get(), transfer.window);
         work.uses.push_back(std::move(transfer));
     });
 }

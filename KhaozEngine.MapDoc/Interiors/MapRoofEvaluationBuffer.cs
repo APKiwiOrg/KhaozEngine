@@ -13,6 +13,8 @@ public sealed record MapRoofEvaluationBufferResult(MapSceneStatus Status, MapRoo
 {
     public MapSceneCapacity? Capacity { get; init; }
     public MapRoofPreparationCounts? Counts { get; init; }
+    /// <summary>The counted refusal when preparation exceeds a room work budget.</summary>
+    public MapDocumentFinding? Finding { get; init; }
 }
 
 /// <summary>Prepared scoped membership and reusable roof intent. Roofs is a live read-only view.</summary>
@@ -28,7 +30,7 @@ public sealed class MapRoofEvaluationBuffer
     readonly MapRoofIntentRows _intent;
     MapMembershipObservation _observation;
 
-    MapRoofEvaluationBuffer(MapScopedScene scene, MapMembershipPreparation demand, long sceneInventoryBytes, MapMembershipDemandPlan plan)
+    MapRoofEvaluationBuffer(MapScopedScene scene, MapMembershipPreparation demand, long sceneInventoryBytes, MapMembershipDemandPlan? plan)
     {
         _scene = scene;
         _membership = new(scene.SurfaceView);
@@ -81,6 +83,17 @@ public sealed class MapRoofEvaluationBuffer
             var sceneOwner = requireCompletePolicy ? scene.PreparationOwnership : null;
             using var dependency = sceneOwner is null ? null : preparation.WorkspaceOwner.Borrow(sceneOwner);
             long sceneInventoryBytes = sceneOwner?.Bytes ?? 0;
+            if (requireCompletePolicy && demand.QueryRefusal is { } refusal)
+                return Refused(new MapSceneCapacity(refusal.Budget!, refusal.ActualCount!.Value, refusal.Limit!.Value), counts)
+                    with { Finding = refusal };
+            if (demand.QueryRefusal is not null)
+            {
+                var limited = new MapRoofEvaluationBuffer(scene, demand, 0, null) { Counts = counts };
+                counts.RetainedBytes = counts.PrivateCapacityBytes = limited.RetainedBytes;
+                limited.PreparationOwnership = preparation.Complete(limited.RetainedBytes);
+                return new(scene.Witness.WholeWorldComplete ? MapSceneStatus.WholeWorldComplete : MapSceneStatus.CompleteForScope,
+                    limited, null) { Counts = counts };
+            }
             if (requireCompletePolicy && demand.Prisms != 0)
             {
                 interval.Stage(counts.Validation);
@@ -115,6 +128,12 @@ public sealed class MapRoofEvaluationBuffer
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException) { return Refused(MapSceneStatus.NotRepresentable, counts); }
         catch (MapSceneCapacityException error) { return Refused(error.Capacity, counts); }
+        catch (MapDocumentException error) when (error is
+            { Reason: MapDocumentRefusal.WorkCapacityExceeded, Budget: MapMembershipWorkLimit.CellTestsBudget })
+        {
+            return Refused(new MapSceneCapacity(error.Budget!, error.ActualCount!.Value, error.Limit!.Value), counts)
+                with { Finding = MapDocumentFinding.FromException(error) };
+        }
     }
     static MapRoofEvaluationBufferResult Refused(MapSceneCapacity capacity, MapRoofPreparationCounts? counts = null) =>
         new(MapSceneStatus.CapacityExceeded, null, capacity.Message) { Capacity = capacity, Counts = counts };
@@ -127,6 +146,8 @@ public sealed class MapRoofEvaluationBuffer
     { Counts = counts };
     public MapMembershipStatus Status => _observation.Status;
     public string? SpaceId => _observation.SpaceId;
+    /// <summary>The counted room work refusal from the last observer question.</summary>
+    public MapDocumentFinding? Finding => _observation.Finding;
     public IReadOnlyList<MapRoofIntent> Roofs => _intent.Roofs;
 
     public void Evaluate(MapFramePoint observer, MapRoofMode mode)
@@ -136,5 +157,6 @@ public sealed class MapRoofEvaluationBuffer
         _observation = _membership.Query(observer, _scratch);
         _intent.Evaluate(_observation, mode);
     }
-    internal MapRoofIntentResult Detach() => new(Status, SpaceId, _intent.Detach(), _scene.SurfaceView.ReadWitness);
+    internal MapRoofIntentResult Detach() => new(Status, SpaceId, _intent.Detach(), _scene.SurfaceView.ReadWitness)
+    { Finding = Finding };
 }

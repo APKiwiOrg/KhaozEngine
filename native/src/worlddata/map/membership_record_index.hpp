@@ -2,23 +2,26 @@
 
 #include "membership_demands.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
-struct membership_index_storage {
-    std::size_t bytes;
-    std::size_t patch_records;
-};
-
 class membership_record_index {
   public:
-    [[nodiscard]] static std::optional<membership_index_storage>
-    measure(const map_effective_view& view, std::size_t bytes, membership_byte_refusal* refusal = nullptr) noexcept;
+    [[nodiscard]] static std::optional<std::size_t> measure_bytes(const map_effective_view& view,
+                                                                  std::size_t byte_limit) noexcept;
 
     [[nodiscard]] static std::variant<membership_record_index, membership_prepare_failure>
     build(const map_effective_view& view, std::size_t byte_limit);
+    /// The records alone, because a view above its room limit never asks for a surface.
+    [[nodiscard]] static std::variant<membership_record_index, membership_prepare_failure>
+    build_records(const map_effective_view& view, std::size_t& bytes, membership_byte_refusal* refusal = nullptr);
+    [[nodiscard]] bool add_surfaces(const map_effective_view& view, std::size_t& bytes,
+                                    membership_byte_refusal* refusal = nullptr);
 
     [[nodiscard]] map_effective_view bind(const map_effective_view& view) const noexcept;
     [[nodiscard]] std::span<const topology_record* const> witness_order() const noexcept { return witness_order_; }

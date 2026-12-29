@@ -365,6 +365,14 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         internal RendererKind Renderer { get; }
 
+        /// <summary>Buffer counts and armed failures then start from a known upload pool.</summary>
+        internal bool ResetsUploadPool { get; set; }
+
+        internal void ResetUploadBlocks()
+        {
+            if (ResetsUploadPool) UploadBlocks.Reset(_device);
+        }
+
         /// <summary>The size views are drawn at, inside a target that keeps the size the rig was made with.</summary>
         internal int View { get; set; }
 
@@ -411,6 +419,7 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         internal Creations Created(Action draw)
         {
+            ResetUploadBlocks();
             var before = Requests();
             draw();
             var after = Requests();
@@ -428,6 +437,7 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         internal uint LiveBuffers()
         {
+            ResetUploadBlocks();
             _device.WaitForIdle();
             return ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_buffers"))();
         }
@@ -487,6 +497,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null, bool submitRefused = false)
         {
             Scene.PrepareFrame(View, View);
+            if (fault is not null) ResetUploadBlocks();
             using var commands = _device.Factory.CreateCommandList();
             bool recorded;
             using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))

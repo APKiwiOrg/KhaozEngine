@@ -22,10 +22,12 @@ a negative constant wrongly: a counter that is only used as an unsigned 32-bit v
 upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
 configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
-Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
+Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
-download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
-MSVC library. For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` to that release's clang-cl.
+download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static
+builtins into the MSVC library. Each is a small project that the same Ninja builds
+([`ClangClSubBuild.cmake`](cmake/ClangClSubBuild.cmake)). For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL`
+to that release's clang-cl. Another version builds with a warning, and the library is not a qualified one.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -211,7 +213,7 @@ and lint jobs use the same domains and install their prerequisites from
 
 Physics and world data compile with precise floating-point options and contraction disabled.
 [`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
-targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build. It also keeps Jolt FP options
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-builds. It also keeps Jolt FP options
 out of shared translation units.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
@@ -634,9 +636,11 @@ after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CL
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
 Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
-drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
-restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
-under host control.
+drawables for good, so order it out once the refusal names `CAMetalDrawable.retirement`. They then come back within
+milliseconds. Before that a frame can still be unfinished, and macOS does not give back the drawable of a frame that
+finishes in a hidden window. The close of a lost device waits for no drawable, so its window can be ordered out as soon
+as `driver_result` carries the Metal error. Successful cleanup restores only an engine-installed layer still owned by
+the device. A layer the host has removed or replaced stays under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
@@ -794,6 +798,15 @@ named mips and slices and the tightly packed software pitches of Shared staging 
 six physical face slices, and whole copies match and traverse all physical slices. Private image copies
 check the native pixel format pair before encoding. Combined depth and stencil uses packed staging layouts. A transfer between those staging layouts and a Private image
 requires separate native planes.
+
+Metal and Vulkan share one upload block pool (`src/gpu/upload_blocks.hpp`). Writes of a recording pack into
+blocks of 256 KiB, or the next power of two that holds the write, taking the smallest free one that fits. A write
+above 8 MiB gets a buffer of exactly its length that is not kept. Blocks come back when the GPU finishes their
+submission or the recording is discarded, at most 8 MiB stay free, a returning block that does not fit pushes
+out the ones that have waited longest, and a free block is released after 256
+completed submissions without reuse. That count is never a time, and leaves a steady frame its blocks with dozens
+of submissions per frame across the three default frames in flight. Used and free blocks count as staging
+capacity.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
 its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion
@@ -1227,10 +1240,12 @@ tests from the product build. The tests run with the Khronos validation layer ar
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
-keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed. It also raises the validation error
-`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
-submission that uses it complete.
+keep the failure messages. The wait fixture holds submissions on the CPU until a blocking wait,
+an idle call or an explicit test release. A poll sees held work as incomplete regardless of driver
+speed. The fixture raises `KE-fixture-early-release` if the library releases a buffer, image, command
+pool, command buffer or descriptor set before observing completion of its last submission.
+It raises `KE-fixture-held-fence` if the library resets a fence, destroys it or submits more work with it while its
+submission is held. That covers both names of `vkQueueSubmit2` and comes before any injected submission failure.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 on the C++ backend with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate`.
@@ -1296,6 +1311,38 @@ its last owner at begin, so no submit waits.
 | Staging | Refused by map, which takes plain staging buffers only | The flag adds nothing. A map open at submit refuses the submit |
 | Copy to or from another buffer | A use, on segment 0 | A use, on the list's segment |
 | Copy to or from a texture | No call takes a buffer | No call takes a buffer |
+
+## Animation area
+
+The `render` domain owns the [animation ABI](include/khaoz/khaoz_animation.h), which evaluates skeletal animation
+with no GPU device and no renderer. A skeleton, clip, mask or animator is a token from one process-wide table that
+checks kind and generation. A release ends the token at once, and a step that borrowed the contents keeps them.
+A replace publishes new contents under the old token.
+
+`khaoz_animation_step_batch` advances and poses any number of players and layer stacks in one call. The caller
+holds the clocks and passes them in each step, so the native side owns only scratch and the last pose. A batch is
+validated and computed whole before anything is written, so a refusal moves no clock and no animator. A warm step
+allocates nothing. Any thread may step an animator, one at a time.
+
+The evaluator keeps the operation order of the .NET runtime's quaternion, vector and matrix code in binary32, with
+the fused multiply and add of the calling runtime, and takes `acos` and `sin` from CORE-MATH. A build with `render`
+links `khaoz_core_math` whether or not it selects `worlddata`.
+
+The four pose loops are in `pose_passes.cpp`, and the fused form that uses the processor's instruction is in
+`pose_passes_fma.cpp`. cl builds that second file slower than C#, so Windows builds it with the pinned clang-cl, as a
+sub-build beside the CORE-MATH one, with the floor and the floating point of the cl files. Its FMA code is marked
+function by function, and the start asks the processor for FMA and saved AVX registers before it calls in. Without
+them the slow fused form runs, with the same bits. Every function in the headers of these loops has internal linkage,
+so no copy clang-cl builds can stand in for one that has to run on every processor.
+
+The qualified build holds these rules. The flag audits require precise floating point, no contraction and the static
+runtime for both files, and refuse any other forwarded option in the clang-cl sub-build. After a Windows build with
+`render`, [`native_pose_object.py`](scripts/native_pose_object.py) reads the symbols of that object with the recipe's
+`llvm-objdump`. The object may define its four entry points, the constants whose name is their value and one zero from
+the C runtime headers, and may take from elsewhere only the names listed there, each with its reason. Any other public
+or weak symbol fails the build, as do thread-safe statics and code that runs when the library loads. Static data stays
+inside the object and is allowed. [`native_pdb_lines.py`](scripts/native_pdb_lines.py) then asks DbgHelp for the source
+line of each entry point, so a crash inside them resolves through `khaoz_native.pdb`.
 
 ## Render domain
 
@@ -1450,11 +1497,14 @@ After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows wh
 successful recording had atmosphere enabled. Texel copies require a live device. Size queries
 and capacity checks use the recorded metadata.
 
-Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
-record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
-the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
-are excluded. Prepare packs into reusable staging storage and publishes the frame after packing
-succeeds. A refusal preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
+Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns counts for
+blocks, rigid instances and drawn or culled skins. Call `khaoz_render_packet_digest` on demand for
+the FNV-1a digest of the blocks in table order. For each block, the digest hashes the 32-bit
+little-endian kind and byte size followed by
+the payload, including record padding. Offsets, gaps and revisions are excluded. The managed
+diagnostic returns null until the current arena contents have prepared successfully. Prepare
+packs into reusable staging storage and publishes the frame after packing succeeds. A refusal
+preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
 any GPU commands. The native admission table lists settings that imply a feature and the native
@@ -2265,6 +2315,11 @@ with a window surface.
 Readback takes the source description from the caller. Submit writes to the single-sample source before
 calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
 array layer in turn from its base level down. A buffer comes back as its bytes.
+
+The opaque, ground and shadow passes share one lookup per packed rigid mesh at the start of a recording.
+Shadow preparation reads the geometry, cutoff and albedo from that lookup. The recorder takes the current
+material and ground sets after the active passes publish their shared rows and the store refreshes the sets.
+The packet's asset generation still applies, and every recording resolves the meshes again.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, texture arrays, ground materials, grade
 looks, optics fields, bathymetries, ocean spectra, interior fields and foliage batches into the renderer.
@@ -4552,6 +4607,20 @@ An area query clips each chunk to a half-open rectangle and returns chunks in Z 
 All chunks share the query sample and retained-byte allowances. A refusal returns the work
 charged before it and publishes no chunks.
 
+Solid and roof masks share
+the centre answer for a present cell's canonical support owner and occupied space. Each cell keeps
+one fixed-size answer, including the reason or status. The native preparation face limit bounds the
+size of the table. Managed preparation accounts for the answer in its per-face byte charge.
+Capacity refusals are retryable. Equal sort keys keep their input order by row position. Optional cell
+proof and clearance storage can fall back to exact selection on allocation failure.
+Doors use a spatial index of the sample point. A rule door can use its distance bound, clipped to
+the original proxy. A targeted door retains the original proxy because selecting its target can
+refuse outside the radius. Dense hits use the same ordered door list as the exact path. The index holds at most
+two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
+Support grids enumerate acquired patches and the set presence bits inside the grid window.
+The area limit still applies to the full window. Failed acquired patches are checked in patch
+order before compiling any faces of that grid.
+
 The isolated plant reader tests can also supply a validated layer and effective view directly. These inputs
 include one density entry per advertised chunk and one owner entry per exception mask. An unloaded
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
@@ -4719,6 +4788,10 @@ nested rooms, a prepared-byte refusal, peer overlap, parent containment and vert
 The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
+`room-byte-growth.tsv` records the header and both minima of scenes in which one thing stands at two counts.
+`MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
+native minimum grows by exactly the lines of its things.
+
 `roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
 an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
 check the last refused byte and the first accepted byte. The native test also tries the managed limit.
@@ -7106,11 +7179,13 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
-Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
-first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
-includes it.
-The host state replay and the Direct3D 11 case stay in the serial `NativeDeviceLifecycle` collection. The other window
+replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
+the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
+requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
+while minimized. The required-results checker verifies the completion record written after close, including the selected
+adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
+The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
 replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
 beside other test classes.
 
@@ -7129,6 +7204,7 @@ stage waits for the native build. Leave it off a suite that needs test-only fixt
 omits, or references Render3D, whose shaders the second job would compile again.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
+The Windows Render invocation also selects `WindowsVulkan=Required`.
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle

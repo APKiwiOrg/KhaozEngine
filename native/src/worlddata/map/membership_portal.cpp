@@ -14,7 +14,9 @@
 namespace khaoz::worlddata::map {
 
 static_assert(!membership_byte_sizes::release_container_layout ||
-              sizeof(membership_portal_segment) <= membership_byte_sizes::portal_segment);
+              sizeof(membership_portal_line) <= membership_byte_sizes::portal_line);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_portal_segment) <= membership_byte_sizes::band_segment);
 static_assert(sizeof(exact_point) <= membership_byte_sizes::exact_point);
 static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(membership_band_segments) <= membership_byte_sizes::band);
@@ -26,16 +28,21 @@ const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 
-std::optional<membership_prepare_failure> prepare_line(membership_portal_segment& line, exact_xz a, exact_xz b,
+std::optional<membership_prepare_failure> prepare_line(membership_portal_line& line, exact_xz a, exact_xz b,
                                                        std::size_t& bytes, membership_byte_refusal* byte_refusal) {
     line.start = a;
     line.end = b;
-    auto status = exact_affine::edge(a, b, {}, line.line);
+    auto status = exact_affine::edge(a, b, {}, line.equation);
     if (status == exact_status::capacity) {
-        if (!reserve_membership_bytes(1, exact_affine::storage_bytes, bytes, byte_refusal))
+        std::array<std::byte, exact_affine::storage_bytes> scratch;
+        status = exact_affine::edge(a, b, scratch, line.equation);
+        if (status != exact_status::ok)
+            return precision;
+        const auto stored = line.equation.stored_bytes();
+        if (!reserve_membership_bytes(stored, 1, bytes, byte_refusal))
             return capacity;
-        line.coefficients.resize(exact_affine::storage_bytes);
-        status = exact_affine::edge(a, b, line.coefficients, line.line);
+        line.coefficients.resize(stored);
+        status = exact_affine::edge(a, b, line.coefficients, line.equation);
     }
     return status == exact_status::ok ? std::nullopt : std::optional{precision};
 }
@@ -122,23 +129,24 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     if (chain == nullptr)
         return membership_prepare_failure{invalid, record_refusal(reference, read, "MapBoundaryChain")};
     const auto length = chain->vertices.size() - 1;
-    if (!reserve_membership_bytes(length, membership_byte_sizes::portal_segment, bytes, byte_refusal))
+    if (!reserve_membership_bytes(length, membership_byte_sizes::band_segment, bytes, byte_refusal))
         return capacity;
     segments.resize(length);
+    std::optional<validated_ground> ground;
     std::optional<membership_patch_geometry> source;
     if (chain->source_patch) {
         const auto* patch = view.read(*chain->source_patch);
         if (patch == nullptr)
             return bad;
         const auto owner = static_cast<std::size_t>(patch - view.reads.data());
-        if (!inventory.patches[owner])
+        ground = inventory.ground(view, owner);
+        if (!ground)
             return bad;
-        const auto& ground = *inventory.patches[owner];
-        const auto selected = submission_anchor_of(ground);
+        const auto selected = submission_anchor_of(*ground);
         const auto* anchor = prepared_geometry_value(selected);
         if (anchor == nullptr)
             return precision;
-        source.emplace(scope, ground, *anchor);
+        source.emplace(scope, *ground, *anchor);
     }
     const auto point = [&](std::size_t vertex) -> portal_point {
         const auto& row = chain->vertices[vertex];
@@ -152,8 +160,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         return placed == nullptr ? portal_point{precision} : portal_point{*placed};
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
-    if (byte_refusal != nullptr &&
-        !reserve_membership_bytes(chain->vertices.size(), membership_byte_sizes::exact_point, bytes, byte_refusal))
+    if (!reserve_membership_bytes(chain->vertices.size(), membership_byte_sizes::exact_point, bytes, byte_refusal))
         return capacity;
     std::vector<exact_point> points;
     points.reserve(chain->vertices.size());
@@ -166,7 +173,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     for (std::size_t i = 0; i < length; ++i) {
         const auto a = points[i], b = points[i + 1];
         auto& segment = segments[i];
-        if (const auto failure = prepare_line(segment, horizontal(a), horizontal(b), bytes, byte_refusal))
+        if (const auto failure = prepare_line(segment.line, horizontal(a), horizontal(b), bytes, byte_refusal))
             return failure;
         const auto requested = membership_chain_cells(view, *chain, chain->vertices.subspan(i, 2));
         if (const auto* failure = std::get_if<membership_prepare_failure>(&requested))
@@ -196,7 +203,8 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         const auto third = a.x != b.x ? exact_point{a.x, a.y, a.z == exact_value{} ? one : exact_value{}}
                                       : exact_point{a.x == exact_value{} ? one : exact_value{}, a.y, a.z};
         const auto triangle = std::array{a, b, third};
-        const auto status = prepare_triangles(scope, {&triangle, 1}, bytes, segment.height, byte_refusal);
+        const auto status =
+            prepare_faces(scope, {&triangle, 1}, {&segment.height, 1}, segment.coefficients, bytes, byte_refusal);
         if (status != complete)
             return membership_prepare_failure{status, {}};
         if (counts != nullptr) {
@@ -204,16 +212,15 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
             ++counts->triangles;
         }
     }
-    if (byte_refusal != nullptr)
-        bytes += points.size() * membership_byte_sizes::exact_point;
+    bytes += points.size() * membership_byte_sizes::exact_point;
     return std::nullopt;
 }
 
 } // namespace
 
-bool membership_portal_segment::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
+bool membership_portal_line::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
     return start != end && between(point.x, start.x, end.x) && between(point.z, start.z, end.z) &&
-           line.side(scope, point) == 0;
+           equation.side(scope, point) == 0;
 }
 
 bool membership_prepared_portal::incident(const fp::FpScope& scope, exact_xz point) const noexcept {
@@ -224,7 +231,7 @@ const membership_portal_segment* membership_prepared_portal::select(const fp::Fp
                                                                     std::span<const membership_portal_segment> segments,
                                                                     exact_xz point) noexcept {
     for (std::size_t i = 0; i < segments.size(); ++i)
-        if (segments[i].contains(scope, point) && (segments[i].end != point || i + 1 == segments.size()))
+        if (segments[i].line.contains(scope, point) && (segments[i].line.end != point || i + 1 == segments.size()))
             return &segments[i];
     return nullptr;
 }
@@ -237,7 +244,7 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
     const auto& portal = std::get<cave_portal>(record.value);
     membership_prepared_portal result{&record, prisms.contains_endpoint(portal), {}, {}, {}, {}, {}};
     const auto segment_count = portal.interval.size() - 1;
-    if (!reserve_membership_bytes(segment_count, membership_byte_sizes::portal_segment, bytes, byte_refusal))
+    if (!reserve_membership_bytes(segment_count, membership_byte_sizes::portal_line, bytes, byte_refusal))
         return capacity;
     result.interval.resize(segment_count);
     const auto endpoint = [&](const lattice_vertex& vertex) -> lattice_result<exact_xz> {

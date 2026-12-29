@@ -26,22 +26,32 @@ public sealed class MapPlantReviewedSceneTests
         "opening-elsewhere",
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
+        "band-no-candidates", "band-missing-density", "band-ordinary",
+        "height-below-limit", "height-rounds-over-limit",
+        "view-incomplete", "view-capacity", "view-not-representable", "cardinal-height-outside", "centre-outside",
     ];
 
     [Fact]
     public void ReviewedScenesClearAsTheNativeChunk()
     {
         var rows = new List<string> { "scene\tstatus\ttally\tsha256" };
+        using var observation = new MapFoliageEvaluationWork { EveryNeighbourForTests = MapPlantCellTrace.EveryClearance }.ObserveForTests();
         foreach (string scene in Scenes) rows.Add(Run(scene));
         MapPlantGroundTraceTests.Fixture("plant-reviewed-cases.tsv", rows);
     }
 
     private static string Run(string scene)
     {
+        bool band = scene.StartsWith("band-", StringComparison.Ordinal);
         var set = new MapSurfaceSet();
         set.Refs.Add(new("floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
         var floor = Patch("floor", 16, 1);
         set.Patches.Add(floor.Key, floor);
+        if (scene.StartsWith("height-", StringComparison.Ordinal)) Array.Fill(floor.Heights, 99_999_006);
+        if (scene == "centre-outside") Array.Fill(floor.Heights, -10_000);
+        if (scene == "cardinal-height-outside")
+            for (int i = 0; i < floor.Heights.Length; i++)
+                floor.Heights[i] = i % 17 >= 5 ? 99_999_006 : 99_998_900;
         if (scene is "opening-after-budget" or "patch-fault-after-budget")
         {
             set.Refs.Add(new("second-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
@@ -65,6 +75,7 @@ public sealed class MapPlantReviewedSceneTests
         if (scene is "room-without-alias" or "bound-after-budget" or "bound-alias-after-budget")
             floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Room, null,
                 scene == "bound-after-budget" ? null : new MapRecordRef("gone", floor.Key), [], [], [], []));
+        if (band) floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Exterior, null, null, [], [], [], []));
         if (scene is "opening-elsewhere" or "opening-after-budget")
             floor.Records.Add(new MapHorizontalOpening("opening", new("gone", 0, 0), [5 * 64 + 5]));
         if (scene == "paint-over-face-limit") AddPaint(set, 24, checkered: true);
@@ -94,20 +105,44 @@ public sealed class MapPlantReviewedSceneTests
         var binding = scene is "bound-after-budget" or "bound-alias-after-budget"
             ? new MapSupportBinding(MapSupportBindingKind.Space, null, "room", 1f, 2f, 1f)
             : new MapSupportBinding(MapSupportBindingKind.Surface, "floor", null, null, null, null);
+        if (band) binding = new(MapSupportBindingKind.Space, null, "room", 1e-9f, 4096f, 1f);
         var rule = new MapFoliageClearanceRule("r", "house", scene == "tag-ignore-case" ? "café" : null,
             MapFoliageClearanceKind.Solid, footprint);
         MapFoliageClearanceRule[] rules = scene == "rule-limit" ? [rule, rule with { Id = "second" }] : [rule];
-        var layer = new MapFoliageLayer(1, "grass", binding, origin, origin, 0.125f, 33, 33, MapRowDirection.PositiveZ, 7, 1f,
+        var layer = new MapFoliageLayer(1, "grass", binding, origin, origin, 0.125f, 33, 33, MapRowDirection.PositiveZ, 7,
+            scene == "band-no-candidates" ? 100f : 1f,
             1f, 1f, 0f, [new("tuft", 1f)], [],
             [new(1, "g", MapFoliageMaterialKind.Ordinary), new(3, "g", MapFoliageMaterialKind.Water)],
-            new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
+            new("legacy-tile", 1, 0f), false, true, 0f, scene is "edge-of-fade" or "cardinal-height-outside" ? 0.5f : 0f, [],
             rules, masks, [], chunks);
+        if (scene == "band-missing-density")
+            layer = MapFoliageLayer.FromStorage(layer, layer.ChunkDigests, []);
         var limits = scene == "rule-limit" ? new MapFoliageLimits(MaxRuleCandidates: 1) : new MapFoliageLimits();
         // The floor grid takes 128 faces. The shared context also counts the second surface.
         if (scene.EndsWith("-after-budget", StringComparison.Ordinal))
             limits = limits with { MaxFaces = 150 };
         var inputs = new Inputs(set, layer, new(origin + 2, scene == "high-pose" ? 2e6 : 0, origin + 2, 0, 1), scene);
+        if (band)
+        {
+            var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits, null, null);
+            var batchWords = new MapGroundWords();
+            batchWords.Add(batch.Count);
+            return FormattableString.Invariant($"{scene}\t{(int)batch.Status}\t-\t{batchWords.Digest()}");
+        }
         var made = MapFoliageClearance.Prepare(inputs, layer, new(0, 0), limits);
+
+        if (scene == "cardinal-height-outside")
+        {
+            var root = made.Support.Sample(4.25f, 4.25f);
+            Assert.Equal(MapFoliageReason.Accepted, root.Reason);
+            Assert.Equal(MapFoliageStatus.Unavailable, made.Evaluate(root, 4.25f, 4.25f).Status);
+        }
+        if (scene is "cardinal-height-outside" or "height-rounds-over-limit" or "centre-outside")
+        {
+            var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits);
+            Assert.Equal(MapFoliageStatus.Unavailable, batch.Status);
+            Assert.Equal(0, batch.Count);
+        }
 
         var tally = new SortedDictionary<(int Status, int Reason, int Material), int>();
         var words = new MapGroundWords();
@@ -185,10 +220,25 @@ public sealed class MapPlantReviewedSceneTests
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0, 0, 0, 0, 1));
             if (scene == "posed-floor")
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, .5, 0, .0625, 1.125));
-            bool effective = scene is "posed-paint" or "posed-participant" or "posed-floor";
+            bool sampleHeight = scene.StartsWith("height-", StringComparison.Ordinal) || scene == "cardinal-height-outside";
+            if (sampleHeight)
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"),
+                    new(0, scene == "height-below-limit" ? 9 : 9.94, 0, 0, 1));
+            // The ground lies below the limit, the centre of a tile at local height zero above it.
+            if (scene == "centre-outside")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, 1_000_050, 0, 0, 1));
+            bool effective = sampleHeight || scene is "posed-paint" or "posed-participant" or "posed-floor" or "centre-outside";
             _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
             var context = new MapEffectiveContext(effective ? set : new(), poses, new string('0', 64), []);
             _view = effective ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);
+            if (scene.StartsWith("view-", StringComparison.Ordinal))
+            {
+                var stop = scene == "view-capacity" ? MapAcquireStatus.CapacityExceeded
+                    : scene == "view-not-representable" ? MapAcquireStatus.NotRepresentable : MapAcquireStatus.Complete;
+                var state = scene == "view-incomplete" ? MapPatchStatus.Missing : MapPatchStatus.Present;
+                var source = new MapSpacePatchStateSource(_view, state, surface: "floor", stop: stop);
+                _view = MapScopedSurfaces.Acquire(source, _view.Scope, []);
+            }
             var face = new MapFaceKey("floor", new MapPatchKey("floor", 0, 0), 0, 0, 0, MapSide.Front);
             var seat = new MapPlacementSupport("p",
                 new MapSupportResult(MapSupportStatus.Supported, face, 0, null, null, null, null, null, _view.ReadWitness));

@@ -24,7 +24,7 @@ void point_light_pass::prepare(pass_context& context) {
     capacity_ = next;
 }
 
-void point_light_pass::record(pass_context& context) {
+void point_light_pass::record(record_context& context) {
     const auto& points = context.frame.images.point_lights;
     const auto& lighting = context.frame.images.lighting;
     const auto& volumes = lighting.volumes;

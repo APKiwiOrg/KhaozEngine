@@ -4,6 +4,7 @@
 #include "ground_shape.hpp"
 #include "space_effective_view.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -139,6 +140,7 @@ struct plant_chunk_view {
     bool captured = true;
     const scene_foliage_kernel* kernel = nullptr;
     plant_dependency_parts* dependencies = nullptr;
+    std::size_t* grid_discovery_steps = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

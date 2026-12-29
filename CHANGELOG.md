@@ -8,6 +8,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
+- Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
+
+- Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
+  edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+
+- **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
+  compute the same digest on demand.
+
+- Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
+
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
   once.
@@ -43,6 +54,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
     A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
     recording used those bytes.
+  - Staged buffer writes of one recording share memory blocks that the device uses again. A device keeps at most 8 MiB
+    of free blocks, and `StagingCapacityBytes` counts the used and the free ones. A single write above 8 MiB gets a
+    buffer of its own.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -57,6 +71,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create
+  a clip with your own list.
+- Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in
+  `khaoz_native` when the library is loaded, through the new `animation` ABI area of the render domain.
+  - A blended rotation can change once in its last bits, because it no longer uses the platform's own `acos` and
+    `sin`. Without the library, or with a build without the domain, the C# code keeps its present numbers, so the
+    two can differ in the last bits.
+  - The key arrays of a track that the loader made count as fixed after their first use. A replaced channel, track
+    or list is noticed, a write of single values can go unnoticed.
+  - Unblended caller-built poses with one key per channel and a finite playback clock play without clip uploads,
+    while crossfades and clips with several keys still compare caller-owned keys on use.
+  - A clip that holds several NaN values with different bits can end with another one of them in its joint matrices
+    than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
+  - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
+    composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -75,6 +104,36 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each. A
+  one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576 placements, spawns,
+  player spawns and sculpt tiles together. A one-file map or a `map.json` of an older format version can have 48 MiB.
+  Loading or saving more throws `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing.
+  The numbers are in `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of
+  tiles, or with a smaller `TileSize`.
+- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
+  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
+  footprints at the same spot. Preparation no longer refuses a window for the possible number of parts.
+- **Breaking.** A render window above the room record or prism corner query limit prepares with its
+  automatic roofs visible. Membership preparation skips validation of rings, patches, room references,
+  storeys, prisms, footprints, openings and portal bands. It also skips their precision checks and
+  the byte and face admission for the geometry they would build. `MapRoofPolicy.Evaluate` can now
+  report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
+  scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
+  Strict placement-cell preparation above the room limit now reports `CapacityExceeded` instead of `Invalid`.
+- Rooms and water with long outlines prepare faster. Larger cold room queries reuse boundary and record lookups within
+  each query, and column carving bounds its temporary index across nested aliases.
+- **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
+  A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
+  Prepare smaller windows.
+- Room point and column queries are faster when many spaces overlap or share ancestors.
+- A building question about an opening with many cells no longer fails with an internal error.
+- A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
+  `InvalidOperationException` came through.
+- The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,
+  surface pages and patches. It also builds the ground of a patch, turned and scaled surfaces included, and tells which
+  rooms a point or a column is in and which floor or roof stands over or under it. It answers as `KhaozEngine.MapDoc`
+  does, digests and refusals included. Nothing calls it yet and it adds no export, so the public MapDoc methods stay
+  managed.
 - **Breaking.** The layers of a tile region are `TileLayer<T>` instead of arrays. `TilePlaneData.Heights`, `Underlay`,
   `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings` keep their values in native memory. Compile a game again,
   because an assembly built against the arrays does not load. Reading and writing by index, `foreach` and LINQ stay.
@@ -196,6 +255,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
+- Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
+  footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
+  by up to 57/255. Near and middle water keep the same appearance.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -413,10 +475,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
-- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, processes the
-  system's events and repeats the close for up to two seconds. `GameApp` and a failed window start get the same
-  through it. Quitting a game on macOS therefore no longer throws because the last picture comes back late. When
-  the time runs out, the close exception is thrown and the next `Dispose` tries again. (Closes #2357, #2231)
+- With the C++ backends `AppWindow` holds a rendered frame that the device did not present to the display's refresh rate.
+  On macOS a focused window that another one covered completely drew thousands of frames per second. (Closes #2399)
+- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, with the C++
+  Metal backend once the GPU has finished the last frame or is lost, processes the system's events and repeats the
+  close for up to two seconds. `GameApp` and a failed window start get the same through it. Quitting a game on macOS
+  therefore no longer throws because the last picture comes back late. When the time runs out, the close exception
+  is thrown and the next `Dispose` tries again.
+  (Closes #2357, #2231, #2397)
   A backend with a bounded close drain checks submitted commands before window or game teardown and retains all
   resources if the drain is inconclusive. Closing an exclusive fullscreen Silk window minimizes it when GPU close
   remains pending. `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
@@ -454,7 +520,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 53 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 54 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -587,6 +653,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
   SDL's wait and lands later. Before, it covered the monitor the window was on.
   [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
+- On macOS with the SDL host, a window returns from borderless fullscreen to its size and place. Before, it stayed
+  maximized over the work area. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2396)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)
@@ -841,6 +909,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The default temporal history mode now has asserted limits of its own on the moving protocols on all three
   backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
   Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
+- `SpriteBatch` writes the vertices of a flush to the GPU once instead of once for each run of one texture. Draw calls,
+  statistics and the picture stay the same.
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
   `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Their pixels match

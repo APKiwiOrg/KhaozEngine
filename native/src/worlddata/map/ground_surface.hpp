@@ -21,6 +21,11 @@ struct ground_surface {
     std::int32_t paint_priority = 0;
 };
 
+[[nodiscard]] inline bool legacy_ground_fallback(const ground_surface& surface, const surface_cell& cell) noexcept {
+    return surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world) &&
+           (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0);
+}
+
 /// MapValidatedSurfacePatch. The patch and the surface id stay the caller's and outlive this value.
 class validated_ground {
   public:
@@ -32,12 +37,17 @@ class validated_ground {
     }
     /// A legacy tile cell that physical ground leaves to the old recipe.
     [[nodiscard]] bool fallback(const surface_cell& cell) const noexcept {
-        return legacy() && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0);
+        return legacy_ground_fallback(surface_, cell);
     }
 
     /// Checks cells in order until a refusal or the patch face limit, returning the physical count reached.
     [[nodiscard]] static std::variant<validated_ground, refusal>
     for_membership(const ground_surface& surface, const surface_patch& patch, std::int64_t& faces) noexcept;
+    /// The same value again, for a caller whose earlier check of this patch passed.
+    [[nodiscard]] static validated_ground checked_before(const ground_surface& surface,
+                                                         const surface_patch& patch) noexcept {
+        return {surface, patch.data()};
+    }
 
   private:
     static std::optional<refusal> check_surface(const ground_surface& surface, patch_key_view key) noexcept;

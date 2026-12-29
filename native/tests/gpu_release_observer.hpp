@@ -28,6 +28,26 @@ class release_observer {
 
     void begin(VkCommandBuffer command) { recorded_.erase(command); }
 
+    void allocate_commands(VkCommandPool pool, std::span<const VkCommandBuffer> commands) {
+        for (const auto command : commands)
+            command_pools_[command] = pool;
+    }
+
+    void forget_command(VkCommandBuffer command) {
+        command_pools_.erase(command);
+        recorded_.erase(command);
+    }
+
+    void forget_pool(VkCommandPool pool) {
+        std::erase_if(command_pools_, [&](const auto& entry) {
+            if (entry.second != pool)
+                return false;
+            recorded_.erase(entry.first);
+            last_use_.erase(entry.first);
+            return true;
+        });
+    }
+
     template <class... Arguments> void use(VkCommandBuffer command, Arguments... arguments) {
         auto& resources = recorded_[command];
         (note(resources, arguments), ...);
@@ -36,6 +56,7 @@ class release_observer {
     void bind(VkCommandBuffer command, std::span<const VkDescriptorSet> sets) {
         auto& resources = recorded_[command];
         for (const auto set : sets) {
+            note_resource(resources, set);
             for (const auto& [slot, resource] : descriptors_[set])
                 note_resource(resources, resource);
         }
@@ -86,11 +107,15 @@ class release_observer {
 
     void submit(std::span<const VkCommandBufferSubmitInfo> commands, const VkSemaphoreSubmitInfo& completion) {
         for (const auto& command : commands) {
+            const auto use = std::pair{completion.semaphore, completion.value};
+            last_use_[command.commandBuffer] = use;
+            if (const auto pool = command_pools_.find(command.commandBuffer); pool != command_pools_.end())
+                last_use_[pool->second] = use;
             const auto recorded = recorded_.extract(command.commandBuffer);
             if (recorded.empty())
                 continue;
             for (const auto* resource : recorded.mapped())
-                last_use_[resource] = {completion.semaphore, completion.value};
+                last_use_[resource] = use;
         }
     }
 
@@ -145,6 +170,7 @@ class release_observer {
     }
 
     std::map<VkCommandBuffer, resource_set> recorded_;
+    std::map<VkCommandBuffer, VkCommandPool> command_pools_;
     std::map<VkDescriptorSet, std::map<descriptor_slot, const void*>> descriptors_;
     std::map<VkImageView, VkImage> views_;
     std::map<const void*, std::pair<VkSemaphore, uint64_t>> last_use_;

@@ -13,6 +13,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <list>
 #include <memory>
 #include <memory_resource>
@@ -115,6 +116,46 @@ map::membership_bound_context context_of(const wide_floor& floor, std::span<cons
 
 TEST_SUITE("map_space_growth") {
 
+    TEST_CASE("cell test admission is inclusive") {
+        for (const auto existing : {8'388'607LL, 8'388'608LL, 8'388'612LL}) {
+            auto tested = static_cast<std::int64_t>(existing);
+            const auto refusal = map::charge_membership_cell_test(tested);
+            CHECK(tested == existing + 1);
+            if (existing == 8'388'607LL) {
+                CHECK_FALSE(refusal);
+            } else {
+                REQUIRE(refusal);
+                const auto finding = map::filled(refusal).finding();
+                CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
+                CHECK(finding.detail.budget().view() == "MaxMembershipCellTests");
+                CHECK(finding.detail.actual_count() == existing + 1);
+                CHECK(finding.detail.limit() == 8'388'608);
+            }
+        }
+    }
+
+    TEST_CASE("point work cannot grow past the part limit") {
+        map::membership_point_work below(4095, 0, 0, true);
+        CHECK(below.grow());
+        CHECK(below.raw.size() == 4096);
+        CHECK_NOTHROW(map::check_membership_part(4095));
+        for (const auto existing : {4096U, 4100U}) {
+            CAPTURE(existing);
+            map::membership_point_work full(existing, 0, 0, true);
+            CHECK_FALSE(full.grow());
+            try {
+                map::check_membership_part(existing);
+                FAIL("expected a part limit refusal");
+            } catch (const map::membership_work_stopped& error) {
+                const auto finding = error.count.finding();
+                CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
+                CHECK(finding.detail.budget().view() == "MaxMembershipParts");
+                CHECK(finding.detail.actual_count() == static_cast<std::int64_t>(existing + 1));
+                CHECK(finding.detail.limit() == 4096);
+            }
+        }
+    }
+
     TEST_CASE("opposite ceiling rows take linear writes even when every new read comes first") {
         const khaoz::fp::FpScope scope;
         map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
@@ -165,7 +206,7 @@ TEST_SUITE("map_space_growth") {
         REQUIRE(upper.size() == many);
         CHECK(std::ranges::all_of(upper,
                                   [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
-        CHECK(counts.ceiling_validations == many);
+        CHECK(counts.ceiling_validations == 0);
         CHECK(counts.ceiling_read_writes >= many);
         CHECK(counts.ceiling_read_writes <= reads.size() + many);
     }
@@ -385,6 +426,198 @@ TEST_SUITE("map_space_growth") {
         CHECK(work.openings == 1);
         CHECK(work.segments >= many);
         CHECK(work.segments <= many + 2);
+    }
+
+    TEST_CASE("equal cut heights preserve the ordered boundary source") {
+        struct topology {
+            [[nodiscard]] bool cut_lineage_valid(std::size_t) const noexcept { return true; }
+            [[nodiscard]] static std::span<const map::membership_space> cut_spaces() noexcept { return {}; }
+            [[nodiscard]] std::size_t cut_parent(std::size_t space) const noexcept {
+                return space == 0 ? map::no_space : 0;
+            }
+            [[nodiscard]] std::size_t cut_owner(std::size_t space) const noexcept { return space; }
+            [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+        };
+        const auto h = [](std::int64_t value) {
+            map::exact_value height{};
+            REQUIRE(map::exact_value::make(value, 1, height) == map::exact_status::ok);
+            return height;
+        };
+        const auto part = [&](std::size_t space, std::int64_t low, std::int64_t high) {
+            return map::membership_part{space,         space,         h(low),       h(high),       {},           {},
+                                        map::no_space, map::no_space, std::nullopt, map::no_space, map::no_space};
+        };
+        const std::array parts{part(0, 0, 10), part(2, 2, 4), part(1, 1, 4), part(4, 6, 8), part(3, 6, 9)};
+        map::membership_point_cuts index;
+        index.reserve(parts.size());
+        const std::span<const map::membership_part> all(parts);
+        index.build(all, topology{}, h(5));
+        CHECK(index.choose(map::membership_cut::active, parts[0], all) == nullptr);
+        CHECK(index.choose(map::membership_cut::below, parts[0], all) == &parts[2]);
+        CHECK(index.choose(map::membership_cut::above, parts[0], all) == &parts[4]);
+    }
+
+    TEST_CASE("point and column replay the first unmatched broken ancestry") {
+        struct refused final : std::exception {
+            explicit refused(std::size_t child_space) noexcept : space(child_space) {}
+            std::size_t space;
+        };
+        struct topology {
+            std::span<const map::membership_space> rows;
+            [[nodiscard]] bool cut_lineage_valid(std::size_t space) const noexcept { return rows[space].parent_valid; }
+            [[nodiscard]] std::size_t cut_parent(std::size_t space) const noexcept { return rows[space].parent; }
+            [[nodiscard]] std::size_t cut_owner(std::size_t space) const noexcept { return rows[space].owner; }
+            [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+            [[nodiscard]] auto cut_spaces() const noexcept { return rows; }
+            // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Matches the point input's argument order.
+            [[nodiscard]] bool ancestor(std::size_t target, std::size_t child) const {
+                if (!rows[child].parent_valid)
+                    throw refused{child};
+                for (auto parent = rows[child].parent; parent != map::no_space; parent = rows[parent].parent) {
+                    if (rows[parent].owner == map::no_space)
+                        throw refused{child};
+                    if (rows[parent].owner == target)
+                        return true;
+                }
+                return false;
+            }
+        };
+        std::array<map::membership_space, 8> spaces{{
+            {nullptr, map::no_space, map::no_space, map::no_space, true},
+            {nullptr, 0, map::no_space, 1, true},
+            {nullptr, 7, map::no_space, 2, true},
+            {nullptr, 0, map::no_space, 3, true},
+            {nullptr, 3, map::no_space, 4, true},
+            {nullptr, map::no_space, map::no_space, map::no_space, true},
+            {nullptr, 5, map::no_space, 6, true},
+            {nullptr, 1, map::no_space, 7, true},
+        }};
+        SUBCASE("broken alias") {}
+        SUBCASE("broken parent") {
+            spaces[0].owner = 0;
+            spaces[5].owner = 5;
+            spaces[4].parent_valid = false;
+            spaces[6].parent_valid = false;
+        }
+        const auto h = [](std::int64_t value) {
+            map::exact_value height{};
+            REQUIRE(map::exact_value::make(value, 1, height) == map::exact_status::ok);
+            return height;
+        };
+        const auto part = [&](std::size_t space, std::int64_t low, std::int64_t high) {
+            return map::membership_part{space,         space,         h(low), h(high), {},           {},
+                                        map::no_space, map::no_space, {},     space,   map::no_space};
+        };
+        std::array parts{part(1, 0, 10), part(2, 2, 4), part(4, 2, 4), part(6, 2, 4), part(1, 12, 14)};
+        const topology input{spaces};
+        map::membership_point_cuts index;
+        index.reserve(spaces.size());
+        const std::span<const map::membership_part> raw(parts);
+        for (const auto expected : std::array<std::size_t, 2>{4, 6}) {
+            index.build(raw, input, h(5));
+            CHECK(index.choose(map::membership_cut::below, parts[0], raw) == &parts[1]);
+            std::size_t failed = map::no_space;
+            try {
+                index.check_refusal(parts[0], raw, input);
+            } catch (const refused& error) {
+                failed = error.space;
+            }
+            CHECK(failed == expected);
+            map::membership_column_cuts column;
+            column.build(spaces, raw);
+            failed = map::no_space;
+            bool emitted = false;
+            try {
+                column.carve(
+                    input, parts[0],
+                    [&](auto, auto, const map::membership_part*, const map::membership_part*) { emitted = true; });
+            } catch (const refused& error) {
+                failed = error.space;
+            }
+            CHECK(failed == expected);
+            CHECK_FALSE(emitted);
+            std::swap(parts[2], parts[3]);
+        }
+    }
+
+    TEST_CASE("column nodes stay bounded across alias chains") {
+        struct topology {
+            [[nodiscard]] static bool ancestor(std::size_t, std::size_t) { return false; }
+        };
+        const auto ask = [](bool crossed) {
+            constexpr std::size_t count = 384;
+            const auto owners = crossed ? count : std::size_t{1};
+            map::exact_value upper{};
+            REQUIRE(map::exact_value::make(2 * count, 1, upper) == map::exact_status::ok);
+            std::vector<map::membership_space> spaces;
+            std::vector<map::membership_part> parts;
+            const auto occupy = [&](std::size_t row, std::size_t bottom) {
+                map::exact_value lower{};
+                REQUIRE(map::exact_value::make(static_cast<std::int64_t>(bottom), 1, lower) == map::exact_status::ok);
+                parts.push_back({row, row, lower, upper, {}, {}, map::no_space, map::no_space, {}, row, map::no_space});
+            };
+            for (std::size_t i = 0; i < owners; ++i) {
+                spaces.push_back({nullptr, map::no_space, map::no_space, i, true});
+                occupy(i, count - 1);
+            }
+            for (std::size_t branch = 0; branch < (crossed ? 2U : 1U); ++branch) {
+                auto parent = map::no_space;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto owner = crossed ? (branch == 0 ? i : count - 1 - i) : 0;
+                    const auto alias = spaces.size();
+                    spaces.push_back({nullptr, parent, owner, owner, true});
+                    const auto child = spaces.size();
+                    spaces.push_back({nullptr, alias, map::no_space, child, true});
+                    occupy(child, i);
+                    parent = alias;
+                }
+            }
+            map::membership_column_cuts cuts;
+            cuts.build(spaces, parts);
+            std::vector<std::size_t> visible;
+            for (const auto& item : parts)
+                cuts.carve(topology{}, item, [&](auto, auto, const map::membership_part*, const map::membership_part*) {
+                    visible.push_back(item.owner);
+                });
+            REQUIRE(visible.size() == parts.size() - owners);
+            for (std::size_t i = 0; i < visible.size(); ++i)
+                CHECK(visible[i] == parts[owners + i].owner);
+            const auto limit = 4 * parts.size() * (1 + std::bit_width(parts.size() - 1));
+            CHECK(cuts.peak_nodes() <= limit);
+            CHECK(cuts.reserved_nodes() <= 2 * limit);
+        };
+        SUBCASE("nested aliases") { ask(false); }
+        SUBCASE("crossed owners") { ask(true); }
+    }
+
+    TEST_CASE("column comparisons grow with parts along a parent chain") {
+        struct topology {
+            [[nodiscard]] static bool ancestor(std::size_t, std::size_t) { return false; }
+        };
+        const auto ask = [](std::size_t count) {
+            map::exact_value upper{};
+            REQUIRE(map::exact_value::make(1, 1, upper) == map::exact_status::ok);
+            std::vector<map::membership_space> spaces;
+            std::vector<map::membership_part> parts;
+            for (std::size_t row = 0; row < count; ++row) {
+                spaces.push_back({nullptr, row == 0 ? map::no_space : row - 1, map::no_space, row, true});
+                parts.push_back({row, row, {}, upper, {}, {}, map::no_space, map::no_space, {}, row, map::no_space});
+            }
+            map::membership_column_cuts cuts;
+            cuts.build(spaces, parts);
+            std::vector<std::size_t> pieces;
+            for (const auto& part : parts)
+                cuts.carve(topology{}, part, [&](auto, auto, const map::membership_part*, const map::membership_part*) {
+                    pieces.push_back(part.owner);
+                });
+            REQUIRE(pieces.size() == 1);
+            CHECK(pieces.front() == count - 1);
+            return cuts.comparisons();
+        };
+        const auto small = ask(32);
+        const auto large = ask(64);
+        CHECK(large > 0);
+        CHECK(large <= 3 * small);
     }
 
     TEST_CASE("the owners, cuts and spaces over one point are ordered by a sort") {

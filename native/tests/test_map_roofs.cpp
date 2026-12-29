@@ -225,9 +225,8 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     const auto demands =
         map::plan_membership_demands(indexed, records.witness_order(), map::membership_prepare_limits{}.bytes);
     const auto& plan = std::get<map::membership_demands>(demands);
-    const auto patch = std::ranges::find_if(plan.patches, [](const auto& row) { return row != nullptr; });
-    REQUIRE(patch != plan.patches.end());
-    const auto read = static_cast<std::size_t>(patch - plan.patches.begin());
+    REQUIRE(plan.patches.size() != 0);
+    const auto& [read, patch] = *plan.patches.begin();
     const auto& input = scene.view.reads[read];
     const auto* surface = scene.view.surface(input.key.surface_id);
     REQUIRE(surface != nullptr);
@@ -235,12 +234,12 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     REQUIRE(input.payload != nullptr);
     const auto validated = map::validate_ground(surface->ground, *input.payload);
     const auto& descriptor = std::get<map::validated_ground>(validated);
-    const auto compiled = map::compile_ground(descriptor, {(*patch)->cells});
+    const auto compiled = map::compile_ground(descriptor, {.cells = patch.cells, .table = false});
     const auto& shape = std::get<map::ground_shape>(compiled);
     namespace charge = map::membership_byte_sizes;
     const auto used = counts.header.bytes + plan.retained_bytes() + plan.cells * charge::cell_product +
                       plan.patches.size() * charge::rank + charge::patch_product + shape.storage_bytes();
-    return {used, used + shape.data().exact.size() * sizeof(map::exact_point)};
+    return {used, used + shape.data().exact.size() * (sizeof(map::exact_point) + sizeof(map::float3))};
 }
 
 } // namespace
@@ -498,25 +497,27 @@ TEST_SUITE("map_roofs") {
         const auto& baseline_counts = map::filled(baseline.counts);
         const auto header = baseline_counts.header.bytes;
         namespace charge = map::membership_byte_sizes;
-        const auto plan_patches = view.reads.size() * charge::rank;
-        REQUIRE(plan_patches > 1);
+        const auto rooms = baseline_counts.header.footprints * charge::bound_demand;
+        REQUIRE(rooms > 1);
         const auto faces = scene.limits.prepared_faces;
         for (const auto limits : {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header, 0},
-                                  map::roof_scene_limits{header + plan_patches - 1, faces}}) {
+                                  map::roof_scene_limits{header + rooms - 1, faces}}) {
             const auto limited = map::roof_evaluation_buffer::prepare({view, scene.intent, limits, true, false});
             REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
             REQUIRE(limited.capacity);
             const auto& capacity = map::filled(limited.capacity);
             CHECK(capacity.limit == map::roof_capacity_limit::prepared_bytes);
             CHECK(capacity.used == header);
-            CHECK(capacity.demand == header + plan_patches);
+            CHECK(capacity.demand == header + rooms);
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
         const auto& plan = baseline_counts.plan;
         const auto plan_bytes =
-            plan_patches + 2 * charge::patch_demand + baseline_counts.header.footprints * charge::bound_demand +
+            rooms + map::membership_patch_demands::table_bytes + 2 * map::membership_patch_demands::row_bytes +
             baseline_counts.header.prisms * charge::id + plan.bound_associations * charge::cell_demand;
-        const map::roof_scene limited_scene{view, scene.intent, {67'000, faces}, true, false};
+        const auto cell_bytes = plan.unique_target_slots * charge::cell_product;
+        const map::roof_scene limited_scene{
+            view, scene.intent, {header + plan_bytes + cell_bytes - 1, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);
         REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
         REQUIRE(limited.counts);
@@ -524,7 +525,7 @@ TEST_SUITE("map_roofs") {
         const auto& capacity = map::filled(limited.capacity);
         CHECK(capacity.limit == map::roof_capacity_limit::prepared_bytes);
         CHECK(capacity.used == header + plan_bytes);
-        CHECK(capacity.demand == capacity.used + plan.unique_target_slots * charge::cell_product);
+        CHECK(capacity.demand == capacity.used + cell_bytes);
         CHECK(capacity.allowance == limited_scene.limits.prepared_bytes);
         CHECK(map::filled(limited.counts).plan.unique_target_slots == plan.unique_target_slots);
         const auto policy =

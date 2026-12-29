@@ -8,6 +8,9 @@
   ],
   "window_qualification": [
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameAllocatesNothing",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameWithBloomAllocatesNothing",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.TheFrameRecorderKeepsTheClipAndTheScreenshot",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
@@ -72,6 +75,7 @@
     "KhaozEngine.Tests.Gpu.TemporalDetailTransportGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalDetailUpdateGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalEntryFlipMemoryGpuTests.",
+    "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalPostTargetsGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalResolveEdgeCaseGpuTests.",
@@ -729,6 +733,38 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ADynamicOffsetIsAdmittedOnBuffersOnly"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AFencedTextureReadRefusesAnUnsignaledFenceAndANonStagingTexture"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AReadbackNamingAnotherDevicesResourceIsRefused"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ARecordingRefusesAnotherProvidersBinding"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceIsRefusedAsForeign"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.RecordingWithoutABoundFramebufferNamesTheRefusedCommand"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription"
     ],
     [
@@ -774,6 +810,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
     ]
   ],
   "control_required": {
@@ -786,6 +826,42 @@
   },
   "candidate_required": {
     "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ADynamicOffsetIsAdmittedOnBuffersOnly"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AFencedTextureReadRefusesAnUnsignaledFenceAndANonStagingTexture"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AReadbackNamingAnotherDevicesResourceIsRefused"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ARecordingRefusesAnotherProvidersBinding"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceIsRefusedAsForeign"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.RecordingWithoutABoundFramebufferNamesTheRefusedCommand"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+      ],
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal"
@@ -801,6 +877,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     ]
   },
@@ -876,6 +956,43 @@
     ]
   },
   "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ADynamicOffsetIsAdmittedOnBuffersOnly": [
+      "(kind: StructuredBufferReadOnly, admitted: True)",
+      "(kind: StructuredBufferReadWrite, admitted: True)",
+      "(kind: TextureReadOnly, admitted: False)",
+      "(kind: Sampler, admitted: False)"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AReadbackNamingAnotherDevicesResourceIsRefused": [
+      "(borrowed: \"staging\", parameter: \"staging\")",
+      "(borrowed: \"completion\", parameter: \"completion\")"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ARecordingRefusesAnotherProvidersBinding": [
+      "(operation: \"framebuffer\", parameter: \"fb\", kind: \"framebuffer\", context: \"SetFramebuffer\")",
+      "(operation: \"vertex\", parameter: \"b\", kind: \"buffer\", context: \"SetVertexBuffer\")",
+      "(operation: \"index\", parameter: \"b\", kind: \"buffer\", context: \"SetIndexBuffer\")",
+      "(operation: \"set\", parameter: \"set\", kind: \"resource set\", context: \"SetGraphicsResourceSet\")",
+      "(operation: \"graphics\", parameter: \"pipeline\", kind: \"graphics pipeline\", context: \"SetPipeline\")",
+      "(operation: \"compute\", parameter: \"p\", kind: \"compute pipeline\", context: \"SetComputePipeline\")",
+      "(operation: \"copy-source\", parameter: \"src\", kind: \"buffer\", context: \"CopyBuffer\")",
+      "(operation: \"copy-destination\", parameter: \"dst\", kind: \"buffer\", context: \"CopyBuffer\")"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceIsRefusedAsForeign": [
+      "(operation: \"map-buffer\", parameter: \"staging\")",
+      "(operation: \"unmap-buffer\", parameter: \"staging\")",
+      "(operation: \"update-buffer\", parameter: \"b\")",
+      "(operation: \"read-buffer\", parameter: \"staging\")",
+      "(operation: \"read-fence\", parameter: \"completion\")",
+      "(operation: \"map-texture\", parameter: \"staging\")",
+      "(operation: \"fenced-map\", parameter: \"staging\")",
+      "(operation: \"fenced-map-fence\", parameter: \"fence\")",
+      "(operation: \"unmap-texture\", parameter: \"staging\")",
+      "(operation: \"update-texture\", parameter: \"texture\")"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet": [
+      "(kind: UniformBuffer)",
+      "(kind: TextureReadOnly)",
+      "(kind: Sampler)"
+    ],
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.Shipped_fine_programs_store_and_present_what_the_frozen_programs_do": [
       "(preset: Native, shadowed: False, path: Moving)",
       "(preset: Native, shadowed: False, path: Still)",
@@ -1091,6 +1208,10 @@
       "(input: \"\", expected: null)",
       "(input: \"control\", expected: \"control\")",
       "(input: \"candidate\", expected: \"candidate\")"
+    ],
+    "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget": [
+      "(gpuSkinning: False, maxBuffers: 1)",
+      "(gpuSkinning: True, maxBuffers: 0)"
     ]
   }
 }

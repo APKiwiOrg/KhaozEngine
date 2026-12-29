@@ -8,7 +8,8 @@ from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
 from .projects import INTEROP
 from .rosters import MOLTENVK
-from .suites import RENDER, VULKAN, Suites, measured
+from .suites import RENDER, VULKAN, Suites
+from .timings import measured
 from .tree import GateError, is_compiled, matches
 
 STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps) for name in dir(module)
@@ -28,7 +29,7 @@ VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/"
 # Only the dev presets read these headers, and no job builds with one.
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
-PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
+PRODUCT, TOOLING, LINT = "Linux x64 product", "Test: tooling", "Test: native-lint"
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
@@ -38,6 +39,8 @@ FILL = {"lint": 60, "test": 110}
 SOURCE_WORKERS = 4
 # The most projects that one part compiles from nothing.
 BATCH = 60
+# Seconds of managed tests in a working run. Nearly every native change reaches over three hours of them.
+MANAGED_BUDGET = 900
 
 
 @dataclass
@@ -114,7 +117,7 @@ class Planner:
         return set() if path in BASELINES or gate.is_tooling(path) else set(projects.graph)
 
     def make(self):
-        suites, notes = Suites(self.gate, self.timings), self.plan.notes
+        suites, notes = Suites(self.gate), self.plan.notes
         groups = {
             "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(), "managed": self._managed(suites),
             "gpu": self._gpu(suites), "guards": self._guards()}
@@ -122,7 +125,7 @@ class Planner:
         if others := self.reached.difference(*map(self.gate.projects.closure, built)):
             notes.hosted.append(f"the compile of {len(others)} projects that no step here builds: {PRODUCT}")
         if self.changed:
-            notes.hosted.append(f"the tests of the repository's scripts: {PRODUCT}, Tooling validation and {LINT}")
+            notes.hosted.append(f"the tests of the repository's scripts: {TOOLING}, Tooling validation and {LINT}")
         for group in self.gate.options.skip:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
@@ -151,10 +154,27 @@ class Planner:
     def _managed(self, suites):
         reached = [project for project in self.gate.projects.tests if project in self.reached]
         if not self.final:
-            return [step for project in reached for step in suites.tests(project)]
+            return self._affordable(reached, suites)
         if reached:
             self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT}")
         return []
+
+    def _affordable(self, projects, suites):
+        """The tests of the projects that changed themselves and then the shortest, as many as the budget holds."""
+        changed = set(map(self.gate.projects.owner, self.changed))
+        steps = {project: suites.tests(project) for project in projects}
+        seconds = {project: sum(map(self._seconds, members)) for project, members in steps.items()}
+        chosen, left, spent = [], [], 0
+        for project in sorted(projects, key=lambda project: (project not in changed, seconds[project], project)):
+            if spent + seconds[project] > MANAGED_BUDGET:
+                left.append(posixpath.basename(project).removesuffix(".csproj"))
+                continue
+            spent += seconds[project]
+            chosen += steps[project]
+        if left:
+            self.plan.notes.hosted.append(f"the tests of {len(left)} managed projects, beyond the {MANAGED_BUDGET // 60} minutes "
+                                          f"of a working run, {', '.join(sorted(left))}: {PRODUCT}")
+        return chosen
 
     def _native_tests(self):
         if self.native and not self.gate.vulkan:
@@ -240,6 +260,8 @@ class Planner:
         return pending
 
     def _seconds(self, step):
+        if step.estimated_seconds is not None:
+            return step.estimated_seconds
         return self.timings.get(step.name, GUESSES.get(type(step).__name__, 10))
 
     def _add_packed(self, name, kind, steps, workers=1, **options):

@@ -202,6 +202,7 @@ void device::destroy_after_drain(khaoz_gpu_handle owner) {
     children.clear();
     patches_.clear();
     pending_.clear();
+    upload_pool_->clear();
     uniform_upload_.reset();
     programs_.reset();
     timestamps_ = {};

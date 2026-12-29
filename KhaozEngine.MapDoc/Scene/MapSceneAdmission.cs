@@ -4,6 +4,7 @@ using System;
 using KhaozEngine.MapDoc.Foliage;
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using System.Threading;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -16,10 +17,17 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     string preparationLimitName = nameof(MapSceneLimits.MaxPreparedBytes))
 {
     readonly MapFoliageContextLimits? _foliageLimits = foliageLimits ?? limits.Preparation?.FoliageContext;
+    static long s_nextIdentity;
     [ThreadStatic] static MapSceneAdmission? t_current;
     [ThreadStatic] static int t_suspensions;
     internal static MapSceneAdmission? Current => t_current;
     readonly MapPreparationLedger _bytes = new(limits.MaxPreparedBytes, preparationLimitName, limits);
+    internal long Identity { get; } = Interlocked.Increment(ref s_nextIdentity);
+    internal long OptionalEvictions => _bytes.OptionalEvictions;
+    internal MapPreparationLedger.WorkspaceObservation MeasureWorkspace() => _bytes.MeasureWorkspace(this);
+    internal (long Faces, int Scopes, long Payloads, int Resources) PreparedInventory =>
+        (PreparedFaces, PatchScopes, PayloadReads, _resources.Count);
+    internal bool TryReplayWorkspace(long bytes) => _bytes.TryReplayWorkspace(bytes);
     internal long RemainingPreparedBytes => _bytes.Remaining;
     // Observed-only provenance of the remaining allowances that native preparation copies into derived limits.
     internal CapacityDemandOrigin[] PreparedByteOrigins() => _bytes.RemainingOrigins();

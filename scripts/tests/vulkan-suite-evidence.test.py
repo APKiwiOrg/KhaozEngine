@@ -592,6 +592,47 @@ class ReceiptTests(unittest.TestCase):
                     self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
                     self.assertEqual([(self.ASSEMBLY, method, display)], result["missing_required"])
 
+    def test_render_9_requires_both_upload_allocation_rows_only_on_cpp(self):
+        self.ASSEMBLY = "KhaozEngine.Render.Tests"
+        self.roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        anchor = "KhaozEngine.Tests.Gpu.HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only"
+        method = ("KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests."
+                  "ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget")
+        cases = [f"{method}(gpuSkinning: False, maxBuffers: 1)", f"{method}(gpuSkinning: True, maxBuffers: 0)"]
+        reason = "Requires the C++ Metal or C++ Vulkan provider."
+        key = (self.ASSEMBLY, method)
+
+        def upload_receipt(provider, selected, skip=None):
+            provider_type, device_type = EVIDENCE["PROVIDERS"][provider]
+            self.proof.update(Provider=provider_type, Device=device_type,
+                              NativeSha256=None if provider == "control" else "digest")
+            self.inventory[:] = [anchor, *selected]
+            self.results.clear()
+            self.row(anchor, "Passed")
+            for display in selected:
+                self.row(display, "NotExecuted" if skip else "Passed", skip or "", method=method)
+            return self.receipt(provider=provider, scope="render-9")
+
+        with self.subTest(provider="control", skip=reason):
+            self.assertEqual([], upload_receipt("control", cases, reason)["problems"])
+        with self.subTest(provider="control", skip="wrong reason"):
+            self.assertEqual(["UNRECOGNIZED_SKIP"], upload_receipt("control", cases, "wrong reason")["problems"])
+        for provider in ("candidate", "stock"):
+            with self.subTest(provider=provider, outcome="Passed"):
+                self.assertEqual([], upload_receipt(provider, cases)["problems"])
+            with self.subTest(provider=provider, missing=method):
+                result = upload_receipt(provider, [])
+                self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
+                self.assertCountEqual([key] + [(*key, display) for display in cases], result["missing_required"])
+            for kept, missing in (cases, cases[::-1]):
+                with self.subTest(provider=provider, missing=missing):
+                    result = upload_receipt(provider, [kept])
+                    self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
+                    self.assertEqual([(*key, missing)], result["missing_required"])
+            with self.subTest(provider=provider, skip=reason):
+                result = upload_receipt(provider, cases, reason)
+                self.assertEqual(["REQUIRED_FACT_MISSING", "UNRECOGNIZED_SKIP"], result["problems"])
+
     def test_refusal_metadata_follows_the_failed_result_boundary(self):
         refusal = {"type": "KhaozEngine.Gpu.OwnerException", "reason": "DifferentDevice", "call": "Submit",
                    "family": "submit", "identifiers": {"ExpectedOwner": "92"}}
@@ -718,7 +759,17 @@ class RequiredRowTests(unittest.TestCase):
             self.assertTrue(linux, field)
             for leg in ("windows-vulkan-native", "vulkan-headless-windows"):
                 windows = [row for scope in shards(leg) for row in required(roster, scope, leg)[part]]
-                self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), (leg, field))
+                extra = roster["windows_required"] if leg == "windows-vulkan-native" and part == 0 else []
+                self.assertCountEqual(map(json.dumps, linux + extra), map(json.dumps, windows), (leg, field))
+
+    def test_window_life_is_required_only_on_the_windows_desktop_shard(self):
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        required = EVIDENCE["required_rows"]
+        window = ["KhaozEngine.Render.Tests",
+                  "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"]
+        self.assertIn(window, required(roster, "render-9", "windows-vulkan-native")[0])
+        self.assertNotIn(window, required(roster, "render-9", "vulkan-headless-windows")[0])
+        self.assertNotIn(window, required(roster, "render-9", "vulkan-native")[0])
 
 
 class ProbeTests(unittest.TestCase):

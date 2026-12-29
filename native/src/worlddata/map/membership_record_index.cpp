@@ -9,33 +9,62 @@ namespace khaoz::worlddata::map {
 
 static_assert(sizeof(space_indexed_record) <= membership_byte_sizes::indexed_record);
 
-std::optional<membership_index_storage> membership_record_index::measure(const map_effective_view& view,
-                                                                         std::size_t bytes,
-                                                                         membership_byte_refusal* refusal) noexcept {
-    auto remaining = bytes;
+namespace {
+
+std::optional<std::size_t> reserve_record_index(const map_effective_view& view, std::size_t& bytes,
+                                                membership_byte_refusal* refusal) noexcept {
     constexpr auto witness_bytes = membership_byte_sizes::rank + membership_byte_sizes::rank;
-    if (!reserve_membership_bytes(view.records.size(), witness_bytes, remaining, refusal) ||
-        !reserve_membership_bytes(view.surfaces.size(), membership_byte_sizes::rank, remaining, refusal))
+    if (!reserve_membership_bytes(view.records.size(), witness_bytes, bytes, refusal))
         return std::nullopt;
-    std::size_t count = 0;
+    std::size_t patch_records = 0;
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;
         const auto size = read.payload->data().records.size();
-        if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, remaining, refusal))
+        if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, bytes, refusal))
             return std::nullopt;
-        count += size;
+        patch_records += size;
     }
-    return membership_index_storage{bytes - remaining, count};
+    return patch_records;
+}
+
+} // namespace
+
+std::optional<std::size_t> membership_record_index::measure_bytes(const map_effective_view& view,
+                                                                  std::size_t byte_limit) noexcept {
+    auto remaining = byte_limit;
+    if (!reserve_record_index(view, remaining, nullptr) ||
+        !reserve_membership_bytes(view.surfaces.size(), membership_byte_sizes::rank, remaining))
+        return std::nullopt;
+    return byte_limit - remaining;
 }
 
 std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
-    const auto storage = measure(view, byte_limit);
-    if (!storage)
+    auto index = build_records(view, byte_limit);
+    if (auto* records = std::get_if<membership_record_index>(&index);
+        records != nullptr && !records->add_surfaces(view, byte_limit))
         return membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
+    return index;
+}
+
+bool membership_record_index::add_surfaces(const map_effective_view& view, std::size_t& bytes,
+                                           membership_byte_refusal* refusal) {
+    if (!reserve_membership_bytes(view.surfaces.size(), membership_byte_sizes::rank, bytes, refusal))
+        return false;
+    surfaces_by_id_ = order_surfaces(view);
+    return true;
+}
+
+std::variant<membership_record_index, membership_prepare_failure>
+membership_record_index::build_records(const map_effective_view& view, std::size_t& bytes,
+                                       membership_byte_refusal* refusal) {
+    membership_prepare_failure capacity{membership_prepare_status::capacity_exceeded, {}};
+    const auto patch_records = reserve_record_index(view, bytes, refusal);
+    if (!patch_records)
+        return capacity;
     membership_record_index index;
-    index.by_reference_.reserve(storage->patch_records);
+    index.by_reference_.reserve(*patch_records);
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;
@@ -50,7 +79,6 @@ membership_record_index::build(const map_effective_view& view, std::size_t byte_
     index.witness_by_id_.resize(view.records.size());
     std::iota(index.witness_by_id_.begin(), index.witness_by_id_.end(), std::size_t{0});
     std::ranges::sort(index.witness_by_id_, {}, [&](auto i) { return std::pair{view.records[i].reference.id, i}; });
-    index.surfaces_by_id_ = order_surfaces(view);
     const auto bound = index.bind(view);
     index.witness_order_.reserve(view.records.size());
     for (const auto& row : view.records)

@@ -109,3 +109,14 @@ void operator delete(void* memory) noexcept {
 void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
 
 void operator delete(void* memory, const std::nothrow_t&) noexcept { ::operator delete(memory); }
+
+// The address sanitizer brings array forms of its own that never call the scalar ones.
+void* operator new[](std::size_t bytes) { return ::operator new(bytes); }
+
+void* operator new[](std::size_t bytes, const std::nothrow_t& tag) noexcept { return ::operator new(bytes, tag); }
+
+void operator delete[](void* memory) noexcept { ::operator delete(memory); }
+
+void operator delete[](void* memory, std::size_t) noexcept { ::operator delete(memory); }
+
+void operator delete[](void* memory, const std::nothrow_t&) noexcept { ::operator delete(memory); }

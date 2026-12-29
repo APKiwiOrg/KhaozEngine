@@ -440,7 +440,7 @@ by default, so a client no longer free-runs a whole core plus the GPU out of the
   frame loop blocks the CPU in the drawable acquire at its first swapchain bind.
   Preparation runs before that wait. With `PresentMode.Immediate`
   (any backend) it stays uncapped, respecting the lowest-latency intent. A
-  consumer-set value always wins: `FrameCap.Uncapped` is an intentional free-run (the pre-10.96 default) and
+  consumer-set value always wins: `FrameCap.Uncapped` is an intentional free-run of the presented frames (the pre-10.96 default) and
   `FrameCap.Hz(n)` / a positive `FrameCapHz` is a fixed cap. A positive `GameAppOptions.FrameCapHz` overrides
   `FrameCap`. `FrameCap.Resolve(backend, present, displayRefreshHz)` is the pure, headless-tested resolver.
 - **`BackgroundThrottlePolicy` throttles a backgrounded window** (`GameAppOptions.BackgroundThrottle`, default ON when
@@ -451,6 +451,11 @@ by default, so a client no longer free-runs a whole core plus the GPU out of the
   wallpaper / capture source), or a custom policy with the `init` setters. On a minimized frame `Frame.RenderSuppressed`
   is set. `GameApp` honours it (runs `OnUpdate` only, skips the draw passes), and a raw `AppWindow.Run` callback must
   check it before drawing. The per-frame decision is the pure, headless-tested `BackgroundThrottlePolicy.Plan`.
+- **On the C++ backends a rendered frame that was not presented is held to the display's refresh rate**, or to the cap
+  when that is lower. Such a frame skips the usual wait for the display. The Metal device presents nothing while another
+  window covers the game completely, while the window is hidden and while it leaves the system's fullscreen. The game
+  goes on at that rate, also with `FrameCap.Uncapped` and `BackgroundThrottlePolicy.Disabled`, and `FrameCapHz` keeps
+  the value that was asked for. When the refresh rate is unknown it is 60.
 - **`PauseOnFocusLoss` stops the SIMULATION while the window is backgrounded** (`GameAppOptions.PauseOnFocusLoss`,
   default `false` = the historic behaviour, physics and timers and AI carry on full tilt behind whatever the player
   alt-tabbed to). Set it and the frame loop drives `Clock.Pause()` / `Clock.Resume()` off the frame snapshot's
@@ -494,16 +499,18 @@ that it has what the window got. On Windows and macOS it has that at once.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
-framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable). **Mac/Metal caveat,
-now history:** setting vsync engages `CAMetalLayer.displaySyncEnabled`, and the Veldrid Metal present did not
-throttle the CPU from vsync alone. That was measured on `GpuBackendKind.Metal` and applied to it alone. The
-engine's own `MetalNative` was measured on 2026-08-11 with acquisition at present. That acquire blocked
-once per frame for 15.175 ms of a 16.669 ms frame, a display pinned to 120 Hz paces it at 120 fps, and turning
-vsync off mid-session free-runs past 700 fps with visible tearing. The incumbent was deleted in 18.0.0, so vsync
-with no software cap is a healthy configuration on every live backend and `FrameCap.Auto` resolves to uncapped
-everywhere. Metal now acquires at the first swapchain bind, after preparation, with the same vsync policy.
-The historical timings above are not a measurement of this deferred acquisition. Nothing branches on
-`GameApp.Backend` to set a cap. The one-time `Console.Error` warning is GONE at 18.0.0:
+framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable).
+
+**Pacing on macOS.** Vsync sets `CAMetalLayer.displaySyncEnabled`, and the frame then waits for its drawable at its
+first write to the swapchain, after preparation. Measured on 2026-12-28 with the C++ Metal device on an M2 Max at
+120 Hz and macOS 27.3.1, vsync gives 120 fps without a cap, and caps of 60 and 120 are exact.
+`PresentMode.Immediate` is free only in fullscreen. In a window the system composes the picture and holds the loop
+at 119 to 120 fps, borderless fullscreen reaches 257 fps, and exclusive fullscreen reaches 149 to 158 fps with
+uneven frames. A cap of 144 without vsync is exact in both fullscreen modes. So vsync with no software cap is a
+healthy configuration on every live backend and `FrameCap.Auto` resolves to uncapped everywhere. Nothing branches on
+`GameApp.Backend` to set a cap.
+
+The one-time `Console.Error` warning is GONE at 18.0.0:
 `AppWindow.WarnIfMetalVsyncUncapped` and its one-shot latch were deleted with the backend that tripped them, so
 nothing on the frame-cap path writes to `Console.Error` any more. The pure predicate
 `DisplaySettings.RequiresFrameCapWarning(backend, presentMode, frameCapHz)` STAYS, now a constant `false`, as
@@ -7077,7 +7084,11 @@ camera.Target = avatar?.RenderPosition ?? fallbackTargetPosition;   // glides on
 
 The skinned path above poses a mesh from bone matrices you supply. To play *authored glTF animation
 clips* (idle/walk/run/jump, plus swim/tread in water) and crossfade them off a character's movement, ingest the rig
-through the skinned loader (which now also reads the joint hierarchy) and read its clips:
+through the skinned loader (which now also reads the joint hierarchy) and read its clips. The loader returns
+a read-only track list for each clip. You can replace any joint's translation, rotation or scale channel.
+To add, remove or replace joint tracks, construct a new clip with your own list.
+
+Load the mesh and clips from the same snapshot:
 
 ```csharp
 // Read the rigged and animated body once, then import mesh, maps and clips from that snapshot.
@@ -7250,7 +7261,7 @@ Rotation composes `destination * slerp(identity, inverse(reference) * sample, w)
 normalized. Translation and scale add `(sample - reference) * w`, so scale is an offset and unit scale stays a
 no-op. A destination equal to the reference at unit weight reproduces the sample. The sample and reference spans
 must match the destination length, and zero effective weight leaves a node exactly unchanged. This is the
-composition an `Additive` layer applies in `LayeredAnimator`, from one implementation. Layered / masked
+composition an `Additive` layer applies in `LayeredAnimator`, in the same order of operations. Layered / masked
 animation below states the convention in full. Warmed calls allocate no managed memory.
 
 Each frame, feed it the movement state your controller already computes, then draw with its pose
@@ -7587,6 +7598,14 @@ wall-clock `dt`. The 1-arg `Update(dt)` is exactly `Update(dt, 1f)`. A NEGATIVE 
 backwards: a looping clip wraps onto its tail, and a one-shot (`PlayOnce`) holds at frame 0 the way the forward
 direction holds the final frame. `JointPose` is the TRS unit clips
 interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its value keys).
+
+The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
+otherwise. With a finite playback clock, unblended caller-built single-key poses read the keys directly in C#
+with the same pose bits. The two evaluators can differ in the last bits of a blended rotation. Build your own
+track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and the `ParentIndices`,
+`RestLocal` and `JointToNode` of a skeleton are read again on every use. An additive layer takes its reference
+pose at the first read and keeps it until `SetClip`.
+[Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A
 four-family clip pick plays the forward walk while a forward-left body moves half sideways, and the feet skate. The
@@ -13755,6 +13774,19 @@ Preparation keeps `MapDocumentException` and distinguishes missing references, u
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
 with `Budget` `MaxRecordReads`, `ActualCount` and inclusive `Limit`.
+Room queries use the following inclusive work budgets.
+
+| Budget | Limit | Work counted |
+| --- | ---: | --- |
+| `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
+| `MaxRecordReads` | 64 by default | Acquired prisms |
+| `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
+| `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+
+Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
+cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.
+A placement cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
+
 Prism ancestry distinguishes non-Room references, mismatched parents, parent cycles and missing
 parent footprints, retaining the prism `RecordId`, `SpaceId` and `RelatedRecordId`.
 Depth, face and vertex work refusals identify their own budget and measured count. Existing query
@@ -14003,8 +14035,13 @@ retain the surface and both hashes. Missing or corrupt pages report `PatchUnavai
 `SurfaceId` and pinned `ExpectedHash`. Payload failures also name `Patch` and retain a known producer
 reason and its identifiers.
 
-**Streamed content and bounded surface embedding.** `SaveTo(doc, stream)` serializes through a
-`Utf8JsonWriter`, and `Save` uses it without building one whole-document text buffer. Native surface
+**The size of map files and bounded surface embedding.** A one-file map, a `map.json` and a tile file can
+have 128 MiB each. A one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576
+placements, spawns, player spawns and sculpt tiles together (`MapDocumentLimits`). A load and a save beyond that throw
+`WorkCapacityExceeded` with `Budget` `MaxRootBytes`, `MaxRootContainers`, `MaxTileBytes` or `MaxTileRows`, and a
+refused save writes nothing. A one-file map or a `map.json` of an older format version can have 48 MiB, because a load
+copies it to convert it (`MaxConvertedRootBytes`). Save a large map as a directory of tiles, and use a smaller
+`TileSize` when one tile is too large. Native surface
 embedding has separate limits of 256 patches and 8 MiB. Larger native surfaces require tiled storage.
 The embedded payload writer reports byte and container-depth limits as `WorkCapacityExceeded`, with
 `Budget` `MaxEmbeddingBytes` or `MaxEmbeddingDepth`, required bytes or container count, and inclusive `Limit`.
@@ -31897,8 +31934,9 @@ throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The C++ backend opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
-Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window, processes events and
-repeats the close for up to two seconds, and keeps the context if it still remains pending. See the
+Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window once the GPU has finished its
+last frame or is lost, processes events and repeats the close for up to two seconds, and keeps the context if it
+still remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.

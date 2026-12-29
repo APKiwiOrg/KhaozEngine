@@ -1,4 +1,5 @@
 core core
+animation render
 assets render
 audio audio
 checkpoint physics

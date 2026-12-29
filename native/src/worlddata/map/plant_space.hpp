@@ -3,10 +3,12 @@
 #include "membership_cold_query.hpp"
 #include "plant_cell_cache.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -20,11 +22,15 @@ struct plant_bounds {
                                                                              plant_exact_rect bounds, std::size_t faces,
                                                                              std::size_t* compiled_faces = nullptr);
 
+struct plant_material_work;
+
 /// The workspace of one worker, reused from point to point and from chunk to chunk.
 struct plant_worker {
     membership_cold_scratch scratch;
     membership_cold_result result;
+    std::vector<std::size_t> door_hits;
     plant_cell_metrics* cell_metrics = nullptr;
+    plant_material_work* material_work = nullptr;
 };
 
 /// Where a point of a space binding stands. Without a patch it is outside the domain.

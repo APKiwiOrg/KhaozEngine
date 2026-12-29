@@ -26,6 +26,7 @@ json_spans::json_spans(json::token_reader& reader) {
     for (auto token = reader.read(); token != json::token::end; token = reader.read()) {
         if (token == json::token::start_object || token == json::token::start_array) {
             open[reader.depth() - 1] = {reader.position() - 1, 0};
+            ++containers_;
             continue;
         }
         if (token == json::token::name || token == json::token::string)

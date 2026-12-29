@@ -14,6 +14,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <bit>
 #include <charconv>
@@ -92,6 +93,8 @@ constexpr std::string_view cell_columns =
 
 bool cache_cells() { return map_trace::environment("KE_MAP_PLANTS_NO_CELLS").value_or("") != "1"; }
 
+bool cache_clearance() { return map_trace::environment("KE_MAP_PLANTS_EXACT_CLEARANCE").value_or("") != "1"; }
+
 std::string cell_row(std::string_view theme, const map::plant_cell_metrics& metrics) {
     std::string result(theme);
     for (std::size_t i = 1; i < metrics.checks.size(); ++i)
@@ -163,7 +166,7 @@ void batch(map_ground_tests::words& into, const map::plant_batch& of) {
 std::variant<map::plant_clearance, map::plant_failure>
 prepare_clearing(const khaoz::fp::FpScope& scope, const std::variant<map::plant_ground, map::plant_failure>& prepared) {
     if (const auto* ground = std::get_if<map::plant_ground>(&prepared))
-        return map::plant_clearance::prepare(scope, *ground);
+        return map::plant_clearance::prepare(scope, *ground, {.cache_answers = cache_clearance()});
     return std::get<map::plant_failure>(prepared);
 }
 
@@ -252,25 +255,28 @@ TEST_SUITE("map_plants") {
         std::vector<std::string> cell_rows{std::string(cell_columns)};
         // Each step of the freeze follows the posed theme.
         const auto ground_themes = map_plant_tests::ground_theme_names.size() + map_plant_tests::freeze_names.size();
-        for (std::size_t theme = 0; theme < ground_themes; ++theme) {
-            const auto step = theme <= map_plant_tests::ground_theme_names.size()
+        for (std::size_t theme = 0; theme <= ground_themes; ++theme) {
+            const bool posed_paint = theme == ground_themes;
+            const auto step = posed_paint || theme <= map_plant_tests::ground_theme_names.size()
                                   ? std::size_t{0}
                                   : theme - map_plant_tests::ground_theme_names.size();
             const auto frozen = static_cast<map_plant_tests::plant_freeze>(step);
             const bool freeze = step != 0;
-            const bool posed = theme == map_plant_tests::ground_theme_names.size();
-            const auto name = freeze  ? map_plant_tests::freeze_names[step]
-                              : posed ? std::string_view{"posed-legacy"}
-                                      : map_plant_tests::ground_theme_names[theme];
+            const bool posed = posed_paint || theme == map_plant_tests::ground_theme_names.size();
+            const auto name = posed_paint ? std::string_view{"posed-with-paint"}
+                              : freeze    ? map_plant_tests::freeze_names[step]
+                              : posed     ? std::string_view{"posed-legacy"}
+                                          : map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = freeze ? 1 : 0; index < (freeze ? 2 : posed ? 32 : ground_cases); ++index) {
                 const auto theme_kind = frozen == map_plant_tests::plant_freeze::shared
                                             ? map_plant_tests::ground_theme::spaces
-                                        : freeze ? map_plant_tests::ground_theme::plain
-                                        : posed  ? map_plant_tests::ground_theme::legacy
-                                                 : static_cast<map_plant_tests::ground_theme>(theme);
+                                        : freeze      ? map_plant_tests::ground_theme::plain
+                                        : posed_paint ? map_plant_tests::ground_theme::paint
+                                        : posed       ? map_plant_tests::ground_theme::legacy
+                                                      : static_cast<map_plant_tests::ground_theme>(theme);
                 map_plant_tests::ground_case made(theme_kind, index, posed, frozen);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
@@ -405,7 +411,7 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-clearance-cases.tsv", rows);
         compare("plant-clearance-groups.tsv", groups);
-        if (use_cache)
+        if (use_cache && cache_clearance())
             compare("plant-cell-clearance.tsv", cell_rows);
     }
 
@@ -425,7 +431,8 @@ TEST_SUITE("map_plants") {
             const auto name = map_plant_tests::clearance_themes[theme].name;
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
-            const map::plant_instance_options options{.cache_cells = use_cache, .cell_metrics = &metrics};
+            const map::plant_instance_options options{
+                .cache_cells = use_cache, .cell_metrics = &metrics, .cache_clearance = cache_clearance()};
             long long decisions = 0;
             for (int index = 0; index < (map_plant_tests::clearance_themes[theme].posed ? 32 : clearance_cases);
                  ++index) {
@@ -482,7 +489,7 @@ TEST_SUITE("map_plants") {
         compare_rows(instances, rows);
         map_plant_tests::check_instance_boundaries(instances, scope, plain, posed);
         compare("plant-instance-groups.tsv", groups);
-        if (use_cache)
+        if (use_cache && cache_clearance())
             compare("plant-cell-instance.tsv", cell_rows);
     }
 
@@ -547,6 +554,14 @@ TEST_SUITE("map_plants") {
         std::vector<std::string> rows{"scene\tstatus\ttally\tsha256"};
         for (const auto name : map_plant_tests::reviewed_scenes) {
             const map_plant_tests::reviewed_case made(name);
+            if (name.starts_with("band-")) {
+                const auto batch = map::plant_instances(scope, made.view, {}, {.cache_clearance = cache_clearance()});
+                map_ground_tests::words words;
+                words.add(static_cast<int>(batch.instances.size()));
+                rows.push_back(std::string(name) + "\t" + std::to_string(static_cast<int>(batch.status)) + "\t-\t" +
+                               words.digest());
+                continue;
+            }
             const auto prepared = map::plant_ground::prepare(scope, made.view);
             const auto cleared = prepare_clearing(scope, prepared);
             const auto* refusal = std::get_if<map::plant_failure>(&cleared);
@@ -577,6 +592,373 @@ TEST_SUITE("map_plants") {
                            "\t" + words.digest());
         }
         compare("plant-reviewed-cases.tsv", rows);
+    }
+
+    TEST_CASE("mask target selections grow with cells and masks") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("plain");
+        auto layer = *made.view.layer;
+        layer.rules.clear();
+        const std::array<std::string_view, 8> ids{"m-a", "m-b", "m-c", "m-d", "m-e", "m-f", "m-g", "m-h"};
+        std::array<std::optional<map::plant_owner>, ids.size()> owners;
+        owners.fill(made.view.blockers.front().owner);
+        for (const auto id : ids)
+            layer.masks.push_back({id,
+                                   {},
+                                   {map::foliage::support_kind::surface, "z-floor"},
+                                   map::foliage::clearance_kind::solid,
+                                   {-2.0F, -2.0F, 0.0F, -1.0F}});
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.view.masks_inspected = static_cast<std::int64_t>(ids.size());
+
+        auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const std::array<map::float_xz, 8> points{{{4.25F, 4.25F},
+                                                   {5.25F, 4.25F},
+                                                   {4.75F, 4.25F},
+                                                   {5.75F, 4.25F},
+                                                   {4.25F, 4.75F},
+                                                   {5.25F, 4.75F},
+                                                   {4.75F, 4.75F},
+                                                   {5.75F, 4.75F}}};
+        const auto evaluate = [&](bool cached, std::size_t questions) {
+            std::atomic_size_t selections{0};
+            const auto cleared = map::plant_clearance::prepare(
+                scope, ground, {.cache_answers = cached, .target_questions = &selections});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+            const auto& clearance = std::get<map::plant_clearance>(cleared);
+            map::plant_worker worker;
+            map_ground_tests::words answers;
+            for (const auto [x, z] : points) {
+                const auto sample = ground.sample(scope, x, z, worker);
+                const auto answer = clearance.evaluate(scope, sample, x, z, worker);
+                CHECK(answer.status == map::plant_status::complete);
+                CHECK(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(selections.load() == questions);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, points.size() * ids.size());
+        const auto cached = evaluate(true, 2 * ids.size());
+        CHECK(cached == exact);
+    }
+
+    TEST_CASE("a cell clearance answer uses the occupied space of the sample") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("cell-room");
+        auto layer = *made.view.layer;
+        layer.rules.clear();
+        layer.masks.push_back({"mask",
+                               {},
+                               {map::foliage::support_kind::surface, "z-floor"},
+                               map::foliage::clearance_kind::solid,
+                               {-2.0F, -2.0F, -1.0F, -1.0F}});
+        const std::array<std::optional<map::plant_owner>, 1> owners{made.view.blockers.front().owner};
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.view.masks_inspected = 1;
+        const auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto cleared = map::plant_clearance::prepare(scope, ground);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+        const auto& clearance = std::get<map::plant_clearance>(cleared);
+
+        map::plant_worker worker;
+        const auto inside = ground.sample(scope, 4.25F, 4.25F, worker);
+        const auto outside = ground.sample(scope, 4.75F, 4.75F, worker);
+        REQUIRE(inside.reason == map::plant_reason::accepted);
+        REQUIRE(outside.reason == map::plant_reason::accepted);
+        REQUIRE(inside.owner == outside.owner);
+        REQUIRE(inside.space != outside.space);
+        CHECK(clearance.evaluate(scope, inside, 4.25F, 4.25F, worker).reason == map::plant_reason::indoor);
+        CHECK(clearance.evaluate(scope, outside, 4.75F, 4.75F, worker).reason == map::plant_reason::accepted);
+    }
+
+    TEST_CASE("two floors in one space keep separate cell clearance answers") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case fixture("two-floors");
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        constexpr float first_x = 4.25F, second_x = 5.25F, z = 4.25F;
+        map::plant_worker worker;
+        const auto first = ground.sample(scope, first_x, z, worker);
+        const auto second = ground.sample(scope, second_x, z, worker);
+        REQUIRE(first.reason == map::plant_reason::accepted);
+        REQUIRE(second.reason == map::plant_reason::accepted);
+        REQUIRE(first.owner == "floor");
+        REQUIRE(second.owner == "z-floor");
+        REQUIRE(first.space == "outside");
+        REQUIRE(second.space == first.space);
+
+        const auto evaluate = [&](bool shared) {
+            const auto cleared = map::plant_clearance::prepare(scope, ground, {.cache_answers = shared});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+            const auto& clearance = std::get<map::plant_clearance>(cleared);
+            const auto masked = clearance.evaluate(scope, first, first_x, z, worker);
+            const auto open = clearance.evaluate(scope, second, second_x, z, worker);
+            CHECK(masked.status == map::plant_status::complete);
+            CHECK(masked.reason == map::plant_reason::solid);
+            CHECK(open.status == map::plant_status::complete);
+            CHECK(open.reason == map::plant_reason::accepted);
+            map_ground_tests::words answers;
+            point(answers, masked);
+            point(answers, open);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false);
+        CHECK(evaluate(true) == exact);
+    }
+
+    TEST_CASE("distant rule doors do not reach candidate evaluation") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules = {{"door", "house", {}, map::foliage::clearance_kind::door, {-128, -128, 128, 128}}};
+        constexpr std::size_t doors = 64, candidates = 8;
+        std::array<map::plant_blocker, doors> blockers;
+        blockers.fill(fixture.view.blockers.front());
+        for (std::size_t i = 0; i < blockers.size(); ++i)
+            blockers[i].owner.pose.x = 68.0 + static_cast<double>(i) / 8.0;
+        fixture.view.layer = &layer;
+        fixture.view.blockers = blockers;
+        fixture.view.blocker_candidates = static_cast<std::int64_t>(blockers.size());
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto origin = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(origin.reason == map::plant_reason::accepted);
+
+        const auto evaluate = [&](bool indexed, std::size_t expected) {
+            std::atomic_size_t inspected{0};
+            const auto prepared_doors =
+                map::plant_clearance::prepare(scope, ground, {.cache_answers = indexed, .door_candidates = &inspected});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_doors));
+            const auto& clearance = std::get<map::plant_clearance>(prepared_doors);
+            map_ground_tests::words answers;
+            for (std::size_t i = 0; i < candidates; ++i) {
+                const auto answer =
+                    clearance.evaluate(scope, origin, 4.25F + static_cast<float>(i) / 32, 4.25F, worker);
+                CHECK(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(inspected.load() == expected);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, doors * candidates);
+        CHECK(exact == evaluate(true, 0));
+    }
+
+    TEST_CASE("a door target can refuse outside its radius before a nearer rule door") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules = {{"door", "house", {}, map::foliage::clearance_kind::door, {-128, -128, 128, 128}}};
+        layer.masks = {{"target",
+                        {},
+                        {map::foliage::support_kind::space, "absent", 1, 1, 1},
+                        map::foliage::clearance_kind::door,
+                        {-32, -32, 32, 32}}};
+        const auto original = fixture.view.blockers.front().owner;
+        auto wide = fixture.view.blockers.front();
+        wide.owner.pose.x = wide.owner.pose.z = 4.25;
+        auto target = original;
+        target.pose.x = 8.25;
+        target.pose.z = 4.25;
+        const std::array<std::optional<map::plant_owner>, 1> owners{target};
+        fixture.view.layer = &layer;
+        fixture.view.blockers = {&wide, 1};
+        fixture.view.masks_inspected = 1;
+        fixture.view.mask_owners = owners;
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto origin = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(origin.reason == map::plant_reason::accepted);
+        for (const bool indexed : {false, true}) {
+            CAPTURE(indexed);
+            const auto prepared_doors = map::plant_clearance::prepare(scope, ground, {.cache_answers = indexed});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_doors));
+            const auto answer =
+                std::get<map::plant_clearance>(prepared_doors).evaluate(scope, origin, 4.25F, 4.25F, worker);
+            CHECK(answer.status == map::plant_status::unavailable);
+            CHECK(answer.reason == map::plant_reason::refused);
+        }
+    }
+
+    TEST_CASE("sparse floor discovery reads the presence words in the window") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        std::size_t visited = 0;
+        fixture.view.grid_discovery_steps = &visited;
+        const auto evaluate = [&](bool sparse) {
+            visited = 0;
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+            REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+            const auto& ground = std::get<map::plant_ground>(prepared);
+            map::plant_worker worker;
+            const auto first = ground.sample(scope, 4.25F, 4.25F, worker);
+            const auto second = ground.sample(scope, 5.25F, 4.25F, worker);
+            REQUIRE(first.reason == map::plant_reason::accepted);
+            REQUIRE(second.reason == map::plant_reason::accepted);
+            map_ground_tests::words answers;
+            point(answers, first);
+            point(answers, second);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false);
+        CHECK(visited == 128);
+        CHECK(evaluate(true) == exact);
+        CHECK(visited == 16);
+    }
+
+    TEST_CASE("a sparse floor over the area limit refuses before discovery") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("two-floors");
+        auto layer = *fixture.view.layer;
+        layer.cell_size = 1.0F;
+        fixture.view.layer = &layer;
+        fixture.view.limits.faces = 1;
+        std::size_t visited = 0;
+        fixture.view.grid_discovery_steps = &visited;
+        for (const bool sparse : {false, true}) {
+            const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+            REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+            CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::capacity_exceeded);
+            CHECK(visited == 0);
+        }
+    }
+
+    TEST_CASE("sparse discovery retains an explicit failed patch before floor compilation") {
+        const khaoz::fp::FpScope scope;
+        for (const bool over_faces : {false, true}) {
+            map_plant_tests::reviewed_case fixture(over_faces ? "floor-face-limit" : "plain");
+            auto layer = *fixture.view.layer;
+            layer.cell_size = 2.0F;
+            fixture.view.layer = &layer;
+            fixture.effective.scope.minimum = {-64, -64};
+            fixture.effective.scope.maximum = {192, 192};
+            fixture.view.limits.faces = 2048;
+            const auto reads = fixture.effective.reads;
+            const std::array<map::space_patch_read, 2> captured{
+                reads.front(), map::space_patch_read{{"floor", 1, 0}, map::surface_patch_status::missing, nullptr, {}}};
+            for (const bool sparse : {false, true}) {
+                CAPTURE(over_faces);
+                CAPTURE(sparse);
+                fixture.effective.reads = reads;
+                const auto control = map::plant_ground::prepare(scope, fixture.view, sparse);
+                if (over_faces) {
+                    REQUIRE(std::holds_alternative<map::plant_failure>(control));
+                    CHECK(std::get<map::plant_failure>(control).status == map::plant_status::capacity_exceeded);
+                } else {
+                    REQUIRE(std::holds_alternative<map::plant_ground>(control));
+                }
+                fixture.effective.reads = captured;
+                const auto prepared = map::plant_ground::prepare(scope, fixture.view, sparse);
+                REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+                CHECK(std::get<map::plant_failure>(prepared).status == map::plant_status::unavailable);
+            }
+        }
+    }
+
+    TEST_CASE("rule masks without targets share their centre answer within a cell") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        constexpr std::size_t masks = 64, candidates = 8;
+        std::array<map::plant_blocker, masks> blockers;
+        blockers.fill(fixture.view.blockers.front());
+        fixture.view.blockers = blockers;
+        fixture.view.blocker_candidates = static_cast<std::int64_t>(masks);
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto sample = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(sample.reason == map::plant_reason::accepted);
+
+        const auto evaluate = [&](bool share, std::size_t expected) {
+            std::atomic_size_t visited{0};
+            const auto prepared_masks =
+                map::plant_clearance::prepare(scope, ground, {.cache_answers = share, .mask_candidates = &visited});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_masks));
+            const auto& clearance = std::get<map::plant_clearance>(prepared_masks);
+            map_ground_tests::words answers;
+            for (std::size_t i = 0; i < candidates; ++i) {
+                const auto answer =
+                    clearance.evaluate(scope, sample, 4.25F + static_cast<float>(i) / 32, 4.25F, worker);
+                REQUIRE(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(visited.load() == expected);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, masks * candidates);
+        CHECK(evaluate(true, masks) == exact);
+    }
+
+    TEST_CASE("unrelated material and paint rows leave bounded search work") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        constexpr float x = 4.25F, z = 4.375F;
+        map::plant_worker worker;
+        const auto base = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(base));
+        const auto sample = std::get<map::plant_ground>(base).sample(scope, x, z, worker);
+        if (!sample.face) {
+            FAIL("The growth fixture has no selected face");
+            return;
+        }
+        const auto face = *sample.face;
+        const auto exact = [](std::int64_t value) {
+            map::exact_value result;
+            REQUIRE(map::exact_value::make(value, 1, result) == map::exact_status::ok);
+            return result;
+        };
+        const auto low = exact(4), high = exact(5);
+        const std::array<map::exact_xz, 4> polygon{{{low, low}, {high, low}, {high, high}, {low, high}}};
+        auto layer = *fixture.view.layer;
+        constexpr std::uint16_t many = 2048;
+        // Far from both ends of the published and of the sorted list, and the only one that refuses.
+        constexpr std::uint16_t chosen = 1025;
+        layer.materials.clear();
+        for (std::uint16_t id = many; id > 0; --id)
+            layer.materials.push_back(
+                {id, "g", id == chosen ? map::foliage::material_kind::water : map::foliage::material_kind::ordinary});
+        for (std::uint16_t id = 1; id <= many; ++id)
+            layer.allowed_materials.push_back(id);
+
+        std::vector<map::plant_paint_region> regions;
+        for (std::uint16_t cell = 0; cell < many; ++cell)
+            if (cell != face.slot_cell)
+                regions.push_back(
+                    {"floor", face.patch, cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+        regions.push_back(
+            {"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {chosen, 0, false, false}, polygon});
+        regions.push_back(
+            {"floor", face.patch, face.slot_cell, face.parent, face.child, 0, {1, 0, false, false}, polygon});
+        fixture.view.layer = &layer;
+        fixture.view.paint_regions = regions;
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        map::plant_material_work work;
+        worker.material_work = &work;
+        const auto point = std::get<map::plant_ground>(prepared).sample(scope, x, z, worker);
+        CHECK(point.reason == map::plant_reason::water_material);
+        CHECK(point.material == chosen);
+        CHECK(work.allowed > 0);
+        CHECK(work.allowed <= 16);
+        CHECK(work.kinds > 0);
+        CHECK(work.kinds <= 16);
+        CHECK(work.regions > 0);
+        CHECK(work.regions <= 32);
     }
 
     TEST_CASE("two workers publish one cell proof and project their own points") {

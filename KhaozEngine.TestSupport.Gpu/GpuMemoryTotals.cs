@@ -83,7 +83,23 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         allocations = Allocations(device);
         using IDisposable second = creations[0](device.Factory);
         Assert.Equal(allocations, Allocations(device));
+        FollowRecordingUpload(device);
         return [.. rows];
+    }
+
+    static void FollowRecordingUpload(IGpuDevice device)
+    {
+        const int uploadBytes = 498432;
+        using var target = device.Factory.CreateBuffer(new(uploadBytes, GpuBufferUsage.VertexBuffer));
+        using var commands = device.Factory.CreateCommandList();
+        var before = Read(device, out _, out _);
+        using (GpuRecording.Open(device, commands, nameof(FollowRecordingUpload)))
+            commands.UpdateBuffer(target, 0, (ReadOnlySpan<byte>)new byte[uploadBytes]);
+        var active = Read(device, out _, out _) - before;
+        Assert.Equal(new GpuMemoryTotals(0, 0, 512 * 1024, 1), active);
+        device.Submit(commands);
+        device.WaitForIdle();
+        Assert.Equal(active, Read(device, out _, out _) - before);
     }
 
     internal static void AssertInvalid(IGpuDevice device)
@@ -123,7 +139,7 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
     static GpuResourceMemorySnapshot Report(IGpuDevice device)
         => Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device).ReadMemorySnapshot();
 
-    static ulong Value(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
+    internal static ulong Value(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
 
     public static GpuMemoryTotals operator +(GpuMemoryTotals left, GpuMemoryTotals right)
         => new(left.Buffers + right.Buffers, left.Textures + right.Textures, left.Capacity + right.Capacity,

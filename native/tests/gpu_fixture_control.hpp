@@ -211,4 +211,7 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_two_image_creations,
     delay_sampler_failure,
     delay_submission_failure,
+    observe_readback_copy,
+    hide_coherent_memory,
+    show_coherent_memory,
 };

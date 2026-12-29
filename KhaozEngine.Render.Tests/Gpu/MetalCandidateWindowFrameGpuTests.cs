@@ -114,6 +114,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "close-drain-loss": VerifyDeviceLoss(host, windowed: false); break;
             case "windowed-loss": VerifyDeviceLoss(host, windowed: true); break;
             case "counters": VerifyCounters(host); break;
+            case "steady-present": VerifySteadyPresent(host, bloom: false); break;
+            case "steady-present-bloom": VerifySteadyPresent(host, bloom: true); break;
+            case "recorder": VerifyRecorder(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -142,7 +145,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             device.Submit(commands, fence);
             var pending = Assert.Throws<MetalPresentationException>(() => device.DrainForClose(0));
             Assert.Equal(MetalPresentationRefusal.CloseInconclusive, pending.Reason);
-            Assert.True(((IGpuCloseOutcome)pending).CloseInconclusive);
+            Assert.True(((IGpuCloseOutcome)pending) is { CloseInconclusive: true, MayHideWindow: false });
             Assert.Equal(device.Identity, pending.SubjectHandle);
             Assert.Equal(windowed ? GpuWindowKind.Cocoa : (GpuWindowKind?)null, pending.WindowKind);
             Assert.Equal("MTLCommandBuffer.renderCompletion", pending.NativeOperation);

@@ -153,6 +153,13 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
   requires the reviewer to accept the updated list. A test that wraps a GPU device can draw with the managed renderer
   without naming it, which the check cannot see.
+- A test that can skip on the hosted Vulkan legs needs a row with its skip reason in `scripts/vulkan-suite-roster.json`,
+  or the receipt of the leg fails after an hour. `scripts/check-vulkan-skips.py` finds a missing row in seconds. It
+  counts every fact attribute as one that can skip, unless its `RUNS` set names it, and every data attribute that is
+  not in `DATA`. A renamed test takes its row along. An attribute that skips under one provider or one compiler is
+  listed in `PROVIDER_SKIPS` or `COMPILER_SKIPS`, and its row must carry that condition and the text of its constant `Reason`.
+  The check finds test attributes by name, so it refuses an alias for one and a class whose name lacks the ending
+  `Fact`, `Theory` or `Data` of its base.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -391,10 +398,21 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It l
 change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
 `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
-The renderer faults run in the parts of Product CI, from
-[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py), and the gate holds them together against
-their whole roster. Only the dev presets read `native/cmake/precompiled`, so the verdict of a final run names a changed
-header there as built by nobody.
+Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
+working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
+measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
+classes that matter yourself.
+
+The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
+part, including test-host startup, and gives any longer class its own part. The last part runs every class the
+other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of
+several classes takes more than 150 seconds, so a busy machine does not change the filters and drop their receipts.
+A complete test result supplies class times even when a test failed.
+
+The renderer faults start with the filters of Product CI from
+[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
+and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so
+the verdict of a final run names a changed header there as built by nobody.
 
 Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
 other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
@@ -550,11 +568,11 @@ forces a FULL selective CI run.
 `Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
-change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
-full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
+change. It shares its build with the selected tests. The Linux x64 and macOS ARM64 water jobs run on
+full runs and changes that reach the water inputs. A change to ignored prose omits both. The
 ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
-are unavailable. The script and hook fixtures run on full runs and
+are unavailable. The script and hook fixtures have a job of their own, `Test: tooling`, on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
 full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
 A merge group that reuses a PR run gives a scoped verdict and records no tree.

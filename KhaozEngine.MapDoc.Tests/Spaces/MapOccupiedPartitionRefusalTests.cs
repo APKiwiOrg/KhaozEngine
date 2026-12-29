@@ -163,8 +163,8 @@ public sealed class MapOccupiedPartitionRefusalTests
         return set;
     }
 
-    internal static MapScopedSurfaces View(MapSurfaceSet set) => MapScopedSurfaces.CompleteEffective(new(set,
-        new Dictionary<string, MapEffectiveTransform>(), new string('a', 64), [new(1, "storey", "Storey", null)]));
+    internal static MapScopedSurfaces View(MapSurfaceSet set, MapQueryLimits? limits = null) => MapScopedSurfaces.CompleteEffective(new(set,
+        new Dictionary<string, MapEffectiveTransform>(), new string('a', 64), [new(1, "storey", "Storey", null)]), limits);
     static MapExactXz Outside => new(new(100, 1), new(100, 1));
     static MapOccupiedPartitionResult Build(MapScopedSurfaces view, MapRefinementLimits? limits = null) =>
         MapOccupiedPartitions.BuildWide(view, new(new(0, 1), new(0, 1)), new(new(1, 1), new(1, 1)), limits ?? new(), false);

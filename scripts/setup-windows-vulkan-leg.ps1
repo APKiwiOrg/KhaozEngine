@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence, [switch]$Validation)
+param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence, [switch]$Validation, [switch]$SkipTestHostStage)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -54,7 +54,12 @@ if ($Validation) {
 }
 
 $library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
-python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
+if (-not $SkipTestHostStage) {
+    python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
+}
+if ($env:GITHUB_ENV) {
+    'KE_WINDOWS_VULKAN_TESTS=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+}
 Get-Content $manifest
 $driverDigest = (Get-FileHash $driver).Hash.ToLowerInvariant()
 @{ library = (Get-FileHash $library).Hash.ToLowerInvariant(); driver = $driverDigest

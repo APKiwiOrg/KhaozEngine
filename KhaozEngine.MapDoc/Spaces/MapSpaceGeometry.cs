@@ -13,17 +13,23 @@ internal static class MapSpaceGeometry
 {
     [ThreadStatic] static long t_recordScans;
     internal static long ThreadRecordScans => t_recordScans;
+    [ThreadStatic] static long t_recordReads;
+    internal static long ThreadRecordReads => t_recordReads;
 
     internal static IEnumerable<MapTopologyRecord> Records(MapScopedSurfaces view)
     {
         t_recordScans++;
         foreach (MapRecordRef reference in view.Witness.Records)
+        {
+            t_recordReads++;
             if (view.TryRecord(reference, out MapTopologyRecord? record, out _, borrow: true) && record is not null)
                 yield return record;
+        }
     }
 
     internal static T Record<T>(MapScopedSurfaces view, MapRecordRef reference) where T : MapTopologyRecord
     {
+        t_recordReads++;
         bool found = view.TryRecord(reference, out MapTopologyRecord? record, out MapPatchStatus status, borrow: true);
         return found && record is T typed ? typed : throw new MapDocumentException(found && record is not null
             ? MapDocumentRefusal.ReferenceKindMismatch : MapDocumentRefusal.PatchUnavailable,
@@ -148,7 +154,7 @@ internal static class MapSpaceGeometry
         return space.Id;
     }
 
-    internal static IReadOnlyList<MapSpaceDoc> Ancestors(MapScopedSurfaces view, MapSpaceDoc space)
+    internal static IReadOnlyList<MapSpaceDoc> Ancestors(MapScopedSurfaces view, MapSpaceDoc space, MapMembershipQueryRecords? query = null)
     {
         var result = new List<MapSpaceDoc>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -158,7 +164,7 @@ internal static class MapSpaceGeometry
             { SpaceId = space.Id };
             result.Add(space);
             if (space.Parent is not { } parent) return result.AsReadOnly();
-            space = Record<MapSpaceDoc>(view, parent);
+            space = query?.Space(parent) ?? Record<MapSpaceDoc>(view, parent);
         }
     }
 

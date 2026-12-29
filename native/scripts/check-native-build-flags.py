@@ -4,11 +4,13 @@
 import argparse
 import re
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
-from compile_commands import compile_source, compile_target, compiler_options, read_compile_commands
+from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
+                              read_compile_commands)
 from native_fp_exceptions import documented_fp_options
+from native_sub_builds import SUB_BUILDS
 
 
 class DomainTargets(NamedTuple):
@@ -42,6 +44,8 @@ DOMAINS = {
         }),
     ),
 }
+# The pose passes give the bits of the C# evaluator. Other files of their targets set no option of their own.
+POSE_PASSES = ("pose_passes.cpp", "pose_passes_fma.cpp")
 TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}
 SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
 SHARED_FP_OPTIONS = ("-ffp-contract=", "-ffp-model=", "-frounding-math", "-mfpmath=", "/fp:", "-fp:")
@@ -87,12 +91,14 @@ def precise_fp_without_contraction(options):
     return model in {"precise", "strict"} and contraction == "off"
 
 
-def verify_release_options(rid, source, options, definitions, target):
+def verify_release_options(rid, source, options, definitions, clang_cl=False):
     if rid == "win-x64":
         msvc = {option[1:].lower() for option in options if option.startswith(("/", "-"))}
         clang_options = [option[7:] if option[:7].lower() == "/clang:" else option for option in options]
-        if target == CORE_MATH:
-            precise = precise_fp_without_contraction(clang_options)
+        # Contraction is Clang's to switch off, and every /fp: of clang-cl sets it again.
+        if clang_cl:
+            precise = (precise_fp_without_contraction(clang_options)
+                       and not any(option.startswith("fp:") for option in msvc))
         else:
             precise = bool({"fp:precise", "fp:strict"} & msvc) and not UNSAFE_FP_OPTIONS.intersection(clang_options)
         if {"fp:contract", "fp:fast"} & msvc or not precise:
@@ -136,9 +142,27 @@ def verify_shared_fp_scope(rid, entry, target, options, definitions):
         raise ValueError(f"{entry['file']}: domain FP options leaked into a shared translation unit")
 
 
+def pose_pass(source):
+    parts = PureWindowsPath(source).parts
+    return parts[-1] if parts[-4:-1] == ("src", "render", "animation") and parts[-1] in POSE_PASSES else None
+
+
+def sub_build_compiler(rid, entry):
+    """Whether clang-cl compiles this entry, which only a listed sub-build may."""
+    if rid != "win-x64":
+        return False
+    driver = PureWindowsPath(compile_arguments(entry, windows=True)[0]).stem.casefold()
+    if driver != "clang-cl":
+        return False
+    if PureWindowsPath(entry.get("directory", "")).name not in SUB_BUILDS:
+        raise ValueError(f"{entry['file']}: clang-cl outside a listed sub-build")
+    return True
+
+
 def audit_release_fp(rid, entries, domains=None):
     counts = Counter()
     found = set()
+    passes = set()
     for entry in entries:
         source = entry["file"]
         options = compiler_options(entry, rid)
@@ -147,7 +171,13 @@ def audit_release_fp(rid, entries, domains=None):
         if name is None:
             raise ValueError(f"{source}: missing CMake target in compile output")
         includes_jolt = DETERMINISM in definitions
+        clang_cl = sub_build_compiler(rid, entry)
         verify_vptr_scope(source, options, name, includes_jolt)
+        if file := pose_pass(source):
+            verify_release_options(rid, source, options, definitions, clang_cl)
+            counts[name] += 1
+            passes.add(file)
+            continue
         domain = TARGET_DOMAIN.get(name)
         if domain is None:
             if name in SHARED_TARGETS:
@@ -160,7 +190,7 @@ def audit_release_fp(rid, entries, domains=None):
             for define in definitions:
                 if UNSUPPORTED_DEFINES.match(define):
                     raise ValueError(f"{source}: unexpected compile definition {define}")
-        verify_release_options(rid, source, options, definitions, name)
+        verify_release_options(rid, source, options, definitions, clang_cl)
         counts[name] += 1
         found.add(domain)
 
@@ -168,6 +198,8 @@ def audit_release_fp(rid, entries, domains=None):
     required = {target for domain in selected & DOMAINS.keys() for target in DOMAINS[domain].required}
     if missing := required - counts.keys():
         raise ValueError(f"compilation database is missing targets: {', '.join(sorted(missing))}")
+    if "render" in (domains or ()) and (missing := set(POSE_PASSES) - passes):
+        raise ValueError(f"compilation database is missing render sources: {', '.join(sorted(missing))}")
     return counts
 
 

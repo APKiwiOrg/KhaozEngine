@@ -119,12 +119,12 @@ void fail(scene_acquisition_result& result, status state, std::optional<refusal>
 void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result& acquired,
              scene_acquisition_admission& shared) {
     const auto view = acquired.scene->surface_view();
-    const auto size = membership_record_index::measure(view, std::numeric_limits<std::size_t>::max());
+    const auto size = membership_record_index::measure_bytes(view, std::numeric_limits<std::size_t>::max());
     if (!size)
         throw std::bad_alloc{};
     auto scratch = shared.begin();
-    scratch.reserve(size->bytes);
-    const auto measured = membership_record_index::build(view, size->bytes);
+    scratch.reserve(*size);
+    const auto measured = membership_record_index::build(view, *size);
     if (const auto* error = std::get_if<membership_prepare_failure>(&measured)) {
         require_memory(*error);
         fail(acquired, status::capacity_exceeded, refusal(reason::work_capacity_exceeded).budget("MaxPreparedBytes"));

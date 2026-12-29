@@ -29,12 +29,14 @@ buffer::buffer(VmaAllocator allocator, const std::shared_ptr<gpu::memory_ledger>
       staging(request.uniform_stride == 0 && (request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
       uniform_stride(request.uniform_stride), allocator_(allocator) {
     auto desc = info<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-    desc.size = uniform_stride == 0 ? size : frame_base(request.uniform_frames);
+    desc.size = request.upload_capacity != 0 ? request.upload_capacity
+                : uniform_stride == 0        ? size
+                                             : frame_base(request.uniform_frames);
     desc.usage = native_usage(request.usage);
     VmaAllocationCreateInfo allocation{};
-    allocation.usage =
-        staging || request.upload ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    if (request.upload)
+    allocation.usage = staging || request.upload_capacity != 0 ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST
+                                                               : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (request.upload_capacity != 0)
         allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
     if (staging)
         allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
@@ -43,7 +45,7 @@ buffer::buffer(VmaAllocator allocator, const std::shared_ptr<gpu::memory_ledger>
                                  return vmaCreateBuffer(allocator_, &desc, &memory, &handle, &allocation_, nullptr);
                              }),
           {"vmaCreateBuffer", "Could not allocate a buffer"});
-    const bool retained = staging || request.upload || uniform_stride != 0;
+    const bool retained = staging || request.upload_capacity != 0 || uniform_stride != 0;
     memory_ = {ledger,
                {.buffers = request.texture_payload == 0 ? size : 0,
                 .textures = request.texture_payload,

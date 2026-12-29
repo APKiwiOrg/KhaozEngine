@@ -16,6 +16,9 @@ namespace KhaozEngine.Windowing
         /// <summary>Cap to <paramref name="targetHz"/> frames/second. Zero or negative = uncapped (a no-op limiter).</summary>
         public FrameLimiter(int targetHz) => _period = targetHz > 0 ? 1.0 / targetHz : 0.0;
 
+        /// <summary>Cap to <paramref name="targetHz"/> from the frame that began at <paramref name="begun"/> on.</summary>
+        internal FrameLimiter(int targetHz, double begun) : this(targetHz) => (_primed, _target) = (true, begun + _period);
+
         /// <summary>True when a positive cap is active; false is a no-op limiter that never waits.</summary>
         public bool Enabled => _period > 0.0;
 

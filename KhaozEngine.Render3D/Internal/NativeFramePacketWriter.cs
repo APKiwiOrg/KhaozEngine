@@ -52,7 +52,7 @@ internal sealed unsafe class NativeFramePacketWriter
 
     internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
 
-    /// <summary>The digest native returns for the last written packet, hashed on every call.</summary>
+    /// <summary>Computes the managed reference digest for the last written packet.</summary>
     internal ulong ComputeDigest()
     {
         var packet = Packet;

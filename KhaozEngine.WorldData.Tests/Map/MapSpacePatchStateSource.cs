@@ -6,7 +6,8 @@ using KhaozEngine.MapDoc.Surfaces;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
-internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPatchStatus state, bool far = false, string surface = "ceiling")
+internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPatchStatus state, bool far = false,
+        string surface = "ceiling", MapAcquireStatus stop = MapAcquireStatus.Complete)
     : IMapSurfaceAcquisitionSource
 {
     private readonly MapPatchRead[] _reads = original.FactsForTests.Reads.ToArray();
@@ -28,6 +29,9 @@ internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPa
 
     public MapPatchFindResult FindPatches(MapSurfaceScope scope)
     {
+        if (stop == MapAcquireStatus.NotRepresentable) throw new MapExactOverflowException();
+        if (stop == MapAcquireStatus.CapacityExceeded)
+            return new(MapFindStatus.CapacityExceeded, scope, SnapshotId, [], [], [], 0);
         var reads = _reads.Select(p => ReadPatch(p.Key)).ToArray();
         var unavailable = reads.Where(p => p.Status is MapPatchStatus.Unloaded or MapPatchStatus.Missing or MapPatchStatus.Corrupt).ToArray();
         var empty = reads.Where(p => p.Status == MapPatchStatus.KnownEmpty)

@@ -1,5 +1,7 @@
 #include "plant_pose_geometry.hpp"
 
+#include "plant_paint.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -85,18 +87,20 @@ plant_tile_location plant_grid_coordinates::locate(float_xz world) const noexcep
     return {tile_floor(tx), tile_floor(tz), tx, tz};
 }
 
-std::optional<float_xz> plant_grid_coordinates::centre(const fp::FpScope& scope, lattice_cell cell) const {
+std::variant<float_xz, plant_status> plant_grid_coordinates::centre(const fp::FpScope& scope, lattice_cell cell) const {
     const auto x = signed_product(cell.x, 2) + int128{1};
     const auto z = signed_product(cell.z, 2) + int128{1};
     exact_xz local;
     if (!fits_int64(x) || !fits_int64(z) ||
         frame_world(frame_, {low_int64(x), low_int64(z), 2}, local) != exact_status::ok)
-        return std::nullopt;
+        return plant_status::not_representable;
     if (pose_) {
         const auto answer = pose_->point(scope, {local.x, {}, local.z});
+        if (const auto* error = std::get_if<refusal>(&answer))
+            return plant_point_transform_status(*error);
         const auto* placed = prepared_geometry_value(answer);
         if (placed == nullptr)
-            return std::nullopt;
+            return plant_status::not_representable;
         local = horizontal(*placed);
     }
     return float_xz{local.x.to_single(), local.z.to_single()};

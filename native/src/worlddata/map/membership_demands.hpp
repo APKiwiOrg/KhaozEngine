@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <span>
 #include <vector>
@@ -73,6 +74,36 @@ struct membership_patch_demand {
     std::size_t chart_faces = 0;
 };
 
+/// The cells asked for in each touched patch, in the order of the reads. An untouched read takes no memory.
+class membership_patch_demands {
+    using table = std::map<std::size_t, membership_patch_demand>;
+
+  public:
+    using iterator = table::iterator;
+    using const_iterator = table::const_iterator;
+
+    static constexpr std::size_t row_bytes =
+        membership_byte_sizes::rank + membership_byte_sizes::patch_demand + membership_byte_sizes::tree_links;
+    /// MSVC gives an empty tree a node of its own.
+    static constexpr std::size_t table_bytes = row_bytes + membership_byte_sizes::tree_head;
+
+    [[nodiscard]] membership_patch_demand* touch(std::size_t read, std::size_t& remaining,
+                                                 membership_byte_refusal* refusal);
+    /// Frees the row and gives its bytes back.
+    [[nodiscard]] iterator release(iterator row, std::size_t& remaining);
+    void release_all(std::size_t& remaining) noexcept;
+
+    [[nodiscard]] iterator begin() noexcept { return rows_ ? rows_->begin() : iterator{}; }
+    [[nodiscard]] iterator end() noexcept { return rows_ ? rows_->end() : iterator{}; }
+    [[nodiscard]] const_iterator begin() const noexcept { return rows_ ? rows_->cbegin() : const_iterator{}; }
+    [[nodiscard]] const_iterator end() const noexcept { return rows_ ? rows_->cend() : const_iterator{}; }
+    [[nodiscard]] std::size_t size() const noexcept { return rows_ ? rows_->size() : 0; }
+    [[nodiscard]] std::size_t bytes() const noexcept { return rows_ ? table_bytes + rows_->size() * row_bytes : 0; }
+
+  private:
+    std::unique_ptr<table> rows_;
+};
+
 struct record_reference_less {
     bool operator()(record_ref a, record_ref b) const noexcept { return compare_record_ref(a, b) < 0; }
 };
@@ -89,25 +120,17 @@ class portal_prism_spaces {
 };
 
 struct membership_demands {
-    std::vector<std::unique_ptr<membership_patch_demand>> patches;
-    std::size_t touched = 0;
+    membership_patch_demands patches;
     std::vector<membership_bound_demand> bounds;
     portal_prism_spaces prisms;
     std::size_t cells = 0;
     std::size_t associations = 0;
     std::size_t extra_faces = 0;
-    std::size_t chart_faces = 0;
 
-    [[nodiscard]] membership_patch_demand* touch(std::size_t read, std::size_t& remaining,
-                                                 membership_byte_refusal* refusal);
-    [[nodiscard]] std::size_t patch_bytes() const noexcept {
-        return patches.size() * membership_byte_sizes::rank + touched * membership_byte_sizes::patch_demand;
-    }
     [[nodiscard]] std::size_t retained_bytes() const noexcept {
-        return patch_bytes() + bounds.size() * membership_byte_sizes::bound_demand +
+        return patches.bytes() + bounds.size() * membership_byte_sizes::bound_demand +
                associations * membership_byte_sizes::cell_demand + prisms.bytes();
     }
-    [[nodiscard]] std::size_t release_patches();
 };
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;

@@ -43,7 +43,7 @@ internal sealed class MapMembershipDemandPlan
         owner?.Reserve(indexBytes);
         var patchIndex = new MapMembershipPatchIndex(view);
         var slots = new Dictionary<MapPatchKey, Pending>();
-        long builderBytes = 0;
+        long builderBytes = 0, testedCells = 0;
         foreach (var footprint in records.OfType<MapSpaceFootprint>())
         {
             Select(footprint, footprint.Lower, false);
@@ -151,6 +151,7 @@ internal sealed class MapMembershipDemandPlan
                         for (long z = Math.Max(closed.MinZ, minZ); z < Math.Min(closed.MaxZExclusive, checked(minZ + patch.Depth)); z++)
                             for (long x = Math.Max(closed.MinX, minX); x < Math.Min(closed.MaxXExclusive, checked(minX + patch.Width)); x++)
                             {
+                                MapMembershipWorkLimit.ChargeCellTest(ref testedCells);
                                 int cell = MapLowerCellClassifier.SlotCell(x, z);
                                 var target = MapEffectiveGeometry.CellPolygon(surface.Frame, targetPose, key, cell);
                                 bool touches;
@@ -162,7 +163,8 @@ internal sealed class MapMembershipDemandPlan
                                 else
                                 {
                                     if (counts is not null) counts.ExactPairTests++;
-                                    touches = MapMembershipCellContact.TouchesExact(polygon, target);
+                                    touches = exactPairsForTests ? MapMembershipCellContact.TouchesExact(polygon, target)
+                                        : MapMembershipCellContact.Touches(polygon, target);
                                 }
                                 if (!touches) continue;
                                 var demand = new MapCellDemand(key, cell);

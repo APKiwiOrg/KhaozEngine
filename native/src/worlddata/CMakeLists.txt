@@ -713,25 +713,29 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_room_bytes.cpp")
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPaintRegions 3 --test-suite=map_paint_regions)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapSpaceGrowth 8 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapSpaces 17 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapRoomDoors 3 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapRoofs 10 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
-    khaoz_add_doctest(worlddata.MapPlants 9 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 19 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
-    khaoz_add_doctest(worlddata.MapRoot 6 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 9 --test-suite=map_prefab_blocks)
     khaoz_add_doctest(worlddata.MapAssetGraph 5 --test-suite=map_asset_graph)
     khaoz_add_doctest(worlddata.MapPayloads 1 --test-suite=map_payloads)
@@ -890,7 +894,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen
         worlddata.MapAbi worlddata.MapPrefabBlocks worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces
-        worlddata.MapRoofs worlddata.MapPlacementCells worlddata.MapPlacementRouting worlddata.MapPlacementRows
+        worlddata.MapRoofs worlddata.MapRoomDoors worlddata.MapPlacementCells worlddata.MapPlacementRouting worlddata.MapPlacementRows
         worlddata.MapPlacementCellSeeds worlddata.MapPlacementWindowSeeds worlddata.MapPlants
         worlddata.MapPayloads worlddata.MapPayloadSeeds
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds worlddata.MapPrefabSeeds
@@ -912,7 +916,7 @@ if(BUILD_TESTING)
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
             space-refusal-fields.tsv space-point-refusals.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
-            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
+            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv room-byte-growth.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
             placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
             plant-scan-cases.tsv plant-scan-groups.tsv
@@ -1176,14 +1180,14 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 8 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapPaintRegionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
     khaoz_add_doctest(worlddata.MapPlacementWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_placement_window_allocations)
@@ -1191,7 +1195,7 @@ if(BUILD_TESTING)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_foliage_allocations)
-    set_tests_properties(worlddata.MapFoliageAllocations worlddata.MapOpenAllocations worlddata.MapSessionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(worlddata.MapRoofAllocations worlddata.MapFoliageAllocations worlddata.MapOpenAllocations worlddata.MapSessionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

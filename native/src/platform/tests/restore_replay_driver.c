@@ -300,6 +300,18 @@ KHAOZ_API void KHAOZ_CALL ke_platform_fixture_answer_in_turns(int takes_size) {
 
 KHAOZ_API void KHAOZ_CALL ke_platform_fixture_cut_height(int height) { work_height = height; }
 
+// AppKit moves a window that gets its frame while it fills the display below the menu bar, and calls it zoomed.
+static void frame_and_zoom(SDL_VideoDevice* device, SDL_Window* window, bool bordered) {
+    const SDL_Rect area = {window->x, window->y, window->w, window->h};
+    SDL_Rect bounds;
+    if (bordered && display_bounds(&area, &bounds) && window->w >= bounds.w && window->h >= bounds.h)
+        maximize_below_panel(device, window);
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_zoom_when_framed(void) {
+    SDL_GetVideoDevice()->SetWindowBordered = frame_and_zoom;
+}
+
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_next(SDL_WindowID id) {
     return take_turn(SDL_GetWindowFromID(id)) ? 1 : 0;
 }

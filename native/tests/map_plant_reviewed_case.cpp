@@ -28,7 +28,13 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     const auto corners = (side + 1) * (side + 1);
     const auto words = (count + 63) / 64;
     auto* heights = storage->allocate<std::int32_t>(corners);
-    std::fill_n(heights, corners, 100);
+    const bool high = id == "floor" && scene.starts_with("height-");
+    std::fill_n(heights, corners, high ? 99'999'006 : 100);
+    if (id == "floor" && scene == "cardinal-height-outside")
+        for (std::size_t i = 0; i < corners; ++i)
+            heights[i] = i % (side + 1) >= 5 ? 99'999'006 : 99'998'900;
+    if (id == "floor" && scene == "centre-outside")
+        std::fill_n(heights, corners, -10'000);
     auto* cells = storage->allocate<map::surface_cell>(count);
     std::fill_n(cells, count, map::surface_cell{underlay, 0, 0, 0, 0, 0});
     auto* presence = storage->allocate<std::uint64_t>(words);
@@ -38,7 +44,7 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     if (scene == "patch-fault-after-budget" && id == "z-floor")
         cells[0].flags = 8;
     std::span<const map::edge_subdivision> edges;
-    if (scene == "paint-over-face-limit" && id == "paint") {
+    if ((scene == "paint-over-face-limit" && id == "paint") || (scene == "floor-face-limit" && id == "floor")) {
         auto* split = storage->allocate<map::edge_subdivision>(count * 4);
         std::size_t used = 0;
         for (int z = 0; z < across; ++z)
@@ -62,6 +68,43 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
             alias = map::record_ref{"gone", {id, 0, 0}};
         storage->records.push_back({"room", map::space_record{map::space_kind::room, {}, alias, {}, {}, {}, {}}});
     }
+    if (scene == "two-floors") {
+        static constexpr map::record_ref outside{"outside", {"floor", 0, 0}};
+        static constexpr std::array<std::int32_t, 1> first_cell{4 * 64 + 4}, second_cell{4 * 64 + 5};
+        const bool first_floor = id == "floor";
+        std::fill_n(presence, words, 0U);
+        const std::size_t cell = 4 * side + (first_floor ? 4 : 5);
+        presence[cell / 64] |= std::uint64_t{1} << (cell % 64);
+        if (first_floor)
+            storage->records.push_back(
+                {"outside", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
+        const std::span<const std::int32_t> floor_cells = first_floor ? first_cell : second_cell;
+        storage->records.push_back(
+            {first_floor ? "floor-area" : "upper-area", map::space_footprint{outside,
+                                                                             {id, 0, 0},
+                                                                             floor_cells,
+                                                                             {map::bound_kind::support_floor, id, {}},
+                                                                             {map::bound_kind::open_top, {}, {}}}});
+    }
+    if (scene == "cell-room") {
+        static constexpr map::patch_key_view room_patch{"floor", 0, 0};
+        static constexpr map::record_ref outside{"outside", room_patch}, room{"room", room_patch};
+        static constexpr std::array<std::int32_t, 1> room_cells{4 * 64 + 4};
+        static constexpr std::array<map::lattice_address, 3> triangle{{{4, 4, 1}, {5, 4, 1}, {4, 5, 1}}};
+        static constexpr std::array<map::water_ring, 1> rings{{triangle}};
+        storage->records.push_back({"outside", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
+        storage->records.push_back({"room", map::space_record{map::space_kind::room, outside, {}, {}, {}, {}, {}}});
+        storage->records.push_back({"floor-area", map::space_footprint{outside,
+                                                                       room_patch,
+                                                                       room_cells,
+                                                                       {map::bound_kind::support_floor, "floor", {}},
+                                                                       {map::bound_kind::open_top, {}, {}}}});
+        storage->records.push_back(
+            {"room-area",
+             map::prism_domain{room, outside, "instance", "storey", {frame.lattice, {}, rings}, 0.0F, 2.0F}});
+    }
+    if (id == "floor" && scene.starts_with("band-"))
+        storage->records.push_back({"room", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
     if (id == "floor" && (scene == "opening-elsewhere" || scene == "opening-after-budget"))
         storage->records.push_back({"opening", map::horizontal_opening{{"gone", 0, 0}, {&opening_slot, 1}}});
     patches_.push_back(map::patch_storage::finish(std::move(storage)));
@@ -70,8 +113,15 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
 reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
     add_patch("floor", 16, scene, 1);
-    const auto floor_pose =
-        scene == "posed-floor" ? std::optional{map::space_pose{0, 0.5, 0, 0.0625, 1.125}} : std::nullopt;
+    const bool sample_height = scene.starts_with("height-") || scene == "cardinal-height-outside";
+    std::optional<map::space_pose> floor_pose;
+    if (scene == "posed-floor")
+        floor_pose = map::space_pose{0, 0.5, 0, 0.0625, 1.125};
+    if (sample_height)
+        floor_pose = map::space_pose{0, scene == "height-below-limit" ? 9.0 : 9.94, 0, 0, 1};
+    // The ground lies below the limit, the centre of a tile at local height zero above it.
+    if (scene == "centre-outside")
+        floor_pose = map::space_pose{0, 1'000'050, 0, 0, 1};
     surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, floor_pose});
     if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
         add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, scene, 3);
@@ -82,7 +132,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
         add_patch("second-floor", 16, scene, 1);
         surfaces_.push_back({{"second-floor", frame, 0, 0, 0}, {}, {}});
     }
-    if (scene == "patch-fault-after-budget") {
+    if (scene == "patch-fault-after-budget" || scene == "two-floors") {
         add_patch("z-floor", 16, scene, 1);
         surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
     }
@@ -101,28 +151,46 @@ reviewed_case::reviewed_case(std::string_view scene) {
     effective.reads = reads_;
     effective.records = records_;
     effective.lists_every_surface = true;
-    effective.has_effective_context = scene == "posed-participant" || scene == "posed-floor" || scene == "posed-paint";
+    if (scene == "view-incomplete")
+        effective.status = map::space_acquire_status::incomplete;
+    if (scene == "view-capacity")
+        effective.status = map::space_acquire_status::capacity_exceeded;
+    if (scene == "view-not-representable")
+        effective.status = map::space_acquire_status::not_representable;
+    effective.has_effective_context = floor_pose.has_value() || scene == "posed-participant" || scene == "posed-paint";
     effective.scope.minimum = {0.0F, 0.0F};
     effective.scope.maximum = {64.0F, 64.0F};
 
+    if (scene == "cell-room") {
+        static constexpr std::array<map::space_storey, 1> storeys{{{"storey", "instance", 1}}};
+        effective.building.storeys = storeys;
+        effective.has_effective_context = true;
+        layer_.exclude_indoors = true;
+    }
     const float origin = 4.0F;
     full_.fill(std::byte{255});
     layer_.support = {foliage::support_kind::surface, "floor"};
     if (scene == "bound-after-budget" || scene == "bound-alias-after-budget")
         layer_.support = {foliage::support_kind::space, "room", 1.0F, 2.0F, 1.0F};
+    if (scene == "two-floors")
+        layer_.support = {foliage::support_kind::space, "outside", 1.0F, 2.0F, 1.0F};
+    if (scene.starts_with("band-"))
+        layer_.support = {foliage::support_kind::space, "room", 1e-9F, 4096.0F, 1.0F};
     layer_.origin_x = layer_.origin_z = origin;
     layer_.cell_size = 0.125F;
     layer_.width = layer_.depth = 33;
-    layer_.spacing = 1.0F;
+    layer_.spacing = scene == "band-no-candidates" ? 100.0F : 1.0F;
+    layer_.scale_min = layer_.scale_max = 1.0F;
+    layer_.models.push_back({"tuft", 1.0F});
     layer_.seed = 7;
     layer_.materials = {{1, "g", foliage::material_kind::ordinary}, {3, "g", foliage::material_kind::water}};
     layer_.sampling = {"legacy-tile", 1, 0.0F};
     layer_.exclude_solid_objects = true;
-    layer_.edge_fade = scene == "edge-of-fade" ? 0.5F : 0.0F;
+    layer_.edge_fade = (scene == "edge-of-fade" || scene == "cardinal-height-outside") ? 0.5F : 0.0F;
     for (std::int32_t z = 0; z < 2; ++z)
         for (std::int32_t x = 0; x < 2; ++x)
             layer_.chunks.push_back({{x, z}, {}, layer_.chunks.size()});
-    resident_.assign(layer_.chunks.size(), &full_);
+    resident_.assign(layer_.chunks.size(), scene == "band-missing-density" ? nullptr : &full_);
     foliage::rect footprint{-1.0F, -1.0F, 1.0F, 1.0F};
     if (scene == "tiny-footprint")
         footprint = {1.2246468e-16F, -1.0F, 2.0F, 1.0F};
@@ -151,6 +219,17 @@ reviewed_case::reviewed_case(std::string_view scene) {
         mask_owners_.push_back(far ? map::plant_owner{{1000, 0, 1000, 0, 1}, {}, map::plant_status::missing_support}
                                    : blockers_.front().owner);
         view.masks_inspected = far ? 0 : 1;
+        view.mask_owners = mask_owners_;
+    }
+    if (scene == "two-floors") {
+        layer_.rules.clear();
+        layer_.masks.push_back({"mask",
+                                {foliage::reference_scope::world, foliage::child_kind::placement, "p"},
+                                {foliage::support_kind::surface, "floor"},
+                                foliage::clearance_kind::solid,
+                                {-2.0F, -2.0F, 0.0F, -1.0F}});
+        mask_owners_.push_back(blockers_.front().owner);
+        view.masks_inspected = 1;
         view.mask_owners = mask_owners_;
     }
     view.effective = &effective;

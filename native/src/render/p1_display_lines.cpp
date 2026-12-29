@@ -34,7 +34,7 @@ void p1_lines::prepare(pass_context& context) {
     set_ = context.targets.resource_set("effects.line", pipeline_->layout(0), std::array{uniform_.binding()});
 }
 
-void p1_lines::record(pass_context& context) {
+void p1_lines::record(record_context& context) {
     const auto& images = context.frame.images;
     const auto& commands = context.commands;
     upload(commands, vertices_.storage.borrow(), images.display_lines);

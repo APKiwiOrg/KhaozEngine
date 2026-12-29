@@ -80,7 +80,7 @@ class preparation {
         if (const auto* refused = std::get_if<plant_failure>(&ground))
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
-        auto clearance = plant_clearance::prepare(scope, *ground_, &work);
+        auto clearance = plant_clearance::prepare(scope, *ground_, {.cache_answers = options.cache_clearance}, &work);
         if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));

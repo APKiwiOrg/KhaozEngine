@@ -8,7 +8,7 @@ namespace KhaozEngine.MapDoc.Spaces;
 
 /// <summary>Allocation-free borrowed-input checks and control inventory before sparse planning.</summary>
 internal readonly record struct MapMembershipPreparation(long Bytes, long Faces, int Cells, int Records,
-    int Footprints, int Prisms, int Parts)
+    int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null)
 {
     internal static MapSceneStatus Measure(MapScopedScene scene, out MapMembershipPreparation demand, out string? detail)
     {
@@ -18,32 +18,36 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
         { detail = "Membership preparation requires complete scoped geometry."; return MapSceneStatus.Invalid; }
         {
             int footprints = 0, prisms = 0;
-            Int128 polygonVertices = 0;
-            Int128 openingFaces = 0, chainVertices = 0, identityBytes = 0;
+            long prismVertices = 0;
+            Int128 identityBytes = 0;
             for (int i = 0; i < view.Witness.Records.Count; i++)
             {
                 if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true)) continue;
                 identityBytes = checked(identityBytes + 4096 + 16L * record!.Id.Length);
-                if (record is MapBoundaryChain chain) chainVertices = checked(chainVertices + chain.Vertices.Count);
-                if (record is MapCavePortal portal) polygonVertices = checked(polygonVertices + portal.Interval.Count);
-                if (record is MapHorizontalOpening opening) openingFaces = checked(openingFaces + 4L * opening.SlotCells.Count);
-                if (record is MapSpaceFootprint footprint) { footprints++; polygonVertices = checked(polygonVertices + 4L * footprint.SlotCells.Count); }
+                if (record is MapSpaceFootprint) footprints++;
                 if (record is MapPrismDomain prism)
                 {
                     prisms++;
-                    if (prism.PayloadVersion != 1 || !float.IsFinite(prism.LowerY) || !float.IsFinite(prism.UpperY) || prism.LowerY >= prism.UpperY)
-                    { detail = "Invalid prepared prism payload."; return MapSceneStatus.Invalid; }
-                    polygonVertices = checked(polygonVertices + 4L * prism.Footprint.Rects.Count);
-                    for (int r = 0; r < prism.Footprint.Rings.Count; r++)
-                        polygonVertices = checked(polygonVertices + prism.Footprint.Rings[r].Vertices.Count);
+                    prismVertices = checked(prismVertices + MapPrismGeometry.Cost(prism));
                 }
             }
-            long partCount = Math.Max(1, (long)footprints * ((long)prisms + 1));
+            int records = view.Witness.Records.Count;
+            if (MapMembershipWorkLimit.PrismRefusal(prisms, prismVertices, view.Scope.Limits) is { } refusal)
+            {
+                Int128 observerBytes = 4096 + MapMembershipExact.StorageBytes + identityBytes +
+                    IntentBytes(scene.CapturedBuildingIntent);
+                if (observerBytes > long.MaxValue) return Capacity(out detail);
+                demand = new((long)observerBytes, 0, 0, records, footprints, prisms, 0, prismVertices, refusal);
+                return MapSceneStatus.CompleteForScope;
+            }
+            long partCount = Math.Clamp((long)footprints * ((long)prisms + 1), 1, MapMembershipWorkLimit.Parts);
             // Distinct prisms can alias the same owner. Each such group multiplies the possible parent paths.
             // With unique owners, every prism contributes at most one interval per root footprint.
             for (int i = 0; i < view.Witness.Records.Count; i++)
             {
                 if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true) || record is not MapPrismDomain prism) continue;
+                if (prism.PayloadVersion != 1 || !float.IsFinite(prism.LowerY) || !float.IsFinite(prism.UpperY) || prism.LowerY >= prism.UpperY)
+                { detail = "Invalid prepared prism payload."; return MapSceneStatus.Invalid; }
                 string? owner = Owner(view, prism.Space);
                 if (owner is null) { detail = "Invalid prepared prism owner."; return MapSceneStatus.Invalid; }
                 int aliases = 0; bool earlier = false;
@@ -51,12 +55,10 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                     if (view.TryRecord(view.Witness.Records[j], out var peer, out _, borrow: true) && peer is MapPrismDomain other && Owner(view, other.Space) == owner)
                     { aliases++; earlier |= j < i; }
                 if (earlier || aliases < 2) continue;
-                if (partCount > int.MaxValue / aliases) return Capacity(out detail);
-                partCount *= aliases;
+                partCount = Math.Min(partCount * aliases, MapMembershipWorkLimit.Parts);
             }
-            if (partCount > int.MaxValue) return Capacity(out detail);
             int parts = (int)partCount;
-            Int128 faces = openingFaces; int cells = 0;
+            int cells = 0;
             if (footprints != 0 || prisms != 0 || HasIndoor(view) || HasPortal(view))
                 for (int p = 0; p < view.Witness.Present.Count; p++)
                 {
@@ -74,10 +76,6 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                             long physical = MapSurfaceCompiler.CountFaces(surface, patch, (z + patch.CellMinZ) * 64 + x + patch.CellMinX);
                             patchFaces += physical;
                             if (patchFaces > MapSurfaceCompiler.MaxFacesPerPatch) return Capacity(out detail);
-                            // Raised indoor bounds keep two additional exact triangle sets. A transformed legacy
-                            // fallback keeps four affine chart triangles even though it has no physical faces.
-                            faces = checked(faces + physical * (surface.IndoorSpan is null ? 1 : 3) +
-                                (MapSurfaceCompiler.Fallback(surface, patch.Cells[z * patch.Width + x]) ? 4 : 0));
                         }
                 }
             // Only the borrowed-input header is known before admitting sparse discovery. Geometry,
@@ -86,8 +84,8 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 (Int128)view.Surfaces.Count * 512 + identityBytes +
                 (Int128)view.Witness.Records.Count * view.Witness.Records.Count * 16 +
                 MapMembershipPointScratch.Bytes(parts, prisms) + IntentBytes(scene.CapturedBuildingIntent));
-            if (bytes > long.MaxValue || faces > long.MaxValue) return Capacity(out detail);
-            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, view.Witness.Records.Count, footprints, prisms, parts);
+            if (bytes > long.MaxValue) return Capacity(out detail);
+            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, records, footprints, prisms, parts, prismVertices);
             return MapSceneStatus.CompleteForScope;
         }
     }

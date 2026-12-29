@@ -15,7 +15,7 @@ void deformed_skin_upload::prepare(pass_context& context) {
     instances_.reserve(context, skins.instances.size());
 }
 
-void deformed_skin_upload::record(pass_context& context) {
+void deformed_skin_upload::record(record_context& context) {
     const auto& skins = context.frame.images.skins;
     upload(context.commands, vertices_.buffer(), skins.vertices);
     upload(context.commands, instances_.buffer(), skins.instances);

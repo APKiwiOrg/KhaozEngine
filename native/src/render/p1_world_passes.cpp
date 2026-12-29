@@ -91,7 +91,7 @@ void p1_frame_upload::prepare(pass_context& context) {
     replace_ = true;
 }
 
-void p1_frame_upload::record(pass_context& context) {
+void p1_frame_upload::record(record_context& context) {
     const auto& images = context.frame.images;
     upload(context.commands, blit.buffer(), images.final);
     if (!images.rigid.images.empty())
@@ -210,7 +210,7 @@ void p1_opaque::prepare(pass_context& context) {
     }
 }
 
-void p1_opaque::record(pass_context& context) {
+void p1_opaque::record(record_context& context) {
     const auto& frame = context.frame;
     const auto& commands = context.commands;
     auto& result = context.result;
@@ -241,19 +241,28 @@ void p1_opaque::record(pass_context& context) {
     draw_rigid(context);
 }
 
-void p1_opaque::draw_rigid(pass_context& context) const {
-    const auto& instances = context.frame.images.rigid;
+void p1_opaque::draw_rigid(record_context& context) const {
+    const auto visible = context.meshes.visible_models();
+    if (visible.empty())
+        return;
     const auto& commands = context.commands;
-    for (const auto& run : instances.runs) {
-        const auto mesh = context.renderer.assets.mesh_for_packet(run.mesh_key);
-        if (!mesh || mesh->ground.is_ground() || !in_main_pass(instances, run))
-            continue;
-        commands.set_resource_set(0, mesh->material_set);
-        if (context.frame.images.has_motion) {
-            commands.set_resource_set(1, motion_set_);
-            commands.set_vertex_buffer(2, buffers_.motion()->slots.storage.borrow());
+    commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+    if (context.frame.images.has_motion) {
+        commands.set_resource_set(1, motion_set_);
+        commands.set_vertex_buffer(2, buffers_.motion()->slots.storage.borrow());
+    }
+
+    gfx::set_handle bound;
+    rigid_geometry_binding geometry;
+    for (const auto index : visible) {
+        const auto set = context.mesh_sets[index];
+        if (set.id() != bound.id()) {
+            commands.set_resource_set(0, set);
+            bound = set;
         }
-        draw_main_pass(context, run, *mesh, buffers_.instances.storage.borrow());
+        const auto& mesh = *context.meshes[index];
+        geometry.bind(commands, mesh);
+        draw_main_pass(context, context.frame.images.rigid.runs[index], mesh);
     }
 }
 
@@ -278,7 +287,7 @@ void p1_starfield::prepare(pass_context& context) {
     set_ = targets.resource_set(set_name, pipeline_->layout(0), std::array{uniform_.binding()});
 }
 
-void p1_starfield::record(pass_context& context) {
+void p1_starfield::record(record_context& context) {
     upload(context.commands, uniform_.buffer(), context.frame.images.starfield);
     context.commands.set_framebuffer(framebuffer_);
     fullscreen(context.commands, *pipeline_, set_);

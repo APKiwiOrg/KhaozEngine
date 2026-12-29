@@ -126,6 +126,7 @@
          instead of a hard-coded macOS system-font path that doesn't exist on Windows/Linux CI. Loaded from the
          test output dir ("Assets/Roboto-Regular.ttf") by the Gpu/Render2D font tests. -->
     <None Include="Assets/Roboto-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../scripts/windows-vulkan-leg-driver.json" Link="windows-vulkan-leg-driver.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Dungeon/DungeonKitAssetTests.cs reads assets/dungeon/dungeon.manifest.json from this test's output
          dir. The kit lives in the Showcase project (its demo renders it). Copy it straight in here so the
          test needs no Showcase project reference. That reference chained Showcase -> Audio, so an Audio- or
@@ -231,6 +232,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../test-shared/AnimationTestHost.cs" Link="Shared/AnimationTestHost.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs" Link="TileWorld/CoverSampleOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs" Link="TileWorld/CoverBatchOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs" Link="TileWorld/InteriorFillOracle.cs" />

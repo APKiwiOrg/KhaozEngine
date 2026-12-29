@@ -318,7 +318,7 @@ public sealed class MapWaterDomain
             { FieldPath = path, SubjectKind = rect ? "rect" : "ring", Index = index });
             return;
         }
-        if (!(rect && transform is null) && !MapWaterPolygons.IsSimple(ring, budget))
+        if (!(rect && transform is null) && !MapWaterPolygons.IsSimple(corners, ring, budget, out _))
         {
             AddFinding(errors, findings, new(MapDocumentRefusal.WaterDomainSelfIntersects, $"{name} self-intersects")
             { FieldPath = path, SubjectKind = rect ? "rect" : "ring", Index = index });

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Render3D.Animation.Inspection;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -29,6 +30,8 @@ namespace KhaozEngine.Render3D
     public sealed class LayeredAnimator
     {
         readonly Skeleton _skeleton;
+        readonly AnimationEngine _engine;
+        readonly NativeStack? _native;
         readonly List<AnimationLayer> _layers = new();
 
         // Reused per-frame scratch (grown once, never per Update/GetBonePalette).
@@ -39,13 +42,23 @@ namespace KhaozEngine.Render3D
         // these instead of the rest pose, so a game can drive the base with AnimationPlayer (keeping the crossfade and
         // byte-stability) and stack action layers on top. Null == compose from the rest pose (Task-1 layer-stack usage).
         JointPose[]? _baseLocals;
+        long _baseStamp;
 
-        public LayeredAnimator(Skeleton skeleton)
+        public LayeredAnimator(Skeleton skeleton) : this(skeleton, AnimationEngines.Current) { }
+
+        internal LayeredAnimator(Skeleton skeleton, AnimationEngine engine)
         {
             _skeleton = skeleton ?? throw new ArgumentNullException(nameof(skeleton));
+            _engine = engine;
             _composited = new JointPose[skeleton.NodeCount];
             _layerScratch = new JointPose[skeleton.NodeCount];
+            if (engine == AnimationEngine.Native) _native = new NativeStack(skeleton);
         }
+
+        internal AnimationEngine Engine => _engine;
+
+        /// <summary>How often this stack crossed into native code to advance or pose.</summary>
+        internal int NativeCrossings => _native?.Crossings ?? 0;
 
         /// <summary>The skeleton this animator poses.</summary>
         public Skeleton Skeleton => _skeleton;
@@ -90,16 +103,26 @@ namespace KhaozEngine.Render3D
                 throw new ArgumentException($"baseLocals length {baseLocals.Length} must equal node count {_skeleton.NodeCount}.", nameof(baseLocals));
             _baseLocals ??= new JointPose[_skeleton.NodeCount];
             baseLocals.CopyTo(_baseLocals);
+            _baseStamp = NativeAnimationToken.NextStamp();
         }
 
         /// <summary>Forget any base set by <see cref="SetBaseLocals"/> so the stack composites over the rest pose.</summary>
-        public void ClearBase() => _baseLocals = null;
+        public void ClearBase()
+        {
+            _baseLocals = null;
+            _baseStamp = 0;
+        }
 
         /// <summary>Advance every layer's playhead by <paramref name="dt"/> seconds (each at its own
         /// <see cref="AnimationLayer.Speed"/>) and step any in-flight one-shot ACTIONS started with
         /// <see cref="PlayAction"/> (fade in/out, auto-retire). Steady-state allocation-free.</summary>
         public void Update(float dt)
         {
+            if (_native is not null)
+            {
+                _activeActions -= _native.Advance(_layers, _actionSlots, _baseLocals, _baseStamp, dt);
+                return;
+            }
             for (int i = 0; i < _layers.Count; i++) _layers[i].Update(dt);
             UpdateActions(dt);
         }
@@ -109,6 +132,12 @@ namespace KhaozEngine.Render3D
         public void GetBonePalette(Matrix4x4[] outPalette)
         {
             if (outPalette is null) throw new ArgumentNullException(nameof(outPalette));
+            if (_native is not null && _native.TryPose(_layers, _baseLocals, _baseStamp, palette: true))
+            {
+                if (_native.PosedPalette is { } posed && outPalette.Length == posed.Length) posed.CopyTo(outPalette, 0);
+                else _skeleton.ComposeInto(_native.PosedLocals, outPalette);
+                return;
+            }
             ComposeLocals();
             _skeleton.ComposeInto(_composited, outPalette);
         }
@@ -139,7 +168,7 @@ namespace KhaozEngine.Render3D
                 float layerWeight = layer.Weight;
                 if (layerWeight <= 0f) continue;   // zero-weight layer contributes nothing (fast-path skip)
 
-                layer.SampleInto(_skeleton, _layerScratch);
+                layer.SampleInto(_skeleton, _layerScratch, _engine);
 
                 if (layer.Mode == LayerMode.Override)
                     CompositeOverride(nodes, layer, layerWeight);
@@ -156,7 +185,7 @@ namespace KhaozEngine.Render3D
                 float w = mask is null ? layerWeight : layerWeight * mask.Weight(n);
                 if (w <= 0f) continue;                       // node not touched: keep the base
                 if (w >= 1f) { _composited[n] = _layerScratch[n]; continue; }   // full: direct copy (bit-identical single-full-layer path)
-                _composited[n] = JointPose.Lerp(_composited[n], _layerScratch[n], w);
+                _composited[n] = JointPose.LerpWith(_composited[n], _layerScratch[n], w, _engine);
             }
         }
 
@@ -165,39 +194,16 @@ namespace KhaozEngine.Render3D
         void CompositeAdditive(int nodes, AnimationLayer layer, float layerWeight)
         {
             BoneMask? mask = layer.Mask;
-            JointPose[] reference = layer.ReferencePose(_skeleton);
+            JointPose[] reference = layer.ReferencePose(_skeleton, _engine);
             for (int n = 0; n < nodes; n++)
             {
                 float w = mask is null ? layerWeight : layerWeight * mask.Weight(n);
                 if (w <= 0f) continue;
-                _composited[n] = PoseBlend.ApplyAdditive(_composited[n], _layerScratch[n], reference[n], w);
+                _composited[n] = PoseBlend.ApplyAdditive(_composited[n], _layerScratch[n], reference[n], w, _engine);
             }
         }
 
         // ---- one-shot actions ----
-
-        enum ActionPhase { Idle, FadeIn, Sustain, FadeOut }
-
-        // Lifecycle record for one pooled action slot. The slot's AnimationLayer lives in _layers at LayerIndex; a slot
-        // is REUSED (its layer's clip/mask/weight reset) rather than removed, so N sequential actions churn no
-        // allocation. Generation increments on each retire so a stale ActionHandle cannot drive a reused slot.
-        sealed class ActionSlot
-        {
-            public AnimationLayer Layer = null!;
-            public int LayerIndex;           // its index in _layers (fixed once the slot is created)
-            public int Generation;           // bumped on retire; an ActionHandle carries the generation it was issued at
-            public ActionPhase Phase = ActionPhase.Idle;
-            public float Elapsed;            // real (wall-clock) seconds since PlayAction
-            public float PlayDuration;       // real seconds for the clip to play once (clipDuration / speed)
-            public float FadeIn;
-            public float FadeOut;
-            public float FadeOutStart;       // real-second mark the auto fade-out begins (PlayDuration - FadeOut)
-            public bool Hold;                // held action: suppress the auto Sustain->FadeOut so it loops at weight 1
-            public bool Cancelling;          // Cancel() forced an early fade-out from the current weight
-            public float CancelFromWeight;   // weight at the moment Cancel() was called (fade linearly from here)
-            public float CancelElapsed;      // seconds into the cancel fade
-            public float CancelDuration;     // the cancel fade-out length
-        }
 
         readonly List<ActionSlot> _actionSlots = new();
         int _activeActions;   // slots not Idle, so an all-idle animator skips the action step entirely

@@ -139,13 +139,14 @@ requests at the present boundary. The swapchain extent starts at the host's back
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
 render into a private target and submit. Only the present is skipped. That holds while AppKit reports the
-window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window, and
-nothing but the frame cap paces the loop.
+window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window. Such a
+frame skips the wait for the display, so `AppWindow` holds the loop to the refresh rate, and a host with a loop of its
+own has to pace it.
 Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
-owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
-During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
-after definitive Cocoa close returns the lease and the window is destroyed.
+owner a retryable close outcome. A lost device fails neither the drain nor the close. The log and
+`Diagnostics.DeviceLossReason` name the loss. During window disposal, `AppWindow` saves any other failure of the drain
+ahead of managed cleanup and reports it once after definitive Cocoa close returns the lease and the window is destroyed.
 `IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. An
 `AppWindow` on the SDL host passes its platform window token, and the device leases that
 window with its content view. The borrowed Cocoa path instead acquires the content-view
@@ -161,9 +162,15 @@ the recorded and current sequences. Dispose the windowed context on AppKit main 
 window remains alive. Close drains render work and the matching drawable retirements before
 returning the lease. Core Animation can keep the drawables of a window that is on screen for seconds. A close
 right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
-[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). A foreign host
-must likewise order its window out, keep it alive, process events and retry on the owner thread. A definitive close
-reports any device fault after releasing the lease.
+[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). It hides the
+window only when every submitted frame is done, because macOS does not give back the drawable of a frame that
+finishes in a hidden window. The close of a lost device waits for no drawable, so that window is hidden at once. A
+foreign host cannot read from the failure whether a frame is still open
+([#2402](https://github.com/APKiwiOrg/KhaozEngine/issues/2402)). It stops presenting on every thread and calls
+`WaitForIdle` while its window is on screen, so that the close has only the last present to wait for. While the close
+is inconclusive, it keeps the window alive, processes events and retries on the owner thread. It orders the window out
+only after the time that this present can still take. A present that finishes later keeps its drawable, and the window
+can then no longer be closed.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
@@ -575,8 +582,17 @@ high-water mark, repeated native staging creation and release allocate no manage
 including blocks above the arena's native retention cap. Resource-lifetime buffer and texture leases remain.
 
 The C++ backend reports the same fields through one library read. It counts a buffer until the last GPU work that
-uses it has finished. A texture can leave the totals at its release, as on the control. Its Metal command buffers own the setup and recording uploads, so the staging capacity and the
-resource count leave those out, and `Source` says so. The device-wide allocation below includes them.
+uses it has finished. A texture can leave the totals at its release, as on the control. Staging capacity and
+resource count include both active and free recording upload blocks. The device-wide allocation also includes
+texture setup uploads that the command buffers own.
+
+Staged buffer writes of one recording share a block, each at the alignment its copy needs. A block has 256 KiB,
+or the next power of two that holds the write, up to 8 MiB. A larger write gets a buffer of exactly its length,
+which is released when the GPU has finished with it. The device keeps at most 8 MiB of free blocks after
+completion or discard, more than the smaller writes of three streamed frames need. A returning block that does
+not fit pushes out the free blocks that have waited longest. A free block that nothing
+takes for 256 completed submissions is released, so one large load does not hold memory for the whole session,
+while a steady frame keeps its blocks even with dozens of submissions per frame in flight.
 
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and

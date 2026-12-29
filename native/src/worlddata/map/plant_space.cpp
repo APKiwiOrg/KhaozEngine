@@ -474,8 +474,7 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
     const auto index = static_cast<std::size_t>(local_z * data.rectangle.width + local_x);
     if ((data.presence[index / 64] >> (index % 64) & 1U) == 0)
         return {};
-    const auto checked = validate_ground(surface->ground, *found.payload);
-    if (const auto* valid = prepared_geometry_value(checked); valid && valid->fallback(data.cells[index]))
+    if (legacy_ground_fallback(surface->ground, data.cells[index]))
         return {plant_status::complete, surface->ground.id};
     return {};
 }

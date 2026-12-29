@@ -39,6 +39,8 @@ struct ring_charge_callback {
 [[nodiscard]] ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
                                     std::pmr::memory_resource& scratch, std::size_t bytes = 0,
                                     membership_byte_refusal* refusal = nullptr);
+/// The same answer without memory and without the pair budget, for a ring whose preflight kept within that budget.
+[[nodiscard]] ring_fault check_admitted_ring(const fp::FpScope& scope, std::span<const exact_xz> ring);
 
 [[nodiscard]] ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring,
                                     ring_charge_callback pairs, std::pmr::memory_resource& scratch,

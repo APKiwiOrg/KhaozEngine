@@ -1,13 +1,13 @@
 #pragma once
 
-#include "asset_store.hpp"
 #include "directional_cascade_math.hpp"
 #include "frame_packers.hpp"
+#include "recording_meshes.hpp"
 
 namespace khaoz::render {
 
 struct directional_caster_span {
-    uint64_t key;
+    std::size_t run;
     uint32_t first;
     uint32_t count;
     shadow_cast_kind kind;
@@ -15,7 +15,7 @@ struct directional_caster_span {
 
 class directional_shadow_casters {
   public:
-    void collect(const packed_rigid_instances& rigid, const asset_store& assets,
+    void collect(const packed_rigid_instances& rigid, const recording_meshes& meshes,
                  const khaoz_render_shadow_settings& settings);
     [[nodiscard]] bool changed() const noexcept { return current_ != previous_; }
     [[nodiscard]] uint32_t candidates() const noexcept { return static_cast<uint32_t>(current_.size()); }

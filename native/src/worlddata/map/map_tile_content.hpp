@@ -107,8 +107,8 @@ struct map_tile_content {
 
 using map_tile_result = std::variant<map_tile_content, refusal>;
 
-/// The largest tile file that is read. C# has no limit of its own here.
-inline constexpr std::size_t max_map_tile_bytes = std::size_t{256} * 1024 * 1024;
+/// The largest tile file that is read, as MapDocumentLimits.MaxTileBytes.
+inline constexpr std::size_t max_map_tile_bytes = std::size_t{128} * 1024 * 1024;
 /// The placements, spawns, player spawns and sculpt tiles of one tile together.
 inline constexpr std::int64_t max_map_tile_rows = 1'048'576;
 

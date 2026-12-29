@@ -29,7 +29,7 @@ void p1_blit::prepare(pass_context& context) {
         std::array{binding{source.id()}, binding{sampler.id()}, buffers_.blit.binding()}, chain.source_slot());
 }
 
-void p1_blit::record(pass_context& context) {
+void p1_blit::record(record_context& context) {
     const auto& commands = context.commands;
     commands.set_framebuffer(context.host_target);
     commands.set_full_scissor();

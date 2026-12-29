@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -19,19 +20,45 @@ inline constexpr std::size_t max_prism_vertices = 262'144;
 /// The released preflight of a prism's domain. It takes no memory, so no byte allowance can come before its answer.
 [[nodiscard]] std::optional<membership_prepare_failure>
 check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr);
-/// The storeys of a building by id, the first of equal ids in front.
-[[nodiscard]] std::vector<const space_storey*> order_storeys(const map_effective_view& view);
-[[nodiscard]] bool prism_has_storey(const map_effective_view& view, std::span<const space_storey* const> by_id,
-                                    const prism_domain& prism) noexcept;
 
-struct membership_ring_storage {
-    std::vector<exact_xz> vertices;
-    std::vector<membership_polygon_edge> edges;
-    std::vector<std::byte> coefficients;
-    membership_polygon polygon;
+/// For each storey id that a prism names, the first storey of the building with it. A building can hold far more
+/// storeys than the window has prisms.
+class membership_prism_storeys {
+  public:
+    membership_prism_storeys(const map_effective_view& view, std::span<const topology_record* const> records,
+                             std::size_t prisms);
+    [[nodiscard]] const space_storey* find(std::string_view id) const noexcept;
+    [[nodiscard]] bool fits(const map_effective_view& view, const prism_domain& prism) const noexcept;
+
+  private:
+    struct named_storey {
+        std::string_view id;
+        const space_storey* first = nullptr;
+    };
+    std::vector<named_storey> rows_;
 };
 
-using prism_polygon_result = std::variant<std::vector<membership_ring_storage>, membership_prepare_failure>;
+/// The rings of one prism. The polygons borrow the corners beside them.
+struct membership_prism_rings {
+    membership_prism_rings() = default;
+    membership_prism_rings(membership_prism_rings&&) noexcept = default;
+    membership_prism_rings& operator=(membership_prism_rings&&) noexcept = default;
+    membership_prism_rings(const membership_prism_rings&) = delete;
+    membership_prism_rings& operator=(const membership_prism_rings&) = delete;
+    ~membership_prism_rings() = default;
+
+    [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
+    [[nodiscard]] std::size_t bytes() const noexcept {
+        return polygons.size() * membership_byte_sizes::polygon +
+               vertices.size() * (membership_byte_sizes::exact_xz + membership_byte_sizes::polygon_edge);
+    }
+
+    std::vector<exact_xz> vertices;
+    std::vector<membership_polygon_edge> edges;
+    std::vector<membership_polygon> polygons;
+};
+
+using prism_polygon_result = std::variant<membership_prism_rings, membership_prepare_failure>;
 
 [[nodiscard]] prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain,
                                                        std::size_t byte_limit, bool cold_checks = false,

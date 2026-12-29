@@ -33,6 +33,7 @@ internal static class MapMembershipPreflight
                 if (!group) return MapSceneStatus.Invalid;
             }
         }
+        if (demand.QueryRefusal is not null) return MapSceneStatus.CompleteForScope;
         for (int i = 0; i < view.Witness.Records.Count; i++)
         {
             if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true)) return MapSceneStatus.Invalid;
@@ -132,47 +133,11 @@ internal static class MapMembershipPreflight
                 return MapSceneStatus.CapacityExceeded;
             if (piece < domain.Rects.Count && domain.Rects[piece] is var rect && (rect.MinX >= rect.MaxX || rect.MinZ >= rect.MaxZ))
                 return MapSceneStatus.Invalid;
-            bool noncollinear = false;
-            for (int i = 0; i < count; i++)
-            {
-                if (!DomainVertex(domain, pose, piece, i, out var a) || !DomainVertex(domain, pose, piece, (i + 1) % count, out var b) ||
-                    !DomainVertex(domain, pose, piece, (i + 2) % count, out var c)) return MapSceneStatus.NotRepresentable;
-                if (a == b) return MapSceneStatus.Invalid;
-                int turn = MapMembershipExact.Orientation(a, b, c);
-                if (turn == 0 && (a == c || Between(c, a, b) || Between(a, b, c))) return MapSceneStatus.Invalid;
-                noncollinear |= turn != 0;
-                for (int j = i + 2; j < count; j++)
-                {
-                    if (i == 0 && j == count - 1) continue;
-                    if (!DomainVertex(domain, pose, piece, j, out var d) || !DomainVertex(domain, pose, piece, (j + 1) % count, out var e)) return MapSceneStatus.NotRepresentable;
-                    if (Intersects(a, b, d, e)) return MapSceneStatus.Invalid;
-                }
-            }
-            if (!noncollinear) return MapSceneStatus.Invalid;
+            var status = MapMembershipRingPreflight.Check(domain, pose, piece, count);
+            if (status != MapSceneStatus.CompleteForScope) return status;
         }
         return MapSceneStatus.CompleteForScope;
-
     }
-    static bool DomainVertex(Water.MapWaterDomainDoc domain, MapEffectiveTransform? pose, int piece, int vertex, out MapExactXz point)
-    {
-        MapLatticeAddress address;
-        if (piece < domain.Rects.Count)
-        {
-            var rect = domain.Rects[piece];
-            address = MapLatticeAddress.Corner(vertex is 0 or 3 ? rect.MinX : rect.MaxX, vertex < 2 ? rect.MinZ : rect.MaxZ);
-        }
-        else address = domain.Rings[piece - domain.Rects.Count].Vertices[vertex];
-        if (!World(domain.Frame, address, out point)) return false;
-        return Xz(pose, point, out point);
-    }
-    static bool Intersects(MapExactXz a, MapExactXz b, MapExactXz c, MapExactXz d)
-    {
-        int abC = MapMembershipExact.Orientation(a, b, c), abD = MapMembershipExact.Orientation(a, b, d);
-        int cdA = MapMembershipExact.Orientation(c, d, a), cdB = MapMembershipExact.Orientation(c, d, b);
-        return abC * abD < 0 && cdA * cdB < 0 || abC == 0 && Between(c, a, b) || abD == 0 && Between(d, a, b) ||
-            cdA == 0 && Between(a, c, d) || cdB == 0 && Between(b, c, d);
-    }
-    static bool Between(MapExactXz p, MapExactXz a, MapExactXz b) => MapMembershipPolygon.Between(p.X, a.X, b.X) && MapMembershipPolygon.Between(p.Z, a.Z, b.Z);
     internal static MapSurfaceRef? FindSurface(MapScopedSurfaces view, string id)
     {
         for (int i = 0; i < view.Surfaces.Count; i++) if (view.Surfaces[i].Id == id) return view.Surfaces[i];

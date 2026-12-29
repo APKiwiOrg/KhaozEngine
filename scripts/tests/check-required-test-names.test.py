@@ -11,7 +11,8 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 from native_test_skips import system_skips
-from required_test_lists import Entry, ORACLE, REQUIRED, TILES, WORLD_DATA, WORLD_PROJECT, required_entries
+from required_test_lists import (Entry, METAL, ORACLE, REQUIRED, RUNNER, TILES, VULKAN, WORLD_DATA, WORLD_PROJECT, metal_entries,
+                                 required_entries, vulkan_entries)
 
 CHECKER = runpy.run_path(str(SCRIPTS / "check-required-test-names.py"))
 CHECK = CHECKER["check"]
@@ -105,11 +106,41 @@ class RequiredNamesTests(unittest.TestCase):
         errors = self.check([base, part.replace(": GenericBase<List<int>, string>", ""), other], inherited, local)[1]
         self.assertEqual([inherited], [name for _, name, _ in errors])
 
+    def test_a_base_class_counts_in_whichever_part_of_a_partial_class_it_stands(self):
+        parts = [THEORY.replace("class CacheTests", "abstract class Base"), "namespace Engine; public partial class Child : Base { }",
+                 "namespace Engine; public partial class Child : IDisposable { }"]
+        name = ROW.replace("CacheTests", "Child")
+        for order in (parts, parts[::-1]):
+            self.assertEqual([], self.check(order, name)[1])
+
+    def test_a_required_test_does_not_stand_behind_a_preprocessor_condition(self):
+        for source, listed in (
+            (THEORY.replace("    [Theory", "#if DEBUG\n    [Theory").replace("{ }\n", "{ }\n#endif\n"), False),
+            ("#if DEBUG" + THEORY + "#else" + THEORY.replace("first", "renamed") + "#endif\n", False),
+            ("#if DEBUG" + THEORY + "#if TRACE\n#endif\n#endif\n", False),
+            ("#if DEBUG\nusing System;\n#endif" + THEORY, True),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([] if listed else [ROW], [name for _, name, _ in self.check([source], ROW)[1]])
+
     def test_display_name_is_the_result_base_and_keeps_the_argument_names(self):
         display = "Read (with cache)"
         source = THEORY.replace("[Theory,", f'[Theory(DisplayName = "{display}"),')
         self.assertEqual([], self.check([source], ROW.replace(METHOD, display))[1])
         self.assertEqual([ROW], [name for _, name, _ in self.check([source], ROW)[1]])
+        other = "namespace Engine; class OtherTests { [Fact(DisplayName = nameof(Other))] public void Other() { } }"
+        self.assertEqual(["Engine.OtherTests.Other"], [name for _, name, _ in self.check([THEORY, other], ROW, "Engine.OtherTests.Other")[1]])
+
+    def test_a_roster_names_the_method_of_a_theory_without_rows(self):
+        lists = dict.fromkeys(("required", "candidate_required", "stock_hosts", "control_required", "timestamp_cases", "device_free_cases",
+                               "control_only_cases", "known_control_failures", "sample_profile_cases"), {})
+        lists |= dict.fromkeys(("windows_required", "positive", "known_control_findings", "skips", "candidate_positive", "window_qualification",
+                                "window_capture", "candidate_methods", "candidate_prefixes"), ())
+        row = {"assembly": PROJECT, "method": METHOD, "suffixes": []}
+        self.assertEqual([Entry(f"{VULKAN} [required_theory_rows]", METHOD, PROJECT, "method")],
+                         list(vulkan_entries(VULKAN, lists | {"required_theory_rows": {"leg": [row]}})))
+        self.assertEqual([Entry(f"{METAL} [required_theory_rows]", METHOD, None, "method")],
+                         list(metal_entries(METAL, lists | {"required_theory_rows": {METHOD: []}})))
 
     def test_native_tables_classify_by_suite_even_when_a_managed_name_is_unreadable(self):
         data = {
@@ -122,7 +153,7 @@ class RequiredNamesTests(unittest.TestCase):
             checker.parent.mkdir(parents=True)
             checker.write_text(
                 'name = "Unreadable"' '\n'
-                'REQUIRED = {"loader": {name}, "ctest": {"raw.NativeCase"}}' '\n'
+                'REQUIRED = {"loader": {name}, "managed-gpu": {name}, "gpu-suite": {name}, "ctest": {"raw.NativeCase"}}' '\n'
                 'FAULT_PARTS = {}' '\n'
                 'CTEST_SUITES = {"ctest"}' '\n'
                 'TILE_FQN = "Engine.CacheTests.Reads"' '\n'
@@ -131,8 +162,10 @@ class RequiredNamesTests(unittest.TestCase):
                 'def tile_witness_companions(inventory): return {}' '\n',
                 encoding="utf-8",
             )
+            (root / RUNNER).write_text(f'REQUIRED_SUITES = {{"{PROJECT}/{PROJECT}.csproj": "loader"}}\nWINDOWS_SUITES = {{}}\n', encoding="utf-8")
             entries = required_entries(root, data)
-            self.assertEqual(Entry(f"{REQUIRED} [loader]", "Unreadable"), next(entries))
+            for suite, project in (("loader", PROJECT), ("managed-gpu", "KhaozEngine.Gpu.Vulkan.Tests"), ("gpu-suite", "KhaozEngine.Render.Tests")):
+                self.assertEqual(Entry(f"{REQUIRED} [{suite}]", "Unreadable", project), next(entries))
             self.assertEqual([
                 Entry(f"{REQUIRED} [TILE_FQN]", METHOD, WORLD_PROJECT),
                 Entry(f"{REQUIRED} [TILE_COMPANIONS.managed].case", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
@@ -157,8 +190,10 @@ class RequiredNamesTests(unittest.TestCase):
             ("the method has the category", ordinary, test.replace("[PosixFact]", trait + "[PosixFact]"), True),
             ("the class has the category", ordinary, test.replace("public class", trait + "public class"), True),
             ("its rows skip", ordinary.replace(": FactAttribute", ": DataAttribute"), test.replace("[PosixFact]", trait + "[Theory, PosixFact]"), True),
+            ("the method has the physics category", ordinary, test.replace("[PosixFact]", trait.replace("Native", "NativePhysics") + "[PosixFact]"), True),
             ("another category", ordinary, test, False),
             ("the skip needs a missing right as well", attribute.replace("IsWindows()", "IsWindows() && !Environment.IsPrivilegedProcess"), test, False),
+            ("the missing right comes first", attribute.replace("OperatingSystem", "!Environment.IsPrivilegedProcess && OperatingSystem"), test, False),
             ("the skip has another reason", attribute.replace("OperatingSystem.IsWindows()", "Missing()"), test, False),
         ):
             with self.subTest(name):

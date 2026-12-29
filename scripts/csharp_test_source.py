@@ -10,6 +10,7 @@ OPAQUE = re.compile(r"//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*" + r"""|\$*(?P<raw>"{3,
                     + r'|(?:\$@|@\$)"(?:""|\{\{|' + HOLE + r'|[^"{])*"|(?:\$@|@\$|@)"(?:[^"]|"")*"'
                     + r'|\$"(?:\\.|\{\{|' + HOLE + r'|[^"\\\n{])*"|\$?' + STRING + r"|'(?:\\.|[^'\\\n])+'", re.DOTALL | re.MULTILINE)
 CONDITIONAL = re.compile(r"^[ \t]*\#[ \t]*(?:if|elif|else|endif)\b", re.MULTILINE)
+REGION = re.compile(r"[ \t]*\#[ \t]*(if|endif)\b")
 MODIFIERS = r"\s*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|unsafe|file|readonly|ref|new)\s+)*"
 TYPE = re.compile(MODIFIERS + r"(?:class|struct|interface|record(?:\s+(?:class|struct))?)\s+(\w+)\s*(?:<([^<>]*)>)?")
 NAMESPACE = re.compile(r"\s*namespace\s+([\w.]+)")
@@ -51,6 +52,26 @@ def tracked(root, *paths, accept=lambda _: True, working=False):
 def mask(text):
     """Blank comments and literal contents while keeping source offsets."""
     return OPAQUE.sub(hide, text)
+
+
+def conditional_spans(text):
+    """The spans from each outer #if to its #endif. A name declared there may not reach the Release build."""
+    if not CONDITIONAL.search(text):
+        return []
+    spans, depth, start = [], 0, 0
+    for match in OPAQUE.finditer(text):
+        if not (region := REGION.match(match.group())):
+            continue
+        if region[1] == "if":
+            start = match.start() if depth == 0 else start
+            depth += 1
+        else:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, match.end()))
+    if depth:
+        raise ValueError("an #if has no #endif")
+    return spans
 
 
 def hide(match):

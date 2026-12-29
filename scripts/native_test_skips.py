@@ -1,13 +1,14 @@
-"""Find tests of the native category that skip by operating system."""
+"""Find tests of the native categories that skip by operating system."""
 
 import re
 from collections import defaultdict
 
 from csharp_test_source import closing, declarations, mask
 
-SYSTEM = re.compile(r"\b(?:OperatingSystem\s*\.\s*Is\w+|RuntimeInformation\s*\.\s*IsOSPlatform)\s*\([^()]*\)(?!\s*&&)")
+SYSTEM = re.compile(r"\b(?:OperatingSystem\s*\.\s*Is|RuntimeInformation\s*\.\s*IsOSPlatform\b)")
+CONDITION = re.compile(r"[^?:;{}=]+")
 ATTRIBUTE_CLASS = re.compile(r"\bclass\s+\w+Attribute\b")
-NATIVE_TRAIT = re.compile(r'\s*"Category"\s*,\s*"Native"\s*')
+NATIVE_TRAIT = re.compile(r'\s*"Category"\s*,\s*"Native(?:Physics)?"\s*')
 PROBLEM = "skips by operating system, and the native suites refuse a skipped case. Use a discoverer that collects the test only where it runs"
 
 
@@ -16,7 +17,7 @@ def short(name):
 
 
 def native_attributes(sources):
-    """The attributes that give the native category, and the ones whose own class skips by the system alone."""
+    """The attributes that give a native category, and the ones whose own class skips by the system alone."""
     native, skipping = set(), set()
     for _, text in sources:
         if not ATTRIBUTE_CLASS.search(text):
@@ -28,7 +29,8 @@ def native_attributes(sources):
             if any(name == "TraitDiscoverer" and any("NativeTraitDiscoverer" in text[first:last] for first, last in spans)
                    for name, spans in entry.attributes):
                 native.add(short(entry.name))
-            if SYSTEM.search(code, entry.position, closing(code, entry.position)):
+            conditions = CONDITION.findall(code, entry.position, closing(code, entry.position))
+            if any(SYSTEM.search(condition) and "&&" not in condition for condition in conditions):
                 skipping.add(short(entry.name))
     return native, skipping
 

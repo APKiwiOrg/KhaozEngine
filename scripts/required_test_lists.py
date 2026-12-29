@@ -4,10 +4,12 @@ import json
 import re
 import runpy
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from csharp_test_source import closing, mask, split
 
 REQUIRED = "native/scripts/check-required-tests.py"
+RUNNER = "native/scripts/run-managed-tests.py"
 TILES = "native/tests/fixtures/tiles/inventory.json"
 ORACLE = "KhaozEngine.WorldData.Tests/Tiles/TileOracleGeneration.cs"
 METAL = "scripts/metal-suite-roster.json"
@@ -16,12 +18,15 @@ MOLTENVK = "scripts/native-gate-moltenvk.json"
 DATA_FILES = (TILES, ORACLE, METAL, VULKAN, MOLTENVK)
 WORLD_DATA = "KhaozEngine.Tests.WorldData."
 WORLD_PROJECT = "KhaozEngine.WorldData.Tests"
+RENDER_PROJECT = "KhaozEngine.Render.Tests"
+# The GPU jobs run every other suite from the render tests.
+GPU_SUITES = dict.fromkeys(("managed-gpu", "managed-gpu-wait"), "KhaozEngine.Gpu.Vulkan.Tests")
 
 SCRIPT = "scripts/check-required-test-names.py"
 MODULES = ("scripts/csharp_test_source.py", "scripts/managed_test_index.py", "scripts/native_test_skips.py",
            "scripts/required_test_lists.py")
 
-NATIVE_IMPORTS = (REQUIRED, *(f"native/scripts/{name}.py" for name in (
+NATIVE_IMPORTS = (REQUIRED, RUNNER, *(f"native/scripts/{name}.py" for name in (
     "native_gpu_fault_parts", "native_source", "native_stage", "native_binary_identity", "native_build_recipe",
     "native_isa", "native_notices", "compile_commands", "native_sub_builds",
 )))
@@ -48,14 +53,15 @@ class Entry:
 def required_entries(root, files):
     native = runpy.run_path(str(root / REQUIRED))
     tiles = json.loads(files[TILES], object_pairs_hook=native["distinct_keys"])
+    projects = suite_projects(runpy.run_path(str(root / RUNNER)))
     for suite, cases in native["REQUIRED"].items():
         if suite not in native["CTEST_SUITES"]:
             for case in sorted(cases, key=str):
-                yield Entry(f"{REQUIRED} [{suite}]", case)
+                yield Entry(f"{REQUIRED} [{suite}]", case, projects.get(suite, RENDER_PROJECT))
     fault_parts = "native/scripts/native_gpu_fault_parts.py"
     for part, methods in native["FAULT_PARTS"].items():
         for method in methods:
-            yield Entry(f"{fault_parts} [{part}]", method, "KhaozEngine.Render.Tests", "method")
+            yield Entry(f"{fault_parts} [{part}]", method, RENDER_PROJECT, "method")
     yield Entry(f"{REQUIRED} [TILE_FQN]", native["TILE_FQN"], WORLD_PROJECT)
     companions = native["TILE_COMPANIONS"]["managed"]
     generated = oracle_companions(files[ORACLE])
@@ -70,6 +76,12 @@ def required_entries(root, files):
 
     for path, reader in ((METAL, metal_entries), (VULKAN, vulkan_entries), (MOLTENVK, moltenvk_entries)):
         yield from reader(path, json.loads(files[path], object_pairs_hook=native["distinct_keys"]))
+
+
+def suite_projects(runner):
+    """The test project whose results each suite is checked against."""
+    return GPU_SUITES | {suite: PurePosixPath(project).stem for listed in (runner["REQUIRED_SUITES"], runner["WINDOWS_SUITES"])
+                         for project, suite in listed.items()}
 
 
 def oracle_companions(text):
@@ -108,6 +120,7 @@ def vulkan_entries(path, roster):
         yield Entry(f"{path} [known_control_findings]", row["method"], row["assembly"], "method")
     for rows in roster["required_theory_rows"].values():
         for row in rows:
+            yield Entry(f"{path} [required_theory_rows]", row["method"], row["assembly"], "method")
             for suffix in row["suffixes"]:
                 yield Entry(f"{path} [required_theory_rows]", row["method"] + suffix, row["assembly"])
     for row in roster["skips"]:
@@ -125,6 +138,7 @@ def metal_entries(path, roster):
         else:
             yield entry
     for method, suffixes in theories.items():
+        yield Entry(f"{path} [required_theory_rows]", method, mode="method")
         for suffix in suffixes:
             yield Entry(f"{path} [required_theory_rows]", method + suffix)
     for field in ("window_qualification", "window_capture"):

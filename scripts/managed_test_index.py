@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
-from csharp_test_source import closing, declarations, mask, split
+from csharp_test_source import closing, conditional_spans, declarations, mask, split
 
 IDENTIFIER = r"[^\W\d]\w*"
 METHOD_NAME = re.compile(rf"{IDENTIFIER}(?:`\d+)?(?:[.+]{IDENTIFIER}(?:`\d+)?)+")
@@ -18,6 +18,7 @@ class Method:
     kind: str
     parameters: tuple
     display: str | None
+    conditional: bool = False
 
 
 class TestIndex:
@@ -30,24 +31,23 @@ class TestIndex:
                     continue
                 key = (project, declaration.name)
                 if previous := types.get(key):
-                    declaration = replace(declaration, bases=declaration.bases or previous.bases,
+                    declaration = replace(declaration, bases=previous.bases + declaration.bases,
                                           abstract=declaration.abstract or previous.abstract)
                 types[key] = declaration
                 names[short_name(declaration.name)].add(key)
 
         attributes = test_attributes(types.values())
         for project, path, text, masked, declared in code:
+            hidden = conditional_spans(text)
             for declaration in declared:
                 if declaration.kind != "test":
                     continue
                 owner, _, member = declaration.name.rpartition(".")
+                conditional = any(start < declaration.position < end for start, end in hidden)
                 for attribute, spans in declaration.attributes:
                     if attribute in attributes:
-                        try:
-                            display = display_name(text, masked, spans)
-                        except ValueError as error:
-                            raise ValueError(f"{path}: {declaration.name}: {error}") from error
-                        methods[project, owner].append((member, Method(attributes[attribute], declaration.parameters, display)))
+                        methods[project, owner].append((member, Method(
+                            attributes[attribute], declaration.parameters, display_name(text, masked, spans), conditional)))
 
         self.methods = defaultdict(list)
         self.results = defaultdict(list)
@@ -92,6 +92,9 @@ class TestIndex:
                 return "source methods include " + ", ".join(each.rpartition(".")[2] for each in alternatives[:8])
             return "no matching xUnit class or method in " + (project or "the test projects")
 
+        matches = [method for method in matches if not method.conditional]
+        if not matches:
+            return "declared behind #if, so a Release build may not have it"
         if mode == "method" or any(
             (method.kind == "Fact" and arguments is None and not method.parameters)
             or (method.kind == "Theory" and arguments is not None and arguments == method.parameters)
@@ -147,6 +150,7 @@ def argument_names(suffix):
 
 
 def display_name(text, code, spans):
+    """The name a test sets for itself. One that is no plain literal stays as written, so that no listed name matches it."""
     for first, last in spans:
         if match := re.match(r"\s*DisplayName\s*=\s*", code[first:last]):
             literal = text[first + match.end():last].strip()
@@ -159,29 +163,29 @@ def display_name(text, code, spans):
             except json.JSONDecodeError:
                 if literal.startswith('@"') and literal.endswith('"'):
                     return literal[2:-1].replace('""', '"')
-            raise ValueError(f"unreadable xUnit DisplayName {literal!r}")
+            return literal
     return None
 
 
 def inherited_methods(key, types, names, methods):
-    seen = set()
-    while key in types and key not in seen:
+    """The tests of a class and its base classes. An interface in the list adds none, whichever part names it."""
+    seen, open_keys = set(), [key]
+    while open_keys:
+        key = open_keys.pop()
+        if key in seen:
+            continue
         seen.add(key)
         yield from methods[key]
-        assembly, owner = key
-        bases = types[key].bases
-        if not bases:
-            return
-        base = bases[0]
-        namespace = owner.rpartition(".")[0]
-        options = names[short_name(base)]
-        choices = ((assembly, f"{namespace}.{base}"), (assembly, base))
-        if resolved := next((option for option in choices if option in options), None):
-            key = resolved
-        else:
-            qualified = {option for option in options if "." not in base
-                         or ("." + option[1].replace("+", ".")).endswith("." + base)}
-            local = {option for option in qualified if option[0] == assembly}
-            if len(local or qualified) != 1:
-                return
-            key = next(iter(local or qualified))
+        open_keys += filter(None, (base_type(key, base, names) for base in types[key].bases))
+
+
+def base_type(key, base, names):
+    """The class or interface of the test sources that a base list names, or nothing when it is not theirs or not clear."""
+    assembly, owner = key
+    options = names[short_name(base)]
+    for option in ((assembly, f"{owner.rpartition('.')[0]}.{base}"), (assembly, base)):
+        if option in options:
+            return option
+    qualified = {option for option in options if "." not in base or ("." + option[1].replace("+", ".")).endswith("." + base)}
+    found = {option for option in qualified if option[0] == assembly} or qualified
+    return next(iter(found)) if len(found) == 1 else None

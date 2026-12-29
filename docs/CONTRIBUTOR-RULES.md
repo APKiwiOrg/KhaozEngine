@@ -164,7 +164,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   listed name when a test method or a theory parameter changes. The check covers the native required tests, all
   three TileWorld companion declarations, the Metal and Vulkan rosters, and the native gate's MoltenVK list.
   It runs without a build in CI and in both working and final native gates when its inputs change.
-  A changed theory row value requires a test run to detect. The same script refuses a test of the native category
+  A changed theory row value requires a test run to detect. A listed test must not stand behind `#if`. The same script refuses a test of a native category
   whose attribute skips by operating system alone, because the native suites refuse a skipped case on that system.
   Use `[WindowsNativeFact]` or a discoverer that collects the test only where it runs.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.

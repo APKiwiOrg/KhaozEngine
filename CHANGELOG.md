@@ -66,6 +66,27 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- **Breaking.** The engine's own C++ reader loads glTF models. `GltfLoader` keeps its methods and gives the same meshes,
+  skins, clips and images, loads faster and allocates less managed memory.
+  - Loading a model needs the native library, geometry alone included. It ships for `win-x64`, `linux-x64`,
+    `linux-arm64` and `osx-arm64`. Elsewhere, and with a library of another version, a load throws
+    `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable`, and a strict load throws
+    `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable`.
+  - `KhaozEngine.Render3D` no longer depends on `SharpGLTF.Core`. A project that used it through Render3D adds the
+    package itself.
+  - Loads from a path throw the engine's exceptions, as loads from bytes do, and no SharpGLTF type. A malformed model
+    is always `GltfImportDataException`, also where a byte load let `ArgumentException`, `NotSupportedException` or
+    `NotImplementedException` through. A missing model file is `FileNotFoundException` or
+    `DirectoryNotFoundException`, where it was `ArgumentException`.
+  - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
+    [table](native/README.md#model-files-gltf) lists them.
+  - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
+    accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
+  - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
+  - A material image that is empty, too short or of an unknown format is an absent map and no longer refuses the model.
+  - A texture whose optional extension image is neither PNG nor JPEG draws with its core image. (Closes #1993)
+- Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
+  same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create
   a clip with your own list.
 - Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in

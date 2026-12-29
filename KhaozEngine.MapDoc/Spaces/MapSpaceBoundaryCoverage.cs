@@ -152,7 +152,7 @@ internal static class MapSpaceBoundaryCoverage
             if (resolved.Status != MapResolveStatus.Resolved) throw resolved.Refuse(resolved.Detail ?? "missing geometry: chain", reference);
             if (chain.SourcePatch is { } key)
             {
-                MapBoundarySurface source = sources.Read(key, out string? detail)
+                MapBoundaryPatchSource source = sources.Read(key, out string? detail)
                     ?? throw new MapDocumentException(MapDocumentRefusal.PatchUnavailable, detail ?? "missing geometry: chain source")
                     { RecordId = chain.Id, Patch = key };
                 for (int i = 0; i + 1 < resolved.Points.Count; i++)

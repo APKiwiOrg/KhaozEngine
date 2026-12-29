@@ -31,8 +31,8 @@ public static class MapSeamValidator
         try
         {
             sources ??= new(view);
-            MapBoundarySurface? first = sources.Read(seam.First.Patch, out string? firstDetail);
-            MapBoundarySurface? second = seam.First.Patch == seam.Second.Patch ? first
+            MapBoundaryPatchSource? first = sources.Read(seam.First.Patch, out string? firstDetail);
+            MapBoundaryPatchSource? second = seam.First.Patch == seam.Second.Patch ? first
                 : sources.Read(seam.Second.Patch, out _);
             if (first is null) Add(new(MapDocumentRefusal.PatchUnavailable, firstDetail!)
             { Patch = seam.First.Patch, FieldPath = "First.Patch" });
@@ -150,7 +150,7 @@ public static class MapSeamValidator
             foreach (MapCornerDependency dependency in patch.CornerDependencies)
             {
                 index++;
-                MapBoundarySurface? owner = sources.Read(dependency.Owner.Patch, out _);
+                MapBoundaryPatchSource? owner = sources.Read(dependency.Owner.Patch, out _);
                 if (owner is null)
                 {
                     Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved corner owner patch '{dependency.Owner.Patch}'")
@@ -169,7 +169,7 @@ public static class MapSeamValidator
                         CellX = dependency.CornerX,
                         CellZ = dependency.CornerZ,
                     });
-                if (!owner.Vertices.TryGetValue(dependency.Owner.Address, out MapExactPoint ownerPoint))
+                if (!owner.TryGetVertex(dependency.Owner.Address, out MapExactPoint ownerPoint))
                     Add(new(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "corner dependency owner: address is not a declared surface vertex")
                     { Patch = patch.Key, ExpectedPatch = dependency.Owner.Patch, Address = dependency.Owner.Address, Index = index });
                 else if (dependent.Y != ownerPoint.Y)
@@ -196,7 +196,7 @@ public static class MapSeamValidator
         }
     }
 
-    static Dictionary<MapLatticeAddress, MapExactPoint> Edge(MapSurfaceEdgeRef edge, MapBoundarySurface source,
+    static Dictionary<MapLatticeAddress, MapExactPoint> Edge(MapSurfaceEdgeRef edge, MapBoundaryPatchSource source,
         string seamId, string side)
     {
         if (edge.From.SurfaceId != source.Surface.Id || edge.To.SurfaceId != source.Surface.Id)
@@ -212,8 +212,9 @@ public static class MapSeamValidator
         if (from == to || (from.X != to.X && from.Z != to.Z))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamEdgeInvalid, "seam position: edge must be a nonzero lattice edge")
             { RecordId = seamId, Patch = edge.Patch, SurfaceId = source.Surface.Id, FieldPath = side };
-        var vertices = source.Along(from, to).Where(vertex => OnEdge(vertex.Value, from, to))
-            .ToDictionary(vertex => vertex.Key, vertex => vertex.Value);
+        var vertices = new Dictionary<MapLatticeAddress, MapExactPoint>();
+        foreach (var vertex in source.Along(from, to))
+            if (OnEdge(vertex.Value, from, to)) vertices[vertex.Key] = vertex.Value;
         bool missingFrom = !vertices.ContainsKey(edge.From.Address);
         if (missingFrom || !vertices.ContainsKey(edge.To.Address))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: edge endpoints must be declared surface vertices")

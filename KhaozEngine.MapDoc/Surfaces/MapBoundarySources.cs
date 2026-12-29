@@ -8,11 +8,14 @@ namespace KhaozEngine.MapDoc.Surfaces;
 /// <summary>Source geometry and refusals owned by one operation over an acquired view.</summary>
 internal sealed class MapBoundarySources(MapScopedSurfaces view)
 {
-    readonly record struct Entry(MapBoundarySurface? Source, string? MissingDetail, ExceptionDispatchInfo? Error);
+    readonly record struct Entry(MapBoundaryPatchSource? Source, string? MissingDetail, ExceptionDispatchInfo? Error);
 
+    readonly MapBoundaryCellCache _cells = new();
     Dictionary<MapPatchKey, Entry>? _entries;
     Dictionary<MapPatchKey, int>? _remaining;
     Dictionary<(MapPatchKey Anchor, string Id), MapPatchKey>? _chainSources;
+
+    internal int RetainedVerticesForTests => _cells.RetainedVertices;
 
     internal void Plan<T>() where T : MapTopologyRecord
     {
@@ -37,6 +40,7 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
 
     internal void Clear()
     {
+        _cells.Clear();
         _entries?.Clear();
         _remaining?.Clear();
         _chainSources?.Clear();
@@ -71,7 +75,7 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
         var sources = new Dictionary<(MapPatchKey, string), MapPatchKey>();
         foreach (var (anchor, record) in PatchRecords())
             if (record is MapBoundaryChain { SourcePatch: { } source } chain)
-                sources.Add((anchor, chain.Id), source);
+                sources.TryAdd((anchor, chain.Id), source);
         return sources;
     }
 
@@ -97,7 +101,8 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
             else
             {
                 remaining.Remove(key);
-                _entries?.Remove(key);
+                if (_entries?.Remove(key, out Entry entry) == true && entry.Source is { } source)
+                    _cells.Forget(source.Geometry);
             }
         }
     }
@@ -105,14 +110,15 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
     internal MapChainResolution Resolve(MapBoundaryChain chain) =>
         MapBoundaryGeometry.ResolveChain(chain, view, preparedSource: null, sources: this);
 
-    internal MapBoundarySurface? Read(MapPatchKey key, out string? detail)
+    internal MapBoundaryPatchSource? Read(MapPatchKey key, out string? detail)
     {
         var entries = _entries ??= new();
         if (!entries.TryGetValue(key, out Entry entry))
         {
             try
             {
-                var source = MapBoundaryGeometry.Read(key, view, out string? missingDetail, compact: true);
+                var patch = MapBoundaryGeometry.ReadPatch(key, view, out var surface, out string? missingDetail);
+                var source = patch is null ? null : new MapBoundaryPatchSource(surface!, patch, _cells);
                 entry = new(source, missingDetail, null);
             }
             catch (Exception error) when (error is MapDocumentException or MapExactOverflowException or OverflowException)

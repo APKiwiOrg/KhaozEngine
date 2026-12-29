@@ -441,9 +441,9 @@ An unrepresentable measured count leaves `ActualCount` null rather than substitu
 Declared seam and strip vertex sequences stay strict. Refinement never waives a matching subdivision.
 Terrain preparation, terrain physics, support bounds and complete coverage validation check each boundary
 source patch once per operation. A chain reads its named vertices directly and shares its result across
-strips and portals. Work grows with the vertices in a chain and the cells its segments cross. Coverage
-and seam checks calculate only the boundary vertices on those segments. A later reference to an invalid
-source reports the same geometry refusal at its own point in the operation.
+strips and portals. Work grows with the vertices in a chain and the cells its segments cross. Seam
+checks walk the declared addresses along each edge and read exact heights for authored pairs. A
+later reference to an invalid source reports the same geometry refusal at its own point in the operation.
 
 `MapPrismCoverage.ValidateFindings(view, limits)` and
 `MapSpaceCoverageValidator.ValidateFindings(view, limits?)` return complete ordered read-only snapshots.

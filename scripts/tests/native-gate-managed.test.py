@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_CPP, RENDER_TESTS, GateCase, cases, without
+from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_CPP, RENDER_TESTS, SCRIPT, TOOLING, GateCase, cases, without
 from native_gate.managed_steps import ManagedBuild
 from native_gate.receipts import read_json
 
@@ -87,6 +87,23 @@ class Managed(GateCase):
         self.assertEqual([draws for draws, _ in tests], [own for _, own in tests])
         self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
         self.assertEqual({call[call.index("-j") + 1] for call in self.fixture.called("ctest")}, {"1"}, "its cases share one cache")
+
+    def test_selected_script_classes_have_separate_cold_parts_and_reuse_receipts(self):
+        self.fixture.append(SCRIPT, "# first change\n")
+        run = self.fixture.gate(*HERE)
+        self.assertEqual(run.code, 0, run.output)
+        members = {name: step for name, step in run.steps.items() if step["data"].get("classes")}
+        self.assertCountEqual([list(step["data"]["classes"]) for step in members.values()],
+                              [["Tooling.Direct"], ["Tooling.Indirect"]])
+        self.assertEqual(len({step["part"] for step in members.values()}), 2)
+        self.assertLessEqual(members.keys(), self.fixture.gate(*HERE).states("unchanged"))
+
+        for path in (SCRIPT, f"{TOOLING}/Fixture.cs"):
+            with self.subTest(path=path):
+                self.fixture.append(path, "# another change\n")
+                changed = self.fixture.gate(*HERE)
+                self.assertEqual(changed.code, 0, changed.output)
+                self.assertLessEqual(members.keys(), changed.states("passed"))
 
     def test_only_completed_failures_teach_class_times(self):
         path = self.fixture.times / "classes/Plain.Tests-ordinary.json"

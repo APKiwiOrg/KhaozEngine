@@ -121,7 +121,7 @@ class Gate:
 
     @functools.lru_cache(maxsize=None)
     def is_tooling(self, path):
-        """Tell whether a file reaches the tests of the repository's scripts alone, which Product CI runs."""
+        """Tell whether a file reaches tooling without reaching the engine project graph."""
         return path.startswith(SCRIPTS) or (matches(path, self._scope["tooling"], anywhere=True)
                                             and not matches(path, self._scope["full"], anywhere=True))
 

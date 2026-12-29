@@ -51,7 +51,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   because its `ICollection.SyncRoot` exposes that storage. A change to a throw
   site's type converts every test that asserts the old exact type in the same change, GPU facts included,
   because they skip in a local run and fail only on the GPU legs. So do test projects outside the solution, such
-  as those under `tools/`, because only their own workflow runs them. A wrapper that adds context, such as a
+  as those under `tools/`, because ordinary solution runs omit them. A wrapper that adds context, such as a
   source name, rethrows the inner refusal in its own family with its reason and identifiers and keeps the
   original as the inner exception. It never flattens a known reason into a generic one. When the wrapper and
   the refusal it wraps share one type, one copy method on that type carries the reason and every identifier,
@@ -461,13 +461,19 @@ The renderer faults start with the filters of Product CI from
 and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so
 the verdict of a final run names a changed header there as built by nobody.
 
-Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
-other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
-job, which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
+Product CI has to pass before a merge as well, so a final run leaves it the ordinary managed tests, the compile of
+the other projects, the remaining script tests and the lint of the other sources. The verdict names each with its job,
+which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
 hosted CI alone, so no run of the gate takes the focus of the desktop.
 
-No run of the gate takes the tests of the scripts. `Test: tooling` runs every line of
-[`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time. After a change of a script, run
+Working and final runs select managed script tests from the tooling validation projects outside the solution.
+For a changed file under `scripts/`, the gate starts with C# files that name it and follows the types they declare
+to the files that use them. A change in an eligible test project starts with all of that project's C# files that name
+a repository script. The plan lists the test classes it reaches. The gate divides them by measured class times and
+gives each unmeasured class its own part. The project files and the named scripts count in the test receipts.
+
+`Test: tooling` runs every line of [`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time.
+After a change of a script, run the relevant script and hook fixtures with
 
 ```sh
 build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1

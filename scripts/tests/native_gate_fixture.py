@@ -29,6 +29,9 @@ SPEC.loader.exec_module(COMMAND)
 
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
+TOOLING = "tools/ScriptProbe.Tests"
+SCRIPT = "scripts/probe.sh"
+OTHER_SCRIPT = "scripts/other-probe.sh"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
           "scripts/required_test_lists.py", "scripts/csharp_test_source.py")
@@ -183,6 +186,24 @@ def files():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
                                                  stages=details.get("stages", ()))
     texts["tools/Probe/Probe.csproj"] = project("Probe", test=True)
+    tooling_project = f"{TOOLING}/ScriptProbe.Tests.csproj"
+    texts.update({
+        tooling_project: project("ScriptProbe.Tests", test=True),
+        ".github/workflows/tooling-validation.yml": f"steps:\n  - run: dotnet test {tooling_project}\n",
+        SCRIPT: "exit 0\n",
+        OTHER_SCRIPT: "exit 0\n",
+        f"{TOOLING}/Launcher.cs": 'record struct LaunchOptions(string Command);\n'
+                                'class Launcher { LaunchOptions Options = new("probe.sh"); }\n',
+        f"{TOOLING}/Fixture.cs": "class ProbeFixture { Launcher Launcher = new(); }\n",
+        f"{TOOLING}/Direct.cs": 'namespace Tooling; class Direct { string Script = "probe.sh"; [Fact] public void Run() {} }\n'
+                                + cases("Tooling.Direct.Run"),
+        f"{TOOLING}/Indirect.cs": "namespace Tooling; class Indirect { ProbeFixture Fixture = new(); [Fact] public void Run() {} }\n"
+                                  + cases("Tooling.Indirect.Run"),
+        f"{TOOLING}/Other.cs": 'namespace Tooling; class Other { string Script = "other-probe.sh"; [Fact] public void Run() {} }\n'
+                               + cases("Tooling.Other.Run"),
+        f"{TOOLING}/Unrelated.cs": "namespace Tooling; class Unrelated { [Fact] public void Run() {} }\n"
+                                   + cases("Tooling.Unrelated.Run", outcome="Failed"),
+    })
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
     for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi", "bindings"):

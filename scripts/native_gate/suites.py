@@ -3,8 +3,8 @@
 import posixpath
 import runpy
 
-from .managed_steps import ORDINARY, REGISTERED, ManagedTests
-from .timings import TEST_STARTUP, class_file, class_parts, measured
+from .managed_steps import ORDINARY, REGISTERED, ManagedTests, class_filter
+from .timings import CLASS_BUDGET, TEST_STARTUP, class_file, class_parts, measured
 
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
@@ -37,6 +37,20 @@ class Suites:
         if project not in projects.registered or projects.in_solution(project):
             steps += self._steps(f"{short} ordinary", project, ORDINARY, {"KE_NATIVE_TESTS": None})
         return steps
+
+    def script_tests(self, project, classes, inputs):
+        """Divide an explicit class selection, giving each unmeasured class a part of its own."""
+        name = f"{posixpath.basename(project).removesuffix('.csproj')} scripts"
+        timings = measured(f"classes/{class_file(name)}")
+        weights = {class_name: timings.get(class_name, CLASS_BUDGET) for class_name in classes}
+        parts = [sorted(weights.keys() & part) for part in map(set, class_parts(name, weights))]
+        parts = [part for part in parts if part]
+        for number, part in enumerate(parts, 1):
+            label = name if len(parts) == 1 else f"{name} {number}"
+            step = ManagedTests(self.gate, label, projects=[project], filter=class_filter(part), scripts=inputs,
+                                environment={"KE_NATIVE_TESTS": None, "KE_RENDERER_PERF_UNIT": None}, expected={})
+            step.estimated_seconds = TEST_STARTUP + sum(weights[class_name] for class_name in part)
+            yield step
 
     def metal(self):
         # A test of the C++ backend says so with its attribute, and its file is named after its class. Some hold Vulkan tests too.

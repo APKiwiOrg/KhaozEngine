@@ -2,7 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SHARDED, SUITES, GateCase, lint, without
+from native_gate_fixture import (DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SCRIPT as TOOLING_SCRIPT, SHARDED, SUITES,
+                                 TOOLING, GateCase, lint, without)
 from required_test_lists import DATA_FILES, MODULES, REQUIRED, SCRIPT
 from native_gate.receipts import read_json
 
@@ -78,6 +79,23 @@ class Selection(GateCase):
         self.fixture.append("KhaozEngine.Updates.Tool/Tool.cs", "class More { }\n")
         run = self.fixture.gate("--list", *HERE)
         self.assertRegex(run.output, r"the compile of 1 projects .*: Linux x64 product\n  the tests of the repository's scripts: ")
+
+    def test_script_selects_direct_and_transitive_classes_in_working_and_final_plans(self):
+        self.fixture.append(TOOLING_SCRIPT, "# changed\n")
+        self.fixture.commit("change a script")
+        for final in (False, True):
+            with self.subTest(final=final):
+                plan = self.plan(base="base", final=final)
+                self.assertEqual({name for part in plan.parts for step in part.steps if step.name.startswith("ScriptProbe.Tests scripts")
+                                  for name in ("Tooling.Direct", "Tooling.Indirect", "Tooling.Other") if name + "." in step.filter},
+                                 {"Tooling.Direct", "Tooling.Indirect"})
+
+    def test_tooling_project_change_selects_every_class_that_reaches_a_script(self):
+        self.fixture.append(f"{TOOLING}/Fixture.cs", "// Changed fixture.\n")
+        run = self.fixture.gate(*HERE)
+        self.assertEqual(run.code, 0, run.output)
+        selected = {name for step in run.steps.values() for name in step["data"].get("classes", {})}
+        self.assertEqual(selected, {"Tooling.Direct", "Tooling.Indirect", "Tooling.Other"})
 
     def test_suites_of_the_renderer_run_in_parts_that_leave_no_class_out(self):
         self.fixture.append("KhaozEngine.Render3D/Scene.cs", "class More { }\n")

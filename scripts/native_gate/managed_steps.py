@@ -73,15 +73,26 @@ class ManagedBuild(ManagedStep):
         solution = gate.state / f"{self.name.replace(' ', '-')}.slnx"
         gate.projects.write_solution(solution, projects)
         (gate.root / "local-feed").mkdir(exist_ok=True)
-        self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo",
-                  f"-p:KhaozNativeLibPath={gate.build.folder}", environment=self.environment())
+        library = [f"-p:KhaozNativeLibPath={gate.build.folder}"] if gate.built is not None else []
+        self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo", *library,
+                  environment=self.environment())
         for project in self.details["tests"]:
             write_json(self.record(project), {"run": gate.run.name, "files": contents(self.folder(project))})
         return {}
 
 
+def class_filter(classes):
+    return f"({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
+
+
 class ManagedTests(ManagedStep):
     """Run one test project, or one part of it, with vstest."""
+
+    def files(self):
+        files = super().files()
+        if scripts := self.details.get("scripts"):
+            return [files, {path: self.gate.tree.files.get(path) for path in scripts}]
+        return files
 
     def environment(self):
         environment = dict(self.details["environment"])
@@ -100,7 +111,7 @@ class ManagedTests(ManagedStep):
     def filter(self):
         chosen = self.details["filter"]
         if classes := self.details.get("classes"):
-            return f"{chosen}&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
+            return f"{chosen}&{class_filter(classes)}"
         return "&".join([chosen, *(f"FullyQualifiedName!~{name}." for name in self.details.get("without", ()))])
 
     def perform(self, log):

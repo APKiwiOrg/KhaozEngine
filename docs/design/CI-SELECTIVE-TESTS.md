@@ -600,7 +600,7 @@ Release and local test setup use `scripts/build-release-tests.sh`. The explicit 
 `tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj` target owns its offline verifier
 process prerequisite. Other solution files acquire that prerequisite only when their resolved roots
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
-root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
+root without calling that setup script. `tooling-validation.yml` owns hosted test execution for the renderer
 tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
 requests, merge groups and untested pushes. The selector watches changed paths, including sources
 linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every

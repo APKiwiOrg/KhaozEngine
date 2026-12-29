@@ -234,14 +234,6 @@ class PullRequestJudgementTests(unittest.TestCase):
                 self.assertIn("::error " if expected else "::warning ", output)
                 self.assertIn(self.GPU_FACT, output)
 
-    def test_an_entry_whose_test_ran_in_the_pr_fails_it(self):
-        entry = dict(test=RUNS, reason="Needs a window", runs="By hand")
-        queue = {"Metal render-1": trx(**{LATER: None})}
-        for reason, expected in ((None, 1), ("needs a window", 0)):
-            with self.subTest(reason):
-                status, output = self.compare({"Linux x64 product": trx(**{RUNS: reason, LATER: None})}, queue, [entry])
-                self.assertEqual(expected, status, output)
-
     def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
         pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
         queue = {"Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
@@ -408,12 +400,13 @@ class DownloadTests(unittest.TestCase):
         return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
                                  (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
 
-    def pull_request(self, answers):
+    def pull_request(self, answers, *listed):
         """A pull request that skipped a test. Landing 8 ran it, and the archives of the other landings do not have it."""
         def action(folder):
             command = ["script", "pull-request", str(folder), "--run", "7", "--full", "true"]
             roster = folder.with_name("roster.json")
-            roster.write_text(json.dumps(dict(groups=[], tests=[])))
+            entries = [dict(test=name, reason="Needs a window", runs="By hand") for name in listed]
+            roster.write_text(json.dumps(dict(groups=[], tests=entries)))
             with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
                 return RULE.main()
 
@@ -438,6 +431,23 @@ class DownloadTests(unittest.TestCase):
             "runs/10/artifacts": listing("artifacts", dict(ARCHIVE, id=4), dict(MARKER, expired=True)),
             "runs/9/artifacts": listing("artifacts", dict(ARCHIVE, id=4)),
         }))
+
+    def test_an_entry_whose_test_ran_in_the_pr_fails_it(self):
+        for landing in ({}, {LANDINGS: listing("workflow_runs")}):
+            for name, expected in ((RUNS, 1), (LATER, 0)):
+                with self.subTest(name, landing=landing):
+                    self.assertEqual(expected, self.pull_request(landing, name))
+
+    def test_a_job_list_that_changes_while_it_is_read_is_read_again(self):
+        water = job("Water")
+        for label, *pages in (
+                ("the count falls", short_listing("jobs", 4, LINUX, VERDICT), short_listing("jobs", 3, water)),
+                ("two pages overlap", short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, VERDICT, water))):
+            with self.subTest(label):
+                self.assertEqual(0, self.pull_request({"runs/7/jobs": [*pages, listing("jobs", LINUX, VERDICT, water)]}))
+                self.assertEqual([5], self.waits)
+                self.assertEqual(1, self.pull_request({"runs/7/jobs": pages * 4}))
+                self.assertIn("::error ", self.output.getvalue())
 
     def test_a_landing_that_cannot_be_read_warns_and_cannot_fail_a_pr(self):
         gone, broken = {"artifacts/2/zip": results(**{RUNS: None})}, results(b"<broken/>", **{RUNS: None})

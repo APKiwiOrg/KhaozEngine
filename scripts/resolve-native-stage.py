@@ -354,12 +354,14 @@ def jobs_in_attempt(run_id, attempt, head_sha):
 
 
 def listed_jobs(endpoint):
-    jobs, page = [], 1
+    """The jobs of every page and the highest count that a page named, because the count can fall between two pages."""
+    jobs, total, page = [], 0, 1
     while True:
         listing = github_object(endpoint if page == 1 else f"{endpoint}&page={page}")
         jobs.extend(listing["jobs"])
-        if len(listing["jobs"]) < JOBS_PER_PAGE or len(jobs) >= listing["total_count"]:
-            return jobs, listing["total_count"]
+        total = max(total, listing["total_count"])
+        if len(listing["jobs"]) < JOBS_PER_PAGE or len(jobs) >= total:
+            return jobs, total
         page += 1
 
 

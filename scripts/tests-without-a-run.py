@@ -141,18 +141,29 @@ class GitHub:
         while True:
             params = urlencode(dict(per_page=PAGE, page=number, **query))
             more, total = self.ask(f"{endpoint}/{route or key}?{params}", page)
-            yield more
+            yield more, total
             found.update(row["id"] for row in more)
             number += 1
             if len(found) >= total:
                 return
 
     def rows(self, endpoint, key):
-        return [row for page in self.pages(endpoint, key) for row in page]
+        """The whole list. A list that changes between two pages can lack a row, so it is read again."""
+        for wait in (*WAITS, None):
+            pages = list(self.pages(endpoint, key))
+            rows = [row for page, _ in pages for row in page]
+            total, distinct = max(total for _, total in pages), len({row["id"] for row in rows})
+            if len(rows) == distinct == total:
+                return rows
+            problem = f"{endpoint}: {len(rows)} rows with {distinct} of {total} {key}"
+            if not wait or monotonic() + wait > self.end:
+                raise Unavailable(problem)
+            print(f"Repeating in {wait} seconds. {problem}", file=sys.stderr)
+            sleep(wait)
 
     def full_landing(self, before):
         query = {"created": f"<={before}"} if before else {}
-        for page in self.pages("workflows/product-ci.yml", "workflow_runs", route="runs", event="merge_group", status="success", **query):
+        for page, _ in self.pages("workflows/product-ci.yml", "workflow_runs", route="runs", event="merge_group", status="success", **query):
             for run in page:
                 if before and run["updated_at"] > before:
                     continue
@@ -410,12 +421,17 @@ def check_pull_request(current, landing, entries):
     if gaps:
         report(f"Tests with no run in this pull request or its landing evidence: {len(gaps)}", [
             *(line for test in gaps for line in describe(test, current)), "", *gap_remedies()], True)
-    # A landing runs every job of a full pull request run, so it refuses these entries as well.
-    if stale := [line for entry in entries for line in ran_although_listed(current, entry)]:
-        report(f"scripts/{ROSTER.name} is out of date", stale, True)
-    if not gaps and not stale:
+    if not gaps:
         print("No unlisted tests lack landing coverage.")
-    return int(bool(gaps or stale))
+    return int(bool(gaps))
+
+
+def check_listed_tests(current, entries):
+    """A landing runs every job of a full pull request run, so it refuses these entries as well."""
+    stale = [line for entry in entries for line in ran_although_listed(current, entry)]
+    if stale:
+        report(f"scripts/{ROSTER.name} is out of date", stale, True)
+    return int(bool(stale))
 
 
 def git(*args):
@@ -492,6 +508,7 @@ def pull_request(args, entries):
         if missing:
             report(PR_MISSING, [*missing, "  This says nothing about a test."], True)
             return 1
+        stale = check_listed_tests(current, entries)
         # The author of a pull request cannot repair the results of a landing.
         try:
             run, artifacts = github.full_landing(args.before)
@@ -505,8 +522,8 @@ def pull_request(args, entries):
         if missing:
             warn("Not checked for tests that no landing runs",
                  "The results of a full landing cannot be read. " + "\n".join(missing[:SHOWN]))
-            return 0
-    return check_pull_request(current, landing, entries)
+            return stale
+    return max(stale, check_pull_request(current, landing, entries))
 
 
 def list_names(projects, groups, output):

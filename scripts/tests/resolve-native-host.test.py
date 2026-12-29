@@ -472,10 +472,12 @@ sys.exit(main())
         event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
         second = self.hosted / (listing.name + "&page=2")
         listing.write_text(json.dumps(dict(total_count=150 + len(found), jobs=others[:100])))
-        for case, rest, status in (("on the second page", others[100:] + found, 0),
-                                   ("repeated instead of listed", others[100:] + others[:len(found)], 21)):
+        for case, rest, total, status in (
+                ("on the second page", others[100:] + found, 150 + len(found), 0),
+                ("repeated instead of listed", others[100:] + others[:len(found)], 150 + len(found), 21),
+                ("the count falls with a job", others[101:] + found, 149 + len(found), 21)):
             with self.subTest(case=case):
-                second.write_text(json.dumps(dict(total_count=150 + len(found), jobs=rest)))
+                second.write_text(json.dumps(dict(total_count=total, jobs=rest)))
                 stage = self.temp / case
                 receipt = stage.with_suffix(".json")
                 self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),

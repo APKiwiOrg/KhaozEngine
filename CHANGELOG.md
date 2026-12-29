@@ -114,6 +114,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
+- A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,

@@ -86,6 +86,8 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
         _validated = new long[_geometry.PatchCount]; _physical = new long[_geometry.Cells.Length];
         _opening = new long[_geometry.FaceSets.Count]; _patchFaces = new long[_geometry.PatchCount];
         _scratch = new(demand.Parts, Prisms.Length);
+        if (demand.Parts > MapMembershipPointCuts.DirectParts)
+            _scratch.PrepareIndex(Prisms.Length != 0 || PruneAncestors ? SpaceTree() : null, _spaces.Count, Prisms.Length != 0);
     }
     public MapPrismDomain[] Prisms => _prepared!.Prisms;
     public int CandidateCount => _activeCount;
@@ -256,6 +258,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     MapSpaceDoc Target(MapSpaceDoc space) => space.AliasOf is { } alias ? _spaces[alias.Id] : space;
     public string Owner(MapSpaceDoc space) => _owners[space.Id];
     public IReadOnlyList<MapSpaceDoc> Ancestors(MapSpaceDoc space) => _ancestors[space.Id];
+    public MapMembershipSpaceTree SpaceTree() => new(_spaces.Values.ToArray());
     public bool Ancestor(string ancestor, string child)
     {
         var ancestry = _ancestors[child];

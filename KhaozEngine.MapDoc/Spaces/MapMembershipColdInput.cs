@@ -42,6 +42,7 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
     public bool PrismContains(int index) => prepared?.Contains(index, point) ?? MapPrismGeometry.Compile(view, prisms[index]).Contains(point);
     public (MapExactValue Lower, MapExactValue Upper) PrismHeights(int index) => prepared?.Heights(index) ?? MapPrismGeometry.Heights(view, prisms[index]);
     public IReadOnlyList<MapSpaceDoc> Ancestors(MapSpaceDoc space) => MapSpaceGeometry.Ancestors(view, space);
+    public MapMembershipSpaceTree SpaceTree() => MapMembershipSpaceTree.Read(view);
     public bool Ancestor(string ancestor, string child) => MapOccupiedPartitions.Ancestor(view, ancestor, child);
     public int Direction(MapMembershipPart part, bool upper) => MapSpaceGeometry.Direction(
         upper ? part.Cold!.UpperFaces : part.Cold!.LowerFaces, point);

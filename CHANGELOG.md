@@ -113,10 +113,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the byte and face admission for the geometry they would build. `MapRoofPolicy.Evaluate` can now
   report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
   scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
-  Placement-cell preparation still requires complete room policy.
+  Strict placement-cell preparation above the room limit now reports `CapacityExceeded` instead of `Invalid`.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
+- Room point queries are faster when many spaces overlap or share ancestors.
 - A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.

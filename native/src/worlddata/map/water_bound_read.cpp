@@ -88,10 +88,13 @@ water_bound_read read_water_bound(const fp::FpScope& scope, const map_effective_
         for (const auto slot : opening->slot_cells)
             static_cast<void>(opening_slots.add(slot));
     const auto legacy = bound.kind == bound_kind::legacy_exterior_v1;
-    const auto fallback = legacy ? std::optional(request.footprint.lattice.surface_id) : std::nullopt;
-    const auto id = opening != nullptr ? std::optional(opening->patch.surface_id)
-                    : bound.surface_id ? bound.surface_id
-                                       : fallback;
+    std::optional<std::string_view> id;
+    if (opening != nullptr)
+        id = opening->patch.surface_id;
+    else if (bound.surface_id)
+        id = bound.surface_id;
+    else if (legacy)
+        id = request.footprint.lattice.surface_id;
     const auto* surface = id ? view.surface(*id) : nullptr;
     if (surface == nullptr)
         return unread(id, "surface '" + std::string(id.value_or("")) + "' is unavailable");

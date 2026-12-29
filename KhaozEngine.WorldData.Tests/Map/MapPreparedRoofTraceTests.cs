@@ -94,6 +94,19 @@ public sealed class MapPreparedRoofTraceTests
             (6, "coverage-outside", "complete-policy-outside"),
             (6, "", "complete-policy-validation-budget"),
             (6, "coverage-separation", "complete-policy-separation"),
+            (6, "", "complete-policy-faces-24"), (6, "", "complete-policy-faces-28"),
+            (6, "", "complete-policy-shared-24"), (6, "", "complete-policy-shared-28"),
+            (6, "", "complete-policy-shared-prior"),
+            (6, "", "complete-policy-refinement-faces"), (6, "", "complete-policy-context-faces"),
+            (6, "", "complete-policy-source-faces"), (6, "nested-room", "complete-policy-depth"),
+            (6, "prism-cycle", "complete-policy-cycle"),
+            (6, "coverage-opening-wrong-kind", "complete-policy-opening"),
+            (6, "coverage-opening-unreferenced", "complete-policy-opening"),
+            (6, "coverage-opening-missing", "complete-policy-opening"),
+            (6, "coverage-half-room", "complete-policy-pairs-1"),
+            (6, "coverage-half-room", "complete-policy-pairs-2"),
+            (6, "wide-border", "complete-policy-context-faces"),
+            (6, "coverage-parent-order", "complete-policy-parent-order"),
         ];
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);
@@ -141,8 +154,25 @@ public sealed class MapPreparedRoofTraceTests
             if (transformLimit) limits = limits with { MaxPreparedBytes = fixture.BytesBeforeTransform() };
             if (fault == "complete-policy-validation-budget")
                 limits = limits with { MaxPreparedBytes = demand.Bytes + 32768L + 256L * demand.Records - 1 };
+            if (fault is "complete-policy-faces-24" or "complete-policy-shared-24")
+                limits = limits with { MaxPreparedFaces = 24 };
+            if (fault is "complete-policy-faces-28" or "complete-policy-shared-28")
+                limits = limits with { MaxPreparedFaces = 28 };
+            if (fault == "complete-policy-shared-prior")
+                limits = limits with { MaxPreparedFaces = 8 };
             scenes.Add(FormattableString.Invariant($"{index}\t{seed}\t{geometry}\t{fault}\t{limits.MaxPreparedBytes}\t{limits.MaxPreparedFaces}\t{Bit(complete)}\t{Bit(whole)}\t{scope.Frame.X}\t{scope.Frame.Z}\t{Bits(scope.LocalMin.X)}\t{Bits(scope.LocalMin.Y)}\t{Bits(scope.LocalMax.X)}\t{Bits(scope.LocalMax.Y)}\t{witness.SnapshotId}\t{witness.ScopedDigest}\t{witness.QueryPolicyVersion}\t{Bit(witness.Complete)}"));
-            var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(limits), fault.StartsWith("complete-policy", StringComparison.Ordinal));
+            var admission = new MapSceneAdmission(limits);
+            if (fault == "complete-policy-shared-prior")
+                Assert.True(admission.TryReservePreparation(0, 7));
+            MapRoofEvaluationBufferResult result;
+            try
+            {
+                result = MapRoofEvaluationBuffer.Prepare(scene, admission, fault.StartsWith("complete-policy", StringComparison.Ordinal));
+            }
+            catch (MapBoundContextException error)
+            {
+                throw new InvalidOperationException($"Roof trace {index} ({geometry}, {fault}) did not prepare its bound context.", error);
+            }
             if (fault == "complete-policy") Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
             string countsRow = Counts(result, demand);
             string capacity = result.Capacity is { } limit
@@ -158,6 +188,18 @@ public sealed class MapPreparedRoofTraceTests
             Add(FormattableString.Invariant($"{index}\tprepare\t{result.Status}\t{capacity}\t{countsRow}"));
             if (fault.StartsWith("complete-policy", StringComparison.Ordinal) && result.Counts is { } validation)
                 Add(FormattableString.Invariant($"{index}\tvalidation\t{validation.ValidationRawPieces},{validation.ValidationVertices},{validation.PeakValidationCandidates},{validation.PeakValidationUncovered}"));
+            if ((fault.StartsWith("complete-policy-faces-", StringComparison.Ordinal) && result.Capacity is not null) ||
+                fault.StartsWith("complete-policy-shared-", StringComparison.Ordinal))
+                Add(FormattableString.Invariant($"{index}\tadmitted-faces\t{admission.PreparedFaces}"));
+            if (fault is "complete-policy-refinement-faces" or "complete-policy-context-faces" or
+                "complete-policy-source-faces" or "complete-policy-depth" or "complete-policy-cycle" or "complete-policy-opening"
+                or "complete-policy-pairs-1" or "complete-policy-parent-order")
+            {
+                Assert.Equal(MapSceneStatus.Invalid, result.Status);
+                var first = MapPrismCoverage.ValidateFindings(view, scope.Limits.Refinement ?? new()).First();
+                string patch = first.Patch is { } key ? FormattableString.Invariant($"{key.SurfaceId}/{key.SlotX}/{key.SlotZ}") : "-";
+                Add(FormattableString.Invariant($"{index}\tfinding\t{(int)first.Reason},{first.Budget ?? "-"},{first.ActualCount},{first.Limit},{(int?)first.RefinementStatus},{first.RecordId ?? "-"},{first.SpaceId ?? "-"},{first.SurfaceId ?? "-"},{patch},{first.RelatedRecordId ?? "-"},{first.FieldPath ?? "-"},{(int?)first.PatchStatus},{first.RecordType?.Name ?? "-"},{first.ExpectedRecordType?.Name ?? "-"}"));
+            }
             MapDocumentRefusal? coverageRefusal = fault switch
             {
                 "complete-policy-peers" => MapDocumentRefusal.SpaceOccupiedOverlap,

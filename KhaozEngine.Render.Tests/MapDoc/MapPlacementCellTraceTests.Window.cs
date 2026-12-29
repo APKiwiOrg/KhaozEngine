@@ -32,7 +32,10 @@ public sealed partial class MapPlacementCellTraceTests
                 if (name == "cave" && !border)
                     Add(name, border, "cluster-faces", source, Policy("tree", 30, []), faceLimit: checked((int)faces - 1));
                 if (name == "shore" && !border)
+                {
                     Add(name, border, "cluster-budget", source, Policy("tree", 30, []), saturate: true);
+                    Add(name, border, "cluster-animated-budget", source, Policy("tree", 30, []), saturate: true, animated: true);
+                }
             }
         }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
@@ -43,20 +46,24 @@ public sealed partial class MapPlacementCellTraceTests
         Compare("placement-cell-windows.tsv", rows);
 
         long Add(string name, bool border, string label, MapSceneSource source, MapPlacementPolicy policy,
-            bool saturate = false, int? faceLimit = null)
+            bool saturate = false, int? faceLimit = null, bool animated = false)
         {
             var allowance = faceLimit.HasValue ? source.Data.Limits with { MaxPreparedFaces = faceLimit.Value } : source.Data.Limits;
             var admission = new MapSceneAdmission(allowance);
             var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Full;
             var window = MapScenesWindow.Require(name, MapSceneAcquisition.Run(source, scope, saturate ? null : admission));
             using var release = window.PreparationOwnership;
-            var routingResult = MapPlacementRouting.Create(window, policy, new HashSet<string>());
-            var routing = Assert.IsType<MapPlacementRouting>(routingResult.Routing);
+            var routingResult = MapPlacementRouting.Create(window, policy, animated ? new HashSet<string> { "tree" } : []);
             using var active = admission.Enter();
             using var workspace = saturate ? admission.Workspace() : null;
             workspace?.Reserve(allowance.MaxPreparedBytes);
             string Counts() => FormattableString.Invariant(
                 $"{name}\t{(border ? "border" : "full")}\t{label}\t{allowance.MaxPreparedFaces}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t");
+            if (routingResult.Routing is not { } routing)
+            {
+                rows.Add(Counts() + FormattableString.Invariant($"{routingResult.Status}\t-\t-\t-\t-"));
+                return admission.PreparedFaces;
+            }
             try
             {
                 using var cells = MapPlacementCellInventory.Capture(window, routing);

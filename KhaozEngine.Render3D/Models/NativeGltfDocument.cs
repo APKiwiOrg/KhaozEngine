@@ -5,6 +5,7 @@ using System.Runtime.Intrinsics.X86;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D.Internal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -34,6 +35,7 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
     internal static NativeGltfDocument OpenPath(string path, string? entryId = null,
         Func<GltfExternalFileRequest, string?>? allow = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string modelPath = System.IO.Path.GetFullPath(path);
         var bytes = GltfExternalFiles.Read(modelPath, path, KHAOZ_GLTF_MAX_FILE_BYTES);
         return Open(bytes, path, entryId, modelPath, allow);
@@ -41,9 +43,6 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
 
     internal static NativeGltfDocument OpenBytes(ReadOnlyMemory<byte> bytes, string identity,
         bool requireEmbeddedImages = false) => OpenOwned(Snapshot(bytes, identity), identity, requireEmbeddedImages);
-
-    internal static NativeGltfDocument InspectEmbedded(ReadOnlyMemory<byte> bytes, byte[]? owned) =>
-        Open(owned ?? Snapshot(bytes, "decode admission"), "decode admission");
 
     internal static byte[] Snapshot(ReadOnlyMemory<byte> bytes, string identity)
     {
@@ -63,7 +62,6 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
                 throw NativeGltfRefusals.Malformed(identity, error);
             }
         }
-        GltfDecodeAdmission.EnterModelDecode();
         return Open(bytes, identity);
     }
 
@@ -83,7 +81,13 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
             };
             ulong token;
             khaoz_gltf_refusal refusal;
-            int status = khaoz_gltf_open(&descriptor, &token, &refusal);
+            GltfDecodeAdmission.EnterModelDecode();
+            int status;
+            try { status = khaoz_gltf_open(&descriptor, &token, &refusal); }
+            catch (NativeLibraryUnavailableException ex)
+            { throw ModelReaderUnavailable(NativeImageBackend.Failure(ex)); }
+            catch (EntryPointNotFoundException)
+            { throw ModelReaderUnavailable(NativeImageBackend.MissingExport()); }
             document.Check(status, refusal);
             document.SetHandle(unchecked((nint)token));
             if (modelPath is not null) document.LoadExternal(modelPath, allow);
@@ -96,6 +100,10 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
             throw;
         }
     }
+
+    static ImageDecodeException ModelReaderUnavailable(NativeImageBackendFailure failure) =>
+        new(ImageDecodeStatus.BackendUnavailable,
+            $"Native glTF model reader unavailable ({failure.Status}) for {failure.RuntimeIdentifier}.", failure);
 
     void LoadExternal(string modelPath, Func<GltfExternalFileRequest, string?>? allow)
     {

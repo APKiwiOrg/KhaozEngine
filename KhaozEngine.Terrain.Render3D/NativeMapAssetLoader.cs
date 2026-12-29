@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Terrain;
@@ -42,7 +43,7 @@ public static partial class NativeMapAssetLoader
         {
             source = GltfLoader.LoadFlattenedAlbedo(bytes, $"{asset.Id}/{asset.MeshResourceId}");
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception ex) when (ex is not (OutOfMemoryException or ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable }))
         {
             throw MeshLoadFailure(ex, asset, resource);
         }

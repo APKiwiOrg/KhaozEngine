@@ -36,6 +36,11 @@ internal static class ImageDecodeProcess
             case "gpu-cache-home": return KhaozEngine.Tests.Gpu.GpuCacheHomeTests.RunScenario(args[1]);
 
             case "stale-abi": VerifyStaleAbi(provider); break;
+            case "missing-model-library":
+                var missing = new NativeImageBackendFailure(NativeImageBackendStatus.LoadFailed,
+                    RuntimeInformation.RuntimeIdentifier, KhaozNative.KHAOZ_NATIVE_ABI_VERSION, null);
+                VerifyStaleComposedLoads(missing, NativeProbeStatus.LoadFailed);
+                break;
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;
             case "facade-native-refusal": VerifyNativeFacadeRefusal(VisualImageFixtures.Encode(args[1])); break;
@@ -163,10 +168,10 @@ internal static class ImageDecodeProcess
             DecodeAtDeclaredAllowance(encoded))).GetAwaiter().GetResult();
         Assert.Equal(ImageDecodeStatus.BackendUnavailable, bounded.Status);
         Assert.Equal(failure, bounded.BackendFailure);
-        VerifyStaleComposedLoads(failure);
+        VerifyStaleComposedLoads(failure, NativeProbeStatus.AbiMismatch);
     }
 
-    private static void VerifyStaleComposedLoads(NativeImageBackendFailure failure)
+    private static void VerifyStaleComposedLoads(NativeImageBackendFailure failure, NativeProbeStatus probeStatus)
     {
         byte[] glb = NativeRenderAssetFixtures.Glb();
         var strict = Assert.Throws<GltfDecodeRefusal>(() =>
@@ -176,6 +181,20 @@ internal static class ImageDecodeProcess
         var ordinary = Assert.Throws<ImageDecodeException>(() => GltfLoader.LoadPartsWithMaterials(glb, "stale-abi"));
         Assert.Equal(ImageDecodeStatus.BackendUnavailable, ordinary.Status);
         Assert.Equal(failure, ordinary.BackendFailure);
+
+        var clips = Assert.Throws<ImageDecodeException>(() => GltfLoader.LoadAnimations(glb, "backend-unavailable"));
+        Assert.Equal((ImageDecodeStatus.BackendUnavailable, (NativeImageBackendFailure?)failure),
+            (clips.Status, clips.BackendFailure));
+
+        string model = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(model, glb);
+            var geometry = Assert.Throws<ImageDecodeException>(() => GltfLoader.Load(model));
+            Assert.Equal((ImageDecodeStatus.BackendUnavailable, (NativeImageBackendFailure?)failure),
+                (geometry.Status, geometry.BackendFailure));
+        }
+        finally { File.Delete(model); }
 
         var closure = NativeRenderAssetFixtures.Create();
         var proofs = MapRenderExtentValidator.Validate(closure, ["prop-a"], new(new())).Proofs!;
@@ -206,7 +225,7 @@ internal static class ImageDecodeProcess
 
         fixture.Document.Placements[0].Yaw = .5f;
         var turned = Assert.Throws<NativeLibraryUnavailableException>(() => fixture.State(ResidencyFixture.Window()));
-        Assert.Equal((NativeProbeStatus.AbiMismatch, failure.ActualAbi), (turned.Reason, turned.ActualAbi));
+        Assert.Equal((probeStatus, failure.ActualAbi), (turned.Reason, turned.ActualAbi));
     }
 
     private static void VerifyHeaderRefusal()

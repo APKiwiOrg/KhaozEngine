@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.Collision;
 using KhaozEngine.Physics;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 // ke-propbake <manifest.json>
@@ -56,6 +57,11 @@ foreach (AssetEntry entry in manifest.Props)
             mesh = PropLoader.LoadProp(entry);
             plan = PropBakePlan.For(mesh);
         }
+    }
+    catch (ImageDecodeException ex) when (ex.Status == ImageDecodeStatus.BackendUnavailable)
+    {
+        Console.Error.WriteLine($"ke-propbake: {ex.Message}");
+        return 1;
     }
     catch (Exception ex) { Console.Error.WriteLine($"  ! {entry.Id}: {ex.Message}"); continue; }
     JsonObject node = props.OfType<JsonObject>().First(p => (string?)p["id"] == entry.Id);

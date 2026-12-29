@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using KhaozEngine.Render2D;
 using KhaozEngine.Tests.Native;
@@ -118,6 +119,11 @@ public class ImageDecodeParityTests
     {
         await ImageDecodeProcess.Run(provider, "stale-abi");
     }
+
+    [Fact]
+    public Task Missing_library_is_visible_to_ordinary_and_strict_model_callers() =>
+        NativeTestProcess.RunWithNativeAsset(typeof(ImageDecodeProcess).Assembly,
+            new Dictionary<string, string?> { [ImageCodecTestProcess.CodecVariable] = "native" }, null, "missing-model-library");
 
     [NativeTheory]
     [InlineData("missing-pixels", ImageDecodeStatus.Invalid)]

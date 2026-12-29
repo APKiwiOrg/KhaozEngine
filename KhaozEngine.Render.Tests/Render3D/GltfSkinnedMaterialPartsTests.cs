@@ -460,18 +460,31 @@ public sealed class GltfSkinnedMaterialPartsTests
     }
 
     [Fact]
-    public void Skin_joint_indices_must_fit_the_imported_skin()
+    public void Skin_joint_refusal_names_the_vertex_and_material_part()
     {
-        // A malformed influence can fail document validation before the skin-specific guard runs.
-        GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 3), 4, "joint-control", 1, 2);
+        var fixture = new SkinnedAttachmentGlbFixture();
+        fixture.SetIndexedMaterialParts([0, 1, 2], 2);
+        fixture.SetUniformSkinning(1, 3, new Vector4(0, 1, 2, 3), new Vector4(.25f));
+        var nodes = fixture.Nodes;
+        int extraJoint = nodes.Count;
+        nodes.Add(new JsonObject());
+        nodes[0]!["children"]!.AsArray().Add(extraJoint);
+        var skins = fixture.Root["skins"]!.AsArray();
+        skins.Add(new JsonObject { ["joints"] = new JsonArray(0, 1, 2, 3, extraJoint) });
+        fixture.Root["scenes"]![0]!["nodes"]!.AsArray().Add(nodes.Count);
+        nodes.Add(new JsonObject { ["mesh"] = 0, ["skin"] = 1 });
+        Assert.Equal(2, GltfLoader.LoadSkinnedPartsWithMaterials(fixture.Build(), "joint-control").Count);
+
+        int joints = fixture.Primitives[1]!["attributes"]!["JOINTS_0"]!.GetValue<int>();
+        fixture.SetElement(joints, 1, 0, 1, 2, 4);
         var error = Assert.Throws<GltfImportStateException>(() =>
-            GltfLoader.ValidateSkinJointIndicesForTests(new Vector4(0, 1, 2, 4), 4, "bad-joint", 1, 2));
+            GltfLoader.LoadSkinnedPartsWithMaterials(fixture.Build(), "bad-joint"));
         Assert.Equal(GltfImportRefusal.SkinJointIndexOutsideRange, error.Reason);
         Assert.Equal("bad-joint", error.Identity);
         Assert.Equal(4, error.JointCount);
         Assert.Equal(new Vector4(0, 1, 2, 4), error.BoneIndices);
         Assert.Equal(1, error.VertexIndex);
-        Assert.Equal(2, error.PartIndex);
+        Assert.Equal(1, error.PartIndex);
     }
 
     static SkinnedAttachmentGlbFixture Fixture(string? colorType = "VEC4", int colorComponentType = 5126, bool dataUri = false)

@@ -19,9 +19,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 
-- Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
-  bounds and coverage validation reuse boundary source checks and chain resolutions.
-
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
   once.
@@ -129,6 +126,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
+- Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
+  bounds and coverage validation reuse boundary source checks and chain resolutions.
 - A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.

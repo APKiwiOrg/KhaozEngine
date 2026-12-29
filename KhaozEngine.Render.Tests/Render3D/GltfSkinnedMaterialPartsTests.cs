@@ -217,8 +217,16 @@ public sealed class GltfSkinnedMaterialPartsTests
             images.Add(images[0]!.DeepClone());
         const string identity = " body.glb ";
         byte[] embedded = BuildGlb();
-        Assert.NotNull(GltfLoader.LoadSkinnedWithMaterial(embedded, identity).Maps.Roughness);
-        Assert.Empty(GltfLoader.LoadAnimations(embedded, identity));
+        if (repeatedImages)
+        {
+            AssertDuplicateMember(() => GltfLoader.LoadSkinnedWithMaterial(embedded, identity), identity);
+            AssertDuplicateMember(() => GltfLoader.LoadAnimations(embedded, identity), identity);
+        }
+        else
+        {
+            Assert.NotNull(GltfLoader.LoadSkinnedWithMaterial(embedded, identity).Maps.Roughness);
+            Assert.Empty(GltfLoader.LoadAnimations(embedded, identity));
+        }
 
         const string imageName = "surface.png";
         images[imageIndex] = new JsonObject { ["uri"] = imageName };
@@ -227,8 +235,16 @@ public sealed class GltfSkinnedMaterialPartsTests
         string path = dir.Sub("body.glb");
         File.WriteAllBytes(path, external);
         File.WriteAllBytes(dir.Sub(imageName), PngWriter.Encode(pixels, 2, 1));
-        Assert.Equal(pixels, GltfLoader.LoadSkinnedWithMaterial(path).Maps.Roughness!.Value.Rgba);
-        Assert.Empty(GltfLoader.LoadAnimations(path));
+        if (repeatedImages)
+        {
+            AssertDuplicateMember(() => GltfLoader.LoadSkinnedWithMaterial(path), path);
+            AssertDuplicateMember(() => GltfLoader.LoadAnimations(path), path);
+        }
+        else
+        {
+            Assert.Equal(pixels, GltfLoader.LoadSkinnedWithMaterial(path).Maps.Roughness!.Value.Rgba);
+            Assert.Empty(GltfLoader.LoadAnimations(path));
+        }
 
         AssertExternalImageRefusal(
             Assert.Throws<GltfImportDataException>(() => GltfLoader.LoadSkinnedWithMaterial(external, identity)));
@@ -239,11 +255,18 @@ public sealed class GltfSkinnedMaterialPartsTests
         {
             if (!repeatedImages) return fixture.Build();
 
-            // #1876: the decoder appends both occurrences into one logical image list.
+            // The byte image policy counts both occurrences before the reader validates the document.
             string first = string.Join(",", images.Take(materialImageCount).Select(image => image!.ToJsonString()));
             string second = string.Join(",", images.Skip(materialImageCount).Select(image => image!.ToJsonString()));
             return fixture.Build(json => json.Replace($"\"images\":{images.ToJsonString()}",
                 $"\"images\":[{first}],\"images\":[{second}]", StringComparison.Ordinal));
+        }
+
+        static void AssertDuplicateMember(Action load, string model)
+        {
+            var error = Assert.Throws<GltfImportDataException>(load);
+            Assert.Equal(GltfImportRefusal.MalformedModel, error.Reason);
+            Assert.Equal(model, error.Identity);
         }
 
         void AssertExternalImageRefusal(GltfImportDataException error)

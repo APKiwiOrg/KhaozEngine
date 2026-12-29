@@ -17,7 +17,7 @@ struct fixture {
     std::array<float, 8> surface{};
     std::array<float, 8> resting{};
     std::array<uint32_t, 9> starts{0, 1, 2, 3, 4, 5, 6, 7, 8};
-    std::array<khaoz_nav_surface, 9> columns{};
+    std::array<khaoz_nav_surface, 10> columns{};
     khaoz_nav_layer grid{4,
                          2,
                          1,
@@ -155,6 +155,36 @@ TEST_SUITE("nav_queries") {
         CHECK_FALSE(allowed(excluded.value, {low, low}));
         CHECK_FALSE(allowed(excluded.value, {seam, seam}));
         CHECK(allowed(excluded.value, {high, high}));
+    }
+
+    TEST_CASE("nonempty columns have continuous exclusion support across all height bands") {
+        fixture data;
+        std::size_t count = 2;
+        data.columns[0].height = -2;
+        data.columns[1].height = 2;
+        SUBCASE("two equal heights") {
+            data.columns[0].height = 0;
+            data.columns[1].height = 0;
+        }
+        SUBCASE("three distinct heights") {
+            count = 3;
+            data.columns[1].height = 0;
+            data.columns[2].height = 2;
+        }
+        SUBCASE("three surfaces with duplicate heights") {
+            count = 3;
+            data.columns[1].height = 0;
+            data.columns[2].height = 0;
+        }
+        for (std::size_t i = 1; i < data.starts.size(); ++i)
+            data.starts[i] = static_cast<uint32_t>(i + count - 1);
+        nav_test::token token;
+        data.create(token);
+        const auto view = token.hold();
+        for (float height : {-100.0F, -2.0F, -1.0F, 0.0F, 1.0F, 2.0F, 100.0F}) {
+            const khaoz_nav_vector feet{0.5F, height, 0.5F};
+            CHECK(footprint_allows(*view->owner, {feet, feet}, 8, footprint_rule::exclusions));
+        }
     }
 
     TEST_CASE("a footprint reaches a companion column that has no graph cell") {

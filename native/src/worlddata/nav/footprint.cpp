@@ -75,7 +75,10 @@ void footprint_request::step() noexcept {
     case operation::footprint_column: {
         const auto size = static_cast<double>(map_->columns.cell_size);
         const double left = map_->columns.min_x + x_ * size;
-        if (touches(sweep_, {left, bottom_, size}, map_->body.radius) && !accepts_column())
+        const auto touches_column = [&] { return touches(sweep_, {left, bottom_, size}, map_->body.radius); };
+        const bool refused = rule_ == footprint_rule::exclusions ? !accepts_column() && touches_column()
+                                                                 : touches_column() && !accepts_column();
+        if (refused)
             finish(false);
         else if (x_ == last_)
             finish_row();
@@ -92,9 +95,16 @@ bool footprint_request::accepts_column() const noexcept {
     constexpr double infinity = std::numeric_limits<double>::infinity();
     const auto column = map_->columns.column(x_, z_);
     const auto& body = map_->body;
+    const bool exclusions_only = rule_ == footprint_rule::exclusions;
+    if (column.empty())
+        return false;
+    if (exclusions_only && !areas_)
+        return true;
     bool matched = false;
     for (std::size_t i = 0; i < column.size(); ++i) {
         const auto& surface = column[i];
+        if (exclusions_only && !(surface.areas & areas_))
+            continue;
         const double height = surface.height;
         const double lower = i == 0 ? -infinity : (column[i - 1].height + height) * 0.5;
         const double upper = i + 1 == column.size() ? infinity : (height + column[i + 1].height) * 0.5;
@@ -103,8 +113,6 @@ bool footprint_request::accepts_column() const noexcept {
         matched = true;
         if ((surface.areas & areas_) != 0)
             return false;
-        if (rule_ == footprint_rule::exclusions)
-            continue;
         const double selected_low = maximum(low_y_, lower);
         const double selected_high = minimum(high_y_, upper);
         if (height - selected_low > body.surface_reach || selected_high - height > body.surface_reach ||
@@ -112,7 +120,8 @@ bool footprint_request::accepts_column() const noexcept {
             (surface.areas & body.required_areas) != body.required_areas || (surface.areas & body.excluded_areas) != 0)
             return false;
     }
-    return matched;
+    // The shared midpoints and unbounded outer bands leave no gaps in a nonempty column.
+    return matched || exclusions_only;
 }
 
 void footprint_request::finish_row() noexcept {

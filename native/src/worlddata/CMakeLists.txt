@@ -1,6 +1,7 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+    nav/column_interest.cpp
     nav/exclusions.cpp
     nav/footprint.cpp
     nav/footprint_geometry.cpp
@@ -700,7 +701,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
-    khaoz_add_doctest(worlddata.NavQueries 9 --test-suite=nav_queries)
+    khaoz_add_doctest(worlddata.NavQueries 10 --test-suite=nav_queries)
     khaoz_add_doctest(worlddata.NavSearch 6 --test-suite=nav_search)
     khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
     khaoz_add_doctest(worlddata.NavSearchPrices 2 --test-suite=nav_search_prices)

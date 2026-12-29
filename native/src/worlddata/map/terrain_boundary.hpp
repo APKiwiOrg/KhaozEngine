@@ -1,9 +1,11 @@
 #pragma once
 
 #include "ground_vertices.hpp"
+#include "membership_patch_geometry.hpp"
 #include "terrain_canonical.hpp"
 #include "terrain_preparation.hpp"
 
+#include <cstddef>
 #include <map>
 #include <memory_resource>
 #include <optional>
@@ -33,14 +35,21 @@ class terrain_boundary_frontier {
     std::pmr::map<lattice_address, exact_point, terrain_boundary_row_less> vertices_;
 };
 
+[[nodiscard]] std::size_t terrain_boundary_walks() noexcept;
+
 using terrain_boundary_vertices = std::pmr::map<lattice_address, exact_point, terrain_address_less>;
 
 /// Bounds the native rows used to resolve a patch's stored boundary vertices.
 [[nodiscard]] std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept;
 
-/// Resolves stored corners, midpoints and edge subdivisions of one acquired patch.
-[[nodiscard]] terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const ground_surface& surface,
-                                                         const surface_patch& patch, std::pmr::memory_resource& memory);
+/// Checks all shared vertices without keeping the checked boundary.
+void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory);
+
+/// Resolves the vertices along an axis-aligned segment of a checked source.
+[[nodiscard]] terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry,
+                                                               lattice_address first, lattice_address last,
+                                                               exact_xz from, exact_xz to,
+                                                               std::pmr::memory_resource& memory);
 
 class terrain_wall_sources {
   public:

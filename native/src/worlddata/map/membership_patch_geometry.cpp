@@ -22,6 +22,11 @@ membership_patch_geometry::membership_patch_geometry(const fp::FpScope& scope, c
             static_cast<std::uint8_t>(edge.segments);
 }
 
+membership_patch_geometry::membership_patch_geometry(const fp::FpScope& scope, const validated_ground& patch,
+                                                     submission_anchor anchor,
+                                                     std::span<const std::uint8_t> subdivisions) noexcept
+    : patch_(patch), builder_(scope, patch, anchor), borrowed_subdivisions_(subdivisions) {}
+
 bool membership_patch_geometry::point(patch_cell cell, lattice_point point, ground_vertex& into) const noexcept {
     const auto [a, b] = ends(point);
     const auto first = local_twice(a);
@@ -55,7 +60,11 @@ bool membership_patch_geometry::parents(patch_cell cell, std::span<membership_pa
 bool membership_patch_geometry::boundary(patch_cell cell, const membership_parent_vertices& parent,
                                          std::span<ground_vertex, max_parent_children> into,
                                          std::size_t& count) const noexcept {
-    const auto* segments = subdivisions_.data() + 4 * patch_index(patch(), cell);
+    constexpr std::array<std::uint8_t, 4> no_subdivisions{};
+    const auto offset = 4 * patch_index(patch(), cell);
+    const auto* segments = subdivisions_.data() + offset;
+    if (borrowed_subdivisions_)
+        segments = borrowed_subdivisions_->empty() ? no_subdivisions.data() : borrowed_subdivisions_->data() + offset;
     const std::array points{parent.topology.a, parent.topology.b, parent.topology.c};
     count = 0;
     for (std::size_t i = 0; i < points.size(); ++i) {

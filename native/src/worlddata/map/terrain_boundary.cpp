@@ -14,12 +14,14 @@
 #include <functional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
 namespace charge = terrain_byte_sizes;
+thread_local std::size_t boundary_walks = 0;
 static_assert(sizeof(terrain_boundary_vertices::value_type) <= charge::seam_vertex);
 
 refusal unresolved(record_ref chain) {
@@ -32,21 +34,13 @@ bool valid_wall_chain(const boundary_chain& chain) noexcept {
 }
 
 template <typename BeginRow, typename Add>
-void walk_boundary(const fp::FpScope& scope, const ground_surface& surface, const surface_patch& patch,
-                   BeginRow begin_row, Add add) {
-    const auto error = [&] {
-        return refusal(reason::geometry_not_representable).surface_id(surface.id).patch(patch.data().key);
-    };
-    const auto valid = terrain_value_or(validate_ground(surface, patch), error);
-    const auto anchored = submission_anchor_of(valid);
-    if (const auto* precision = std::get_if<exact_status>(&anchored))
-        require(*precision);
-    const membership_patch_geometry geometry(scope, valid, terrain_value_or(anchored, error));
+void walk_geometry(const membership_patch_geometry& geometry, patch_rectangle cells, BeginRow begin_row, Add add) {
+    const auto& patch = geometry.patch();
     std::array<membership_parent_vertices, max_cell_triangles> parents;
     std::array<ground_vertex, max_parent_children> boundary;
-    for (int z = 0; z < patch.data().rectangle.depth; ++z) {
+    for (int z = cells.min_z; z < cells.min_z + cells.depth; ++z) {
         begin_row(z);
-        for (int x = 0; x < patch.data().rectangle.width; ++x) {
+        for (int x = cells.min_x; x < cells.min_x + cells.width; ++x) {
             for (const auto corner :
                  {patch_cell{x, z}, patch_cell{x + 1, z}, patch_cell{x, z + 1}, patch_cell{x + 1, z + 1}}) {
                 ground_vertex vertex;
@@ -54,7 +48,7 @@ void walk_boundary(const fp::FpScope& scope, const ground_surface& surface, cons
                     throw not_exact(exact_status::overflow);
                 add(geometry, vertex, true);
             }
-            if (!patch_present(patch.data(), {x, z}))
+            if (!patch_present(patch, {x, z}))
                 continue;
             std::size_t count = 0;
             if (!geometry.parents({x, z}, parents, count))
@@ -68,6 +62,31 @@ void walk_boundary(const fp::FpScope& scope, const ground_surface& surface, cons
             }
         }
     }
+}
+
+template <typename BeginRow, typename Add>
+void walk_boundary(const fp::FpScope& scope, const ground_surface& surface, const surface_patch& patch,
+                   BeginRow begin_row, Add add) {
+    const auto error = [&] {
+        return refusal(reason::geometry_not_representable).surface_id(surface.id).patch(patch.data().key);
+    };
+    const auto valid = terrain_value_or(validate_ground(surface, patch), error);
+    const auto anchored = submission_anchor_of(valid);
+    if (const auto* precision = std::get_if<exact_status>(&anchored))
+        require(*precision);
+    const membership_patch_geometry geometry(scope, valid, terrain_value_or(anchored, error));
+    const auto& rect = patch.data().rectangle;
+    walk_geometry(geometry, {0, 0, rect.width, rect.depth}, begin_row, add);
+}
+
+std::pair<std::int32_t, std::int32_t> touching_cells(std::pair<exact_value, exact_value> interval, int128 origin,
+                                                     std::int32_t size) {
+    const auto [first, last] = interval;
+    const auto low = std::max(int128{std::min(first, last).ceiling()} - int128{1}, origin);
+    const auto high = std::min(int128{std::max(first, last).floor()}, origin + int128{size - 1});
+    if (low > high)
+        return {0, -1};
+    return {static_cast<std::int32_t>(low_int64(low - origin)), static_cast<std::int32_t>(low_int64(high - origin))};
 }
 
 template <typename Record>
@@ -246,16 +265,47 @@ std::uint64_t terrain_boundary_bytes(const surface_patch_view& patch) noexcept {
     return rows * (charge::seam_vertex + charge::tree_links);
 }
 
-terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const ground_surface& surface,
-                                           const surface_patch& patch, std::pmr::memory_resource& memory) {
+std::size_t terrain_boundary_walks() noexcept { return boundary_walks; }
+
+void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr::memory_resource& memory) {
+    ++boundary_walks;
     terrain_boundary_vertices vertices(&memory);
-    walk_boundary(
-        scope, surface, patch, [](int) {},
+    const auto& patch = geometry.patch();
+    walk_geometry(
+        geometry, {0, 0, patch.rectangle.width, patch.rectangle.depth}, [](int) {},
         [&](const membership_patch_geometry&, const ground_vertex& vertex, bool) {
             const auto [position, inserted] = vertices.try_emplace(vertex.address, vertex.exact);
             if (!inserted)
-                if (auto failure = check_shared_vertex(position->second, vertex, patch.data().key))
+                if (auto failure = check_shared_vertex(position->second, vertex, patch.key))
                     reject(*failure);
+        });
+}
+
+terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry, lattice_address first,
+                                                 lattice_address last, exact_xz from, exact_xz to,
+                                                 std::pmr::memory_resource& memory) {
+    terrain_boundary_vertices vertices(&memory);
+    const auto& patch = geometry.patch();
+    const auto& rect = patch.rectangle;
+    const auto origin_x = signed_product(patch.key.slot_x, slot_cells_per_side) + int128{rect.min_x};
+    const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side) + int128{rect.min_z};
+    std::pair<exact_value, exact_value> across, along;
+    require(exact_value::make(first.x, first.denominator, across.first));
+    require(exact_value::make(last.x, last.denominator, across.second));
+    require(exact_value::make(first.z, first.denominator, along.first));
+    require(exact_value::make(last.z, last.denominator, along.second));
+    const auto [x0, x1] = touching_cells(across, origin_x, rect.width);
+    const auto [z0, z1] = touching_cells(along, origin_z, rect.depth);
+    const bool vertical = from.x == to.x;
+    const auto inside = [](exact_value value, exact_value a, exact_value b) {
+        return std::min(a, b) <= value && value <= std::max(a, b);
+    };
+    walk_geometry(
+        geometry, {x0, z0, x1 - x0 + 1, z1 - z0 + 1}, [](int) {},
+        [&](const membership_patch_geometry&, const ground_vertex& vertex, bool) {
+            if (vertical ? vertex.exact.x == from.x && inside(vertex.exact.z, from.z, to.z)
+                         : vertex.exact.z == from.z && inside(vertex.exact.x, from.x, to.x))
+                vertices.try_emplace(vertex.address, vertex.exact);
         });
     return vertices;
 }

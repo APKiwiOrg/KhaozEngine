@@ -6096,6 +6096,9 @@ allocation of the wide painted face and retries on the same ledger.
 Exact three-dimensional edges connect patches of the same owner or patches
 joined by a validated seam of the same role. A point contact leaves the sheets
 separate. The ordinal-lowest sheet represents each connected component.
+Seam validation checks shared vertices once per source patch during sheet
+connection. Later seams read the cells along their own edges. Between seams,
+the source keeps validation metadata and authored subdivision counts.
 Feather outlines cancel opposing runs of matching visible material, including
 bare coverage, and preserve the source edge order. The optional one-metre
 cell index is admitted before its entries are allocated. A point outside the

@@ -1,14 +1,17 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_terrain_admission.hpp"
+#include "worlddata/map/ground_topology.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/terrain_feather_index.hpp"
 #include "worlddata/map/terrain_seam.hpp"
+#include "worlddata/map/terrain_sheets.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <memory_resource>
@@ -17,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -52,6 +56,29 @@ void put(std::ostream& out, exact_xz point) {
     out << ',';
     put(out, point.z);
 }
+
+class boundary_memory final : public std::pmr::memory_resource {
+  public:
+    [[nodiscard]] std::size_t live_bytes() const noexcept { return live_; }
+
+  private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        auto* block = std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        live_ += bytes;
+        return block;
+    }
+
+    void do_deallocate(void* block, std::size_t bytes, std::size_t alignment) override {
+        live_ -= bytes;
+        std::pmr::new_delete_resource()->deallocate(block, bytes, alignment);
+    }
+
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+
+    std::size_t live_ = 0;
+};
 
 std::string outline_rows(const terrain_outlines& result) {
     std::ostringstream out;
@@ -228,6 +255,95 @@ TEST_CASE("terrain sheets and outlines match managed seam findings, order and li
             compare(row);
     }
     CHECK(count == 41);
+}
+
+TEST_CASE("additional seams reuse their checked source patches" * doctest::test_suite("map_terrain_outlines")) {
+    const patch_key_view west_key{"a", 0, 0}, east_key{"b", 1, 0};
+    const auto west_patch = patch(west_key, 63, false), east_patch = patch(east_key, 0, false);
+    const std::array surfaces{effective_surface{{"a", imported_metre_centimetre}, {}, {}},
+                              effective_surface{{"b", imported_metre_centimetre}, {}, {}}};
+    const std::array reads{space_patch_read{west_key, surface_patch_status::present, &west_patch, {}},
+                           space_patch_read{east_key, surface_patch_status::present, &east_patch, {}}};
+    const lattice_vertex a{"a", {64, 0, 1}}, b{"a", {64, 1, 1}}, c{"b", a.address}, d{"b", b.address};
+    const std::array pairs{vertex_pair{a, c}, vertex_pair{b, d}};
+    const surface_seam seam{{west_key, a, b}, {east_key, c, d}, pairs};
+    const std::array records{topology_record{"a", seam}, topology_record{"b", seam}, topology_record{"c", seam},
+                             topology_record{"d", seam}};
+    std::array<space_record_read, records.size()> witnesses{};
+    std::array<space_indexed_record, records.size()> index{};
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        witnesses[i] = {{records[i].id, west_key}, {}};
+        index[i] = {west_key, &records[i]};
+    }
+
+    const auto point = [](std::int64_t x, std::int64_t z) -> exact_point {
+        return {exact(x), exact(125, 100), exact(z)};
+    };
+    const std::array west{point(63, 0), point(64, 0), point(64, -1), point(63, -1)};
+    const std::array east{point(64, 0), point(65, 0), point(65, -1), point(64, -1)};
+    const std::array cover{
+        terrain_coverage_view{{"a", west_key, 63, 0, 0, boundary_side::front}, {10, 11, true, true}, west},
+        terrain_coverage_view{{"b", east_key, 0, 0, 0, boundary_side::front}, {11, 0, false, false}, east}};
+    const khaoz::fp::FpScope scope;
+    for (const auto count : {std::size_t{2}, std::size_t{4}}) {
+        CAPTURE(count);
+        map_effective_view view{};
+        view.surfaces = surfaces;
+        view.reads = reads;
+        view.records = std::span(witnesses).first(count);
+        view.record_index = std::span(index).first(count);
+        const auto scene = map_terrain_trace::admission();
+        auto admission = scene.begin();
+        const auto before = terrain_boundary_walks();
+        const auto sheets = connect_terrain_sheets(scope, view, cover, admission, *std::pmr::get_default_resource());
+        CHECK(sheets.representative({"a", west_key}) == sheets.representative({"b", east_key}));
+        CHECK(terrain_boundary_walks() - before == 2);
+    }
+}
+
+TEST_CASE("overlapping seam source lifetimes keep metadata for one checked patch each" *
+          doctest::test_suite("map_terrain_outlines")) {
+    const std::vector<std::int32_t> heights(std::size_t{65} * 65, 125);
+    const std::vector<surface_cell> cells(std::size_t{64} * 64, {1, 0, 0, 0, 0, 1});
+    std::array<std::uint64_t, 64> west_presence{};
+    std::array<std::uint64_t, 64> east_presence{};
+    west_presence.front() = std::uint64_t{1} << 63U;
+    east_presence.front() = 1;
+    const std::array west_splits{edge_subdivision{63, 0, static_cast<std::uint8_t>(cell_edge::east), 2}};
+    const std::array east_splits{edge_subdivision{0, 0, static_cast<std::uint8_t>(cell_edge::west), 2}};
+    const patch_key_view west_key{"a", 0, 0}, east_key{"b", 1, 0}, third_key{"c", 2, 0};
+    const auto west =
+        patch_storage::retain_view({west_key, {0, 0, 64, 64}, heights, cells, west_presence, {}, west_splits, {}});
+    const auto east =
+        patch_storage::retain_view({east_key, {0, 0, 64, 64}, heights, cells, east_presence, {}, east_splits, {}});
+    const auto third =
+        patch_storage::retain_view({third_key, {0, 0, 64, 64}, heights, cells, east_presence, {}, east_splits, {}});
+    const std::array surfaces{effective_surface{{"a", imported_metre_centimetre}, {}, {}},
+                              effective_surface{{"b", imported_metre_centimetre}, {}, {}},
+                              effective_surface{{"c", imported_metre_centimetre}, {}, {}}};
+    const std::array reads{space_patch_read{west_key, surface_patch_status::present, &west, {}},
+                           space_patch_read{east_key, surface_patch_status::present, &east, {}},
+                           space_patch_read{third_key, surface_patch_status::present, &third, {}}};
+    map_effective_view view{};
+    view.surfaces = surfaces;
+    view.reads = reads;
+    const lattice_vertex a{"a", {64, 0, 1}}, b{"a", {64, 1, 1}}, c{"b", a.address}, d{"b", b.address};
+    const lattice_vertex midway{"a", {128, 1, 2}}, matching{"b", midway.address};
+    const std::array pairs{vertex_pair{a, c}, vertex_pair{midway, matching}, vertex_pair{b, d}};
+    const surface_seam seam{{west_key, a, b}, {east_key, c, d}, pairs};
+    const khaoz::fp::FpScope scope;
+    boundary_memory memory;
+    {
+        terrain_seam_sources sources(view, memory);
+        const auto before = terrain_boundary_walks();
+        CHECK(validate_terrain_seam(scope, sources, "first", seam, memory));
+        REQUIRE(sources.read(scope, third_key) != nullptr);
+        CHECK(validate_terrain_seam(scope, sources, "last", seam, memory));
+        CHECK(terrain_boundary_walks() - before == 3);
+        constexpr std::size_t metadata_bound = 3U * 4U * 64U * 64U + 4096U;
+        CHECK(memory.live_bytes() <= metadata_bound);
+    }
+    CHECK(memory.live_bytes() == 0);
 }
 
 TEST_CASE("feather cells retain all edges that can affect an in-range sample" *

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 
 namespace khaoz::worlddata::map {
@@ -18,6 +19,8 @@ class membership_patch_geometry {
   public:
     membership_patch_geometry(const fp::FpScope& scope, const validated_ground& patch,
                               submission_anchor anchor) noexcept;
+    membership_patch_geometry(const fp::FpScope& scope, const validated_ground& patch, submission_anchor anchor,
+                              std::span<const std::uint8_t> subdivisions) noexcept;
 
     [[nodiscard]] const surface_patch_view& patch() const noexcept { return patch_.patch(); }
     [[nodiscard]] bool corner(patch_cell cell, ground_vertex& value) const noexcept {
@@ -36,6 +39,7 @@ class membership_patch_geometry {
     const validated_ground& patch_;
     vertex_builder builder_;
     std::array<std::uint8_t, std::size_t{4} * 64 * 64> subdivisions_{};
+    std::optional<std::span<const std::uint8_t>> borrowed_subdivisions_;
 };
 
 [[nodiscard]] bool patch_has_cell(const surface_patch_view& patch, patch_cell cell) noexcept;

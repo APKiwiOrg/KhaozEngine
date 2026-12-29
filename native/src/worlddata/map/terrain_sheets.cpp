@@ -17,13 +17,6 @@ namespace {
 
 namespace charge = terrain_byte_sizes;
 
-std::uint64_t seam_patch_bytes(const map_effective_view& view, patch_key_view key) noexcept {
-    const auto* row = view.read(key);
-    if (row == nullptr || row->status != surface_patch_status::present || row->payload == nullptr)
-        return charge::seam_vertex + charge::tree_links;
-    return terrain_boundary_bytes(row->payload->data());
-}
-
 struct interval {
     terrain_line line;
     exact_value start;
@@ -118,26 +111,29 @@ terrain_sheets connect_terrain_sheets(const fp::FpScope& scope, const map_effect
     scratch.reserve(4U * view.records.size() * charge::reference);
     std::pmr::vector<neighbours> authorized(&memory);
     authorized.reserve(2U * view.records.size());
-    for (const auto& witnessed : view.records) {
-        const auto found = view.record(witnessed.reference);
-        const auto* seam = found.record == nullptr ? nullptr : std::get_if<surface_seam>(&found.record->value);
-        if (seam == nullptr)
-            continue;
-        const auto first = find({seam->first.patch.surface_id, seam->first.patch});
-        const auto second = find({seam->second.patch.surface_id, seam->second.patch});
-        const auto* left = view.surface(seam->first.patch.surface_id);
-        const auto* right = view.surface(seam->second.patch.surface_id);
-        if (!first || !second || left == nullptr || right == nullptr || left->ground.role != right->ground.role)
-            continue;
-        const auto bytes =
-            2U * (seam_patch_bytes(view, seam->first.patch) + seam_patch_bytes(view, seam->second.patch)) +
-            (seam->pairs.size() + 1U) * 2U * (charge::seam_address + charge::tree_links);
-        scratch.reserve(bytes);
-        const bool valid = validate_terrain_seam(scope, view, found.record->id, *seam, memory);
-        scratch.release(bytes);
-        if (valid && *first != *second) {
-            authorized.emplace_back(*first, *second);
-            authorized.emplace_back(*second, *first);
+    {
+        terrain_seam_sources sources(view, memory, &scratch);
+        for (const auto& witnessed : view.records) {
+            const auto found = view.record(witnessed.reference);
+            const auto* seam = found.record == nullptr ? nullptr : std::get_if<surface_seam>(&found.record->value);
+            if (seam == nullptr)
+                continue;
+            const auto first = find({seam->first.patch.surface_id, seam->first.patch});
+            const auto second = find({seam->second.patch.surface_id, seam->second.patch});
+            const auto* left = view.surface(seam->first.patch.surface_id);
+            const auto* right = view.surface(seam->second.patch.surface_id);
+            if (!first || !second || left == nullptr || right == nullptr || left->ground.role != right->ground.role)
+                continue;
+            const auto bytes =
+                2U * (sources.boundary_bytes(seam->first.patch) + sources.boundary_bytes(seam->second.patch)) +
+                (seam->pairs.size() + 1U) * 2U * (charge::seam_address + charge::tree_links);
+            scratch.reserve(bytes);
+            const bool valid = validate_terrain_seam(scope, sources, found.record->id, *seam, memory);
+            scratch.release(bytes);
+            if (valid && *first != *second) {
+                authorized.emplace_back(*first, *second);
+                authorized.emplace_back(*second, *first);
+            }
         }
     }
 

@@ -11,6 +11,7 @@ sealed class TileEditFrame
     readonly TileEditReplay _replay;
     readonly List<TileEditRecord> _made = [];
     readonly List<TileEditApply> _applies = [];
+    Dictionary<ITileCommand, List<TileEditRecord>>? _left;
     HashSet<TileEditRecord>? _taken;
 
     internal TileEditFrame(IReadOnlyList<TileEditRecord>? toRevert = null, IReadOnlyList<TileGivenIds>? before = null)
@@ -57,10 +58,23 @@ sealed class TileEditFrame
     {
         for (int i = _made.Count - 1; i >= 0; i--)
             if (ReferenceEquals(_made[i].Command, command)) return _made[i];
-        for (int i = _toRevert.Count - 1; i >= 0; i--)
-            if (ReferenceEquals(_toRevert[i].Command, command) && _taken?.Contains(_toRevert[i]) != true)
-                return _toRevert[i];
-        return null;
+        if (_toRevert.Count == 0) return null;
+        _left ??= GroupByCommand();
+        if (!_left.TryGetValue(command, out List<TileEditRecord>? left)) return null;
+        while (left.Count != 0 && _taken?.Contains(left[^1]) == true) left.RemoveAt(left.Count - 1);
+        return left.Count == 0 ? null : left[^1];
+    }
+
+    Dictionary<ITileCommand, List<TileEditRecord>> GroupByCommand()
+    {
+        var byCommand = new Dictionary<ITileCommand, List<TileEditRecord>>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < _toRevert.Count; i++)
+        {
+            TileEditRecord record = _toRevert[i];
+            if (byCommand.TryGetValue(record.Command, out List<TileEditRecord>? records)) records.Add(record);
+            else byCommand.Add(record.Command, [record]);
+        }
+        return byCommand;
     }
 
     internal void Take(TileEditRecord record)

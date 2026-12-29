@@ -90,7 +90,7 @@ public sealed class TileEditHistory
 
             var entry = new TileEditEntry(record, follower?.PreparedAreas ?? named, Position, new());
             if (joinsMove) entry = JoinMove(top!, entry);
-            else if (game is not null) entry = new(game, [.. top!.Areas, .. entry.Areas], top.Before, entry.After);
+            else if (game is not null) entry = new(game, Join(top!.Areas, entry.Areas), top.Before, entry.After);
 
             step.Keep();
             if (joinsMove || game is not null) _undo[^1] = entry;
@@ -112,33 +112,22 @@ public sealed class TileEditHistory
         TileEditRecord first = top.Record;
         long id = ((MoveObjectCommand)first.Command).ObjectId;
         TileWorldChange? folded = TileMoveFold.TryFold(first.Change, next.Record.Change, id);
-        List<TileEditRecord>? parts = folded is not null ? null
-            : first.IsGroup ? first.Parts as List<TileEditRecord> ?? [.. first.Parts] : [first];
-        parts?.EnsureCapacity(checked(parts.Count + 1));
-        var areas = top.Areas as List<TileDirtyRect> ?? new(top.Areas);
-        areas.EnsureCapacity(checked(areas.Count + next.Areas.Count));
-        IReadOnlyList<TileEditRecord> recorded = parts is null ? [] : parts;
-        var record = new TileEditRecord(first.Command, folded, recorded)
-        {
-            IsGroup = parts is not null,
-        };
-        var joined = new TileEditEntry(record, areas, top.Before, next.After);
-        parts?.Add(next.Record);
-        areas.AddRange(next.Areas);
-        return joined;
+        IReadOnlyList<TileEditRecord> parts = folded is not null ? []
+            : Join(first.IsGroup ? first.Parts : [first], [next.Record]);
+        var record = new TileEditRecord(first.Command, folded, parts) { IsGroup = folded is null };
+        return new(record, Join(top.Areas, next.Areas), top.Before, next.After);
     }
 
-    static TileEditRecord MergeGame(TileEditRecord old, TileEditRecord added)
+    static TileEditRecord MergeGame(TileEditRecord old, TileEditRecord added) => old with
     {
-        IReadOnlyList<TileEditRecord> parts = added.IsGame ? added.Parts : [added];
-        return old with
-        {
-            Parts = [.. old.Parts, .. parts],
-            Given = [.. old.Given, .. added.Given],
-            Applies = [.. old.Applies, .. added.Applies],
-            AbsorbedFrom = old.AbsorbedFrom ?? old.Parts.Count,
-        };
-    }
+        Parts = Join(old.Parts, added.IsGame ? added.Parts : [added]),
+        Given = Join(old.Given, added.Given),
+        Applies = Join(old.Applies, added.Applies),
+        AbsorbedFrom = old.AbsorbedFrom ?? old.Parts.Count,
+    };
+
+    static IReadOnlyList<T> Join<T>(IReadOnlyList<T> earlier, IReadOnlyList<T> added) =>
+        added.Count == 0 ? earlier : earlier.Count == 0 ? added : new TileJoinedList<T>(earlier, added);
 
     bool TopMerges(TileWorldDocument document, ITileCommand next)
     {

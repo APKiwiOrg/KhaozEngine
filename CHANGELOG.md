@@ -63,7 +63,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   fixture, applying drags of 200 and 1,000 moves takes 0.56 and 7.47 ms versus 1.49 and 8.37 ms.
   Undo of those drags takes 46.1 and 18.8 µs versus 10.6 and 4.8 µs, respectively. Redo takes
   0.11 ms versus 0.06 ms for 1,000 placements and 2.4 ms versus 0.64 ms for 10,000. Undoing
-  10,000 placements takes 2.2 ms versus 98 ms. These are medians from five alternating runs on one Mac.
+  10,000 placements takes 2.2 ms versus 98 ms. A gesture of 1,000 and 10,000 merged game commands takes
+  5.3 and 88 ms versus 0.2 and 3.8 ms, and undoing the longer one takes 63 ms versus 0.3 ms. These are
+  medians from at least five runs on one Mac.
 
 - **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
   Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.

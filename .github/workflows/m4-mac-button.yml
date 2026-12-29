@@ -1,0 +1,98 @@
+name: M4 full screen button
+on:
+  push:
+    branches: [probe/m4-mac-button]
+permissions:
+  contents: read
+  actions: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+jobs:
+  app:
+    name: compile the program
+    if: ${{ !contains(github.event.head_commit.message, '[mac') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+      - uses: ./.github/actions/shader-stage-cache
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: khaoz-native-stage-osx-arm64
+          path: ${{ runner.temp }}/stage
+          run-id: 52434422047
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: khaoz-native-stage-linux-x64
+          path: ${{ runner.temp }}/stage-linux
+          run-id: 52434422047
+          github-token: ${{ github.token }}
+      - name: Compile
+        run: |
+          mkdir -p local-feed "$RUNNER_TEMP/app"
+          lib=$RUNNER_TEMP/stage/lib/osx-arm64/libkhaoz_native.dylib; ls -l "$lib"
+          linux=$(find "$RUNNER_TEMP/stage-linux" -name 'libkhaoz_native.so' | head -1); echo "$linux"
+          dotnet build KhaozEngine.Showcase -c Release -v q -p:KhaozNativeLibPath="$(dirname "$linux")" -p:KhaozNativeLibraryOnly=true
+          bin=$(dirname "$(find "$PWD/KhaozEngine.Showcase/bin/Release" -name KhaozEngine.Showcase.dll | head -1)")
+          dotnet build scripts/probe/mac2400/MacNight.csproj -c Release -v q -p:EngineBin="$bin" -p:NativeLibrary="$lib" -p:ProbeOut="$RUNNER_TEMP/app"
+          cp -R "$bin/runtimes" "$RUNNER_TEMP/app/bin/" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/app/bin/"*.so "$RUNNER_TEMP/app/bin/"*.so.*
+          ls -l "$RUNNER_TEMP/app/bin" | grep -E 'dylib|MetalWindowSmoke|Render3D|Windowing'
+          file "$RUNNER_TEMP/app/bin/libkhaoz_native.dylib"; test -s "$RUNNER_TEMP/app/bin/MetalWindowSmoke.dll"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac2400-app
+          path: ${{ runner.temp }}/app/bin
+          retention-days: 3
+  measure:
+    name: measure on a Mac
+    if: contains(github.event.head_commit.message, '[mac')
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - id: app
+        run: echo "run=$(cat scripts/probe/mac2400/app-run)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mac2400-app
+          path: ${{ runner.temp }}/before
+          run-id: ${{ steps.app.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Build this branch's native library
+        run: |
+          python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/tools" --archive-cache "$RUNNER_TEMP/archives" > "$RUNNER_TEMP/tools.txt"
+          cmake=$(sed -n 's/^cmake=//p' "$RUNNER_TEMP/tools.txt"); ninja=$(sed -n 's/^ninja=//p' "$RUNNER_TEMP/tools.txt")
+          domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)
+          cd native
+          "$cmake" --preset macos-arm64 -B "$RUNNER_TEMP/native" -DCMAKE_MAKE_PROGRAM="$ninja" -DKHAOZ_NATIVE_DOMAINS="$domains" -DBUILD_TESTING=OFF > "$RUNNER_TEMP/configure.log" 2>&1 || { tail -40 "$RUNNER_TEMP/configure.log"; exit 1; }
+          "$cmake" --build "$RUNNER_TEMP/native" --target khaoz_native > "$RUNNER_TEMP/native.log" 2>&1 || { tail -40 "$RUNNER_TEMP/native.log"; exit 1; }
+          cp -R "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          new=$(find "$RUNNER_TEMP/native" -name 'libkhaoz_native.dylib' -not -path '*.dSYM/*' | head -1); ls -l "$new"
+          find "$RUNNER_TEMP/after" -name 'libkhaoz_native.dylib' | while read -r old; do cp "$new" "$old"; done
+          for part in before after; do
+            xcrun clang++ -std=c++20 -mmacosx-version-min=15.0 -fobjc-arc -framework AppKit -framework CoreGraphics -framework Metal -framework QuartzCore \
+              -dynamiclib ../scripts/probe/mac2400/night.mm -o "$RUNNER_TEMP/$part/libnight.dylib"
+            shasum -a 256 "$RUNNER_TEMP/$part/libkhaoz_native.dylib"
+          done
+      - name: Measure
+        run: bash scripts/probe/mac2400/run.sh "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: mac2400-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

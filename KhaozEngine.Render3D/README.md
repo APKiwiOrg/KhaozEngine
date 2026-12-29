@@ -1544,9 +1544,10 @@ golden bake requires the managed renderer.
     middle component is the signed rest depth. The constructor proves that the projected triangles cover every
     `WaterOpticsRectangle` certificate with no hole and no disagreeing overlap, then packs one R32Float atlas.
     Exact edge tests bypass clipping for separated and continuous contacts, and a triangle that covers an entire
-    bin's certified rectangle proves that part of the certificate directly. Bin axes range from 1 through 1024, atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most
-    `MaxTrianglesPerBin` (32) candidates. The shader selects the containing triangle with exact integer predicates
-    and interpolates its three depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
+    bin's certified rectangle proves that part of the certificate directly. Bin axes range from 1 through 1024,
+    atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most `MaxTrianglesPerBin` (32)
+    candidates. The shader selects the containing triangle with exact integer predicates and interpolates its three
+    depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
     `Reason` is `IncompleteCoverage`, `AmbiguousSurface`, `CapacityExceeded` or `UnrepresentableSurface`. The
     appended `UncertifiedDisplacement` reason is reported by the padding preflight below, not by the constructor.
     Map the typed reason rather than the message. `TrySampleDepth` returns false outside every certificate and

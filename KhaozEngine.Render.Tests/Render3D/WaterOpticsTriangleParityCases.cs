@@ -69,6 +69,11 @@ internal static class WaterOpticsTriangleParityCases
         "subnormal" => Wide(new(MathF.ScaleB(1f, -147)), float.Epsilon),
         "subnormal-and-largest" => MixedCoordinates(),
         "largest-sloped" => Wide(new(float.MaxValue), .25f),
+        "subnormal-constant" => SlopedQuad(MathF.ScaleB(1f, -126), MathF.BitIncrement(MathF.ScaleB(1f, -126))),
+        "numerator-overflow" => NarrowDiagonal(MathF.ScaleB(1f, 64), 1),
+        "division-overflow" => NarrowDiagonal(MathF.ScaleB(1f, 60), MathF.ScaleB(1f, -120)),
+        "sum-overflow" => SlopedQuad(float.MaxValue, float.MaxValue / 2),
+        "sampler-ceiling" => SlopedQuad(0, 1024),
         "inside-fast-denominator" => Wide(new(1f, MathF.ScaleB(1f, -62)), 0),
         "outside-fast-denominator" => Wide(new(1f, MathF.ScaleB(1f, -63)), 0),
         "inside-fast-numerator" => Wide(new(MathF.ScaleB(1f, 62), 1f), 0),
@@ -151,6 +156,23 @@ internal static class WaterOpticsTriangleParityCases
         float split = float.Epsilon;
         WaterOpticsTriangle small = new(new(0, .25f, 0), new(split, .25f, 0), new(0, .25f, 1));
         return new(size, 3, 5, [.. triangles, small], [new(Vector2.Zero, size)]);
+    }
+
+    private static Input SlopedQuad(float left, float right)
+    {
+        var sw = new Vector3(0, left, 0);
+        var se = new Vector3(1, right, 0);
+        var ne = new Vector3(1, right, 1);
+        var nw = new Vector3(0, left, 1);
+        return new(Vector2.One, 1, 1, [new(sw, se, ne), new(sw, ne, nw)], [new(Vector2.Zero, Vector2.One)]);
+    }
+
+    private static Input NarrowDiagonal(float span, float height)
+    {
+        // The determinant is span * height, but the numerator bound includes terms of span squared.
+        WaterOpticsTriangle triangle = new(Vector3.Zero, new(span, .25f, span), new(0, 0, height));
+        WaterOpticsRectangle certificate = new(new(0, height / 2), new(height / 4, height * .75f));
+        return new(new(span), 1, 1, [triangle], [certificate]);
     }
 
     private static WaterOpticsTriangle[] Quad(Vector2 lo, Vector2 hi, float depth)

@@ -10,6 +10,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
   heights once per brush and uses integer rounding between passes.
+- **Breaking.** Prefab stamps check the full placement before writing. A duplicate object id leaves the
+  allocator at that id, and a free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
   map refuse with `StepRunning` inside a command. Schedule them after the command returns.
 - **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.

@@ -1238,14 +1238,14 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
 - `Rotate(prefab, rotation)` turns a copy, bumping overlay rotations with the tiles and re-basing every plane's
   heights by the shift that puts the rotated SW corner on plane 0 at height 0, so the inter-plane offsets
   survive, then re-trimming, so a rotated prefab is shaped exactly like a fresh `Extract` of the same content.
-- `Place(doc, prefab, x, z, plane, rotation)` validates the prefab's shape (sizes, layer lengths, and every
-  object's and marker's plane), rotates, then requires every region of the TILE RECT BEFORE the first write, so
-  a bad stamp cannot tear half way through. The far-edge CORNER writes at `x + w` and `z + h` are the one
-  exception: at the edge of the authored world their region may not exist, and those writes are SKIPPED rather
-  than refusing the stamp, because a corner out there is edge-extended from the tile rect and is not readable
-  as its own value anyway. The prefab's SW corner is the height datum, so it lands on the existing ground at
-  (x, z) whatever the rotation. Objects get fresh ids, markers replace same-name markers, and the returned rect
-  is the touched area for a collision rebake.
+- `Place(doc, prefab, x, z, plane, rotation)` checks the shape, turns the prefab, then checks the required tile
+  regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
+  the world's content and allocator. Missing regions at the far corner edges are skipped because the document
+  extends the corresponding heights from the tile rect. The prefab's SW corner lands at the destination height.
+  Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and using a free
+  `long.MaxValue` gives `OverflowException`. Markers replace loaded markers with the same name. The result is
+  the touched area for a collision rebake. If a process resource runs out during direct placement, earlier
+  writes can remain. An editor step can roll those writes back.
 
 A stamp is ADDITIVE per layer: a null layer is skipped rather than zeroed, so pre-existing overlays or settings
 under the stamp survive it. Clear the rect first if you want a replace.

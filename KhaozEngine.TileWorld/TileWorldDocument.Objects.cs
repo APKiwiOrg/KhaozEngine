@@ -67,7 +67,9 @@ public sealed partial class TileWorldDocument
         return o;
     }
 
-    private void RequireFreeObjectId(long id, bool allocated)
+    internal void ReserveStampedObjectIds(int count) => _objectIndex.Reserve(count);
+
+    internal void RequireFreeObjectId(long id, bool allocated)
     {
         if (_objectIndex.Find(id) is null) return;
         var refusal = new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
@@ -163,10 +165,7 @@ public sealed partial class TileWorldDocument
     /// The destination region must also exist and be loaded.</exception>
     public TileMarker SetMarker(string name, int x, int z, int plane, IEnumerable<string>? tags = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        RequirePlane(plane);
-        TileRegion region = RequireRegion(x, z);
-        RequireNameFreeInUnloadedRegions(name);
+        TileRegion region = RequireMarkerDestination(name, x, z, plane);
         var m = new TileMarker { Name = name, X = x, Z = z, Plane = plane, Tags = tags is null ? null : new TileList<string>(tags) };
         if (tags is not null)
         {
@@ -179,6 +178,15 @@ public sealed partial class TileWorldDocument
         region.Markers.Add(m);
         region.Dirty = true;
         return m;
+    }
+
+    internal TileRegion RequireMarkerDestination(string name, int x, int z, int plane)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RequirePlane(plane);
+        TileRegion region = RequireRegion(x, z);
+        RequireNameFreeInUnloadedRegions(name);
+        return region;
     }
 
     // The manifest's marker index covers every region, loaded or not, and a LOADED region outranks its row

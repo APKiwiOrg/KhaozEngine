@@ -193,36 +193,21 @@ public static class TilePrefabs
         return result;
     }
 
-    /// <summary>Stamps the prefab with its SW tile at (x, z) on <paramref name="plane"/> (prefab plane i lands
-    /// on plane + i, clipped to the world's plane count). The prefab's SW corner is its height datum, so it
-    /// lands on the existing ground at (x, z) whatever the rotation. Every region of the TILE rect is required
-    /// before the first write, so a bad stamp cannot tear half way through. The far-edge CORNER writes at x + w
-    /// and z + h are the exception: their region may not exist at the edge of the authored world, and those
-    /// writes are SKIPPED rather than refusing the stamp, because the corner is edge-extended from the tile rect
-    /// there and is not readable as its own value anyway. Objects get fresh ids, markers replace same-name
-    /// markers. Returns the touched rect (one tile wider to the west and south and one row/column further north
-    /// and east, for the corner writes).</summary>
+    /// <summary>Stamps a prefab and returns its touched rect. If a process resource runs out mid-stamp, a direct call keeps its writes and an editor step can take them back.</summary>
     public static TileRect Place(TileWorldDocument doc, TilePrefab prefab, int x, int z, int plane, int rotation)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(prefab);
-        // Shape first, before the turn: rotating a mis-sized layer would fail with a raw index error instead of
-        // a message naming the prefab. Then the regions, so the whole pre-flight is done before the first write.
         RequireShape(prefab);
         TilePrefab p = Rotate(prefab, rotation);
         int w = p.Width, h = p.Height;
-        for (int tz = z; tz < z + h; tz++)
-            for (int tx = x; tx < x + w; tx++) doc.RequireRegion(tx, tz);
-
-        int baseCm = doc.CornerHeightCm(x, z, plane);
-        for (int pi = 0; pi < p.PlaneCount && plane + pi < doc.PlaneCount; pi++)
+        var (touched, baseCm, planes) = TilePrefabPlacement.Check(doc, p, x, z, plane);
+        for (int pi = 0; pi < planes; pi++)
         {
             int tp = plane + pi;
             TilePrefabPlane? src = p.Planes[pi];
             if (src is null) continue;
-            // Try, not Require: the corner row at x + w and the column at z + h can fall in a region the world
-            // does not have, and dropping those writes is deliberate (see the summary). The tile rect's own
-            // regions were required above, so nothing INSIDE the stamp can be dropped here.
+            // At a streamed edge the document reads these corners from their neighbour.
             if (src.HeightsRelative is not null)
                 for (int cz = 0; cz <= h; cz++)
                     for (int cx = 0; cx <= w; cx++)
@@ -239,10 +224,10 @@ public static class TilePrefabs
                 }
         }
         foreach (TilePrefabObject o in p.Objects)
-            if (plane + o.Plane < doc.PlaneCount) doc.AddObject(o.ArchetypeId, x + o.X, z + o.Z, plane + o.Plane, o.Rotation, o.Tags);
+            if (o.Plane < planes) doc.AddObject(o.ArchetypeId, x + o.X, z + o.Z, plane + o.Plane, o.Rotation, o.Tags);
         foreach (TilePrefabMarker m in p.Markers)
-            if (plane + m.Plane < doc.PlaneCount) doc.SetMarker(m.Name, x + m.X, z + m.Z, plane + m.Plane, m.Tags);
-        return TileRect.FromCorners(x - 1, z - 1, x + w, z + h);
+            if (m.Plane < planes) doc.SetMarker(m.Name, x + m.X, z + m.Z, plane + m.Plane, m.Tags);
+        return touched;
     }
 
     // A prefab can arrive hand-built or straight off disk, so its arrays are checked against its declared size

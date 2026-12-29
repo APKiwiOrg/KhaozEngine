@@ -927,6 +927,12 @@
       "assembly": "KhaozEngine.WorldData.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
+        "KhaozEngine.Tests.WorldData.MapReading.MapPageRangeParityTests.ReusedPageMustBelongToTheRequestedRange",
+        "KhaozEngine.Tests.WorldData.MapReading.MapReaderTests.ALeaseReadsOnAfterItsMapIsClosedAndNotAfterItsOwnEnd",
+        "KhaozEngine.Tests.WorldData.MapReading.MapReaderTests.APublicMapReadsNativelyAsItReadsManaged",
+        "KhaozEngine.Tests.WorldData.MapReading.MapReaderTests.ARefusalComesBackWithEverythingThatTheManagedReaderNames",
+        "KhaozEngine.Tests.WorldData.MapReading.MapReaderTests.ManifestFactsUseTheStoredVersionAndSculptCellSize",
+        "KhaozEngine.Tests.WorldData.MapReading.MapReaderTests.SectionRefusalsKeepTheSourceContextTheirReaderProvides",
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.AnswersMatchTheRecordedOracle",
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.MemoryWholeFileAndPagedDirectoryGiveTheSameAnswers",
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.PublicFilesMatchTheBuilderByteForByte",

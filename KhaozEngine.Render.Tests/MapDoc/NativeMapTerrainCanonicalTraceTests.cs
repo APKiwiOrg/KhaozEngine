@@ -55,7 +55,7 @@ public sealed class NativeMapTerrainCanonicalTraceTests
     {
         const string fixtureName = "terrain-canonical-directed.tsv";
         var lines = new List<string>();
-        foreach (string kind in new[] { "sparse", "shallow", "unused", "one-strip", "competing", "disabled", "missing", "bad" })
+        foreach (string kind in new[] { "sparse", "shallow", "two-strips", "four-strips", "unused", "one-strip", "competing", "disabled", "missing", "bad" })
         {
             using var fixture = NativeSceneFixtures.Create("terrain-zero");
             var surfaces = fixture.Document.Surfaces;
@@ -76,6 +76,17 @@ public sealed class NativeMapTerrainCanonicalTraceTests
                 for (int i = 0; i < 256; i++) patch.Records.Add(upper with { Id = "unused-" + i });
             if (kind is "sparse" or "shallow" or "one-strip" or "missing" or "bad")
                 patch.Records.AddRange([low, upper, strip]);
+            if (kind is "two-strips" or "four-strips")
+            {
+                patch.Records.AddRange([low, upper]);
+                int count = kind == "two-strips" ? 2 : 4;
+                for (int slot = 0; slot < count; slot++)
+                {
+                    string chainId = "low-" + slot;
+                    patch.Records.Add(low with { Id = chainId });
+                    patch.Records.Add(strip with { Id = "wall-" + slot, LowerChain = new(chainId, patch.Key) });
+                }
+            }
             var surface = surfaces.Refs[0];
             surfaces.Refs[0] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
                 new[] { KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch)) }) };

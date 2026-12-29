@@ -91,12 +91,10 @@ class mesh_case {
 void compare(std::span<const std::string_view, 10> row) {
     const mesh_case fixture({.size = integer<std::int64_t>(row[0]), .shape = integer<int>(row[1])});
     const auto input = fixture.input();
-    const std::span inputs(&input, 1);
+    const terrain_mesh_view inputs(std::span{&input, 1});
     const auto& partition = input.partition;
     const khaoz::fp::FpScope scope;
-    const auto limit = row[4] == "OK"                                      ? integer<std::uint64_t>(row[8])
-                       : row[4] == "Limit" && row[5] == "MaxPreparedBytes" ? 0
-                                                                           : integer<std::uint64_t>(row[2]);
+    const auto limit = integer<std::uint64_t>(row[row[4] == "OK" ? 8 : 2]);
     const auto scene = map_terrain_trace::admission({.bytes = limit, .faces = integer<std::uint64_t>(row[3])});
     auto admission = scene.begin();
     auto& memory = *std::pmr::get_default_resource();
@@ -128,17 +126,23 @@ void compare(std::span<const std::string_view, 10> row) {
             if (row[5] == "MaxPreparedFaces") {
                 CHECK(error.detail.actual_count() == integer<std::int64_t>(row[6]));
                 CHECK(error.detail.limit() == integer<std::int64_t>(row[7]));
-            } else
-                CHECK(error.detail.limit() == 0);
+            } else {
+                CHECK(error.detail.limit() == integer<std::int64_t>(row[7]));
+                CHECK(error.detail.actual_count() > error.detail.limit());
+                if (integer<int>(row[1]) != 1)
+                    CHECK(error.detail.actual_count() == integer<std::int64_t>(row[6]));
+            }
         } else {
             REQUIRE(row[4] == "Invalid");
             CHECK(static_cast<unsigned>(error.detail.reason) == integer<unsigned>(row[5]));
             CHECK(error.detail.operation().view() == row[6]);
             CHECK(error.detail.field_path().view() == row[7]);
-            if (row[8] != "-")
+            if (row[8] != "-") {
+                REQUIRE(error.detail.has(refusal_field::actual_number));
                 CHECK(std::bit_cast<std::uint64_t>(error.detail.actual_number()) == integer<std::uint64_t>(row[8]));
-            else
+            } else {
                 CHECK_FALSE(error.detail.has(refusal_field::actual_number));
+            }
         }
     } catch (const not_exact&) {
         CHECK(row[4] == "Arithmetic");
@@ -163,7 +167,7 @@ TEST_CASE("terrain mesh rows match managed bits, winding and first capacity refu
 TEST_CASE("terrain mesh preserves a NaN feather distance" * doctest::test_suite("map_terrain_mesh")) {
     const mesh_case fixture({.size = 0, .shape = 1});
     const auto input = fixture.input();
-    const std::span inputs(&input, 1);
+    const terrain_mesh_view inputs(std::span{&input, 1});
     auto& memory = *std::pmr::get_default_resource();
     terrain_outlines outlines{std::pmr::vector<terrain_outline>(&memory),
                               std::pmr::vector<terrain_outline_binding>(&memory)};
@@ -174,7 +178,9 @@ TEST_CASE("terrain mesh preserves a NaN feather distance" * doctest::test_suite(
     edges.push_back({end, start});
     outlines.bindings.push_back({terrain_feather_key(input.partition), 0});
     const khaoz::fp::FpScope scope;
-    const auto count = count_terrain_triangles(scope, inputs);
+    const auto scene = map_terrain_trace::admission();
+    auto workspace = scene.begin();
+    const auto count = admit_terrain_mesh(scope, inputs, workspace);
     const auto mesh = build_terrain_mesh(scope, inputs, input.face->anchor, outlines, {}, count, memory);
     REQUIRE_FALSE(mesh.vertices.empty());
     CHECK(std::ranges::all_of(mesh.vertices, [](const auto& vertex) { return std::isnan(vertex.blend); }));

@@ -28,10 +28,21 @@ public sealed class NativeMapTerrainOutlineTraceTests
             string prefix = FormattableString.Invariant($"{size}\t{kind}");
             IReadOnlyList<MapDocumentFinding> findings = seam is null ? [] : MapSeamValidator.ValidateFindings(seam, view);
             string codes = string.Join('|', findings.Select(DescribeFinding));
-            long peak = Write(rows, prefix, codes, view, partitions, Large);
+            Write(rows, prefix, codes, view, partitions, Large);
             if (kind == 2)
-                Write(rows, prefix, codes, view, partitions, peak - 1);
+                Write(rows, prefix, codes, view, partitions, 256);
         }
+        var corners = new MapSurfaceSet();
+        MapPatchKey dependent = new("a", 0, 0), owner = new("b", 1, 0), missing = new("b", 2, 0);
+        var patch = Make(dependent, 63, 125);
+        var other = Make(owner, 0, 225);
+        patch.CornerDependencies.Add(new(0, 0, new(missing, MapLatticeAddress.Corner(128, 0))));
+        patch.CornerDependencies.Add(new(1, 0, new(owner, MapLatticeAddress.Corner(65, 0))));
+        corners.Refs.AddRange([Surface("a"), Surface("b")]);
+        corners.Patches.Add(dependent, patch);
+        corners.Patches.Add(owner, other);
+        var cornerFindings = MapSeamValidator.ValidateCornerDependencyFindings(patch, MapScopedSurfaces.CompleteView(corners));
+        rows.Add("Corners\t-\t-\t" + string.Join('|', cornerFindings.Select(DescribeFinding)) + "\t-\t-\t-\t-");
         string? renew = Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE");
         if (renew is not null)
             File.WriteAllText(Path.Combine(renew, Fixture), string.Join('\n', rows) + "\n");
@@ -113,7 +124,7 @@ public sealed class NativeMapTerrainOutlineTraceTests
             ? FormattableString.Invariant($"{value.SurfaceId}/{value.SlotX}/{value.SlotZ}") : "-";
         string address = finding.Address is { } vertex
             ? FormattableString.Invariant($"{vertex.X}/{vertex.Z}/{vertex.Denominator}") : "-";
-        return FormattableString.Invariant($"{(int)finding.Reason};{finding.SurfaceId ?? "-"};{finding.OtherSurfaceId ?? "-"};{Patch(finding.Patch)};{Patch(finding.ExpectedPatch)};{finding.RecordId ?? "-"};{finding.RelatedRecordId ?? "-"};{finding.SpaceId ?? "-"};{address};{finding.Index};{finding.FieldPath};{finding.ActualCount};{finding.ExpectedCount}");
+        return FormattableString.Invariant($"{(int)finding.Reason};{finding.SurfaceId ?? "-"};{finding.OtherSurfaceId ?? "-"};{Patch(finding.Patch)};{Patch(finding.ExpectedPatch)};{finding.RecordId ?? "-"};{finding.RelatedRecordId ?? "-"};{finding.SpaceId ?? "-"};{address};{finding.Index};{finding.FieldPath};{finding.ActualCount};{finding.ExpectedCount};{finding.CellX};{finding.CellZ}");
     }
 
     static string Xz(KhaozEngine.MapDoc.Water.MapWideXz point)

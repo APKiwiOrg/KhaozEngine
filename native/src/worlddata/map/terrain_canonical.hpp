@@ -5,6 +5,7 @@
 #include "space_effective_view.hpp"
 
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <memory_resource>
@@ -48,6 +49,7 @@ struct terrain_canonical {
     std::uint64_t retained_bytes;
     std::uint64_t peak_bytes;
     std::uint64_t prepared_faces;
+    std::size_t wall_source_walks = 0;
 };
 
 using terrain_canonical_result = std::variant<terrain_canonical, refusal>;

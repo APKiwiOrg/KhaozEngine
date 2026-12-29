@@ -1,18 +1,24 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_terrain_admission.hpp"
 #include "map_terrain_mesh_trace.hpp"
+#include "worlddata/json/json_writer.hpp"
 #include "worlddata/map/terrain_byte_sizes.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <memory_resource>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -53,6 +59,16 @@ class window_fixture {
         if (kind != 1)
             reads_.pop_back();
         surfaces_.push_back({{"ground", imported_metre_centimetre}, {}, {}});
+        if (kind >= 6) {
+            reads_.clear();
+            patches_.reserve(32);
+            reads_.reserve(32);
+            for (int slot = 0; slot < 32; ++slot) {
+                const auto cells = kind == 7 && slot == 31 ? "CgAAAAAAAAE=" : "AAAAAAAAAAE=";
+                const auto& patch = patches_.emplace_back(make_patch(slot, 0, flat, cells));
+                reads_.push_back({patch.data().key, surface_patch_status::present, &patch, {}});
+            }
+        }
         if (kind == 5) {
             paint_.reserve(3);
             add_paint("paint-a", 2, "DAAAAAAAAAE=");
@@ -85,6 +101,7 @@ class window_fixture {
     std::vector<space_patch_read> reads_;
     std::vector<effective_surface> surfaces_;
     std::vector<surface_patch> paint_;
+    std::vector<surface_patch> patches_;
 };
 
 std::string describe(const terrain_window_mesh& window) {
@@ -109,6 +126,73 @@ std::string describe(const terrain_window_mesh& window) {
         out << std::dec;
     }
     return out.str();
+}
+
+std::string upload_digests(const terrain_window_mesh& window, std::string_view closure) {
+    using khaoz::worlddata::json::writer;
+    std::ostringstream hex;
+    bool after_first = false;
+    for (const auto& part : window.parts) {
+        if (after_first)
+            hex << ';';
+        after_first = true;
+        const auto triangles = std::span(window.mesh.triangles).subspan(part.face_first, part.face_count);
+        const auto vertices = std::span(window.mesh.vertices).subspan(part.vertex_first, part.vertex_count);
+        const auto indices = std::span(window.mesh.indices).subspan(part.vertex_first, part.vertex_count);
+        std::set<std::uint16_t> ids;
+        for (const auto& row : triangles) {
+            ids.insert(row.underlay);
+            if (row.overlay != 0)
+                ids.insert(row.overlay);
+        }
+        const auto slot = [&](std::uint16_t id) {
+            return static_cast<float>(std::distance(ids.begin(), ids.find(id)));
+        };
+        const auto encoded = writer::write({.indented = true}, [&](writer& out) {
+            out.begin_array();
+            out.value("kemap/native-terrain/1");
+            out.value(closure);
+            out.value(part.anchor.x);
+            out.value(part.anchor.y);
+            out.value(part.anchor.z);
+            for (const auto layer : ids) {
+                out.value(static_cast<std::uint32_t>(layer));
+                out.value("mat-" + std::to_string(layer - 10));
+            }
+            for (std::size_t i = 0; i < vertices.size(); ++i) {
+                const auto& vertex = vertices[i];
+                const auto& row = triangles[i / 3];
+                const auto underlay = slot(row.underlay);
+                const auto overlay = row.overlay == 0 ? 0.0F : slot(row.overlay) + 1.0F;
+                const auto position = vertex.position, normal = vertex.normal;
+                for (const auto component :
+                     {position.x, position.y, position.z, normal.x, normal.y, normal.z, 1.0F - vertex.blend, 0.0F, 0.0F,
+                      0.0F, underlay, underlay, underlay, underlay, 1.0F, overlay})
+                    out.value(std::bit_cast<std::int32_t>(component));
+            }
+            for (const auto index : indices)
+                out.value(index);
+            for (const auto& row : triangles) {
+                const auto& key = row.face;
+                out.value(key.owner);
+                if (const auto patch = key.patch) {
+                    out.value(patch->surface_id);
+                    out.value(patch->slot_x);
+                    out.value(patch->slot_z);
+                } else {
+                    out.value(nullptr);
+                }
+                out.value(key.primitive);
+                out.value(static_cast<std::uint32_t>(key.parent));
+                out.value(static_cast<std::uint32_t>(key.child));
+                out.value(static_cast<std::uint32_t>(key.side));
+            }
+            out.end_array();
+        });
+        for (const auto byte : khaoz::worlddata::sha256(std::as_bytes(std::span(encoded))))
+            hex << std::hex << std::setw(2) << std::setfill('0') << std::to_integer<unsigned>(byte);
+    }
+    return hex.str();
 }
 
 std::size_t first_palette_refusal(const terrain_window_input& window, std::size_t maximum) {
@@ -141,11 +225,14 @@ TEST_CASE("terrain windows match managed partitions, palette preflight and submi
     std::ifstream fixture("fixtures/map/terrain-window.tsv");
     REQUIRE(fixture.good());
     std::size_t count = 0;
-    for (std::string line; std::getline(fixture, line); ++count) {
+    for (std::string line; std::getline(fixture, line);) {
         if (line.ends_with('\r'))
             line.pop_back();
         CAPTURE(line);
-        const auto row = columns<8>(line, '\t');
+        const auto row = columns<10>(line, '\t');
+        if (row[0] == "optional")
+            continue;
+        ++count;
         int kind = 0;
         REQUIRE(parse_integer(row[0], kind));
         const window_fixture data(kind);
@@ -165,9 +252,10 @@ TEST_CASE("terrain windows match managed partitions, palette preflight and submi
             CHECK(std::to_string(output.prepared_faces) == row[5]);
             CHECK(output.peak_bytes <= managed_peak);
             CHECK(describe(output) == row[7]);
+            CHECK(upload_digests(output, row[8]) == (row[9] == "-" ? std::string_view{} : row[9]));
         }
     }
-    CHECK(count == 12);
+    CHECK(count == 16);
 }
 
 TEST_CASE("terrain stamps reuse an overlapping part and reflect dependent edits" *
@@ -251,7 +339,151 @@ TEST_CASE("terrain byte refusal leaves the shared workspaces at their starting c
     CHECK(after.retained_bytes == before.retained_bytes);
     CHECK(after.prepared_faces == before.prepared_faces);
     namespace charge = terrain_byte_sizes;
-    const auto prep = input.coverage.size() * (charge::coverage_view + charge::mesh_input);
+    const auto prep = input.coverage.size() * 2U * charge::reference;
     CHECK(after.peak_bytes == before.retained_bytes + before.transient_bytes + prep);
     CHECK(capacity.actual_count() == static_cast<std::int64_t>(after.peak_bytes + terrain_mesh_workspace(256)));
+}
+
+TEST_CASE("paint source changes advance the terrain dependency independently of submitted rows" *
+          doctest::test_suite("map_terrain_window")) {
+    const window_fixture fixture(0);
+    const auto view = fixture.view();
+    const auto baseline = accepted(prepare_terrain_window(view, {}));
+    REQUIRE_FALSE(baseline.canonical.rows.empty());
+    const auto& key = baseline.canonical.rows.front()->key;
+    const auto patch = key.patch;
+    if (!patch) {
+        FAIL("the first canonical face belongs to a patch");
+        return;
+    }
+    const auto& polygon = baseline.coverage.front().partition.polygon;
+    const auto run = [&](std::string_view id, std::int32_t priority, std::uint16_t material) {
+        const std::array paint{paint_region_set{std::string(key.owner),
+                                                {{patch->slot_x,
+                                                  patch->slot_z,
+                                                  static_cast<std::uint16_t>(key.primitive),
+                                                  key.parent,
+                                                  key.child,
+                                                  std::string(id),
+                                                  priority,
+                                                  {material, 0, false, false},
+                                                  {polygon.begin(), polygon.end()}}},
+                                                {}}};
+        const auto prepared = accepted(prepare_terrain_window(view, paint));
+        return accepted(mesh_terrain_window(prepared));
+    };
+    const auto alpha = run("alpha", 3, 12);
+    const auto beta = run("beta", 3, 12);
+    const auto promoted = run("alpha", 4, 12);
+    const auto recolored = run("beta", 3, 13);
+    REQUIRE_FALSE(alpha.parts.empty());
+    REQUIRE(alpha.parts.size() == beta.parts.size());
+    REQUIRE(alpha.parts.size() == promoted.parts.size());
+    REQUIRE(alpha.parts.size() == recolored.parts.size());
+    CHECK(alpha.parts.front().content_stamp == beta.parts.front().content_stamp);
+    CHECK(alpha.parts.front().content_stamp == promoted.parts.front().content_stamp);
+    CHECK(alpha.parts.front().dependency_stamp != beta.parts.front().dependency_stamp);
+    CHECK(alpha.parts.front().dependency_stamp != promoted.parts.front().dependency_stamp);
+    CHECK(alpha.parts.front().content_stamp != recolored.parts.front().content_stamp);
+    CHECK(alpha.parts.front().dependency_stamp != recolored.parts.front().dependency_stamp);
+}
+
+TEST_CASE("a larger terrain allowance cannot regress preparation when feather storage fits" *
+          doctest::test_suite("map_terrain_window")) {
+    auto& memory = *std::pmr::get_default_resource();
+    const auto exact = [](std::int64_t n, std::int64_t d) {
+        exact_value value;
+        REQUIRE(exact_value::make(n, d, value) == exact_status::ok);
+        return value;
+    };
+    const auto point = [&](std::int64_t x, std::int64_t z, std::int64_t d = 1) -> exact_point {
+        return {exact(x, d), {}, exact(z, d)};
+    };
+    using points = std::pmr::vector<exact_point>;
+    std::array<points, 3> polygons{points{point(0, 0), point(1, 0, 25), point(0, 1, 25)},
+                                   points{point(50000000, 50000000, 5000000003), point(250000000, 50000000, 5000000007),
+                                          point(50000000, 250000000, 5000000011)},
+                                   points{point(1, 0, 25), point(0, 0), point(1, -1), point(150, -1)}};
+    std::array<terrain_canonical_face, 3> faces{};
+    terrain_window_input input{};
+    std::array<terrain_mesh_input, 3> rows{};
+    std::array<terrain_coverage_view, 3> outline_rows{};
+    input.coverage.reserve(faces.size());
+    for (std::size_t slot = 0; slot < faces.size(); ++slot) {
+        auto& face = faces[slot];
+        const patch_key_view patch{"a", static_cast<std::int64_t>(slot), 0};
+        face.key = {"a", patch, 0, 0, 0, boundary_side::front};
+        face.role = terrain_face_role::floor;
+        face.normal = {0, 1, 0};
+        face.paint = {10, 11, true, slot != 2};
+        input.canonical.rows.push_back(&face);
+        input.coverage.push_back({slot, {{}, face.paint, std::move(polygons[slot])}});
+        outline_rows[slot] = {face.key, face.paint, input.coverage.back().partition.polygon};
+        rows[slot] = {&face, outline_rows[slot]};
+    }
+
+    const khaoz::fp::FpScope fp;
+    const auto reference_scene = map_terrain_trace::admission();
+    auto scratch = reference_scene.begin();
+    const auto outlines = build_terrain_outlines(fp, {}, outline_rows, scratch, memory);
+    const std::array<std::uint64_t, 3> counts{1, 1, 2};
+    std::array<std::string, 3> expected;
+    for (std::size_t slot = 0; slot < expected.size(); ++slot) {
+        const auto mesh = build_terrain_mesh(fp, terrain_mesh_view(std::span{rows}.subspan(slot, 1)), {}, outlines, {},
+                                             counts[slot], memory);
+        REQUIRE(mesh.triangles.size() == counts[slot]);
+        expected[slot] = mesh_digest(mesh.vertices, mesh.indices, mesh.triangles);
+    }
+    const auto run = [&](std::uint64_t allowance) {
+        const auto scene = map_terrain_trace::admission({.bytes = allowance});
+        input.admission = &scene;
+        const auto result = mesh_terrain_window(input, scene);
+        CHECK(scene.counts().transient_bytes == 0);
+        if (const auto* failure = std::get_if<refusal>(&result)) {
+            CHECK(failure->reason == refusal_reason::work_capacity_exceeded);
+            CHECK(failure->budget().view() == "MaxPreparedBytes");
+            CHECK(scene.counts().retained_bytes == 0);
+            return false;
+        }
+        const auto& window = std::get<terrain_window_mesh>(result);
+        REQUIRE(window.parts.size() == expected.size());
+        CHECK(window.prepared_faces == 4);
+        for (std::size_t slot = 0; slot < expected.size(); ++slot) {
+            const auto& part = window.parts[slot];
+            CHECK(mesh_digest(std::span(window.mesh.vertices).subspan(part.vertex_first, part.vertex_count),
+                              std::span(window.mesh.indices).subspan(part.vertex_first, part.vertex_count),
+                              std::span(window.mesh.triangles).subspan(part.face_first, part.face_count)) ==
+                  expected[slot]);
+        }
+        return true;
+    };
+    std::ifstream reference("fixtures/map/terrain-window.tsv");
+    REQUIRE(reference.good());
+    std::size_t compared = 0;
+    for (std::string line; std::getline(reference, line);) {
+        if (line.ends_with('\r'))
+            line.pop_back();
+        const auto row = columns<10>(line, '\t');
+        if (row[0] != "optional")
+            continue;
+        std::uint64_t allowance{};
+        REQUIRE(parse_integer(row[1], allowance));
+        REQUIRE(row[2] == "OK");
+        CHECK(row[5] == "4");
+        const auto digests = columns<3>(row[7], ';');
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            CHECK(expected[i] == digests[i]);
+        CHECK(run(allowance));
+        ++compared;
+    }
+    CHECK(compared == 2);
+    bool has_succeeded = false;
+    for (std::uint64_t allowance = 0; allowance <= 24576; allowance += 64) {
+        CAPTURE(allowance);
+        const bool succeeded = run(allowance);
+        if (has_succeeded)
+            REQUIRE(succeeded);
+        has_succeeded = succeeded;
+    }
+    CHECK(has_succeeded);
 }

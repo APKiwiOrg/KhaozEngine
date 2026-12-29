@@ -16,11 +16,6 @@
 
 namespace khaoz::worlddata::map {
 
-struct terrain_covered_face {
-    std::size_t canonical;
-    terrain_partition partition;
-};
-
 struct terrain_window_input {
     std::shared_ptr<scene_acquisition_admission> owned_admission;
     std::shared_ptr<const scene_acquisition_admission::retention> ownership;
@@ -57,7 +52,7 @@ struct terrain_window_mesh {
 using terrain_window_input_result = std::variant<terrain_window_input, refusal>;
 using terrain_window_result = std::variant<terrain_window_mesh, refusal>;
 
-/// Prepares canonical geometry and paint coverage for the adapter's material preflight.
+/// Prepares canonical geometry and borrows published paint identities through material preflight.
 [[nodiscard]] terrain_window_input_result
 prepare_terrain_window(const map_effective_view& view, std::span<const paint_region_set> paint,
                        const scene_acquisition_admission& scene,

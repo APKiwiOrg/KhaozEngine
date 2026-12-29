@@ -61,7 +61,7 @@ class capture {
     terrain_canonical run() {
         reserve_chunks();
         capture_patches();
-        capture_walls();
+        const auto wall_source_walks = capture_walls();
         std::size_t count = 0;
         for (const auto& chunk : chunks_)
             count += chunk.size();
@@ -75,8 +75,8 @@ class capture {
         const auto bytes = terrain_published_bytes(admission_);
         auto ownership = publish_terrain(admission_);
         const auto counts = scene_.counts();
-        return {std::move(ownership), std::move(chunks_),   std::move(order), bytes,
-                counts.peak_bytes,    counts.prepared_faces};
+        return {std::move(ownership), std::move(chunks_),    std::move(order), bytes,
+                counts.peak_bytes,    counts.prepared_faces, wall_source_walks};
     }
 
   private:
@@ -230,7 +230,7 @@ class capture {
         }
     }
 
-    void capture_walls() {
+    std::size_t capture_walls() {
         struct keyed_record {
             record_ref key;
             const boundary_chain* chain;
@@ -248,7 +248,7 @@ class capture {
                         return std::holds_alternative<wall_strip>(row.value);
                     }));
         if (strip_count == 0)
-            return;
+            return 0;
         auto workspace = admission_.subscope();
         std::pmr::vector<strip_record> strips(&memory_);
         static_assert(sizeof(strip_record) <= charge::wall_record);
@@ -289,14 +289,21 @@ class capture {
                 return nullptr;
             return row->chain;
         };
+        terrain_wall_sources sources(workspace, memory_, strips.size());
+        for (const auto& row : strips) {
+            sources.add(find(row.strip->lower_chain));
+            sources.add(find(row.strip->upper_chain));
+        }
+        sources.index();
         for (const auto& [id, strip] : strips) {
             const auto* lower = find(strip->lower_chain);
             const auto* upper = find(strip->upper_chain);
             if (!lower || !upper)
                 reject(refusal(reason::reference_missing).record_id(id));
             auto& rows = chunks_.emplace_back();
-            capture_terrain_wall(scope_, view_, id, *strip, *lower, *upper, admission_, rows, memory_);
+            capture_terrain_wall(scope_, view_, id, *strip, *lower, *upper, sources, admission_, rows, memory_);
         }
+        return sources.walks();
     }
 
     const fp::FpScope& scope_;

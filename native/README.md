@@ -6059,9 +6059,9 @@ The reader takes a complete acquired surface view and returns ordered canonical
 faces with exact triangles, anchors, original vertex indices and paint coverage.
 It applies whole-face overrides by ascending priority and descending source ID,
 then transforms the physical patch. Wall strips resolve both acquired chains
-and preserve their front and back face keys. A source-edge chain stores only its
-requested addresses and the current fractional boundary rows needed to check shared
-heights. Corners are checked against the stored height table. The wall pass skips the chain index when there are no strips. A disabled capture
+and preserve their front and back face keys. The wall pass resolves the requested
+addresses of each source patch in one walk. It keeps only those addresses and the
+current fractional boundary rows needed to check shared heights. Corners are checked against the stored height table. The wall pass skips the chain index when there are no strips. A disabled capture
 returns empty geometry without taking an allowance. Published partial paint regions
 remain separate from physical faces.
 
@@ -6120,24 +6120,27 @@ binary32 positions, reversed winding and feathered polygons.
 
 The first pass publishes the acquired canonical faces and ordered render
 coverage for material admission by the adapter. The second pass reads that
-same view and emits one part per owner, optional patch and anchor. Each part
+same view, groups drawable coverage by ordinal and emits one part per owner, optional patch and anchor. Each part
 names its vertex and triangle ranges and absolute bounds. The indices within
 a part are local to its vertex range.
 
 Both terrain passes use a workspace of the scene admission. The published
 geometry owns its native storage charge. The scene records compiled faces
-cumulatively even when a later preparation is refused.
+cumulatively even when a later preparation is refused. Triangle counts from
+admission size the part workspaces. Required work can drop the optional feather
+index and retry against the full outline.
 
 The content stamp covers the ordered vertices, indices, material IDs and face
 keys. The dependency stamp uses the acquired patch or wall record and the
-coverage and feather outline used by the part. Unrelated window changes can
+coverage, contributing paint IDs and priorities, and feather outline used by the part. Unrelated window changes can
 leave both stamps equal. Resource identities and palette capacity are checked
 by the adapter before refinement.
 
-The managed window trace compares six scenarios across whole and tiled
-reads, including a whole-face override priority tie, a neighbour change,
-overlapping windows and an early palette refusal. The native allocation
-sweep checks both passes.
+The managed window trace compares eight scenarios across whole and tiled
+reads. It checks submitted rows with their full face keys and reproduces the
+palette-aware upload digest separately. The same refinement fits the managed
+peak for invisible and mixed material windows. The native allocation sweep
+checks both passes.
 
 ### Public map oracles
 

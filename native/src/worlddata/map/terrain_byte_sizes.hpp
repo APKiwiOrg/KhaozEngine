@@ -34,7 +34,6 @@ inline constexpr std::size_t feather_cell = 24;
 inline constexpr std::size_t mesh_vertex = 28;
 inline constexpr std::size_t mesh_index = 4;
 inline constexpr std::size_t mesh_provenance = 80;
-inline constexpr std::size_t mesh_input = 104;
 inline constexpr std::size_t part = 224;
 
 } // namespace khaoz::worlddata::map::terrain_byte_sizes

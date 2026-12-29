@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -23,6 +24,11 @@ static_assert(sizeof(terrain_boundary_vertices::value_type) <= charge::seam_vert
 
 refusal unresolved(record_ref chain) {
     return refusal(reason::space_chain_unresolved).record_id(chain.id).patch(chain.anchor);
+}
+
+bool valid_wall_chain(const boundary_chain& chain) noexcept {
+    return chain.kind <= chain_kind::authored && chain.vertices.size() >= 2 && chain.vertices.size() <= 4097 &&
+           (chain.kind == chain_kind::surface_edge) == chain.source_patch.has_value();
 }
 
 template <typename BeginRow, typename Add>
@@ -64,23 +70,10 @@ void walk_boundary(const fp::FpScope& scope, const ground_surface& surface, cons
     }
 }
 
-struct requested_vertex {
-    lattice_address address;
-    std::optional<exact_point> point;
-};
-
-std::pmr::vector<requested_vertex> search_boundary(const fp::FpScope& scope, const ground_surface& surface,
-                                                   const surface_patch& patch, std::span<const chain_vertex> chain,
-                                                   scene_acquisition_admission::workspace& admission,
-                                                   std::pmr::memory_resource& memory) {
-    constexpr auto requested_bytes = charge::seam_vertex + charge::reference;
-    static_assert(sizeof(requested_vertex) <= requested_bytes);
-    admission.reserve(chain.size() * requested_bytes);
-    std::pmr::vector<requested_vertex> requested(&memory);
-    requested.reserve(chain.size());
-    for (const auto& vertex : chain)
-        requested.push_back({vertex.vertex.address, {}});
-    std::ranges::sort(requested, terrain_address_less{}, &requested_vertex::address);
+template <typename Record>
+void search_boundary(const fp::FpScope& scope, const ground_surface& surface, const surface_patch& patch,
+                     scene_acquisition_admission::workspace& admission, std::pmr::memory_resource& memory,
+                     Record record) {
     auto scratch = admission.subscope();
     terrain_boundary_frontier frontier(scratch, memory);
     const auto& source = patch.data();
@@ -106,29 +99,24 @@ std::pmr::vector<requested_vertex> search_boundary(const fp::FpScope& scope, con
                 if (auto failure = check_shared_vertex(corner.exact, vertex, source.key))
                     reject(*failure);
             }
-            const auto match =
-                std::ranges::lower_bound(requested, vertex.address, terrain_address_less{}, &requested_vertex::address);
-            if (match != requested.end() && match->address == vertex.address)
-                match->point = vertex.exact;
+            record(vertex);
         });
-    return requested;
 }
 
 std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effective_view& view, record_ref reference,
-                                      const boundary_chain& chain, scene_acquisition_admission::workspace& admission,
+                                      const boundary_chain& chain, terrain_wall_sources& sources,
+                                      scene_acquisition_admission::workspace& admission,
                                       std::pmr::memory_resource& memory) try {
-    if (chain.kind > chain_kind::authored || chain.vertices.size() < 2 || chain.vertices.size() > 4097 ||
-        (chain.kind == chain_kind::surface_edge) != chain.source_patch.has_value())
+    if (!valid_wall_chain(chain))
         reject(unresolved(reference).resolution_status(2));
 
-    auto scratch = admission.subscope();
-    std::pmr::vector<requested_vertex> vertices(&memory);
-    if (chain.source_patch) {
-        const auto* surface = view.surface(chain.source_patch->surface_id);
-        const auto read = view.patch(*chain.source_patch);
+    const auto source = chain.source_patch;
+    if (source) {
+        const auto* surface = view.surface(source->surface_id);
+        const auto read = view.patch(*source);
         if (surface == nullptr || read.payload == nullptr || read.status != surface_patch_status::present)
             reject(unresolved(reference));
-        vertices = search_boundary(scope, surface->ground, *read.payload, chain.vertices, scratch, memory);
+        sources.prepare(scope, surface->ground, *read.payload);
     }
     std::pmr::vector<exact_point> points(&memory);
     admission.reserve(chain.vertices.size() * membership_byte_sizes::exact_point);
@@ -138,13 +126,10 @@ std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effect
         if (surface == nullptr)
             reject(unresolved(reference));
         exact_point local;
-        if (chain.source_patch) {
-            const auto found = std::ranges::lower_bound(vertices, vertex.vertex.address, terrain_address_less{},
-                                                        &requested_vertex::address);
-            if (vertex.height_units || vertex.vertex.surface_id != chain.source_patch->surface_id ||
-                found == vertices.end() || found->address != vertex.vertex.address)
+        if (source) {
+            if (vertex.height_units || vertex.vertex.surface_id != source->surface_id)
                 reject(unresolved(reference));
-            if (const auto point = found->point)
+            if (const auto point = sources.point(*source, vertex.vertex.address))
                 local = *point;
             else
                 reject(unresolved(reference));
@@ -164,6 +149,8 @@ std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effect
             return refusal(reason::geometry_not_representable).record_id(reference.id).operation("ResolveChain");
         }));
     }
+    if (source)
+        sources.consume(*source);
     return points;
 } catch (const not_exact&) {
     reject(refusal(reason::geometry_not_representable).record_id(reference.id).operation("ResolveChain"));
@@ -271,13 +258,127 @@ terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const groun
     return vertices;
 }
 
+namespace {
+
+constexpr auto requested_row_bytes = charge::seam_vertex + charge::reference + charge::tree_links;
+
+struct patch_before {
+    bool operator()(patch_key_view first, patch_key_view last) const noexcept { return key_compare(first, last) < 0; }
+};
+
+patch_key_view source_patch_of(const boundary_chain* chain) noexcept {
+    return chain->source_patch.value_or(patch_key_view{});
+}
+
+std::pmr::memory_resource* admit_requested_header(scene_acquisition_admission::workspace& ledger,
+                                                  std::pmr::memory_resource& memory) {
+    ledger.reserve(requested_row_bytes);
+    return &memory;
+}
+
+} // namespace
+
+terrain_wall_sources::prepared_source::prepared_source(scene_acquisition_admission::workspace& admission,
+                                                       std::pmr::memory_resource& memory)
+    : ledger(admission.subscope()), points(admit_requested_header(ledger, memory)) {}
+
+terrain_wall_sources::terrain_wall_sources(scene_acquisition_admission::workspace& admission,
+                                           std::pmr::memory_resource& memory, std::size_t strip_count)
+    : admission_(admission), memory_(memory), chains_(&memory), sources_(&memory) {
+    admission_.reserve(2U * strip_count * charge::reference);
+    chains_.reserve(2U * strip_count);
+}
+
+void terrain_wall_sources::add(const boundary_chain* chain) {
+    if (chain != nullptr && chain->source_patch && valid_wall_chain(*chain))
+        chains_.push_back(chain);
+}
+
+void terrain_wall_sources::index() {
+    std::ranges::sort(chains_, [](const auto* first, const auto* last) {
+        if (const auto comparison = key_compare(source_patch_of(first), source_patch_of(last)); comparison != 0)
+            return comparison < 0;
+        return std::less<const boundary_chain*>{}(first, last);
+    });
+    const auto runs = [&](auto visit) {
+        auto remaining = std::span<const boundary_chain* const>(chains_);
+        while (!remaining.empty()) {
+            const auto key = source_patch_of(remaining.front());
+            const auto end = std::ranges::upper_bound(remaining, key, patch_before{}, source_patch_of);
+            const auto count = static_cast<std::size_t>(end - remaining.begin());
+            visit(key, remaining.first(count));
+            remaining = remaining.subspan(count);
+        }
+    };
+    std::size_t count = 0;
+    runs([&](auto, auto) { ++count; });
+    constexpr auto source_bytes = 176U;
+    static_assert(!membership_byte_sizes::release_container_layout || sizeof(source) <= source_bytes);
+    admission_.reserve(count * source_bytes);
+    sources_.reserve(count);
+    runs([&](auto key, auto chains) { sources_.push_back({key, chains, chains.size(), {}}); });
+}
+
+std::span<terrain_wall_sources::source>::iterator terrain_wall_sources::find(patch_key_view patch) {
+    return std::ranges::lower_bound(std::span(sources_), patch, patch_before{}, &source::key);
+}
+
+std::span<const terrain_wall_sources::source>::iterator terrain_wall_sources::find(patch_key_view patch) const {
+    return std::ranges::lower_bound(std::span(sources_), patch, patch_before{}, &source::key);
+}
+
+void terrain_wall_sources::prepare(const fp::FpScope& scope, const ground_surface& surface,
+                                   const surface_patch& patch) {
+    const auto found = find(patch.data().key);
+    if (found->prepared)
+        return;
+    auto& prepared = found->prepared.emplace(admission_, memory_);
+    static_assert(sizeof(requested_points::value_type) <= requested_row_bytes - charge::tree_links);
+    const boundary_chain* previous = nullptr;
+    for (const auto* chain : found->chains) {
+        if (chain == previous)
+            continue;
+        previous = chain;
+        for (const auto& vertex : chain->vertices) {
+            const auto address = vertex.vertex.address;
+            const auto match = prepared.points.lower_bound(address);
+            if (match == prepared.points.end() || match->first != address) {
+                prepared.ledger.reserve(requested_row_bytes);
+                prepared.points.emplace_hint(match, address, std::nullopt);
+            }
+        }
+    }
+    search_boundary(scope, surface, patch, prepared.ledger, memory_, [&](const ground_vertex& vertex) {
+        const auto row = prepared.points.find(vertex.address);
+        if (row != prepared.points.end())
+            row->second = vertex.exact;
+    });
+    ++walks_;
+}
+
+std::optional<exact_point> terrain_wall_sources::point(patch_key_view patch, lattice_address address) const {
+    const auto row = find(patch);
+    if (const auto& prepared = row->prepared) {
+        const auto entry = prepared->points.find(address);
+        if (entry != prepared->points.end())
+            return entry->second;
+    }
+    return std::nullopt;
+}
+
+void terrain_wall_sources::consume(patch_key_view patch) {
+    const auto row = find(patch);
+    if (--row->remaining == 0)
+        row->prepared.reset();
+}
+
 void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& view, std::string_view id,
                           const wall_strip& strip, const boundary_chain& low, const boundary_chain& high,
-                          scene_acquisition_admission::workspace& admission,
+                          terrain_wall_sources& sources, scene_acquisition_admission::workspace& admission,
                           std::pmr::vector<terrain_canonical_face>& rows, std::pmr::memory_resource& memory) {
     auto scratch = admission.subscope();
-    const auto lower = resolve(scope, view, strip.lower_chain, low, scratch, memory);
-    const auto upper = resolve(scope, view, strip.upper_chain, high, scratch, memory);
+    const auto lower = resolve(scope, view, strip.lower_chain, low, sources, scratch, memory);
+    const auto upper = resolve(scope, view, strip.upper_chain, high, sources, scratch, memory);
     const auto error = [&](reason kind) { return refusal(kind).record_id(id); };
     if (strip.facing > strip_facing::two_sided)
         reject(error(reason::schema_enum_unsupported)

@@ -31,7 +31,7 @@ public sealed class NativeMapTerrainMeshTraceTests
             if (shape is 0 or 1 or 2)
             {
                 Run(lines, size, shape, 67108864, 0);
-                Run(lines, size, shape, 1279, 262144);
+                Run(lines, size, shape, 1279, 0);
             }
         }
         string? renew = Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE");
@@ -74,7 +74,7 @@ public sealed class NativeMapTerrainMeshTraceTests
             }
             foreach (uint index in mesh.Indices32) rows.Append(FormattableString.Invariant($"{index},"));
             foreach (var key in result.FaceKeys)
-                rows.Append(FormattableString.Invariant($"|{key.OwnerId},{key.Primitive},{key.ParentTriangle},{key.Child},{(byte)key.Side}"));
+                rows.Append(FormattableString.Invariant($"|{key.OwnerId},{key.Patch?.SurfaceId ?? "-"},{key.Patch?.SlotX},{key.Patch?.SlotZ},{key.Primitive},{key.ParentTriangle},{key.Child},{(byte)key.Side}"));
             string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rows.ToString())));
             lines.Add(prefix + FormattableString.Invariant($"\tOK\t{mesh.TriangleCount}\t{admission.PreparedFaces}\t{workspace}\t{admission.PeakBytes}\t{digest}"));
         }

@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_terrain_admission.hpp"
+#include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/terrain_feather_index.hpp"
 #include "worlddata/map/terrain_seam.hpp"
 
@@ -102,12 +103,47 @@ void describe_finding(std::ostream& out, const refusal& finding) {
     out << ';';
     if (finding.has(refusal_field::expected_count))
         out << finding.expected_count();
+    out << ';';
+    if (finding.has(refusal_field::cell_x))
+        out << finding.cell_x();
+    out << ';';
+    if (finding.has(refusal_field::cell_z))
+        out << finding.cell_z();
+}
+
+void compare_corners(std::string_view expected) {
+    const patch_key_view dependent{"a", 0, 0}, owner{"b", 1, 0}, missing{"b", 2, 0};
+    const auto source = patch(dependent, 63, false), other = patch(owner, 0, true);
+    const std::array<corner_dependency, 2> dependencies{{{0, 0, missing, {128, 0, 1}}, {1, 0, owner, {65, 0, 1}}}};
+    auto data = source.data();
+    data.corner_dependencies = dependencies;
+    const auto patched = patch_storage::retain_view(data);
+    const std::array surfaces{effective_surface{{"a", imported_metre_centimetre}, {}, {}},
+                              effective_surface{{"b", imported_metre_centimetre}, {}, {}}};
+    const std::array reads{space_patch_read{dependent, surface_patch_status::present, &patched, {}},
+                           space_patch_read{owner, surface_patch_status::present, &other, {}}};
+    map_effective_view view{};
+    view.surfaces = surfaces;
+    view.reads = reads;
+    const khaoz::fp::FpScope scope;
+    auto& memory = *std::pmr::get_default_resource();
+    std::pmr::vector<refusal> findings(&memory);
+    validate_terrain_corner_dependencies(scope, view, patched, findings, memory);
+    std::ostringstream rows;
+    bool next = false;
+    for (const auto& finding : findings) {
+        if (next)
+            rows << '|';
+        next = true;
+        describe_finding(rows, finding);
+    }
+    CHECK(rows.str() == expected);
 }
 
 void compare(std::span<const std::string_view, 8> row) {
     const auto size = integer<std::int64_t>(row[0]);
     const auto kind = integer<int>(row[1]);
-    const auto allowance = row[4] == "OK" ? integer<std::uint64_t>(row[5]) : std::uint64_t{0};
+    const auto allowance = integer<std::uint64_t>(row[row[4] == "OK" ? 5 : 2]);
     const auto other = kind < 2 || kind == 6 || kind == 7 ? std::string_view("a") : std::string_view("b");
     const patch_key_view first{"a", 0, 0}, second{other, 1, 0};
     const auto left = patch(first, 63, false), right = patch(second, 0, kind == 4);
@@ -171,7 +207,7 @@ void compare(std::span<const std::string_view, 8> row) {
         REQUIRE(row[4] == "Limit");
         CHECK(error.detail.reason == refusal_reason::work_capacity_exceeded);
         CHECK(error.detail.budget().view() == row[5]);
-        CHECK(error.detail.limit() == 0);
+        CHECK(error.detail.limit() == integer<std::int64_t>(row[7]));
     }
 }
 } // namespace
@@ -185,9 +221,13 @@ TEST_CASE("terrain sheets and outlines match managed seam findings, order and li
         if (line.ends_with('\r'))
             line.pop_back();
         CAPTURE(line);
-        compare(columns<8>(line, '\t'));
+        const auto row = columns<8>(line, '\t');
+        if (row[0] == "Corners")
+            compare_corners(row[3]);
+        else
+            compare(row);
     }
-    CHECK(count == 40);
+    CHECK(count == 41);
 }
 
 TEST_CASE("feather cells retain all edges that can affect an in-range sample" *

@@ -222,6 +222,18 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
             records.push_back({"upper", authored});
             records.push_back({"wall", wall_strip{{"low", key}, {"upper", key}, strip_facing::front, 1}});
         }
+        if (kind == "two-strips" || kind == "four-strips") {
+            records.push_back({"low", boundary_chain{chain_kind::surface_edge, key, low}});
+            records.push_back({"upper", authored});
+            constexpr std::array chain_ids{"low-0", "low-1", "low-2", "low-3"};
+            constexpr std::array strip_ids{"wall-0", "wall-1", "wall-2", "wall-3"};
+            const auto strips = kind == "two-strips" ? std::size_t{2} : std::size_t{4};
+            for (std::size_t slot = 0; slot < strips; ++slot) {
+                records.push_back({chain_ids[slot], boundary_chain{chain_kind::surface_edge, key, low}});
+                records.push_back(
+                    {strip_ids[slot], wall_strip{{chain_ids[slot], key}, {"upper", key}, strip_facing::front, 1}});
+            }
+        }
         const std::vector<std::int32_t> heights(static_cast<std::size_t>(width + 1) *
                                                 static_cast<std::size_t>(depth + 1));
         const std::vector<surface_cell> cells(cells_count, {1, 0, 0, 0, 0, 1});
@@ -248,6 +260,8 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
             CHECK(captured.prepared_faces == integer<std::uint64_t>(row[7]));
             CHECK(captured.peak_bytes <= bytes);
             CHECK(digest(captured.rows) == row[10]);
+            if (kind == "two-strips" || kind == "four-strips")
+                CHECK(captured.wall_source_walks == 1);
             if (kind == "disabled") {
                 CHECK_FALSE(captured.ownership);
                 CHECK(captured.retained_bytes == 0);
@@ -284,7 +298,7 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
             }
         }
     }
-    CHECK(count == 8);
+    CHECK(count == 10);
 }
 
 TEST_CASE("the advancing wall boundary compares shared heights beside holes" *

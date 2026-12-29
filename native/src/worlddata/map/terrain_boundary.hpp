@@ -6,6 +6,7 @@
 
 #include <map>
 #include <memory_resource>
+#include <optional>
 
 namespace khaoz::worlddata::map {
 
@@ -41,9 +42,47 @@ using terrain_boundary_vertices = std::pmr::map<lattice_address, exact_point, te
 [[nodiscard]] terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const ground_surface& surface,
                                                          const surface_patch& patch, std::pmr::memory_resource& memory);
 
+class terrain_wall_sources {
+  public:
+    terrain_wall_sources(scene_acquisition_admission::workspace& admission, std::pmr::memory_resource& memory,
+                         std::size_t strip_count);
+
+    void add(const boundary_chain* chain);
+    void index();
+    [[nodiscard]] std::optional<exact_point> point(patch_key_view patch, lattice_address address) const;
+    void prepare(const fp::FpScope& scope, const ground_surface& surface, const surface_patch& patch);
+    void consume(patch_key_view patch);
+    [[nodiscard]] std::size_t walks() const noexcept { return walks_; }
+
+  private:
+    using requested_points = std::pmr::map<lattice_address, std::optional<exact_point>, terrain_address_less>;
+
+    struct prepared_source {
+        prepared_source(scene_acquisition_admission::workspace& admission, std::pmr::memory_resource& memory);
+        scene_acquisition_admission::workspace ledger;
+        requested_points points;
+    };
+
+    struct source {
+        patch_key_view key;
+        std::span<const boundary_chain* const> chains;
+        std::size_t remaining;
+        std::optional<prepared_source> prepared;
+    };
+
+    [[nodiscard]] std::span<source>::iterator find(patch_key_view patch);
+    [[nodiscard]] std::span<const source>::iterator find(patch_key_view patch) const;
+
+    scene_acquisition_admission::workspace& admission_;
+    std::pmr::memory_resource& memory_;
+    std::pmr::vector<const boundary_chain*> chains_;
+    std::pmr::vector<source> sources_;
+    std::size_t walks_ = 0;
+};
+
 void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& view, std::string_view id,
                           const wall_strip& strip, const boundary_chain& lower, const boundary_chain& upper,
-                          scene_acquisition_admission::workspace& admission,
+                          terrain_wall_sources& sources, scene_acquisition_admission::workspace& admission,
                           std::pmr::vector<terrain_canonical_face>& rows, std::pmr::memory_resource& memory);
 
 } // namespace khaoz::worlddata::map

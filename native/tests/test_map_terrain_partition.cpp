@@ -90,8 +90,8 @@ void value(std::ostream& into, map::exact_value input) { into << input.numerator
 
 void describe(std::ostream& into, const map::terrain_partition& row) {
     const auto paint = row.material;
-    into << row.paint_id.value_or("-") << ':' << paint.underlay << ',' << paint.overlay << ',' << paint.overlay_covers
-         << ',' << paint.feather << ':';
+    into << (row.source.present ? row.source.id : std::string_view("-")) << ':' << paint.underlay << ','
+         << paint.overlay << ',' << paint.overlay_covers << ',' << paint.feather << ':';
     bool separator = false;
     for (const auto& point : row.polygon) {
         if (separator)

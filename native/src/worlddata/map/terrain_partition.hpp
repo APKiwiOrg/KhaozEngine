@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <memory>
 #include <memory_resource>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -22,8 +21,14 @@ struct terrain_partition_input {
     bool wall = false;
 };
 
+struct terrain_paint_source {
+    std::string_view id;
+    std::int32_t priority = 0;
+    bool present = false;
+};
+
 struct terrain_partition {
-    std::optional<std::string_view> paint_id;
+    terrain_paint_source source;
     paint_coverage material;
     std::pmr::vector<exact_point> polygon;
 };

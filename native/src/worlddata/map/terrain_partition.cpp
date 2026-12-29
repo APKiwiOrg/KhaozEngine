@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <limits>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -101,7 +102,7 @@ std::pmr::vector<terrain_partition> partition_terrain_rows(const fp::FpScope& sc
         const auto triangle = input.wall ? input.triangle : bare_triangle(scope, input.triangle);
         admission.reserve(charge::partition + membership_byte_sizes::exact_point * triangle.size());
         rows.reserve(1);
-        rows.push_back({std::nullopt, input.base_paint, {triangle.begin(), triangle.end(), &memory}});
+        rows.push_back({{}, input.base_paint, {triangle.begin(), triangle.end(), &memory}});
         return rows;
     }
 
@@ -131,7 +132,9 @@ std::pmr::vector<terrain_partition> partition_terrain_rows(const fp::FpScope& sc
     };
     for (const auto* source : input.regions) {
         reserve_polygon(source->polygon.size());
-        rows.push_back({source->paint_id, source->material, {source->polygon.begin(), source->polygon.end(), &memory}});
+        rows.push_back({{source->paint_id, source->priority, true},
+                        source->material,
+                        {source->polygon.begin(), source->polygon.end(), &memory}});
     }
     for (const auto& piece : remaining) {
         reserve_polygon(piece.size());
@@ -139,7 +142,7 @@ std::pmr::vector<terrain_partition> partition_terrain_rows(const fp::FpScope& sc
         polygon.reserve(piece.size());
         for (const auto& point : piece)
             polygon.push_back(paint::lift(projection, input.triangle, point));
-        rows.push_back({std::nullopt, input.base_paint, std::move(polygon)});
+        rows.push_back({{}, input.base_paint, std::move(polygon)});
     }
     return rows;
 }

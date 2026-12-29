@@ -6215,7 +6215,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
-`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites.
+`PosixNativeFactDiscoverer` is the opposite, for a case about POSIX files. An unset
 `KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
 has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking

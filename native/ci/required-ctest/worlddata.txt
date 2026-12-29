@@ -10,6 +10,7 @@ worlddata.MapSpaceGrowth
 worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlacementCells
+worlddata.MapPlacementRouting
 worlddata.MapPlants
 worlddata.MapPatch
 worlddata.MapMemory

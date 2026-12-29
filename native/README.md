@@ -4602,6 +4602,11 @@ it to encompass any acquired prism. The replacement keeps the previous scene ali
 `worlddata.MapPlacementCells` compares 111 grid cases and 12 acquisitions with the managed reader,
 including the scope frame, patch witnesses and candidate-patch refusals.
 
+Placement routing validates caller layer assets and LOD counts against the captured asset graph.
+It returns ordinary, clustered or animated placements in acquired scene order. Animated assets
+cannot belong to a clustered layer or an acquired roof. `worlddata.MapPlacementRouting` compares
+the caller policy checks and ordered routes with the managed reader.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the

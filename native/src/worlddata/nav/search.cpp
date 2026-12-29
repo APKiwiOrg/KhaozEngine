@@ -22,9 +22,9 @@ double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
 
 } // namespace
 
-uint64_t ground_search::run(uint64_t quota, search_work* work) {
+uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_before) {
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
-    uint64_t spent = 0;
+    uint64_t spent = spent_before;
     while (phase_ != search_phase::done) {
         const auto index = static_cast<std::size_t>(phase_);
         const auto weight = weights[index];
@@ -89,7 +89,7 @@ uint64_t ground_search::run(uint64_t quota, search_work* work) {
         if (work)
             (*work)[index] += units;
     }
-    return spent;
+    return spent - spent_before;
 }
 
 search_result ground_search::result() const noexcept {

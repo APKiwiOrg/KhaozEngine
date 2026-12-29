@@ -1,5 +1,6 @@
 #include "nav_corpus_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <fstream>
@@ -174,7 +175,7 @@ path_question read_path(reader& input, const khaoz_nav_body& body, uint32_t area
     request.cell_limit = static_cast<uint32_t>(input.count(nav::no_parent));
     static_cast<void>(input.read<float>());
     request.walk_only = input.flag() != 0;
-    static_cast<void>(input.flag());
+    path.straighten = input.flag() != 0;
     static_cast<void>(input.flag());
 
     auto& answer = path.answer;
@@ -182,21 +183,22 @@ path_question read_path(reader& input, const khaoz_nav_body& body, uint32_t area
     answer.price_bits = input.read<uint64_t>();
     answer.expanded = static_cast<uint32_t>(input.count(nav::no_parent));
     answer.certified = input.flag() != 0;
-    answer.raw.resize(input.count(input.remaining() / 13));
-    for (auto& waypoint : answer.raw)
-        waypoint = {input.read<uint32_t>(), input.read<uint32_t>(), input.read<int32_t>(), input.read<uint8_t>()};
-    const auto final_count = input.count(input.remaining() / 13);
-    static_cast<void>(input.take(13 * final_count));
+    const auto read_route = [&](auto& route) {
+        route.resize(input.count(input.remaining() / 13));
+        for (auto& waypoint : route)
+            waypoint = {input.read<uint32_t>(), input.read<uint32_t>(), input.read<int32_t>(), input.read<uint8_t>()};
+    };
+    read_route(answer.raw);
+    read_route(answer.final_route);
     answer.slices.resize(input.count(2));
     for (auto& slice : answer.slices) {
         slice.quota = static_cast<uint32_t>(input.count(std::numeric_limits<int32_t>::max()));
-        static_cast<void>(input.read<int32_t>());
-        const auto work = input.count(input.remaining() / 8);
-        if (work < slice.work.size())
-            throw std::runtime_error("Missing KENC search work");
-        for (auto& units : slice.work)
+        slice.calls = static_cast<uint32_t>(input.count(std::numeric_limits<int32_t>::max()));
+        if (input.count(input.remaining() / 8) != slice.route.size())
+            throw std::runtime_error("Unexpected KENC work kinds");
+        for (auto& units : slice.route)
             units = input.read<uint64_t>();
-        static_cast<void>(input.take((work - slice.work.size()) * 8));
+        std::copy_n(slice.route.begin(), slice.work.size(), slice.work.begin());
     }
     return path;
 }

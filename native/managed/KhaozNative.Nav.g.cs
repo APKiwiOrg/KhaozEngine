@@ -210,6 +210,208 @@ internal partial struct khaoz_nav_cell
     public khaoz_nav_vector feet;
 }
 
+internal enum khaoz_nav_goal_kind
+{
+    KHAOZ_NAV_GOAL_POINT = 0,
+    KHAOZ_NAV_GOAL_CAPSULE = 1,
+    KHAOZ_NAV_GOAL_BOX = 2,
+    KHAOZ_NAV_GOAL_REACH_POINT = 3,
+    KHAOZ_NAV_GOAL_CELLS = 4,
+}
+
+internal partial struct khaoz_nav_goal
+{
+    public khaoz_nav_vector anchor;
+
+    public float extent;
+
+    public khaoz_nav_vector target;
+
+    public float target_radius;
+
+    public khaoz_nav_vector target_half_extents;
+
+    public float target_half_height;
+
+    public double yaw_cosine;
+
+    public double yaw_sine;
+
+    public float range;
+
+    public float body_radius;
+
+    public float body_half_height;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_cell;
+
+    [NativeTypeName("uint32_t")]
+    public uint cell_count;
+
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal enum khaoz_nav_state
+{
+    KHAOZ_NAV_STATE_READY = 0,
+    KHAOZ_NAV_STATE_WORK_LIMIT = 1,
+    KHAOZ_NAV_STATE_ROUTE_ROOM = 3,
+    KHAOZ_NAV_STATE_REFUSED = 4,
+}
+
+internal enum khaoz_nav_status
+{
+    KHAOZ_NAV_STATUS_COMPLETE = 0,
+    KHAOZ_NAV_STATUS_PARTIAL = 1,
+    KHAOZ_NAV_STATUS_UNREACHABLE = 2,
+}
+
+internal enum khaoz_nav_reason
+{
+    KHAOZ_NAV_REASON_NONE = 0,
+    KHAOZ_NAV_REASON_SEARCH = 1,
+    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,
+    KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3,
+    KHAOZ_NAV_REASON_VIEW = 4,
+    KHAOZ_NAV_REASON_MAP = 5,
+    KHAOZ_NAV_REASON_QUESTION = 6,
+    KHAOZ_NAV_REASON_RADIUS = 7,
+    KHAOZ_NAV_REASON_GOAL = 8,
+    KHAOZ_NAV_REASON_CELLS = 9,
+}
+
+internal partial struct khaoz_nav_question
+{
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong view;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong search;
+
+    public khaoz_nav_vector start;
+
+    public float radius;
+
+    public khaoz_nav_goal goal;
+
+    public float snap_radius;
+
+    [NativeTypeName("uint32_t")]
+    public uint cell_limit;
+
+    [NativeTypeName("uint32_t")]
+    public uint work_limit;
+
+    [NativeTypeName("uint8_t")]
+    public byte resume;
+
+    [NativeTypeName("uint8_t")]
+    public byte walk_only;
+
+    [NativeTypeName("uint8_t")]
+    public byte straighten;
+
+    [NativeTypeName("uint8_t")]
+    public byte reserved;
+}
+
+internal enum khaoz_nav_waypoint_kind
+{
+    KHAOZ_NAV_WAYPOINT_WALK = 0,
+    KHAOZ_NAV_WAYPOINT_HOP = 1,
+    KHAOZ_NAV_WAYPOINT_DROP = 2,
+}
+
+internal partial struct khaoz_nav_waypoint
+{
+    public float x;
+
+    public float z;
+
+    [NativeTypeName("int32_t")]
+    public int layer;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+}
+
+internal partial struct khaoz_nav_answer
+{
+    public double price;
+
+    [NativeTypeName("uint64_t")]
+    public ulong work_spent;
+
+    [NativeTypeName("uint32_t")]
+    public uint expanded_cells;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_waypoint;
+
+    [NativeTypeName("uint32_t")]
+    public uint waypoint_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint raw_waypoint_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint8_t")]
+    public byte state;
+
+    [NativeTypeName("uint8_t")]
+    public byte status;
+
+    [NativeTypeName("uint8_t")]
+    public byte straightened;
+
+    [NativeTypeName("uint8_t")]
+    public byte certified;
+}
+
+internal unsafe partial struct khaoz_nav_batch
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const khaoz_nav_question *")]
+    public khaoz_nav_question* questions;
+
+    [NativeTypeName("const khaoz_nav_cell *")]
+    public khaoz_nav_cell* cells;
+
+    public khaoz_nav_answer* answers;
+
+    public khaoz_nav_waypoint* waypoints;
+
+    [NativeTypeName("uint32_t")]
+    public uint question_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint cell_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint waypoint_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint waypoints_needed;
+}
+
 internal partial struct khaoz_nav_segment
 {
     public khaoz_nav_vector from;
@@ -236,6 +438,22 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_nav_map_exclude([NativeTypeName("khaoz_worldstore_token")] ulong map, [NativeTypeName("uint32_t")] uint areas, [NativeTypeName("khaoz_worldstore_token *")] ulong* view);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_search_create([NativeTypeName("khaoz_worldstore_token *")] ulong* search);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_search_release([NativeTypeName("khaoz_worldstore_token")] ulong search);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_find_paths(khaoz_nav_batch* batch);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_find_starts([NativeTypeName("khaoz_worldstore_token")] ulong view, [NativeTypeName("const khaoz_nav_vector *")] khaoz_nav_vector* feet, [NativeTypeName("uint32_t")] uint count, khaoz_nav_cell* cells, [NativeTypeName("uint8_t *")] byte* admitted);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

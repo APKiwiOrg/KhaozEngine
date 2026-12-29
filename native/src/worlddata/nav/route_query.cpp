@@ -1,0 +1,146 @@
+#include "route_query.hpp"
+
+#include <limits>
+
+namespace khaoz::worlddata::nav {
+
+void route_query::begin(std::shared_ptr<const view> selected, const route_question& question) {
+    abandon();
+    view_ = std::move(selected);
+    question_ = question;
+    // The search copies the list only when it starts, which can be calls later.
+    cells_.clear();
+    for (const auto& cell : question.cells)
+        cells_.push_back({cell.layer, cell.x, cell.z});
+    question_.search.goal.cells = cells_;
+    question_.cells = {};
+    result_ = {};
+    state_ = route_state::running;
+    if (view_->owner->layers.empty()) {
+        finish(route_state::finished);
+        return;
+    }
+    endpoint_.emplace(*view_, question_.search.start);
+    stage_ = stage::admit_start;
+}
+
+uint64_t route_query::run(uint64_t quota) {
+    const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
+    uint64_t spent = 0;
+    bool more = true;
+    while (more && stage_ != stage::done) {
+        switch (stage_) {
+        case stage::admit_start:
+        case stage::admit_goal:
+            more = admit(limit, spent);
+            break;
+        case stage::search:
+            more = search(quota, spent);
+            break;
+        case stage::straighten:
+            more = straighten(limit, spent);
+            break;
+        case stage::done:
+            break;
+        }
+    }
+    return spent;
+}
+
+void route_query::abandon() noexcept {
+    finish(route_state::idle);
+    result_ = {};
+}
+
+void route_query::finish(route_state state) noexcept {
+    state_ = state;
+    stage_ = stage::done;
+    search_.reset();
+    endpoint_.reset();
+    straightening_.release();
+    view_.reset();
+}
+
+std::size_t route_query::storage_bytes() const noexcept {
+    return sizeof(*this) - sizeof(workspace_) + workspace_.storage_bytes() + straightening_.storage_bytes() +
+           cells_.capacity() * sizeof(node);
+}
+
+bool route_query::pay(uint32_t weight, std::size_t kind, uint64_t limit, uint64_t& spent) noexcept {
+    if (spent != 0 && (spent >= limit || weight > limit - spent))
+        return false;
+    spent += weight;
+    if (meter_)
+        (*meter_)[kind] += weight;
+    return true;
+}
+
+bool route_query::admit(uint64_t limit, uint64_t& spent) {
+    const auto next = endpoint_->next();
+    if (next != operation::done) {
+        if (!pay(work_weight(next), endpoint_work + static_cast<std::size_t>(next), limit, spent))
+            return false;
+        endpoint_->step();
+        return true;
+    }
+    if (!endpoint_->result())
+        finish(route_state::finished);
+    else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {
+        endpoint_.emplace(*view_, question_.search.goal.anchor);
+        stage_ = stage::admit_goal;
+    } else {
+        begin_search();
+    }
+    return true;
+}
+
+void route_query::begin_search() {
+    endpoint_.reset();
+    search_.emplace(workspace_);
+    search_->begin(*view_, question_.search);
+    stage_ = stage::search;
+}
+
+bool route_query::search(uint64_t quota, uint64_t& spent) {
+    search_work work{};
+    spent += search_->run(quota, meter_ ? &work : nullptr, spent);
+    if (meter_)
+        for (std::size_t kind = 0; kind < work.size(); ++kind)
+            (*meter_)[kind] += work[kind];
+    const auto found = search_->result();
+    if (found.state == search_state::work_limit)
+        return false;
+    if (found.state != search_state::ready) {
+        finish(route_state::invalid_goal);
+        return true;
+    }
+    result_ = {found.status,    found.price, found.expanded, static_cast<uint32_t>(found.route.size()),
+               found.certified, false,       found.route};
+    if (!question_.straighten || found.status == search_status::unreachable) {
+        finish(route_state::finished);
+        return true;
+    }
+    straightening_.begin(*view_, question_.search.start, search_->start_layer(), found.route);
+    stage_ = stage::straighten;
+    return true;
+}
+
+bool route_query::straighten(uint64_t limit, uint64_t& spent) {
+    const auto next = straightening_.next();
+    if (next == straighten_operation::done) {
+        result_.route = straightening_.route();
+        result_.straightened = straightening_.straightened();
+        finish(route_state::finished);
+        return true;
+    }
+    const bool guard = next == straighten_operation::segment;
+    const auto weight = guard ? work_weight(straightening_.next_guard()) : work_weight(next);
+    const auto kind = guard ? endpoint_work + static_cast<std::size_t>(straightening_.next_guard())
+                            : straightening_work + static_cast<std::size_t>(next);
+    if (!pay(weight, kind, limit, spent))
+        return false;
+    straightening_.step();
+    return true;
+}
+
+} // namespace khaoz::worlddata::nav

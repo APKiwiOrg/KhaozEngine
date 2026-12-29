@@ -55,8 +55,12 @@ class ground_search {
     ground_search& operator=(const ground_search&) = delete;
 
     void begin(const view& selected, const search_request& request);
-    uint64_t run(uint64_t quota = 0, search_work* work = nullptr);
+    /// Spends from a quota of which the caller's earlier stages have already used spent_before.
+    uint64_t run(uint64_t quota = 0, search_work* work = nullptr, uint64_t spent_before = 0);
     [[nodiscard]] search_result result() const noexcept;
+    [[nodiscard]] int32_t start_layer() const noexcept { return start_.layer; }
+    /// The cell in which a search from these feet would start. It gives up what the workspace held.
+    [[nodiscard]] std::optional<node> start_cell(const view& selected, khaoz_nav_vector feet) noexcept;
 
   private:
     using address = search_workspace::address;
@@ -67,6 +71,7 @@ class ground_search {
     void probe_layer();
     void next_endpoint();
     void snap();
+    [[nodiscard]] std::optional<node> snapped(khaoz_nav_vector point, int32_t layer) const noexcept;
     void member_box();
     void member();
     void add_member(node cell, khaoz_nav_vector feet);

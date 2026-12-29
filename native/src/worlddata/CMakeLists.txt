@@ -1,6 +1,7 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
     nav/column_interest.cpp
     nav/exclusions.cpp
     nav/footprint.cpp
@@ -8,12 +9,15 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/goal_cells.cpp
     nav/map.cpp
     nav/map_input.cpp
+    nav/route_query.cpp
     nav/search.cpp
     nav/search_goal.cpp
     nav/search_prepare.cpp
+    nav/search_start.cpp
     nav/search_topology.cpp
     nav/search_workspace.cpp
     nav/segment.cpp
+    nav/straightening.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -321,6 +325,7 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
     map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
     map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/ground_compile.cpp
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
@@ -512,6 +517,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_queries.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_route.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_route_corpus.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_route_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_diagnostic.cpp"
@@ -705,7 +713,9 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavSearch 7 --test-suite=nav_search)
     khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
     khaoz_add_doctest(worlddata.NavSearchPrices 2 --test-suite=nav_search_prices)
-    set_tests_properties(worlddata.NavCorpus worlddata.NavSearchCorpus PROPERTIES
+    khaoz_add_doctest(worlddata.NavRoute 12 --test-suite=nav_route)
+    khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
+    set_tests_properties(worlddata.NavCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/../KhaozEngine.Movement.Tests/GroundCorpus/Sets")
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
     khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
@@ -982,7 +992,7 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 8 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.NavSearchAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.NavSearchAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=nav_search_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

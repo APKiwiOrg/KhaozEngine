@@ -2968,6 +2968,25 @@ the blocks reached by the request. The open queue orders by estimated price and 
 Each search returns an answer backed by workspace storage, valid until the next request on that
 workspace.
 
+`khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
+with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
+body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
+lines, 0.499 cells to each side so that they stay inside their cells. The last waypoint and both ends
+of a hop, a drop or a layer change always stay. Nothing is moved or added.
+
+A `work_limit` stops a question between two operations and `resume` goes on with it, in the work units
+and the order of the managed requests. Every goal and every view can be stopped this way. A search
+holds one question at a time and a new start gives it up. It keeps its view alive while it computes,
+so the caller may release the view in between. A second call on a search that is in use is refused,
+never queued. A route that does not fit the waypoint buffer waits in its search, and a resume with
+more room copies it without new work. A refused question names its reason in its answer and leaves
+the rest of the batch alone. A warmed search allocates nothing for an equal batch.
+
+`khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
+whether the body may stand there. A caller uses it to decide whether a finished route still serves a
+body that has moved.
+
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path

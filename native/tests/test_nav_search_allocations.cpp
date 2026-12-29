@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "nav_route_fixture.hpp"
 #include "nav_search_fixture.hpp"
 
 using namespace khaoz::worlddata::nav;
@@ -43,5 +44,57 @@ TEST_SUITE("nav_search_allocations") {
         const auto short_result = nav_test::run(search, long_map, short_request);
         CHECK(short_result.price == 17.0);
         CHECK(workspace.storage_bytes() == capacity);
+    }
+
+    TEST_CASE("a second equal batch allocates nothing through admission, search, slices and straightening") {
+        nav_test::route_map ground(20, 12);
+        for (int z = 0; z < 9; ++z)
+            ground.close(9, z);
+        nav_test::token map, dry;
+        map.value = ground.create();
+        ground.mark(3, 10, 4);
+        REQUIRE(khaoz_nav_map_exclude(map.value, 4, &dry.value) == KHAOZ_OK);
+        const nav_test::search_token first, second;
+        std::array<khaoz_nav_cell, 9> cells{};
+        uint32_t needed = 0;
+        REQUIRE(khaoz_nav_list_cells(map.value, ground.feet(16, 2), 1.1F, cells.data(), 9, &needed) == KHAOZ_OK);
+        REQUIRE(needed == 9);
+
+        auto chosen = nav_test::point_question(map.value, second.value, ground.feet(2, 2), {});
+        chosen.goal.kind = KHAOZ_NAV_GOAL_CELLS;
+        chosen.goal.cell_count = needed;
+        auto reach = nav_test::point_question(dry.value, first.value, ground.feet(2, 2), ground.feet(16, 3));
+        reach.goal.kind = KHAOZ_NAV_GOAL_REACH_POINT;
+        reach.goal.target = reach.goal.anchor;
+        reach.goal.extent = 2.0F;
+        reach.goal.range = 1.0F;
+        reach.goal.body_radius = nav_test::body_radius;
+        reach.goal.body_half_height = 0.9F;
+        auto sliced = nav_test::point_question(map.value, first.value, ground.feet(2, 2), ground.feet(17, 9));
+        sliced.work_limit = 500;
+        auto resumed = sliced;
+        resumed.resume = 1;
+        resumed.work_limit = 0;
+        const std::array questions{reach, chosen, sliced, resumed};
+
+        std::array<khaoz_nav_answer, 4> answers{};
+        std::array<khaoz_nav_waypoint, 256> waypoints{};
+        auto batch = nav_test::batch_of(questions.data(), answers.data(), 4, waypoints.data(), 256);
+        batch.cells = cells.data();
+        batch.cell_count = needed;
+        REQUIRE(khaoz_nav_find_paths(&batch) == KHAOZ_OK);
+        REQUIRE(answers[0].state == KHAOZ_NAV_STATE_READY);
+        REQUIRE(answers[1].state == KHAOZ_NAV_STATE_READY);
+        REQUIRE(answers[2].state == KHAOZ_NAV_STATE_WORK_LIMIT);
+        REQUIRE(answers[3].state == KHAOZ_NAV_STATE_READY);
+        CHECK(answers[3].straightened == 1);
+        const auto total = batch.waypoints_needed;
+
+        const auto before = khaoz::test::scalar_allocations();
+        const auto status = khaoz_nav_find_paths(&batch);
+        const auto after = khaoz::test::scalar_allocations();
+        CHECK(status == KHAOZ_OK);
+        CHECK(after == before);
+        CHECK(batch.waypoints_needed == total);
     }
 }

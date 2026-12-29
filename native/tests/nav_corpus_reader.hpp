@@ -1,6 +1,6 @@
 #pragma once
 
-#include "worlddata/nav/search.hpp"
+#include "worlddata/nav/route_query.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -26,10 +26,11 @@ struct path_answer {
         int32_t layer;
         uint8_t kind;
     };
-    std::vector<waypoint> raw;
+    std::vector<waypoint> raw, final_route;
     struct slice {
-        uint32_t quota;
+        uint32_t quota, calls;
         khaoz::worlddata::nav::search_work work;
+        khaoz::worlddata::nav::route_work route;
     };
     std::vector<slice> slices;
 };
@@ -37,6 +38,7 @@ struct path_answer {
 struct path_question {
     khaoz::worlddata::nav::search_request request;
     uint32_t exclusions;
+    bool straighten;
     path_answer answer;
 };
 

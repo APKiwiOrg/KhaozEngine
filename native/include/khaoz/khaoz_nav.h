@@ -102,6 +102,124 @@ typedef struct khaoz_nav_cell {
     khaoz_nav_vector feet;
 } khaoz_nav_cell;
 
+enum khaoz_nav_goal_kind {
+    KHAOZ_NAV_GOAL_POINT = 0,       /* the cell under the anchor */
+    KHAOZ_NAV_GOAL_CAPSULE = 1,     /* each cell from which the body reaches the target capsule */
+    KHAOZ_NAV_GOAL_BOX = 2,         /* each cell from which the body reaches the target box */
+    KHAOZ_NAV_GOAL_REACH_POINT = 3, /* each cell from which the body reaches the target point */
+    KHAOZ_NAV_GOAL_CELLS = 4        /* cells that the caller has chosen from khaoz_nav_list_cells */
+};
+
+/* A reach goal is searched in the square of half side extent around the anchor. The yaw pair turns a box. */
+typedef struct khaoz_nav_goal {
+    khaoz_nav_vector anchor;
+    float extent;
+    khaoz_nav_vector target;
+    float target_radius;
+    khaoz_nav_vector target_half_extents;
+    float target_half_height;
+    double yaw_cosine;
+    double yaw_sine;
+    float range;
+    float body_radius;
+    float body_half_height;
+    uint32_t first_cell; /* in the cell list of the batch */
+    uint32_t cell_count;
+    uint8_t kind;
+    uint8_t reserved[3];
+} khaoz_nav_goal;
+
+/* A search lives between calls in a workspace that the caller creates once and releases when it is done. It grows */
+/* with what its questions need and keeps that storage. One call at a time uses it. A release from another thread */
+/* lets the running call finish. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_search_create(khaoz_worldstore_token* search);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_search_release(khaoz_worldstore_token search);
+
+enum khaoz_nav_state {
+    KHAOZ_NAV_STATE_READY = 0,
+    KHAOZ_NAV_STATE_WORK_LIMIT = 1, /* ask again with resume */
+    KHAOZ_NAV_STATE_ROUTE_ROOM = 3, /* finished, the route waits in the search for a resume with more room */
+    KHAOZ_NAV_STATE_REFUSED = 4
+};
+enum khaoz_nav_status { KHAOZ_NAV_STATUS_COMPLETE = 0, KHAOZ_NAV_STATUS_PARTIAL = 1, KHAOZ_NAV_STATUS_UNREACHABLE = 2 };
+enum khaoz_nav_reason {
+    KHAOZ_NAV_REASON_NONE = 0,
+    KHAOZ_NAV_REASON_SEARCH = 1,            /* the token names no live search */
+    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search */
+    KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3, /* the search holds no question */
+    KHAOZ_NAV_REASON_VIEW = 4,              /* the token names no live view */
+    KHAOZ_NAV_REASON_MAP = 5,               /* the view has no captured columns or no shared grid frame */
+    KHAOZ_NAV_REASON_QUESTION = 6,          /* a flag above one or a reserved byte that is not zero */
+    KHAOZ_NAV_REASON_RADIUS = 7,            /* the radius is not the baked body's */
+    KHAOZ_NAV_REASON_GOAL = 8,
+    KHAOZ_NAV_REASON_CELLS = 9 /* a range outside the list, or a cell that is not open or is named twice */
+};
+
+typedef struct khaoz_nav_question {
+    khaoz_worldstore_token view;
+    khaoz_worldstore_token search;
+    khaoz_nav_vector start;
+    float radius;
+    khaoz_nav_goal goal;
+    float snap_radius;   /* a baked map snaps within the cell of each end and does not read it */
+    uint32_t cell_limit; /* the most cells the search expands */
+    uint32_t work_limit; /* work units for this call, zero runs to the end */
+    uint8_t resume;      /* goes on with the held question, only search and work_limit are read beside the flags */
+    uint8_t walk_only;
+    uint8_t straighten;
+    uint8_t reserved;
+} khaoz_nav_question;
+
+enum khaoz_nav_waypoint_kind { KHAOZ_NAV_WAYPOINT_WALK = 0, KHAOZ_NAV_WAYPOINT_HOP = 1, KHAOZ_NAV_WAYPOINT_DROP = 2 };
+
+typedef struct khaoz_nav_waypoint {
+    float x;
+    float z;
+    int32_t layer;
+    uint32_t kind;
+} khaoz_nav_waypoint;
+
+/* Before READY or ROUTE_ROOM only state, reason and work_spent mean something. With ROUTE_ROOM no waypoint is */
+/* written and waypoint_count is the room that the route needs. */
+typedef struct khaoz_nav_answer {
+    double price;
+    uint64_t work_spent; /* in this call */
+    uint32_t expanded_cells;
+    uint32_t first_waypoint;
+    uint32_t waypoint_count;
+    uint32_t raw_waypoint_count; /* before straightening */
+    uint32_t reason;
+    uint8_t state;
+    uint8_t status;
+    uint8_t straightened; /* a waypoint was dropped */
+    uint8_t certified;    /* proven unreachable without a search */
+} khaoz_nav_answer;
+
+typedef struct khaoz_nav_batch {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_nav_question* questions;
+    const khaoz_nav_cell* cells;
+    khaoz_nav_answer* answers; /* one for each question, in the same order */
+    khaoz_nav_waypoint* waypoints;
+    uint32_t question_count;
+    uint32_t cell_count;
+    uint32_t waypoint_capacity;
+    uint32_t waypoints_needed; /* the room for every route that this call finished, written or not */
+} khaoz_nav_batch;
+
+/* Runs the questions in order. A question starts its search or goes on with what the search holds. A new start gives */
+/* up what was held, so one search can answer several questions one after another. A refused question leaves its */
+/* search as it was, except CELLS met while searching, which gives the question up. A route that does not fit leaves */
+/* ROUTE_ROOM for its question alone. A search keeps its view alive while it computes. A call that returns an error */
+/* for its batch has written nothing, except when memory runs out, which keeps the answers already written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
+
+/* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
+/* start cell the row is layer, x and z of -1. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
+                                                        uint32_t count, khaoz_nav_cell* cells, uint8_t* admitted);
+
 /* The rule of a body that already follows a route, and of the bake's proofs. */
 typedef struct khaoz_nav_segment {
     khaoz_nav_vector from;

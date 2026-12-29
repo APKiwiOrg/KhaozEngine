@@ -127,27 +127,17 @@ void ground_search::next_endpoint() {
 
 void ground_search::snap() {
     const auto point = endpoint_ == 0 ? request_.start : request_.goal.anchor;
-    const auto layer_id = endpoint_layers_[endpoint_];
-    const auto& layer = *view_.owner->layer_at(layer_id);
-    const auto cell = layer.cell_of(point.x, point.z);
-    if (!cell || !allowed({layer_id, cell->x, cell->z})) {
+    const auto cell = snapped(point, endpoint_layers_[endpoint_]);
+    if (!cell) {
         finish();
         return;
     }
-    const auto center = layer.feet(cell->x, cell->z);
-    const auto resolved = layer.cell_of(center.x, center.z);
-    if (!resolved) {
-        finish();
-        return;
-    }
-
-    const node snapped{layer_id, resolved->x, resolved->z};
     if (endpoint_ != 0) {
-        add_member(snapped, feet(snapped));
+        add_member(*cell, feet(*cell));
         begin_certificate();
         return;
     }
-    start_ = snapped;
+    start_ = *cell;
     switch (request_.goal.kind) {
     case goal_kind::point:
         endpoint_ = 1;

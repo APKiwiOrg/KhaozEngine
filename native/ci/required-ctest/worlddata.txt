@@ -22,6 +22,8 @@ worlddata.MapPages
 worlddata.NavMap
 worlddata.NavCorpus
 worlddata.NavQueries
+worlddata.NavRoute
+worlddata.NavRouteCorpus
 worlddata.NavSearch
 worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus

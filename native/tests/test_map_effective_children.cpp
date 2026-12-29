@@ -5,6 +5,7 @@
 #include "worlddata/map/foliage_json.hpp"
 #include "worlddata/map/prefab_digest.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_session.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
@@ -93,7 +94,7 @@ std::array<std::string, 9> rows(const effective_enumeration& output) {
         join(output.transforms, ',',
              [](const auto& row) { return pair(row.kind, row.owner_id).append("~").append(bits(row.pose)); }),
         join(output.owners, ',', [](const auto& row) { return key(row.key).append("~").append(row.placement); }),
-        join(output.roofs, ',',
+        join(materialize_effective_roofs(*output.roofs), ',',
              [](const auto& roof) {
                  return std::string(roof.scope).append("~").append(roof.kind).append("~").append(roof.id);
              }),
@@ -120,7 +121,7 @@ std::array<std::string, 9> rows(const effective_enumeration& output) {
                              .append(child.source_digest);
                      }));
              }),
-        join(output.digest_parts, ',', [](auto value) { return value; }),
+        hex_text(output.digest_prefix.digest()),
         join(output.light_frames, ',',
              [](const auto& row) {
                  const auto& pose = row.local;
@@ -130,6 +131,19 @@ std::array<std::string, 9> rows(const effective_enumeration& output) {
                            pose.scale}));
              }),
     };
+}
+
+std::string parts_digest(std::string_view parts) {
+    auto hash = digest_stream({"kemap/effective-resources/1\0", 28});
+    std::string canonical = R"({"parts":[")";
+    for (const auto character : parts)
+        if (character == ',')
+            canonical.append(R"(",")");
+        else
+            canonical.push_back(character);
+    canonical.append(R"("])");
+    hash.append(std::as_bytes(std::span(canonical)));
+    return hex_text(hash.digest());
 }
 
 void check(const effective_enumeration_result& result, std::string_view expected, bool metadata,
@@ -152,7 +166,10 @@ void check(const effective_enumeration_result& result, std::string_view expected
     const auto actual = rows(*output);
     for (std::size_t i = 0; i < actual.size(); ++i) {
         CAPTURE(i);
-        CHECK(actual[i] == wanted[i]);
+        if (i == 7)
+            CHECK(actual[i] == parts_digest(wanted[i]));
+        else
+            CHECK(actual[i] == wanted[i]);
     }
     std::map<std::pair<std::string_view, std::string_view>, effective_transform> placements;
     for (const auto& pose : output->transforms)

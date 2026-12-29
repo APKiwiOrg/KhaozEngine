@@ -22,7 +22,7 @@ class acquisition_facts {
     [[nodiscard]] patch_key_view key(patch_key_view value);
     [[nodiscard]] record_ref reference(record_ref value);
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
-    void add_surface(const effective_surface& value);
+    void add_surface(const effective_surface& value, bool borrowed_tags = false);
     void read(patch_answer answer, bool digest_vouched);
     void empty(std::string_view id, surface_slot_rect slots);
     void unavailable(std::string_view what, patch_key_view anchor, surface_patch_status status);

@@ -69,6 +69,7 @@ struct effective_authored_geometry {
     std::optional<std::span<const root_surface>> surfaces;
     std::optional<std::span<const effective_authored_patch>> patches;
     std::optional<std::span<const root_surface* const>> selected_surfaces{};
+    std::shared_ptr<const void> backing{};
 
     template <typename Visit> void each_surface(Visit visit) const {
         if (selected_surfaces) {

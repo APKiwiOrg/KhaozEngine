@@ -28,35 +28,16 @@ void sort_references(std::vector<prefab_reference>& rows) {
     std::ranges::sort(rows, [](const auto& a, const auto& b) { return compare_reference(a, b) < 0; });
 }
 
-ids inactive_placements(const effective_roof_input& input) {
+ids inactive_placements(effective_authored_instances instances, std::span<const prefab_binding_transfer> transfers) {
     ids inactive;
-    for (const auto& instance : input.instances)
+    for (const auto& instance : instances)
         for (const auto& binding : instance.bindings.entries)
             if (binding.child.kind == "Placement" && (instance.removed || binding.removed))
                 inactive.insert(binding.world_id);
-    for (const auto& transfer : input.transfers)
+    for (const auto& transfer : transfers)
         if (transfer.retired && transfer.binding.child.kind == "Placement")
             inactive.insert(transfer.binding.world_id);
     return inactive;
-}
-
-std::vector<prefab_reference> inventory(const effective_roof_input& input) {
-    const auto inactive = inactive_placements(input);
-    const ids live(input.live_placements.begin(), input.live_placements.end());
-    std::vector<prefab_reference> rows;
-    for (const auto& roof : input.roofs)
-        if (roof.scope != "World" || !inactive.contains(roof.id) || live.contains(roof.id))
-            rows.push_back(roof);
-    sort_references(rows);
-    std::set<std::pair<std::string_view, std::string_view>> seen;
-    std::erase_if(rows, [&](const auto& roof) { return !seen.emplace(roof.kind, roof.id).second; });
-    const auto order = stable_row_order(std::span<const prefab_reference>(rows),
-                                        [](const auto& a, const auto& b) { return ordinal_compare(a.id, b.id); });
-    std::vector<prefab_reference> output;
-    output.reserve(order.size());
-    for (const auto* row : order)
-        output.push_back(*row);
-    return output;
 }
 
 template <typename T>
@@ -106,6 +87,41 @@ ids room_ids(std::span<const effective_patch_input> patches) {
 
 } // namespace
 
+void select_roof_inventory(std::vector<prefab_reference>& rows, effective_authored_instances instances,
+                           std::span<const prefab_binding_transfer> transfers,
+                           std::span<const std::string_view> live_placements) {
+    if (rows.empty())
+        return;
+    const auto inactive = inactive_placements(instances, transfers);
+    const ids live(live_placements.begin(), live_placements.end());
+    std::erase_if(rows, [&](const auto& roof) {
+        return roof.scope == "World" && inactive.contains(roof.id) && !live.contains(roof.id);
+    });
+    const auto id_order = [](const auto& left, const auto& right) {
+        const auto id = ordinal_compare(left.id, right.id);
+        return id == 0 ? compare_reference(left, right) < 0 : id < 0;
+    };
+    std::ranges::sort(rows, [&](const auto& left, const auto& right) {
+        const auto kind = ordinal_compare(left.kind, right.kind);
+        return kind == 0 ? id_order(left, right) : kind < 0;
+    });
+    const auto duplicates =
+        std::ranges::unique(rows, {}, [](const auto& roof) { return std::pair(roof.kind, roof.id); });
+    rows.erase(duplicates.begin(), duplicates.end());
+    std::ranges::sort(rows, id_order);
+}
+
+void effective_roof_intent::seal_roofs(std::span<const std::string_view> live_placements) {
+    roof_ids.reserve(roofs.size());
+    for (const auto& roof : roofs) {
+        const auto position = std::ranges::lower_bound(live_placements, roof.id, ordinal_less{});
+        if (position == live_placements.end() || *position != roof.id)
+            reject(refusal(reason::prefab_state_unreadable).placement_id(roof.id));
+        roof_ids.push_back(*position);
+    }
+    std::vector<prefab_reference>().swap(roofs);
+}
+
 effective_roof_result build_effective_roof_intent(const effective_roof_input& input) noexcept {
     try {
         const fp::FpScope scope;
@@ -126,12 +142,8 @@ effective_roof_result build_effective_roof_intent(const effective_roof_input& in
         output.groups.reserve(groups.size());
         for (const auto& row : groups)
             sort_references(output.groups.emplace_back(*row.first).rooms);
-        const auto storeys =
-            stable_row_order(input.storeys, [](const auto& a, const auto& b) { return ordinal_compare(a.id, b.id); });
-        output.storeys.reserve(storeys.size());
-        for (const auto* row : storeys)
-            output.storeys.push_back(*row);
-        output.roofs = inventory(input);
+        output.roofs.assign(input.roofs.begin(), input.roofs.end());
+        select_roof_inventory(output.roofs, input.instances, input.transfers, input.live_placements);
         return output;
     } catch (refusal_error& error) {
         return std::move(error.detail);

@@ -49,7 +49,7 @@ std::string take_prefab_digest(std::variant<std::string, refusal> result) {
     return std::get<std::string>(std::move(result));
 }
 
-prefab_surface effective_prefab_surface(const root_surface& row) {
+prefab_surface effective_prefab_surface(const root_surface& row, bool copy_tags) {
     if (!row.id || !row.frame)
         reject(refusal(reason::prefab_state_unreadable));
     constexpr std::array<std::string_view, 3> roles{"SupportFloor", "Ceiling", "PaintOverride"};
@@ -78,9 +78,11 @@ prefab_surface effective_prefab_surface(const root_surface& row) {
         const auto& anchor = *span.parent_space->anchor;
         prefab_indoor_span interior{
             *span.id, {*span.parent_space->id, anchor.view()}, span.lower_offset_units, span.upper_offset_units, {}};
-        interior.domain_tags.reserve(span.domain_tags.size());
-        for (const auto& tag : span.domain_tags)
-            interior.domain_tags.push_back(tag ? std::string_view(*tag) : std::string_view{});
+        if (copy_tags) {
+            interior.domain_tags.reserve(span.domain_tags.size());
+            for (const auto& tag : span.domain_tags)
+                interior.domain_tags.push_back(tag ? std::string_view(*tag) : std::string_view{});
+        }
         surface.indoor_span = std::move(interior);
     }
     return surface;

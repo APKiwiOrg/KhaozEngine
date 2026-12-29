@@ -1604,7 +1604,8 @@ set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEN
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
-        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_growth.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneAcquisition 5 --test-suite=map_scene_acquisition)
@@ -1617,8 +1618,16 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-bytes-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-bytes-${fixture}.tsv" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_acquisition_allocations)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth.tsv" COPYONLY)
+    file(GLOB_RECURSE scene_growth CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth"
+        "${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth/*")
+    foreach(file IN LISTS scene_growth)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth/${file}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth/${file}" COPYONLY)
+    endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture cave river rooms shore stacked damage foliage limits)

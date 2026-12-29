@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/sha256.hpp"
 #include "effective_authored.hpp"
 
 #include <memory>
@@ -14,6 +15,12 @@ namespace khaoz::worlddata::map {
 class verified_assets;
 struct support_payload;
 struct effective_enumeration_storage;
+struct effective_geometry_payloads;
+struct effective_roof_capture;
+[[nodiscard]] std::size_t retained_geometry_rows(const effective_geometry_payloads& payloads) noexcept;
+[[nodiscard]] std::size_t captured_roof_count(const effective_roof_capture& capture) noexcept;
+[[nodiscard]] std::uint64_t roof_capture_workspace(const effective_roof_capture& capture) noexcept;
+[[nodiscard]] std::vector<prefab_reference> materialize_effective_roofs(const effective_roof_capture& capture);
 struct effective_layout_cache;
 namespace prefab_document {
 struct prefab_base_cache;
@@ -78,17 +85,18 @@ struct effective_light_frame {
 
 struct effective_enumeration {
     std::shared_ptr<const effective_enumeration_storage> backing;
+    std::shared_ptr<const effective_geometry_payloads> payloads;
     std::shared_ptr<const map_root> root;
     std::shared_ptr<const verified_assets> assets;
     effective_authored_rows authored;
     std::vector<effective_child> children;
     std::vector<standalone_transform> transforms;
     std::vector<effective_owner> owners;
-    std::vector<prefab_reference> roofs;
+    std::shared_ptr<const effective_roof_capture> roofs;
     std::vector<effective_storey_owner> storey_owners;
     std::vector<std::string_view> standalone_ids;
     std::vector<prefab_attachment_transfer> attachments;
-    std::vector<std::string_view> digest_parts;
+    sha256_stream digest_prefix;
     std::vector<effective_light_frame> light_frames;
     bool metadata_only = false;
 };

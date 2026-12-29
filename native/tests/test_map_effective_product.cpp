@@ -1,4 +1,5 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/effective_product.hpp"
 #include "worlddata/map/scene_merge.hpp"
 #include "worlddata/map/verified_assets.hpp"
@@ -63,6 +64,9 @@ std::string support_answer(std::string_view id, const support_result& support) {
 
 std::array<std::string, 13> answer(const effective_product& value) {
     const auto water = value.annotations().water ? &*value.annotations().water : nullptr;
+    const auto source_storeys = value.context().source().storeys;
+    std::vector<space_storey> storeys(source_storeys.begin(), source_storeys.end());
+    std::ranges::sort(storeys, ordinal_less{}, &space_storey::id);
     return {
         std::string(value.context().source().digest),
         std::string(value.annotation_digest()),
@@ -77,8 +81,8 @@ std::array<std::string, 13> answer(const effective_product& value) {
              [](const auto& r) { return std::string(r.scope) + "," + std::string(r.kind) + "," + std::string(r.id); }),
         join(value.roofs().intent.links, ';',
              [](const auto& r) { return std::string(r.id) + "," + std::string(r.roof.id) + "," + bits(r.above_y); }),
-        join(value.building_intent().storeys, ';',
-             [](const auto& s) { return std::string(s.id) + "," + std::string(s.instance_id.value_or("")); }),
+        join(storeys, ';',
+             [](const auto& s) { return std::string(s.id) + "," + std::string(s.instance.value_or("")); }),
         join(value.annotations().lights, ';',
              [](const auto& l) { return std::string(l.value.id) + "," + point(l.point) + "," + bits(l.value.radius); }),
         join(value.markers().markers, ';',
@@ -274,15 +278,19 @@ TEST_CASE("roof intent reads reservations from a merged multi-owner scene" *
 
     const auto build = [&](effective_authored_rows authored) {
         authored.geometry = {};
-        const auto input = accepted(enumerate_effective_children(
+        const auto* intent = root->building_intent();
+        const auto defaults = intent ? std::span(intent->data().roofs) : std::span<const prefab_reference>{};
+        const auto source_roofs = authored.roofs.value_or(defaults);
+        std::vector<prefab_reference> roofs(source_roofs.begin(), source_roofs.end());
+        roofs.push_back({"World", "Placement", "west/retired-roof"});
+        authored.roofs = roofs;
+        auto input = accepted(enumerate_effective_children(
             root, assets, {.root_digest = selection.root_digest, .authored = std::move(authored)}));
-        auto enumeration = std::make_shared<effective_enumeration>(*input);
-        enumeration->roofs.push_back({"World", "Placement", "west/retired-roof"});
-        return accepted(build_effective_product(accepted(build_effective_context(std::move(enumeration)))));
+        return accepted(build_effective_product(accepted(build_effective_context(std::move(input)))));
     };
     const auto whole = build({});
     const auto merged = build(selection.authored);
-    REQUIRE(whole->building_intent().roofs.size() == 2);
+    REQUIRE(whole->roofs().intent.roofs.size() == 2);
     CHECK(merged->annotation_digest() == whole->annotation_digest());
     CHECK(merged->context().source().digest == whole->context().source().digest);
 }

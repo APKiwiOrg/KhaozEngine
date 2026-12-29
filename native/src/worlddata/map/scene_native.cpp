@@ -66,7 +66,7 @@ scoped_acquisition_result acquire_key(const std::shared_ptr<const map_lease>& le
     if (auto* failure = std::get_if<refusal>(&opened))
         return std::move(*failure);
     return scoped_acquisition::acquire(*std::get<std::unique_ptr<surface_session>>(opened),
-                                       {.scope = scope, .scene_workspace = workspace});
+                                       {.scope = scope, .scene_workspace = workspace, .pinned_text = lease});
 }
 
 scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
@@ -172,8 +172,7 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 const auto* pinned = result.lease->surface(descriptor.ground.id);
                 if (descriptors.insert(pinned->ground.id).second) {
                     if (workspace)
-                        workspace->reserve(256U +
-                                           (descriptor.indoor ? 8U * descriptor.indoor->domain_tags.size() : 0U));
+                        workspace->reserve(56);
                     result.surfaces.push_back(pinned);
                 }
             }

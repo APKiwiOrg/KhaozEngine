@@ -11,7 +11,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-template <typename T> void rows(form_writer& output, std::span<const T> values) {
+template <typename Rows> void rows(form_writer& output, const Rows& values) {
     output.array([&] {
         for (const auto& value : values)
             prefab_wire::write_dto(output, value);

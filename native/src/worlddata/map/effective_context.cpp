@@ -67,52 +67,70 @@ root_surface digest_row(const prefab_surface& value) {
     return result;
 }
 
-std::string context_digest(const fp::FpScope& scope, std::span<const std::string_view> parts,
+void append_hash_text(sha256_stream& hash, std::string_view text) { hash.append(std::as_bytes(std::span(text))); }
+
+std::string context_digest(const fp::FpScope& scope, sha256_stream hash,
                            std::span<const standalone_transform> transforms,
                            std::span<const effective_patch_input> patches) {
-    auto hash = digest_stream({"kemap/effective-resources/1\0", 28});
     std::string buffer;
     form_writer out(scope, buffer, member_order::written, hash);
     const auto order = stable_row_order(transforms, [](const auto& a, const auto& b) {
         const auto kind = ordinal_compare(a.kind, b.kind);
         return kind == 0 ? ordinal_compare(a.owner_id, b.owner_id) : kind;
     });
-    out.object({
-        {"parts",
-         [&] {
-             out.array([&] {
-                 for (const auto part : parts)
-                     out.text(part);
-             });
-         }},
-        {"transforms",
-         [&] {
-             out.array([&] {
-                 for (const auto* row : order)
-                     out.object({{"key", [&] { out.text(std::string(row->kind).append(":").append(row->owner_id)); }},
-                                 {"value", [&] { prefab_wire::write_effective_transform(out, row->pose); }}});
-             });
-         }},
-        {"patches",
-         [&] {
-             out.array([&] {
-                 for (const auto& row : patches)
-                     out.object(
-                         {{"key", [&] { prefab_wire::converter<patch_key_view>::write(out, row.patch->data().key); }},
-                          {"digest", [&] { out.text(row.digest); }}});
-             });
-         }},
+    append_hash_text(hash, R"(,"transforms":)");
+    out.array([&] {
+        for (const auto* row : order)
+            out.object({{"key", [&] { out.text(std::string(row->kind).append(":").append(row->owner_id)); }},
+                        {"value", [&] { prefab_wire::write_effective_transform(out, row->pose); }}});
     });
     out.flush();
+    append_hash_text(hash, R"(,"patches":)");
+    out.array([&] {
+        for (const auto& row : patches)
+            out.object({{"key", [&] { prefab_wire::converter<patch_key_view>::write(out, row.patch->data().key); }},
+                        {"digest", [&] { out.text(row.digest); }}});
+    });
+    out.flush();
+    append_hash_text(hash, "}");
     return hex_text(hash.digest());
 }
 
 } // namespace
 
+struct sealed_effective_context::backing {
+    std::shared_ptr<const effective_geometry_payloads> payloads;
+    effective_patch_payload patches;
+    std::vector<std::string> surface_hashes;
+    std::vector<space_storey> storeys;
+    std::vector<const water_body*> water;
+    std::span<const effective_authored_patch> authored_patches;
+    sha256_stream digest_prefix;
+};
+
+effective_source_input sealed_effective_context::source() const noexcept {
+    return {surfaces_, geometry_->patches.rows, record_poses_, digest_, geometry_->storeys};
+}
+
+std::span<const water_body* const> sealed_effective_context::water_sources() const noexcept { return geometry_->water; }
+
+std::span<const effective_authored_patch> sealed_effective_context::authored_patches() const noexcept {
+    return geometry_->authored_patches;
+}
+
+std::size_t sealed_effective_context::geometry_rows() const noexcept {
+    return retained_geometry_rows(*geometry_->payloads);
+}
+
+std::size_t sealed_effective_context::supplemented_patches() const noexcept {
+    return geometry_->patches.supplemented.size();
+}
+
 struct effective_context_draft {
     const fp::FpScope& scope;
-    effective_context& output;
-    effective_patch_storage& patches;
+    sealed_effective_context& output;
+    sealed_effective_context::backing& kept;
+    effective_patch_storage patches;
     std::map<key_pair, effective_transform> poses;
     std::set<std::string_view> surface_ids;
 
@@ -139,7 +157,11 @@ struct effective_context_draft {
         const auto& root = *enumeration.root;
         const auto& authored = enumeration.authored;
         const auto storeys = effective_rows_or_empty(authored.storeys);
-        output.storeys_.assign(storeys.begin(), storeys.end());
+        const auto generated_storeys = static_cast<std::size_t>(
+            std::ranges::count(enumeration.children, "Storey", [](const auto& row) { return row.key.kind; }));
+        kept.storeys.reserve(storeys.size() + generated_storeys);
+        for (const auto& row : storeys)
+            kept.storeys.push_back({row.id, row.instance_id, row.payload_version});
         for (const auto* child : children) {
             if (child->payload == nullptr)
                 reject(refusal(reason::prefab_state_unreadable));
@@ -158,8 +180,7 @@ struct effective_context_draft {
         const auto native_surfaces = authored.geometry.selected_surfaces
                                          ? authored.geometry.selected_surfaces->size()
                                          : authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();
-        output.surface_hashes_.reserve(surface_ids.size());
-        output.native_surfaces_.reserve(native_surfaces);
+        kept.surface_hashes.reserve(surface_ids.size());
         output.surfaces_.reserve(surface_ids.size() + native_surfaces);
         for (const auto* child : children) {
             const auto& payload = child->payload->value;
@@ -169,34 +190,35 @@ struct effective_context_draft {
                     surface_digest(digest_row(value->surface), patch_list_text(patches.surface(id), scope), scope);
                 if (!digest)
                     reject(refusal(reason::prefab_state_unreadable).surface_id(id));
-                surface(value->surface, output.surface_hashes_.emplace_back(std::move(*digest)));
-            } else if (const auto* storey = std::get_if<std::string_view>(&payload)) {
-                output.storeys_.push_back({1, child->key.key, *storey, child->instance});
+                surface(value->surface, kept.surface_hashes.emplace_back(std::move(*digest)));
+            } else if (std::holds_alternative<std::string_view>(payload)) {
+                kept.storeys.push_back({child->key.key, child->instance, 1});
             } else if (const auto* water = std::get_if<prefab_water_child>(&payload)) {
                 const auto& body = static_cast<const water_block&>(*water->water);
                 for (const auto& row : body.bodies())
-                    output.water_.push_back(&row);
+                    kept.water.push_back(&row);
             }
         }
         authored.geometry.each_surface([&](const root_surface& row) {
-            auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
+            const auto value = effective_prefab_surface(row, false);
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
             surface(value, row.semantic_sha256 ? std::string_view(*row.semantic_sha256) : std::string_view{});
+            if (auto& indoor = output.surfaces_.back().indoor; indoor && row.indoor_span)
+                indoor->domain_tags = space_domain_tags(std::span(row.indoor_span->domain_tags));
         });
-        if (authored.geometry.patches)
+        if (authored.geometry.patches) {
+            kept.authored_patches = *authored.geometry.patches;
             patches.add_authored(*authored.geometry.patches);
-        else
+        } else
             patches.add_authored(root);
-        output.patches_ = patches.input();
+        kept.patches = std::move(patches).finish();
         for (const auto& [key, pose] : poses)
             if (key.first == "Record")
                 output.record_poses_.push_back({key.second, surface_pose(pose)});
         std::ranges::sort(output.record_poses_, ordinal_less{}, &effective_record_pose::id);
-        output.source_storeys_.reserve(output.storeys_.size());
-        for (const auto& row : output.storeys_)
-            output.source_storeys_.push_back({row.id, row.instance_id, row.payload_version});
-        output.digest_ = context_digest(scope, enumeration.digest_parts, enumeration.transforms, output.patches_);
+        kept.digest_prefix = enumeration.digest_prefix;
+        output.digest_ = context_digest(scope, kept.digest_prefix, enumeration.transforms, kept.patches.rows);
     }
 };
 
@@ -206,11 +228,14 @@ effective_context_result build_effective_context(std::shared_ptr<const effective
             return refusal(reason::prefab_state_unreadable);
         const fp::FpScope scope;
         auto output = std::make_shared<effective_context>();
-        auto geometry = std::make_shared<effective_patch_storage>();
+        auto sealed = std::make_shared<sealed_effective_context>();
+        auto geometry = std::make_shared<sealed_effective_context::backing>();
         output->enumeration_ = std::move(enumeration);
-        effective_context_draft draft{scope, *output, *geometry, {}, {}};
+        geometry->payloads = output->enumeration_->payloads;
+        effective_context_draft draft{scope, *sealed, *geometry, {}, {}, {}};
         draft.build(*output->enumeration_);
-        output->geometry_ = std::move(geometry);
+        sealed->geometry_ = std::move(geometry);
+        output->sealed_ = std::move(sealed);
         return std::shared_ptr<const effective_context>(std::move(output));
     } catch (refusal_error& error) {
         return std::move(error.detail);
@@ -230,23 +255,25 @@ effective_context_result rebuild_effective_context(const std::shared_ptr<const e
             return refusal(reason::prefab_state_unreadable);
         const fp::FpScope scope;
         auto output = std::make_shared<effective_context>();
-        output->backing_ = initial->backing_ ? initial->backing_ : initial;
+        auto sealed = std::make_shared<sealed_effective_context>();
+        const auto& before = *initial->sealed_;
+        sealed->geometry_ = before.geometry_;
         output->enumeration_ = initial->enumeration_;
         std::map<std::string_view, space_pose> surface_poses;
         for (const auto& row : transforms) {
             if (row.kind == "Surface")
                 surface_poses.emplace(row.owner_id, surface_pose(row.pose));
             if (row.kind == "Record")
-                output->record_poses_.push_back({row.owner_id, surface_pose(row.pose)});
+                sealed->record_poses_.push_back({row.owner_id, surface_pose(row.pose)});
         }
-        std::ranges::sort(output->record_poses_, ordinal_less{}, &effective_record_pose::id);
-        output->surfaces_ = initial->surfaces_;
-        for (auto& row : output->surfaces_) {
+        std::ranges::sort(sealed->record_poses_, ordinal_less{}, &effective_record_pose::id);
+        sealed->surfaces_ = before.surfaces_;
+        for (auto& row : sealed->surfaces_) {
             const auto pose = surface_poses.find(row.ground.id);
             row.pose = pose == surface_poses.end() ? std::nullopt : std::optional(pose->second);
         }
-        output->digest_ =
-            context_digest(scope, output->enumeration_->digest_parts, transforms, output->source().patches);
+        sealed->digest_ = context_digest(scope, sealed->geometry_->digest_prefix, transforms, sealed->source().patches);
+        output->sealed_ = std::move(sealed);
         return std::shared_ptr<const effective_context>(std::move(output));
     } catch (refusal_error& error) {
         return std::move(error.detail);

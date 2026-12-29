@@ -3964,6 +3964,9 @@ immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.
 Resident patches are borrowed from the pinned map. A generated context and its patch
 views share the context's inventory through the window and dependency cache.
+Publishing an effective product releases the prefab construction rows and authored
+selection tables. The product keeps geometry, the final poses and placement rows, and
+the digest prefix used to rebuild poses against the same geometry.
 
 | Tile input | Managed reader | Native pinned reader |
 |---|---|---|

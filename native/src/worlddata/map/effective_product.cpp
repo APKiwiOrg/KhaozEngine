@@ -20,7 +20,7 @@ template <typename T> T require(std::variant<T, refusal> input) {
     reject(refusal(reason::prefab_state_unreadable));
 }
 
-effective_product_source make_source(const std::shared_ptr<const effective_context>& context,
+effective_product_source make_source(const std::shared_ptr<const sealed_effective_context>& context,
                                      const effective_product_request& request) {
     if (request.native)
         return annotation_geometry(
@@ -56,19 +56,22 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         if (!initial)
             return refusal(reason::prefab_state_unreadable);
         const auto& enumeration = initial->enumeration();
-        auto source = make_source(initial, request);
+        auto source = make_source(initial->sealed(), request);
         std::vector<std::string_view> hashes;
         for (const auto* root : enumeration.assets->graph().roots())
             hashes.push_back(root->sha256);
         auto seating = require(resolve_effective_seats(enumeration, source, hashes, request.limits, request.admission));
+        if (request.product_rows)
+            request.product_rows->reserve(128U * seating.placements.size() + 16U * seating.placement_tags.size() +
+                                          96U * enumeration.transforms.size());
         std::span<const standalone_transform> transforms = enumeration.transforms;
         auto context = std::move(initial);
         if (!seating.supports.empty()) {
             transforms = seating.seated_transforms;
             context = require(rebuild_effective_context(context, transforms));
-            source = make_source(context, request);
+            source = make_source(context->sealed(), request);
         }
-        auto product = std::unique_ptr<effective_product>(new effective_product(context, std::move(source)));
+        auto product = std::unique_ptr<effective_product>(new effective_product(context->sealed(), std::move(source)));
         auto& output = *product;
         const auto& authored = enumeration.authored;
         output.annotations_ =
@@ -81,18 +84,46 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
             require(resolve_effective_markers(candidates, output.source_, hashes, request.limits, request.admission));
         const auto live = live_ids(seating);
         const auto instances = authored.instances.value_or(effective_authored_instances{});
-        output.roof_ = require(build_effective_roof_intent(
-            {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
-             instances, selected(authored.transfers), live, enumeration.children, transforms}));
+        const auto transfers = selected(authored.transfers);
+        output.roof_ = require(build_effective_roof_intent({{},
+                                                            selected(authored.roof_links),
+                                                            selected(authored.roof_groups),
+                                                            {},
+                                                            {},
+                                                            {},
+                                                            enumeration.children,
+                                                            transforms}));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
+        auto roofs = enumeration.roofs;
+        if (seating.seated_transforms.empty())
+            output.transforms_.assign(transforms.begin(), transforms.end());
+        context.reset();
+        if (request.construction)
+            request.construction->keep(roof_capture_workspace(*roofs));
+        std::optional<scene_acquisition_admission::workspace> roof_work;
+        if (request.product_rows) {
+            roof_work.emplace(request.product_rows->subscope());
+            roof_work->reserve(64U * captured_roof_count(*roofs));
+        }
+        output.roof_.roofs = materialize_effective_roofs(*roofs);
+        select_roof_inventory(output.roof_.roofs, instances, transfers, live);
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
-                                                      output.markers_.intent, live, context->source().patches);
+                                                      output.markers_.intent, live, output.context().source().patches);
         if (auto* error = std::get_if<findings_refusal>(&checked))
             return std::move(*error);
         if (auto* error = std::get_if<refusal>(&checked))
             return std::move(*error);
         output.annotation_digest_ = require(
             effective_annotations_digest(output.roof_.view(), output.annotations_.lights, output.markers_.markers));
+        output.roof_.seal_roofs(live);
+        roofs.reset();
+        if (request.construction)
+            request.construction->keep(0);
+        if (roof_work && request.product_rows) {
+            const auto final_roof_bytes = 16U * output.roof_.roof_ids.size();
+            roof_work->keep(final_roof_bytes);
+            roof_work->transfer_to(*request.product_rows, final_roof_bytes);
+        }
         auto paint = compile_effective_paint(output.context(), output.source_, request.limits, request.prepared_bytes,
                                              request.scene_faces, request.admission);
         if (auto* error = std::get_if<paint_capacity_refusal>(&paint))

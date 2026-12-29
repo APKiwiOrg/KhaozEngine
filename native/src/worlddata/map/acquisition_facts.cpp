@@ -167,7 +167,7 @@ const effective_surface* acquisition_facts::surface(std::string_view id) const n
     return at == surfaces_.end() ? nullptr : &at->second.row;
 }
 
-void acquisition_facts::add_surface(const effective_surface& value) {
+void acquisition_facts::add_surface(const effective_surface& value, bool borrowed_tags) {
     const auto id = text(value.ground.id);
     const auto [at, added] = surfaces_.try_emplace(id);
     if (!added)
@@ -182,10 +182,12 @@ void acquisition_facts::add_surface(const effective_surface& value) {
         auto& span = *owned.indoor;
         span.id = text(span.id);
         span.parent_space = reference(span.parent_space);
-        tags.reserve(span.domain_tags.size());
-        for (auto tag : span.domain_tags)
-            tags.push_back(text(tag));
-        span.domain_tags = tags;
+        if (!borrowed_tags) {
+            tags.reserve(span.domain_tags.size());
+            for (auto tag : span.domain_tags)
+                tags.push_back(text(tag));
+            span.domain_tags = tags;
+        }
     }
     capture_order_.push_back(&owned);
 }
@@ -281,7 +283,7 @@ void acquisition_facts::publish(map_effective_view& view, const acquisition_wind
     surface_rows_.reserve(surfaces_.size());
     for (const auto& [id, surface] : surfaces_) {
         auto& row = surface_rows_.emplace_back(surface.row);
-        if (row.indoor) {
+        if (row.indoor && !surface.tags.empty()) {
             const auto first = tag_rows_.size();
             tag_rows_.insert(tag_rows_.end(), surface.tags.begin(), surface.tags.end());
             row.indoor->domain_tags = std::span(tag_rows_).subspan(first, surface.tags.size());

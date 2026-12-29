@@ -102,6 +102,10 @@ effective_seat_result resolve_effective_seats(const effective_enumeration& enume
                 provider.emplace(row.key.key, row.placement);
         effective_seats output;
         output.placements.reserve(placements.size());
+        std::size_t tags = 0;
+        for (const auto& [id, row] : placements)
+            tags += row->tags.size();
+        output.placement_tags.reserve(tags);
         std::vector<std::optional<prefab_placement_binding>> bindings;
         bindings.reserve(placements.size());
         for (const auto& [id, row] : placements) {
@@ -134,7 +138,10 @@ effective_seat_result resolve_effective_seats(const effective_enumeration& enume
                 display.position.y = support.result.world_y;
                 output.supports.push_back({id, std::move(support)});
             }
-            output.placements.push_back({id, row->kind, row->asset_id, row->numeric_id, display, row->tags});
+            const auto first = output.placement_tags.size();
+            output.placement_tags.insert(output.placement_tags.end(), row->tags.begin(), row->tags.end());
+            const auto placement_tags = std::span(output.placement_tags).subspan(first, row->tags.size());
+            output.placements.push_back({id, row->kind, row->asset_id, row->numeric_id, display, placement_tags});
         }
         apply_deltas(output, enumeration);
         return output;

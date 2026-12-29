@@ -1,5 +1,6 @@
 #include "scene_preparation_inventory.hpp"
 
+#include "effective_patches.hpp"
 #include "effective_product.hpp"
 #include "membership_byte_sizes.hpp"
 #include "patch_storage.hpp"
@@ -20,12 +21,16 @@ constexpr std::uint64_t patch_row = 56;
 constexpr std::uint64_t transform_row = 96;
 constexpr std::uint64_t child_row = 304;
 constexpr std::uint64_t payload_row = 448;
-constexpr std::uint64_t native_surface_row = 288;
+constexpr std::uint64_t surface_selection_row = 16;
 constexpr std::uint64_t witness_row = 64;
+constexpr std::uint64_t product_patch_row = 128;
+constexpr std::uint64_t supplemented_patch_row = 48;
 
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(effective_child) <= child_row);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(prefab_child) <= payload_row);
-static_assert(sizeof(prefab_surface) <= native_surface_row);
+static_assert(sizeof(effective_patch_input) <= 32);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(effective_patch_payload::supplemented_patch) <= supplemented_patch_row);
 
 std::uint64_t decoded_objects(const surface_patch& patch) noexcept {
     constexpr std::uint64_t record_object = 320, patch_owner = 1024;
@@ -37,9 +42,9 @@ std::uint64_t context_rows(const effective_enumeration& capture) noexcept {
     const auto native = capture.authored.geometry.selected_surfaces
                             ? capture.authored.geometry.selected_surfaces->size()
                             : capture.authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();
-    auto bytes = native_surface_row * native + (child_row + payload_row) * capture.children.size() +
+    auto bytes = surface_selection_row * native + (child_row + payload_row) * capture.children.size() +
                  (payload_row + 256) * capture.standalone_ids.size() + 64U * capture.owners.size() +
-                 64U * (capture.digest_parts.size() + capture.roofs.size()) + 32U * capture.storey_owners.size() +
+                 roof_capture_workspace(*capture.roofs) + 32U * capture.storey_owners.size() +
                  96U * capture.light_frames.size() + 96U * capture.attachments.size();
     for (const auto& child : capture.children)
         bytes += 48U * child.dependencies.size();
@@ -51,7 +56,7 @@ std::uint64_t context_rows(const effective_enumeration& capture) noexcept {
 std::uint64_t surfaces_bytes(std::span<const effective_surface> surfaces) noexcept {
     auto bytes = surface_row * surfaces.size();
     for (const auto& surface : surfaces)
-        if (surface.indoor)
+        if (surface.indoor && !surface.indoor->domain_tags.borrowed())
             bytes += membership_byte_sizes::id * surface.indoor->domain_tags.size();
     return bytes;
 }
@@ -63,8 +68,8 @@ std::uint64_t product_rows(const effective_product& product) noexcept {
     const auto& markers = product.markers();
     auto bytes = 128U * seats.placements.size() + 256U * seats.supports.size() + 192U * seats.requests.size() +
                  192U * annotations.lights.size() + 160U * markers.intent.size() + 80U * markers.markers.size() +
-                 192U * markers.supports.size() + 48U * roof.roofs.size() + 160U * roof.links.size() +
-                 48U * roof.groups.size() + 56U * roof.storeys.size();
+                 192U * markers.supports.size() + 16U * roof.roof_ids.size() + 160U * roof.links.size() +
+                 48U * roof.groups.size();
     for (const auto& row : seats.placements)
         bytes += 16U * row.tags.size();
     for (const auto& row : markers.intent)
@@ -96,13 +101,13 @@ std::uint64_t scene_product_workspace(const effective_source_input& source) noex
 }
 
 std::uint64_t scene_product_inventory(const effective_product& product) noexcept {
-    const auto source = product.context().source();
-    const auto& capture = product.context().enumeration();
-    auto bytes = scene_product_workspace(source) + context_rows(capture) +
-                 transform_row * (capture.transforms.size() + product.seating().seated_transforms.size()) +
-                 product_rows(product) + 192U * source.patches.size() + 64U * source.record_poses.size() +
-                 48U * source.storeys.size();
-    const auto authored = capture.authored.geometry.patches.value_or(std::span<const effective_authored_patch>{});
+    const auto& context = product.context();
+    const auto source = context.source();
+    auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() +
+                 supplemented_patch_row * context.supplemented_patches() + payload_row * context.geometry_rows() +
+                 transform_row * product.transforms().size() + product_rows(product) +
+                 64U * source.record_poses.size() + 48U * source.storeys.size();
+    const auto authored = context.authored_patches();
     auto borrowed = authored.begin();
     for (const auto& row : source.patches) {
         const auto key = row.patch->data().key;
@@ -119,11 +124,6 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
     for (const auto& row : product.paint_regions())
         bytes += row.retained_bytes;
     return bytes;
-}
-
-std::uint64_t scene_publication_index(const effective_source_input& source, const map_effective_view& view) noexcept {
-    return 128U + 56U * (source.surfaces.size() + view.surfaces.size()) +
-           88U * (source.patches.size() + view.reads.size());
 }
 
 std::uint64_t scene_publication_inventory(const scoped_scene& scene, const scene_witness& witness) noexcept {
@@ -149,20 +149,20 @@ std::uint64_t scene_publication_excluded_bytes(const scoped_scene& scene) noexce
                           sizeof(scoped_scene) <=
                       owners);
     const auto& product = scene.product();
-    const auto& capture = product.context().enumeration();
     auto bytes = owners + scene.acquisition().excluded_bytes();
     if (scene.foliage())
         bytes += 288U;
-    for (const auto& child : capture.children)
-        bytes += 64U + child.key.key.size();
-    for (const auto part : capture.digest_parts)
-        bytes += 16U + part.size();
+    for (const auto& row : product.seating().placements) {
+        bytes += 48U + row.id.size() + row.kind.size() + row.asset.value_or("").size();
+        for (const auto tag : row.tags)
+            bytes += 16U + tag.size();
+    }
     // The authored patch handle and the effective patch index each own their digest text.
     constexpr std::size_t digest_pair_bytes = 160;
     const auto source = product.context().source();
     bytes += digest_pair_bytes * source.patches.size();
     const auto& root = *scene.generation().lease().picture().root;
-    const auto authored = capture.authored.geometry.patches.value_or(std::span<const effective_authored_patch>{});
+    const auto authored = product.context().authored_patches();
     for (const auto& row : authored)
         if (!scene_patch_is_embedded(root, *row.patch))
             bytes += decoded_objects(*row.patch);

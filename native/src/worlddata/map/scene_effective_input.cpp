@@ -8,25 +8,31 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-struct scene_input_backing {
-    scene_input_backing(std::shared_ptr<const void> owners, scene_native_input acquired)
-        : merged(std::move(owners)), native(std::move(acquired)) {}
+struct scene_geometry_backing {
+    std::shared_ptr<const scene_generation> source;
+    std::vector<scene_native_patch> payloads;
+    std::vector<effective_authored_patch> patches;
+};
 
+struct scene_input_backing {
     std::shared_ptr<const void> merged;
-    scene_native_input native;
+    std::shared_ptr<scene_geometry_backing> geometry;
     std::vector<const root_surface*> descriptors;
     std::vector<std::size_t> ranks;
-    std::vector<effective_authored_patch> patches;
     std::vector<standalone_transform> transforms;
 };
 
 } // namespace
 
-scene_effective_input make_scene_effective_input(const scene_generation& source, scene_merge_result owners,
-                                                 scene_native_input native, std::span<const std::string_view> declared,
-                                                 bool compose_native) {
-    auto backing = std::make_shared<scene_input_backing>(owners.authored.backing, std::move(native));
-    const auto& lease = *backing->native.lease;
+scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
+                                                 scene_merge_result owners, scene_native_input native,
+                                                 std::span<const std::string_view> declared, bool compose_native) {
+    auto backing = std::make_shared<scene_input_backing>();
+    backing->merged = owners.authored.backing;
+    backing->geometry = std::make_shared<scene_geometry_backing>();
+    backing->geometry->source = source;
+    backing->geometry->payloads = std::move(native.patches);
+    const auto& lease = *native.lease;
     const auto& picture = lease.picture();
     std::set<std::string_view, ordinal_less> seen_surfaces;
     std::set<scene_dependency_key, scene_key_less> seen_poses;
@@ -35,8 +41,8 @@ scene_effective_input make_scene_effective_input(const scene_generation& source,
             backing->transforms.push_back(pose);
     }
     const auto append_pose = [&](scene_dependency_key key) {
-        const auto at = source.native().poses.find(key);
-        if (at != source.native().poses.end() && seen_poses.insert(key).second)
+        const auto at = source->native().poses.find(key);
+        if (at != source->native().poses.end() && seen_poses.insert(key).second)
             backing->transforms.push_back(*at->second);
     };
     const auto append_surface = [&](const map_surface& surface) {
@@ -46,18 +52,18 @@ scene_effective_input make_scene_effective_input(const scene_generation& source,
             append_pose({"Surface", surface.ground.id});
         }
     };
-    backing->descriptors.reserve(backing->native.surfaces.size() + declared.size());
+    backing->descriptors.reserve(native.surfaces.size() + declared.size());
     backing->ranks.reserve(backing->descriptors.capacity());
-    for (const auto* surface : backing->native.surfaces)
+    for (const auto* surface : native.surfaces)
         append_surface(*surface);
     for (const auto id : declared)
         if (const auto* surface = lease.surface(id))
             append_surface(*surface);
         else
             reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surfaces"));
-    backing->patches.reserve(backing->native.patches.size());
-    for (const auto& patch : backing->native.patches) {
-        backing->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest)});
+    backing->geometry->patches.reserve(backing->geometry->payloads.size());
+    for (const auto& patch : backing->geometry->payloads) {
+        backing->geometry->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest)});
         for (const auto& record : patch.payload->data().records)
             append_pose({"Record", record.id});
     }
@@ -65,8 +71,9 @@ scene_effective_input make_scene_effective_input(const scene_generation& source,
     options.root_digest = owners.root_digest;
     options.authored = std::move(owners.authored);
     options.authored.backing = backing;
+    options.authored.geometry.backing = backing->geometry;
     options.authored.geometry.selected_surfaces = backing->descriptors;
-    options.authored.geometry.patches = backing->patches;
+    options.authored.geometry.patches = backing->geometry->patches;
     options.authored.transforms = backing->transforms;
     if (compose_native) {
         const auto* digest = std::get_if<std::string>(&picture.root->native_digest());
@@ -74,7 +81,7 @@ scene_effective_input make_scene_effective_input(const scene_generation& source,
             reject(refusal(refusal_reason::prefab_state_unreadable));
         options.native_source = effective_source_identity{*digest, picture.snapshot_id};
     }
-    return {std::move(options), backing->ranks, backing->patches.size()};
+    return {std::move(options), backing->ranks, backing->geometry->patches.size()};
 }
 
 } // namespace khaoz::worlddata::map

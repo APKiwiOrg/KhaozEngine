@@ -102,7 +102,7 @@ TEST_CASE("effective roofs keep live transfers and validate in copied intent ord
     const std::array links{prefab_roof_link{"z", live, {}, {}, 1},
                            prefab_roof_link{"a", live, {{"Local", "Placement", "missing"}}, {}, 2}};
     const std::array poses{standalone_transform{"RoofLink", "a", {0, 7, 0, 0, 2}, {}}};
-    const auto value = build_effective_roof_intent({inventory, links, {}, {}, {}, transfers, active, {}, poses});
+    const auto value = build_effective_roof_intent({inventory, links, {}, {}, transfers, active, {}, poses});
     REQUIRE(std::holds_alternative<effective_roof_intent>(value));
     const auto& intent = std::get<effective_roof_intent>(value);
     REQUIRE(intent.roofs.size() == 1);

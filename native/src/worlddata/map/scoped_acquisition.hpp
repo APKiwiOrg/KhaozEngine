@@ -41,8 +41,8 @@ class acquisition_source {
 };
 
 /// The native descriptor copied from the pinned session with its original fields.
-[[nodiscard]] lattice_result<std::optional<effective_surface>>
-native_acquisition_surface(surface_session& session, std::string_view id, std::vector<std::string_view>& tags) noexcept;
+[[nodiscard]] lattice_result<std::optional<effective_surface>> native_acquisition_surface(surface_session& session,
+                                                                                          std::string_view id) noexcept;
 
 struct acquisition_identity {
     std::string_view snapshot;
@@ -55,6 +55,7 @@ struct acquisition_request {
     std::int32_t query_policy_version = 1;
     std::int32_t build_policy_version = 1;
     scene_acquisition_admission::workspace* scene_workspace = nullptr;
+    std::shared_ptr<const void> pinned_text{};
 };
 
 class acquisition_window;

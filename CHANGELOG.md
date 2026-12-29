@@ -227,6 +227,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     longer can. There, and with a library of another version, a load throws
     `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable`, and a strict load throws
     `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable`.
+  - `ke-coverage` reads its models the same way. Without the library `build`, `verify-samples` and `verify` refuse with
+    the new `CoverageBuildInputRefusal.NativeLibraryUnavailable` and exit code 2.
   - `KhaozEngine.Render3D` no longer depends on `SharpGLTF.Core`. A project that used it through Render3D adds the
     package itself.
   - Loads from a path throw the engine's exceptions, as loads from bytes do, and no SharpGLTF type. A malformed model

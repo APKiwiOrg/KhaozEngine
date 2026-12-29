@@ -8261,7 +8261,9 @@ dotnet tool install --tool-path .tools KhaozEngine.Coverage.Tool --version "$KHA
 .tools/ke-coverage verify --manifest poses.json --table coverage.kert --evidence verified.json
 ```
 
-Set `KHAOZENGINE_VERSION` to that engine release. Existing outputs survive a refused run. Give each
+Set `KHAOZENGINE_VERSION` to that engine release. The tool runs on `win-x64`, `linux-x64`, `linux-arm64` and
+`osx-arm64`, because it reads models through the engine's native library. Without that library all three commands
+refuse with `NativeLibraryUnavailable`. Existing outputs survive a refused run. Give each
 command its own evidence path. Resume compares every logical record, and build evidence holds candidate
 inventories that `verify-samples` never constructs, so reusing one path refuses with `ArtifactContentMismatch`
 and keeps both outputs. Manifest format 2 may reference exact binary32 poses in hashed KEPP chunks instead of

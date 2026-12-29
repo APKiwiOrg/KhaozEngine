@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -14,6 +15,7 @@ internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
     private readonly Dictionary<TileRegion, HashSet<TItem>> _claims = [];
     private readonly Dictionary<TileRegion, List<TItem>> _detach = [];
     private readonly List<Placement> _add = [];
+    private HashSet<TileRegion>? _wholeDepartures;
     private static readonly EqualityComparer<TWriterKey> KeyComparer = EqualityComparer<TWriterKey>.Default;
 
     internal bool HasChanges => _claims.Count != 0 || _add.Count != 0;
@@ -21,31 +23,64 @@ internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
     internal void CheckGroups(TileWorldDocument world, TileItemGroup<TValue>[] groups, bool forward)
     {
         if (groups.Length == 0) return;
-        foreach (var group in groups)
+        if (groups.Length == 1)
         {
+            var group = groups[0];
             var region = RequireRegion(world, group.Region);
             var expected = forward ? group.Before : group.After;
             var target = forward ? group.After : group.Before;
-            TValue sample = expected.Length == 0 ? target[0] : expected[0];
-            TWriterKey writerKey = key(sample);
+            TWriterKey writerKey = GroupKey(expected, target);
             var places = new List<TItem>(expected.Length);
             foreach (var item in list(region).Items)
+                if (KeyComparer.Equals(key(values(item)), writerKey)) places.Add(item);
+            PlanGroup(region, expected, target, places);
+            return;
+        }
+        foreach (var groupsAt in groups.GroupBy(group => group.Region))
+        {
+            var region = RequireRegion(world, groupsAt.Key);
+            var placesByKey = new Dictionary<TWriterKey, List<TItem>>();
+            foreach (var group in groupsAt) placesByKey.Add(GroupKey(group.Before, group.After), []);
+            foreach (var item in list(region).Items)
+                if (placesByKey.TryGetValue(key(values(item)), out var places)) places.Add(item);
+            foreach (var group in groupsAt)
             {
-                TValue row = values(item);
-                if (!KeyComparer.Equals(key(row), writerKey)) continue;
-                if (places.Count == expected.Length || !same(row, expected[places.Count]))
-                    throw conflict(region.Coord, sample);
-                places.Add(item);
-            }
-            if (places.Count != expected.Length) throw conflict(region.Coord, sample);
-            var claimed = Claims(region);
-            foreach (var item in places) claimed.Add(item);
-            for (int i = 0; i < target.Length; i++)
-            {
-                var anchor = i < places.Count ? places[i] : null;
-                _add.Add(new(region, anchor is null ? int.MaxValue : slot(anchor), target[i], anchor, _add.Count));
+                var expected = forward ? group.Before : group.After;
+                var target = forward ? group.After : group.Before;
+                PlanGroup(region, expected, target, placesByKey[GroupKey(expected, target)]);
             }
         }
+    }
+
+    private TWriterKey GroupKey(TValue[] first, TValue[] second) => key(first.Length == 0 ? second[0] : first[0]);
+
+    private void PlanGroup(TileRegion region, TValue[] expected, TValue[] target, List<TItem> places)
+    {
+        TValue sample = expected.Length == 0 ? target[0] : expected[0];
+        if (places.Count != expected.Length) throw conflict(region.Coord, sample);
+        for (int i = 0; i < expected.Length; i++)
+            if (!same(values(places[i]), expected[i])) throw conflict(region.Coord, sample);
+        var claimed = Claims(region);
+        foreach (var item in places) claimed.Add(item);
+        for (int i = 0; i < target.Length; i++)
+        {
+            var anchor = i < places.Count ? places[i] : null;
+            _add.Add(new(region, anchor is null ? int.MaxValue : slot(anchor), target[i], anchor, _add.Count));
+        }
+    }
+
+    internal void ClaimWhole(TileRegion region)
+    {
+        var rows = list(region);
+        if (rows.Count == 0) return;
+        (_wholeDepartures ??= []).Add(region);
+        var claims = Claims(region);
+        foreach (var item in rows.Items) claims.Add(item);
+    }
+
+    internal void PlaceWhole(TileRegion region, TileListMark<TItem, TValue> rows)
+    {
+        for (int i = 0; i < rows.Count; i++) _add.Add(new(region, i, rows[i].Value, null, _add.Count));
     }
 
     internal void Check(TileWorldDocument world, TileItemChange<TValue>[] changes, bool forward, bool matchesOnly)
@@ -169,7 +204,8 @@ internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
     {
         if (_add.Count == 0)
         {
-            foreach (var (region, rows) in _claims) _detach.Add(region, [.. rows]);
+            foreach (var (region, rows) in _claims)
+                if (_wholeDepartures?.Contains(region) != true) _detach.Add(region, [.. rows]);
             return;
         }
         if (_claims.Count == 0)
@@ -186,7 +222,9 @@ internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
                 {
                     if (_add.Count == 1 && EqualityComparer<TKey>.Default.Equals(identity(values(item)), identity(_add[0].Value)))
                         _add[0] = _add[0] with { Item = item };
-                    if (_add.Count == 0 || !ReferenceEquals(_add[0].Anchor, _add[0].Item) || _add[0].Item is null)
+                    if (_wholeDepartures?.Contains(region) == true
+                        ? _add[0].Item is not null
+                        : _add[0].Item is null || !ReferenceEquals(_add[0].Anchor, _add[0].Item))
                         _detach.Add(region, [item]);
                     return;
                 }
@@ -210,23 +248,27 @@ internal sealed class TileReplayRows<TItem, TValue, TKey, TWriterKey>(
 
         var anchors = new HashSet<TItem>(ReferenceEqualityComparer.Instance);
         var staying = new HashSet<TItem>(ReferenceEqualityComparer.Instance);
+        HashSet<TItem>? reused = _wholeDepartures is null ? null : new(ReferenceEqualityComparer.Instance);
         foreach (var row in _add)
         {
+            if (row.Item is { } item) reused?.Add(item);
             if (row.Anchor is not { } anchor) continue;
             anchors.Add(anchor);
             if (ReferenceEquals(anchor, row.Item)) staying.Add(anchor);
         }
         foreach (var (region, rows) in _claims)
         {
+            bool whole = _wholeDepartures?.Contains(region) == true;
             List<int> dropped = [];
             foreach (var item in rows)
             {
+                if (whole && !reused!.Contains(item)) continue;
                 if (!staying.Contains(item))
                 {
                     if (!_detach.TryGetValue(region, out var list)) _detach.Add(region, list = []);
                     list.Add(item);
                 }
-                if (!anchors.Contains(item)) dropped.Add(slot(item));
+                if (!whole && !anchors.Contains(item)) dropped.Add(slot(item));
             }
             if (dropped.Count == 0) continue;
             dropped.Sort();

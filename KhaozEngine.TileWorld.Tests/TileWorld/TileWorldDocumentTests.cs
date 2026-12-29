@@ -266,7 +266,7 @@ public class TileWorldDocumentTests
     }
 
     [Fact]
-    public void RebuildObjectIndex_repairs_the_index_after_ids_change_underneath_it()
+    public void Lookup_repairs_stale_entries_and_rebuild_indexes_new_ids()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         doc.GetOrCreateRegion(new RegionCoord(0, 0));
@@ -274,11 +274,12 @@ public class TileWorldDocumentTests
         TileObject a = doc.AddObject("tree", 3, 4, 0, 0);
         TileObject b = doc.AddObject("rock", 70, 6, 0, 0);
         (a.Id, b.Id) = (b.Id, a.Id);
-        // The stale index still sends each id to the other object's region.
+        Assert.Same(a, doc.FindObject(a.Id));
+        Assert.Same(b, doc.FindObject(b.Id));
+        a.Id = doc.AllocateObjectId();
         Assert.Null(doc.FindObject(a.Id));
         doc.RebuildObjectIndex();
         Assert.Same(a, doc.FindObject(a.Id));
-        Assert.Same(b, doc.FindObject(b.Id));
     }
 
     [Fact]

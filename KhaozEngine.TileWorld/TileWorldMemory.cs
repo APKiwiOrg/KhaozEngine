@@ -92,8 +92,18 @@ internal sealed class TileWorldMemory
                 foreach (string name in rows.Names) names.Remember(name, region);
         }
     }
-    internal int Brought(long id) => Count(_brought, static rows => rows.Ids, id).Count;
-    internal int Brought(string name) => Count(_brought, static rows => rows.Names, name).Count;
+    internal void CountBrought(TileReplayKeys<long> ids, TileReplayKeys<string> names)
+    {
+        bool objects = ids.NeedsBrought, markers = names.NeedsBrought;
+        if (!objects && !markers) return;
+        foreach (var (_, rows) in _brought)
+        {
+            if (objects)
+                foreach (long id in rows.Ids) ids.CountBrought(id);
+            if (markers)
+                foreach (string name in rows.Names) names.CountBrought(name);
+        }
+    }
 
     private static (int Count, RegionCoord Region) Count<T>(Dictionary<RegionCoord, Rows> regions, Func<Rows, T[]> select, T key)
     {

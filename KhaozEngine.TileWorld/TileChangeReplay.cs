@@ -92,6 +92,11 @@ internal sealed class TileChangeReplay
                 if (current is null) throw TileEditConflicts.Region(row.Coord);
                 if (TileEditRows.CompareRegion(row.Coord, expected, current.Mark()) is { } conflict) throw conflict;
                 _remove.Add(row.Coord);
+                if (!matchesOnly)
+                {
+                    _objects.ClaimWhole(current);
+                    _markers.ClaimWhole(current);
+                }
             }
             else if (current is not null || _world.UnloadedRegionHashes.ContainsKey(row.Coord))
                 throw TileEditConflicts.Region(row.Coord);
@@ -147,12 +152,12 @@ internal sealed class TileChangeReplay
         foreach (long id in ids.Keys)
         {
             _incomingObjects++;
-            if (!_world.CanTrustObjectIndex(id))
+            if (!_world.TryReadCompleteObjectIndex(id, out var indexed))
             {
                 (scan ??= []).Add(id);
                 continue;
             }
-            if (_world.IndexedObject(id) is { } entry && !_remove.Contains(entry.Region.Coord) &&
+            if (indexed is { } entry && !_remove.Contains(entry.Region.Coord) &&
                 !_objects.Removes(entry.Region, entry.Item)) ids.Retain(id, entry.Region.Coord);
         }
         _repairIds = scan;
@@ -169,8 +174,9 @@ internal sealed class TileChangeReplay
             }
         var memory = _world.EditMemory!;
         memory.CountUnloaded(ids, names);
-        ids.Check(memory.Brought, TileEditConflicts.Object);
-        names.Check(memory.Brought, TileEditConflicts.Marker);
+        memory.CountBrought(ids, names);
+        ids.Check(TileEditConflicts.Object);
+        names.Check(TileEditConflicts.Marker);
     }
 
     private void Apply()
@@ -178,16 +184,20 @@ internal sealed class TileChangeReplay
         using var step = TileWorldStep.Begin(_world);
         using var indexing = _world.IndexingObjects();
         if (_incomingObjects != 0) _world.ReserveObjectIndex(_incomingObjects);
+        for (int i = 0; i < _add.Count; i++)
+        {
+            var (key, instance, content) = _add[i];
+            var region = instance ?? new TileRegion(key, content.Planes.Length);
+            _add[i] = (key, region, content);
+            _objects.PlaceWhole(region, content.Objects);
+            _markers.PlaceWhole(region, content.Markers);
+        }
         _objects.ForEachClaim(item => DropIndex(item));
         _objects.Remove();
         _markers.Remove();
-        foreach (var region in _remove)
-        {
-            foreach (var item in _world.GetRegion(region)!.Objects.Items) NoteIndexRepair(item.Id);
-            _world.DeleteRegion(region);
-        }
+        foreach (var region in _remove) _world.DeleteRegion(region);
         _parts?.Apply();
-        foreach (var (key, instance, content) in _add) PutBackRegion(key, instance, content);
+        foreach (var (_, region, content) in _add) PutBackRegion(region!, content);
         foreach (var row in _change.Regions)
         {
             if (row.Layers.Length == 0) continue;
@@ -215,9 +225,8 @@ internal sealed class TileChangeReplay
         if (!_world.CanTrustObjectIndex(id)) (_repairIds ??= []).Add(id);
     }
 
-    private void PutBackRegion(RegionCoord key, TileRegion? instance, TileRegionMark content)
+    private void PutBackRegion(TileRegion region, TileRegionMark content)
     {
-        var region = instance ?? new TileRegion(key, content.Planes.Length);
         _world.RestoreRegion(region);
         for (int p = 0; p < content.Planes.Length; p++)
         {
@@ -228,13 +237,6 @@ internal sealed class TileChangeReplay
         foreach (var item in region.Objects.Items) DropIndex(item);
         region.Objects.Clear();
         region.Markers.Clear();
-        foreach (var row in content.Objects.Values)
-        {
-            var item = TileEditRows.Create(row);
-            region.Objects.Add(item);
-            _world.SetObjectIndex(region, item);
-        }
-        foreach (var row in content.Markers.Values) region.Markers.Add(TileEditRows.Create(row));
         region.Dirty = true;
     }
 

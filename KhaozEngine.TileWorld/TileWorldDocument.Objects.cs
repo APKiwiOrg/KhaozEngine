@@ -69,7 +69,7 @@ public sealed partial class TileWorldDocument
 
     private void RequireFreeObjectId(long id, bool allocated)
     {
-        if (_objectIndex.Find(id) is null) return;
+        if (ReadObjectIndex(id, resolve: true, out _, out _) is null) return;
         var refusal = new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
         // A file can carry an allocator that stands behind its ids. It has to move on, or it refuses for ever.
         if (allocated && (Step is null || id < long.MaxValue)) NextObjectId = IdAfter(id);
@@ -78,9 +78,9 @@ public sealed partial class TileWorldDocument
 
     internal void RequireFreeReplayObjectId(long id)
     {
-        if (CanTrustObjectIndex(id))
+        if (TryReadCompleteObjectIndex(id, out var indexed))
         {
-            if (_objectIndex.Find(id) is { } entry) throw TileEditConflicts.Object(entry.Region.Coord, id);
+            if (indexed is { } entry) throw TileEditConflicts.Object(entry.Region.Coord, id);
         }
         else
             foreach (var region in LoadedRegions)
@@ -91,21 +91,12 @@ public sealed partial class TileWorldDocument
     }
 
     /// <summary>The object with this id, or null when no such object is indexed.</summary>
-    public TileObject? FindObject(long id)
-    {
-        if (_objectIndex.Find(id) is not { } entry) return null;
-        var r = entry.Region;
-        if (CanTrustObjectIndex(id)) return entry.Item;
-        // No predicate, which would allocate: the tile netcode asks this for each command and each replay.
-        foreach (var item in r.Objects.Items)
-            if (item.Id == id) return item;
-        return null;
-    }
+    public TileObject? FindObject(long id) => ReadObjectIndex(id, resolve: true, out _, out _)?.Item;
 
     /// <summary>Deletes the object. False when no such object is indexed.</summary>
     public bool RemoveObject(long id)
     {
-        if (_objectIndex.Find(id) is not { } entry) return false;
+        if (ReadObjectIndex(id, resolve: true, out _, out _) is not { } entry) return false;
         var r = entry.Region;
         _objectIndex.ReserveNotes(1);
         using (IndexingObjects()) r.Objects.RemoveAll(o => o.Id == id);
@@ -118,18 +109,19 @@ public sealed partial class TileWorldDocument
     /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.ObjectMissing"/> carries
     /// <see cref="TileWorldException.ObjectId"/> for an absent id. After checking the destination region,
     /// <see cref="TileWorldRefusal.ObjectIndexStale"/> carries that id and the indexed
-    /// <see cref="TileWorldException.Region"/> when the region no longer holds the object.</exception>
+    /// <see cref="TileWorldException.Region"/> when no loaded region holds the indexed object.</exception>
     public void MoveObject(long id, int x, int z, int plane)
     {
         RequirePlane(plane);
-        if (_objectIndex.Find(id) is not { } entry)
+        var entry = ReadObjectIndex(id, resolve: true, out var indexedRegion, out _);
+        if (indexedRegion is null)
             throw new TileWorldException(TileWorldRefusal.ObjectMissing, $"object {id} does not exist") { ObjectId = id };
-        var from = entry.Region;
         TileRegion to = RequireRegion(x, z);
-        TileObject o = (CanTrustObjectIndex(id) ? entry.Item : from.Objects.Find(candidate => candidate.Id == id))
+        TileObject o = entry?.Item
             ?? throw new TileWorldException(TileWorldRefusal.ObjectIndexStale,
-                $"object {id} is indexed to region {from.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
-            { ObjectId = id, Region = from.Coord };
+                $"object {id} is still indexed to region {indexedRegion.Coord} but no loaded region holds it.")
+            { ObjectId = id, Region = indexedRegion.Coord };
+        TileRegion from = entry!.Value.Region;
         bool movedRegion = !ReferenceEquals(from, to);
         if (movedRegion)
         {
@@ -240,8 +232,52 @@ public sealed partial class TileWorldDocument
         if (_indexingObjects == 0) _unindexedObjects = true;
     }
 
-    internal bool CanTrustObjectIndex(long id) => !_unindexedObjects && !_objectIndex.MayHaveCopies(id);
-    internal TileObjectIndex.Entry? IndexedObject(long id) => _objectIndex.Find(id);
+    internal bool CanTrustObjectIndex(long id) => TryReadCompleteObjectIndex(id, out _);
+
+    internal bool TryReadCompleteObjectIndex(long id, out TileObjectIndex.Entry? entry)
+    {
+        entry = ReadObjectIndex(id, resolve: false, out _, out bool complete);
+        return complete;
+    }
+
+    private TileObjectIndex.Entry? ReadObjectIndex(long id, bool resolve, out TileRegion? indexedRegion, out bool complete)
+    {
+        complete = !_unindexedObjects && !_objectIndex.MayHaveCopies(id);
+        if (_objectIndex.Find(id) is not { } entry)
+        {
+            indexedRegion = null;
+            return null;
+        }
+        indexedRegion = entry.Region;
+        bool valid = entry.Item.Id == id && entry.Item.Place?.Region == entry.Region && entry.Region.World == this;
+        complete &= valid;
+        if (complete || (!resolve && valid)) return entry;
+        if (!resolve) return null;
+
+        if (entry.Region.World == this && FindIn(entry.Region, id) is { } local)
+            return Rebind(entry.Region, local);
+        foreach (var region in LoadedRegions)
+            if (region != entry.Region && FindIn(region, id) is { } item)
+                return Rebind(region, item);
+        return null;
+
+        TileObjectIndex.Entry Rebind(TileRegion region, TileObject item)
+        {
+            if (entry.Region != region || !ReferenceEquals(entry.Item, item))
+            {
+                _objectIndex.ReserveNotes(1);
+                _objectIndex.Set(item, region, added: false);
+            }
+            return new(region, item);
+        }
+    }
+
+    private static TileObject? FindIn(TileRegion region, long id)
+    {
+        foreach (var item in region.Objects.Items)
+            if (item.Id == id) return item;
+        return null;
+    }
     internal void ReserveObjectIndex(int count) => _objectIndex.Reserve(count);
     internal void DropObjectIndex(long id)
     {

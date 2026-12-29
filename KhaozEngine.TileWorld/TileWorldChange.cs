@@ -24,12 +24,13 @@ internal sealed class TileWorldChange
     internal IReadOnlyList<TileChangedArea> Areas(TileWorldDocument document)
     {
         List<TileChangedArea>? areas = null;
+        HashSet<TileChangedArea>? known = null;
         if (Parts is { } parts && TileChangeParts.AffectsAreas(parts))
             foreach (var loaded in document.LoadedRegions)
                 for (int plane = 0; plane < loaded.Planes.Length; plane++)
                 {
                     var area = new TileChangedArea(TileChangeRecorder.RegionArea(loaded.Coord), plane, false);
-                    if (!HasRecordedArea(area)) (areas ??= new(RecordedAreas)).Add(area);
+                    Add(area);
                 }
         foreach (var region in Regions)
         {
@@ -42,19 +43,16 @@ internal sealed class TileWorldChange
                 for (int plane = 1; plane < current.Planes.Length; plane++)
                 {
                     var area = new TileChangedArea(rect, plane, false);
-                    if (current.Plane(plane).Heights is not null || HasRecordedArea(area)) continue;
-                    (areas ??= new(RecordedAreas)).Add(area);
+                    if (current.Plane(plane).Heights is null) Add(area);
                 }
             }
         }
         return areas ?? RecordedAreas;
-    }
 
-    private bool HasRecordedArea(TileChangedArea area)
-    {
-        for (int i = 0; i < RecordedAreas.Count; i++)
-            if (RecordedAreas[i] == area) return true;
-        return false;
+        void Add(TileChangedArea area)
+        {
+            if ((known ??= new(RecordedAreas)).Add(area)) (areas ??= new(RecordedAreas)).Add(area);
+        }
     }
 
     /// <summary>Checks that each thing stands as the step left it, and then puts each back as it was before. Runs inside a step.</summary>

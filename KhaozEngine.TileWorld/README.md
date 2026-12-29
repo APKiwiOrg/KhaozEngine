@@ -639,7 +639,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, a null row, or a placement whose region edge exceeds the coordinate range | `SourceName`, `Field` when available, projected cause in `InnerException`, plus `Region` when known |
 | `ObjectMissing` | Moving, editing or querying a required object id that is absent | `ObjectId` |
 | `ObjectIdDuplicate` | Inserting an object id already in use | `ObjectId` |
-| `ObjectIndexStale` | Moving an indexed object absent from its indexed region | `ObjectId`, indexed `Region` |
+| `ObjectIndexStale` | Moving an indexed object whose ID no loaded region holds | `ObjectId`, indexed `Region` |
 | `MarkerMissing` | Removing a required marker name that is absent | `MarkerName` |
 | `MarkerNameInUnloadedRegion` | Authoring a marker name already held by an unloaded region | `MarkerName`, holding `Region`, existing marker's full `Tile` |
 | `LayerBase64Malformed` | A dense layer with malformed base64 | `LayerName`, `SourceName` and `Plane` when loading a region or prefab, original `FormatException` in `InnerException` |
@@ -734,8 +734,9 @@ null for an absent id. TileEdit checks catalog references before replacing a lay
 reference change leaves the document and undo history unchanged.
 
 `MoveObject`, required object commands and `QueryService.ObjectGet` share `ObjectMissing`. A stale object
-index can follow direct edits to a region's public object list. `MoveObject` checks the destination region
-before reporting `ObjectIndexStale`, and `RebuildObjectIndex` repairs the index after bulk list edits.
+index can follow direct edits to a region's public object list. A lookup of an indexed id checks its live row
+and repairs the entry if the row moved. `MoveObject` checks the destination region before reporting
+`ObjectIndexStale` for an indexed id with no live row. `RebuildObjectIndex` also indexes new ids after bulk list edits.
 `MarkerNameInUnloadedRegion` identifies the existing marker's tile, including its known plane, rather than
 the requested destination. Load that region before moving the marker, or choose a different name.
 

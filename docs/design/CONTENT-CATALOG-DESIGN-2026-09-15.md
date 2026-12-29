@@ -2104,6 +2104,11 @@ previous manifest could not be read (`MapTiledFile.Save.cs:105-107`).
 The sweep never deletes a file referenced by ANY version, not just the active one, because a pinned server
 (section 10.7) and a rollback (section 12.3) both need older versions to stay fetchable.
 
+It reads the file list first, then the open draft, then the versions, and it deletes nothing while the draft is
+frozen. A publish freezes before step 9 writes and step 10 removes the marker and adds the version at once, so a
+listed file of a running publish is covered by one of the two. A publish that starts later and reuses an orphan
+file already on the list is not covered.
+
 ### 6.13 Rollback is a publish
 
 A rollback is a NEW version that restores old values and keeps every id introduced since (#882 body, item 8).
@@ -3598,7 +3603,7 @@ characters is a 400.
 
 `catalog-sweep` runs step 11 of the publish alone (section 6.12), for an operator cleaning up after a crashed
 publish. It returns the count deleted and the count skipped and it obeys the same skip-on-listing-failure
-rule.
+rule. A frozen draft is a refusal here, where the publish step only skips.
 
 `catalog-verify` walks the active version's manifest, fetches every chunk and rehashes it, and returns the
 list of chunks that do not match. It is the detection half of section 11 row 1 and it is what an operator runs

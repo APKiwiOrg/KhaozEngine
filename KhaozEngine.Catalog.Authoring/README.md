@@ -664,9 +664,15 @@ type's id space and the text chunks are per language, so neither has a chunk row
 named by both manifests. A keep set read from the chunk table would delete them at the first publish and every
 later boot would fail closed on an absent chunk, for every version, forever.
 
-The publish and operator sweep pass every durable `ContentVersionRecord` to
-`ContentPackSweep.RunValidatedAsync`.
-Before listing any version or enumerating orphan objects, it resolves each pointer and compares BOTH manifest
+The publish and operator sweep call `ContentPackSweep.RunForStoreAsync`, which reads in this order: the file
+list, the open draft, the version records. The order is what protects a publish running beside the sweep. A
+publish freezes the draft before it writes a file, and its commit removes the marker and adds the version at
+once, so every listed file is covered by the marker or by a version read after it. A frozen draft skips the sweep
+with `publish-in-progress`, and the next successful publish sweeps instead. One case stays open: a publish that
+starts after the sweep read the draft and reuses an orphan file that the sweep already listed can still lose that
+file. Its commit then names a file that is gone, `catalog-verify` reports it and the rebuild writes it again.
+
+Before it deletes anything, the sweep resolves each pointer and compares BOTH manifest
 hashes ordinally with that record. A missing pointer source, an absent or partial pointer, or either hash
 disagreeing skips the sweep with `listing-failed` and deletes nothing. This protects live chunks when another
 catalog has replaced a pointer at the same version number. A matching pointer still needs a complete listing.
@@ -680,13 +686,13 @@ one keystroke apart and an operator reading a publish response deserves to know 
 
 The existing `RunAsync(IPackStore, IReadOnlyList<int>, CancellationToken)` entry point remains available for
 compatibility. It trusts the pointer-backed listings without checking durable records, so its caller must
-establish that those pointers name the authoritative manifests. Use `RunValidatedAsync` with version records
-whenever they are available.
+establish that those pointers name the authoritative manifests. Use `RunForStoreAsync` with the authoring store.
+`RunValidatedAsync` takes the version records alone and cannot see a publish in flight.
 
 `ContentPublishCommit.SweepAsync` is the step as the publish runs it, and it is public so a test can drive
 step 11 on its own. An OPERATOR reaches `ContentPackSweep` through the admin surface instead, because a
 recovery sweep has no prepared `ContentPublisher` to build a commit around, and because the operator's sweep
-is no longer the same operation: it refuses while a publish holds the draft frozen, and it records an audit
+answers differently: a frozen draft is a refusal there and a skip here, and it records an audit
 row naming who ran it.
 
 ### Consumer operator publication policy

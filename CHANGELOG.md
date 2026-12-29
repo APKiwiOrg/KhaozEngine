@@ -940,6 +940,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   publish onto an empty catalog now leaves a freeze it found standing, so after a first publish that died, hand edits
   stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The refusal names both.
   [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
+- A publish no longer deletes pack files that another publish wrote and has not committed yet. `catalog-sweep` had the
+  same gap in a shorter window. The new `ContentPackSweep.RunForStoreAsync` lists the files, then reads the draft and
+  the versions, and both sweeps use it. While a draft is frozen the publish step deletes nothing and reports
+  `publish-in-progress`. `ContentPackSweep.RunValidatedAsync` is unchanged and cannot see a running publish.
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even

@@ -391,20 +391,16 @@ public sealed class ContentPublishCommit
     /// <para>
     /// <b>The operator's sweep is <c>catalog-sweep</c> and it does not come through here.</b> An operator
     /// running the recovery path has no prepared <see cref="ContentPublisher"/>, which this type's
-    /// constructor requires, so the admin action reaches <see cref="ContentPackSweep"/> directly. The two are
-    /// no longer the same operation either: the operator's refuses while a publish holds the draft frozen,
-    /// and records an audit row naming who ran it, neither of which applies to the step inside a publish
-    /// that already holds the freeze and is already audited by its own commit.
+    /// constructor requires, so the admin action reaches <see cref="ContentPackSweep"/> directly. Both delete
+    /// nothing while a publish holds the draft frozen. This one is a skip in the result, and the operator's is
+    /// a refusal. Only the operator's writes an audit row, because the commit already audited this one.
     /// </para>
     /// </summary>
     /// <param name="cancellationToken">Cancels the sweep.</param>
     public async Task<ContentPackSweepResult> SweepAsync(CancellationToken cancellationToken = default)
     {
         Step(ContentPublishStep.DuringSweep);
-        IReadOnlyList<ContentVersionRecord> versions = await _store
-            .ListVersionsAsync(cancellationToken).ConfigureAwait(false);
-
-        return await ContentPackSweep.RunValidatedAsync(PackStore, versions, cancellationToken).ConfigureAwait(false);
+        return await ContentPackSweep.RunForStoreAsync(PackStore, _store, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

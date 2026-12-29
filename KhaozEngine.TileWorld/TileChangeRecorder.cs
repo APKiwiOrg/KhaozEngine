@@ -46,12 +46,16 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         foreach (var previous in starts) before.Add(previous.Region.Coord, previous);
         if (joined is not null)
             foreach (var join in joined.Values)
-                if (join.Arrival == TileArrival.Loaded && start.Known.Known.ContainsKey(join.Start.Region.Coord))
+                if (join.Arrival == TileArrival.Loaded && start.Known.State.Contains(join.Start.Region.Coord))
                     before.TryAdd(join.Start.Region.Coord, join.Start);
 
-        foreach (var (key, _) in start.Known.Order)
-            if (!before.ContainsKey(key) && (world.GetRegion(key) is not null || !world.UnloadedRegionHashes.ContainsKey(key)))
-                throw TileEditConflicts.Unloaded(key);
+        TileKnownEntry? conflict = null;
+        foreach (var key in world.UnloadedRegionHashes.Affected(start.Known))
+            if (start.Known.State.Entries.TryGetValue(key, out var row) && row.Row.Known &&
+                (conflict is null || row.Order < conflict.Value.Order) && !before.ContainsKey(key) &&
+                (world.GetRegion(key) is not null || !world.UnloadedRegionHashes.ContainsKey(key)))
+                conflict = row;
+        if (conflict is { } refused) throw TileEditConflicts.Unloaded(refused.Key);
 
         foreach (var (key, previous) in before)
         {

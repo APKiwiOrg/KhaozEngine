@@ -56,10 +56,11 @@ foliage layers, the clearance settings and the marker index of the source. Layer
 object or a marker count whether or not anything is marked dirty. The writer tests changes against the last committed revision.
 
 A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
-the document since then and the catalog when the selection has other values. The first one sends everything. A region
-goes with its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the
-document and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a
-shared layer goes into new memory, so a version keeps what it was handed.
+the document since then and the catalog when the selection has other values. It uses change clocks to select the
+affected regions and sends loaded regions in arrival order. The first hand-over sends everything. A region goes with
+its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the document
+and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a shared
+layer goes into new memory, so a version keeps what it was handed.
 
 ### Renderer lease
 

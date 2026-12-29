@@ -34,7 +34,9 @@ public sealed partial class TileRegion
 
     internal void BeforeWrite()
     {
-        if (World is not { } world || _markedForStep == world.StepMarkVersion) return;
+        if (World is not { } world) return;
+        world.ReserveRegionWrite(this);
+        if (_markedForStep == world.StepMarkVersion) return;
         world.Step?.NoteWriting(this);
         // A completed step still leaves its first subsequent write on a marked block.
         Mark();

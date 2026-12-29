@@ -47,18 +47,19 @@ internal sealed class TileReplayKeys<TKey> where TKey : notnull
         count.Region = region;
     }
 
-    internal void Remember(TKey id, RegionCoord region)
+    internal void Remember(TKey id, RegionCoord region, int occurrences)
     {
+        if (occurrences == 0) return;
         ref var count = ref CollectionsMarshal.GetValueRefOrNullRef(_incoming, id);
         if (System.Runtime.CompilerServices.Unsafe.IsNullRef(ref count)) return;
-        count.Unloaded++;
+        count.Unloaded += occurrences;
         count.UnloadedRegion = region;
     }
 
-    internal void CountBrought(TKey id)
+    internal void CountBrought(TKey id, int occurrences)
     {
         ref var count = ref CollectionsMarshal.GetValueRefOrNullRef(_incoming, id);
-        if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref count)) count.Brought++;
+        if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref count)) count.Brought += occurrences;
     }
 
     internal void Check(Func<RegionCoord, TKey, TileWorldException> conflict)

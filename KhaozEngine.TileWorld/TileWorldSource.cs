@@ -240,11 +240,7 @@ public sealed class TileWorldSource
         if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
         // Growing for a region that is listed would end the walk of a caller who unloads each of KnownRegions.
         if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
-        Document.UnloadedRegionHashes.ReserveKnown();
-        Document.UnloadedRegionHashes.ReserveDeparture();
-
-        Document.DetachRegion(c);
-        Document.UnloadedRegionHashes[c] = savedHash;
+        Document.DetachRegion(c, savedHash: savedHash);
         _known[c] = savedHash;
         if (indexChanged)
         {
@@ -263,8 +259,6 @@ public sealed class TileWorldSource
             return false;
         var stale = IndexedMarkerNames(c);
         MakeIndexWritable();
-        Document.UnloadedRegionHashes.ReserveDeparture();
-
         bool loaded = Document.DetachRegion(c, deleted: true);
         if (!loaded) Document.DeleteUnloadedRegion(c);
         _known.Remove(c);

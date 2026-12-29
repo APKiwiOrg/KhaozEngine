@@ -16,6 +16,18 @@ public sealed partial class TileWorldDocument
     internal int BeginObjectIndexNotes() => _objectIndex.BeginNotes();
     internal void EndObjectIndexNotes() => _objectIndex.EndNotes();
 
+    internal void BeginRegionChangeNotes()
+    {
+        _regionChanges.Begin();
+        UnloadedRegionHashes.Begin();
+    }
+
+    internal void EndRegionChangeNotes()
+    {
+        UnloadedRegionHashes.End();
+        _regionChanges.End();
+    }
+
     internal void NoteDirtyWrite() => DirtyWrites++;
 
     internal void NoteJoining(TileRegion region, TileArrival arrival) => Step?.NoteJoining(region, arrival);
@@ -40,7 +52,7 @@ public sealed partial class TileWorldDocument
         var memory = EditMemory ?? TileWorldMemory.Begin(LoadedRegions);
         var mark = new TileWorldStart(
             Now, AuthoredAt, DirtyWrites, RegionMembershipVersion, NextObjectId,
-            _regions.Capture(), UnloadedRegionHashes.Capture(), Source?.CaptureIndex(),
+            _regionChanges.Mark, _regions.Capture(), UnloadedRegionHashes.Capture(), Source?.CaptureIndex(),
             (ulong[])_partChangedAt.Clone(), new(Id, DisplayName, TileSize, PlaneCount, PlaneHeight, CatalogPaths.ToArray()),
             _foliageLayers.ToArray(), Clearance, memory.Capture(), _unindexedObjects);
         EditMemory = memory;
@@ -53,6 +65,7 @@ public sealed partial class TileWorldDocument
         Native?.AbandonAfter(start.At);
         _objectIndex.GoBack(indexPlace);
         _regions.PutBack(start.Table);
+        _regionChanges.PutBack(start.RegionChanges);
         UnloadedRegionHashes.PutBack(start.Known);
         if (start.Source is { } index) Source!.PutBackIndex(index);
         EditMemory!.PutBack(start.Memory);
@@ -78,6 +91,6 @@ public sealed partial class TileWorldDocument
 
 internal sealed record TileWorldStart(
     ulong At, ulong AuthoredAt, ulong DirtyWrites, ulong RegionMembership, long NextObjectId,
-    TileRegionTable.Mark Table, TileKnownState Known, TileSourceIndex? Source,
+    int RegionChanges, TileRegionTable.Mark Table, TileKnownMark Known, TileSourceIndex? Source,
     ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory,
     bool UnindexedObjects);

@@ -25,6 +25,7 @@ internal sealed class TileWorldStep : IDisposable
         _parent = document.Step;
         _start = document.MarkForStep();
         _indexPlace = document.BeginObjectIndexNotes();
+        document.BeginRegionChangeNotes();
         document.SetStep(this);
     }
 
@@ -99,6 +100,7 @@ internal sealed class TileWorldStep : IDisposable
         _disposed = true;
         _document.SetStep(_parent);
         if (!_kept) PutBack();
+        _document.EndRegionChangeNotes();
         _document.EndObjectIndexNotes();
         Context = null;
     }

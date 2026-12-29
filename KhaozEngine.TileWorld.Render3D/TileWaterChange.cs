@@ -32,6 +32,9 @@ internal sealed class TileWaterChange(RegionCoord region, int plane, long age, T
     internal List<Member> Members { get; } = new();
     internal float Padding { get; set; }
 
+    /// <summary>It was refused for waves that nobody asks for any more, and was sent back once for the present ones.</summary>
+    internal bool AskedAgain { get; set; }
+
     /// <summary>The worker job that proves it, zero while none does.</summary>
     internal long Job { get; set; }
     internal MeshHandle? Mesh { get; set; }

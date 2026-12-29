@@ -186,12 +186,16 @@ public sealed partial class TileWorldView
         return true;
     }
 
-    // Water that is on the screen covers narrower waves by itself.
+    // Water that is on the screen covers narrower waves by itself. New ground refused for waves that have calmed goes
+    // back for one more proof, and only for one, so changing weather cannot keep it off the screen.
     bool Decides(TileWaterChange change)
     {
-        if (!_look.Certified || change.Ground is not null || change.Padding == _look.ProofPadding ||
+        if (!_look.Certified || change.Padding == _look.ProofPadding ||
             !change.Members.Exists(static member => member.Outcome.Failure is not null)) return true;
-        return !_publication.Resident.ContainsKey(change.Key);
+        if (change.Ground is null) return !_publication.Resident.ContainsKey(change.Key);
+        if (change.AskedAgain || change.Padding < _look.ProofPadding) return true;
+        change.AskedAgain = true;
+        return false;
     }
 
     void Discard(TileWaterChange change)

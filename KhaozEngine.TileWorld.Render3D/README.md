@@ -383,17 +383,19 @@ false. **One look for the whole view** below says what a view does with the answ
   neighbour source is read while the look is uncertified. Terrain keeps building and publishing, and nothing
   throws. When the look becomes certifiable again the
   water is prepared and republished. A colour-only look change reuses the uploaded optical bytes.
-- **One look for the whole view.** A field is proven for the swell displacement of the look it is drawn in, and
-  every authored plane of a view is drawn in the same look. A look that the drawn fields cover, such as another
-  colour or a calmer swell, applies at once and needs no proof. The wider fields and their memory stay until their
-  ground or a neighbour's changes, so a swell that calms and picks up again hides no water. For wider waves the view
-  keeps drawing the last look while the worker proves the fields for the new one, two at a time, and changes to it in
-  one frame when every drawn field covers it. Edits and arrivals meanwhile wait for those two and not for all. A look
-  that changes again waits for its turn, so water follows a look that widens in every frame some frames late.
-  A field whose wider proof is refused is withdrawn and reported, and no longer holds the others back. The view
-  keeps the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene
-  settings that change too. The view of a scene that cannot state its look hides water whose waves outgrow its
-  proof until the wider proof lands. A look that widens in every frame keeps it hidden until it stops widening.
+- **One look for the whole view.** A field is proven for the swell displacement of the look it is drawn in, and every
+  authored plane of a view is drawn in the same look. A look that the drawn fields cover, such as another colour or a
+  calmer swell, applies at once and needs no proof. The wider fields and their memory stay until their ground or a
+  neighbour's changes, so a swell that calms and picks up again hides no water. For wider waves the view keeps drawing
+  the last look while the worker proves the fields for the new one, two at a time, and changes to it in one frame when
+  every drawn field covers it. Edits and arrivals meanwhile wait for those two and not for all. A look that changes
+  again waits for its turn, so water follows a look that widens in every frame some frames late. A field whose wider
+  proof is refused is withdrawn and reported, and no longer holds the others back. New ground whose proof is refused
+  for waves that have calmed meanwhile is proven once more for the present ones, and the old ground and its water stay
+  until then. That second answer counts whatever it is, so changing weather cannot hold ground back. The view keeps
+  the last look as the scene stated it through `TryResolveWaterLook`, because null fields inherit scene settings that
+  change too. The view of a scene that cannot state its look hides water whose waves outgrow its proof until the wider
+  proof lands. A look that widens in every frame keeps it hidden until it stops widening.
 - **Publication.** New ground and every field that reads it are captured over the ground on the screen, uploaded
   together, compared with their live sources once and swapped in one frame. An upload failure rolls the whole
   group back. No frame pairs a new mesh with an old field. Unrelated fields keep their handles. Nothing is rolled back

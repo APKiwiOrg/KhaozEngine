@@ -150,6 +150,83 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Empty(view.WaterOpticsFailures);
     }
 
+    // A pond whose bed reaches as far as waves of half a metre and no further.
+    static TileWorldDocument ShelteredPond()
+    {
+        TileWorldDocument doc = Doc(Origin);
+        Fill(doc, TileRenderTestData.Grass, 9, 9, 14, 14);
+        Fill(doc, TileRenderTestData.Water, 10, 10, 13, 13);
+        return doc;
+    }
+
+    [Theory]
+    [Trait("Issue", "2423")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewGroundRefusedForWiderWavesIsAskedAgainAfterTheCalm(bool profile)
+    {
+        TileWorldDocument doc = ShelteredPond();
+        var scene = new RecordingTileWorldScene { Water = new WaterSettings { SwellAmplitude = 0f } };
+        var dispatcher = new ManualTileBuildDispatcher();
+        TileWorldViewOptions options = Authored();
+        options.WaterLook = Swell(.5f);
+        using var view = View(scene, doc, options, dispatcher);
+        if (profile) view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        else view.LoadRegion(Origin);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        Assert.Single(frames.Settle());
+        TileGroundSurfaceSnapshot before = view.AcceptedGroundSurface(Origin, 0)!;
+
+        options.WaterLook = Swell(2f);
+        doc.SetCornerHeightCm(11, 11, 0, -200);
+        view.MarkDirty(Origin, 0);
+        int uploads = scene.MeshLoads.Count;
+        for (int frame = 0; frame < 8; frame++)
+        {
+            // The ground is captured for two metres in the second frame and refused in the third.
+            if (frame == 2) options.WaterLook = Swell(.5f);
+            Assert.Single(frames.Draw());
+            frames.Work();
+        }
+        WaterPlane plane = Assert.Single(frames.Settle());
+        Assert.NotSame(before, view.AcceptedGroundSurface(Origin, 0));
+        Assert.Equal(2f + plane.SurfaceY, FieldDepth(scene, plane, 11f, -11f), 4);
+        Assert.Equal(uploads + 1, scene.MeshLoads.Count);
+        Assert.Empty(view.WaterOpticsFailures);
+    }
+
+    [Theory]
+    [Trait("Issue", "2423")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ChangingWeatherCannotHoldNewGroundBackForEver(int phase)
+    {
+        TileWorldDocument doc = ShelteredPond();
+        var scene = new RecordingTileWorldScene { Water = new WaterSettings { SwellAmplitude = 0f } };
+        var dispatcher = new ManualTileBuildDispatcher();
+        TileWorldViewOptions options = Authored();
+        options.WaterLook = Swell(.5f);
+        using var view = View(scene, doc, options, dispatcher);
+        view.LoadRegion(Origin);
+        var frames = new WaterFrames(view, scene, dispatcher, Focus);
+        var shown = new HashSet<TileGroundSurfaceId>();
+        for (int frame = 0; frame < 24; frame++)
+        {
+            // In one of the phases every capture meets the wide waves and every result the narrow ones.
+            options.WaterLook = Swell((frame + phase) % 2 == 0 ? 2f : .5f);
+            doc.SetCornerHeightCm(11, 11, 0, (short)(-100 - 5 * frame));
+            view.MarkDirty(Origin, 0);
+            frames.Draw();
+            shown.Add(view.AcceptedGroundSurface(Origin, 0)!.Id);
+            frames.Work();
+        }
+        Assert.True(shown.Count > 2);
+
+        options.WaterLook = Swell(.5f);
+        WaterPlane plane = Assert.Single(frames.Settle());
+        Assert.Equal(2.15f + plane.SurfaceY, FieldDepth(scene, plane, 11f, -11f), 4);
+    }
+
     [Fact]
     [Trait("Issue", "2423")]
     public void AnEditLandsWhileManyFieldsWaitForAWiderLook()

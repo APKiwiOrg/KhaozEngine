@@ -49,6 +49,7 @@ struct scene_acquisition_admission::state {
     std::uint64_t transient = 0;
     std::uint64_t retained = 0;
     std::uint64_t peak = 0;
+    std::uint64_t peak_transient = 0;
     std::uint64_t optional_bytes = 0;
     optional_workspace* optional = nullptr;
 };
@@ -92,6 +93,12 @@ scene_admission_counts scene_acquisition_admission::counts() const {
     return {ledger.scopes, ledger.faces, ledger.resources.size(), ledger.transient, ledger.retained, ledger.peak};
 }
 
+std::uint64_t scene_acquisition_admission::peak_transient_bytes() const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    return ledger.peak_transient;
+}
+
 bool scene_acquisition_admission::can_reserve(std::uint64_t bytes) const {
     const auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
@@ -123,6 +130,7 @@ bool scene_acquisition_admission::optional_workspace::try_reserve(std::uint64_t 
         return false;
     ledger.optional_bytes += bytes;
     ledger.peak = std::max(ledger.peak, live + bytes);
+    ledger.peak_transient = std::max(ledger.peak_transient, ledger.transient + ledger.optional_bytes);
     return true;
 }
 
@@ -173,6 +181,7 @@ void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::ui
     ledger.faces += faces;
     held_ += bytes;
     ledger.peak = std::max(ledger.peak, requested.low + ledger.optional_bytes);
+    ledger.peak_transient = std::max(ledger.peak_transient, ledger.transient + ledger.optional_bytes);
 }
 
 void scene_acquisition_admission::workspace::reserve(std::uint64_t bytes) { charge(bytes, 0); }

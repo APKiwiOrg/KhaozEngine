@@ -33,7 +33,8 @@ struct water_scoped_result {
 
 [[nodiscard]] std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept;
 
-[[nodiscard]] water_scoped_result compile_water_scoped(const open_map& map, const scene_acquisition_result& acquired,
+[[nodiscard]] water_scoped_result compile_water_scoped(const open_map& map, const scoped_scene& scene,
+                                                       std::shared_ptr<const scene_witness> parent,
                                                        const water_scoped_request& request);
 
 } // namespace khaoz::worlddata::map

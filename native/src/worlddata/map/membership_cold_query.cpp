@@ -166,7 +166,7 @@ class cold_kernel_input {
         part.ceiling.owner = canonical_boundary_id(record.upper);
         fact.faces = candidate.bounds;
         if (prism_count() != 0)
-            identify(part);
+            identify_cold_part(input_, part);
         const auto tag = prism_count() != 0 ? std::nullopt : candidate.bounds[0].legacy;
         return membership_part{selected, resolved_owner, *lower, upper,          {},        {},
                                no_space, no_space,       tag,    occupied_space, provenance};
@@ -326,7 +326,7 @@ class cold_kernel_input {
     void materialize(const membership_part& item, bool identifying, membership_occupied_part& into) const {
         into = scratch_.facts[item.provenance].part;
         if (identifying && (!into.portal || y_))
-            identify(into);
+            identify_cold_part(input_, into);
     }
 
     /// The records from a space along its links. The next walk of the same kind overwrites them.
@@ -359,14 +359,6 @@ class cold_kernel_input {
         part.portal = false;
         fact.faces = {};
         return used_++;
-    }
-
-    void identify(membership_occupied_part& part) const {
-        if (part.floor.role.empty())
-            part.floor = cold_value(input_.boundary(part.floor.owner, "canonical-floor"));
-        if (part.ceiling.role.empty())
-            part.ceiling =
-                cold_value(input_.boundary(part.ceiling.owner, part.upper ? "canonical-ceiling" : "open-top"));
     }
 
     static membership_cold_failure prism_failure(const membership_prepare_failure& failure) {
@@ -588,6 +580,13 @@ bool in_scope(const fp::FpScope&, const space_scope& scope, membership_frame_poi
 }
 
 } // namespace
+
+void identify_cold_part(const membership_cold_view& view, membership_occupied_part& part) {
+    if (part.floor.role.empty())
+        part.floor = cold_value(view.boundary(part.floor.owner, "canonical-floor"));
+    if (part.ceiling.role.empty())
+        part.ceiling = cold_value(view.boundary(part.ceiling.owner, part.upper ? "canonical-ceiling" : "open-top"));
+}
 
 void query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
                            std::optional<exact_point> exact, std::span<const membership_bound_request> extra,

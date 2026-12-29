@@ -5,39 +5,150 @@
 #include "root_surfaces.hpp"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
 
-using rows = std::vector<scene_resource_identity>;
+constexpr std::uint64_t identity_row_bytes = 64;
+constexpr std::uint64_t view_row_bytes = 32;
+constexpr std::uint64_t parent_owner_bytes = 16;
+static_assert(sizeof(scene_resource_identity) <= identity_row_bytes);
+static_assert(sizeof(water_witness_key) <= view_row_bytes);
+static_assert(sizeof(std::shared_ptr<const scene_witness>) <= parent_owner_bytes);
 
-std::uint64_t key_bytes(const scene_resource_identity& row) noexcept { return 64U + row.kind.size() + row.id.size(); }
-
-std::uint64_t rows_bytes(const rows& rows) noexcept {
-    auto bytes = static_cast<std::uint64_t>(sizeof(scene_resource_identity)) * (rows.capacity() - rows.size());
-    for (const auto& row : rows)
-        bytes += key_bytes(row);
-    return bytes;
+std::uint64_t key_bytes(const scene_resource_identity& row) noexcept {
+    return identity_row_bytes + row.kind.size() + row.id.size();
 }
 
-rows ordered(std::span<const scene_resource_identity> parent, std::span<const scene_resource_identity> extra) {
-    std::set<std::pair<std::string_view, std::string_view>> seen;
-    rows result;
-    result.reserve(parent.size() + extra.size());
-    for (const auto& list : {parent, extra})
-        for (const auto& row : list)
-            if (seen.emplace(row.kind, row.id).second)
-                result.push_back(row);
-    return result;
+void reserve(scene_acquisition_admission::workspace* work, std::uint64_t bytes) {
+    if (work)
+        work->reserve(bytes);
+}
+
+bool less(const auto& a, const auto& b) noexcept {
+    const auto order = ordinal_compare(a.kind, b.kind);
+    return order == 0 ? ordinal_compare(a.id, b.id) < 0 : order < 0;
+}
+
+class witness_text {
+  public:
+    explicit witness_text(scene_acquisition_admission::workspace* work) : work_(work) {}
+
+    void add(std::string_view value) {
+        if (value.empty())
+            return;
+        const auto position = values_.lower_bound(value);
+        if (position != values_.end() && position->first == value)
+            return;
+        reserve(work_, 64);
+        values_.emplace_hint(position, value, std::string_view{});
+    }
+
+    std::unique_ptr<char[]> own(const scene_witness& parent, std::size_t& bytes) {
+        if (values_.empty())
+            return {};
+        for (const auto* rows : {&parent.required, &parent.present, &parent.known_empty, &parent.unavailable})
+            for (const auto& row : *rows) {
+                lend(row.kind);
+                lend(row.id);
+            }
+        for (const auto& [source, borrowed] : values_)
+            if (borrowed.empty())
+                bytes += source.size();
+        if (bytes == 0)
+            return {};
+        reserve(work_, bytes);
+        auto copy = std::make_unique_for_overwrite<char[]>(bytes);
+        auto* next = copy.get();
+        for (auto& [source, borrowed] : values_)
+            if (borrowed.empty()) {
+                std::ranges::copy(source, next);
+                borrowed = std::string_view(next, source.size());
+                next += source.size();
+            }
+        return copy;
+    }
+
+    water_witness_key key(std::string_view kind, std::string_view id) const { return {get(kind), get(id)}; }
+
+  private:
+    void lend(std::string_view value) {
+        if (const auto found = values_.find(value); found != values_.end())
+            found->second = value;
+    }
+
+    std::string_view get(std::string_view value) const {
+        return value.empty() ? std::string_view{} : values_.at(value);
+    }
+
+    scene_acquisition_admission::workspace* work_;
+    std::map<std::string_view, std::string_view, ordinal_less> values_;
+};
+
+std::vector<std::uint32_t> appended(std::span<const scene_resource_identity> parent,
+                                    std::span<const water_witness_key> acquired,
+                                    scene_acquisition_admission::workspace* work) {
+    std::vector<std::uint32_t> rows;
+    reserve(work, sizeof(std::uint32_t) * acquired.size());
+    rows.reserve(acquired.size());
+    for (std::size_t rank = 0; rank < acquired.size(); ++rank)
+        if (!std::binary_search(parent.begin(), parent.end(), acquired[rank],
+                                [](const auto& a, const auto& b) { return less(a, b); }))
+            rows.push_back(static_cast<std::uint32_t>(rank));
+    return rows;
 }
 
 } // namespace
 
-std::uint64_t water_scope_witness_bytes(const scene_witness& value) noexcept {
-    return 192U + value.closure_hash.size() + value.generation.size() + value.scope_digest.size() +
-           rows_bytes(value.required) + rows_bytes(value.present) + rows_bytes(value.known_empty) +
-           rows_bytes(value.unavailable);
+water_scope_witness water_scope_witnesses::requested() const noexcept {
+    if (!parent_)
+        return {};
+    return {parent_->closure_hash,
+            parent_->generation,
+            parent_->scope_digest,
+            {{{parent_->required, rows_[0], appended_[0], true},
+              {parent_->present, rows_[1], appended_[1], true},
+              {complete_ ? std::span<const scene_resource_identity>{parent_->known_empty}
+                         : std::span<const scene_resource_identity>{},
+               {},
+               {},
+               false},
+              {{}, rows_[3], {}, false}}},
+            complete_,
+            false};
+}
+
+water_scope_witness water_scope_witnesses::acquired() const noexcept {
+    if (!parent_)
+        return {};
+    return {
+        parent_->closure_hash,
+        parent_->generation,
+        std::string_view(digest_.data(), digest_.size()),
+        {{{{}, rows_[0], {}, false}, {{}, rows_[1], {}, false}, {{}, rows_[2], {}, false}, {{}, rows_[3], {}, false}}},
+        complete_,
+        false};
+}
+
+std::uint64_t water_scope_witnesses::inventory() const noexcept {
+    auto bytes = parent_owner_bytes + digest_.size() + text_bytes_;
+    for (const auto& group : rows_)
+        bytes += view_row_bytes * group.capacity();
+    for (const auto& group : appended_)
+        bytes += sizeof(std::uint32_t) * group.capacity();
+    return bytes;
+}
+
+std::uint64_t water_scope_witnesses::excluded_inventory() const noexcept {
+    if (!parent_)
+        return 0;
+    auto bytes = 192U + parent_->closure_hash.size() + parent_->generation.size() + parent_->scope_digest.size();
+    for (const auto* rows : {&parent_->required, &parent_->present, &parent_->known_empty, &parent_->unavailable})
+        for (const auto& row : *rows)
+            bytes += key_bytes(row);
+    return bytes;
 }
 
 void water_scope_witness_inventory::insert(keys& target, scene_resource_identity row,
@@ -87,58 +198,61 @@ std::string water_scope_witness_inventory::scope_digest(const fp::FpScope& scope
     return hex_text(hash.digest());
 }
 
-water_scope_witnesses water_scope_witness_inventory::finish(const fp::FpScope& fp, const scene_witness& parent,
+water_scope_witnesses water_scope_witness_inventory::finish(const fp::FpScope& fp,
+                                                            std::shared_ptr<const scene_witness> parent,
                                                             std::string_view policy, bool complete,
-                                                            scene_acquisition_admission::workspace* workspace) const {
-    if (workspace) {
-        auto bytes = 512U + 2U * water_scope_witness_bytes(parent) + 8U * (scopes_.size() + cells_.size());
-        for (const auto& group : {&required_, &present_, &empty_, &unavailable_})
-            for (const auto& row : *group)
-                bytes += 2U * key_bytes(row) + 64U;
-        for (const auto& id : cells_)
-            bytes += 4U * (64U + 9U + id.size()) + 128U;
-        workspace->reserve(bytes);
-    }
-
-    scene_witness acquired;
-    acquired.closure_hash = parent.closure_hash;
-    acquired.generation = parent.generation;
-    acquired.scope_digest = scope_digest(fp, policy);
-    const auto keys_of = [&](const keys& found, bool append_cells) {
-        rows result;
-        result.reserve(found.size() + (append_cells ? cells_.size() : 0U));
-        result.insert(result.end(), found.begin(), found.end());
-        if (append_cells) {
-            for (const auto& id : cells_)
-                result.push_back({"WaterCell", id});
-            std::ranges::sort(result, scene_identity_less{});
-            const auto excess = std::ranges::unique(result, [](const auto& left, const auto& right) {
-                return left.kind == right.kind && left.id == right.id;
-            });
-            result.erase(excess.begin(), excess.end());
+                                                            scene_acquisition_admission::workspace* work) const {
+    reserve(work, 512U + parent_owner_bytes + 64U + 16U * (scopes_.size() + cells_.size()));
+    water_scope_witnesses result;
+    result.parent_ = std::move(parent);
+    result.complete_ = complete;
+    std::ranges::copy(scope_digest(fp, policy), result.digest_.begin());
+    witness_text text(work);
+    const auto add = [&](const keys& rows) {
+        for (const auto& row : rows) {
+            text.add(row.kind);
+            text.add(row.id);
         }
-        return result;
     };
-    acquired.required = keys_of(required_, true);
-    acquired.present = keys_of(present_, complete);
+    add(required_);
+    add(present_);
     if (complete)
-        for (const auto* row : empty_order_)
-            acquired.known_empty.push_back(*row);
-    for (const auto* row : unavailable_order_)
-        acquired.unavailable.push_back(*row);
-    acquired.complete_for_scope = complete;
-
-    scene_witness requested;
-    requested.closure_hash = parent.closure_hash;
-    requested.generation = parent.generation;
-    requested.scope_digest = parent.scope_digest;
-    requested.complete_for_scope = complete;
-    requested.required = ordered(parent.required, acquired.required);
-    requested.present = ordered(parent.present, acquired.present);
+        add(empty_);
+    add(unavailable_);
+    if (!cells_.empty())
+        text.add("WaterCell");
+    for (const auto& id : cells_)
+        text.add(id);
+    result.text_ = text.own(*result.parent_, result.text_bytes_);
+    const auto project = [&](auto& output, const keys& input, bool include_cells) {
+        const auto count = input.size() + (include_cells ? cells_.size() : 0);
+        reserve(work, view_row_bytes * count);
+        output.reserve(count);
+        for (const auto& row : input)
+            output.push_back(text.key(row.kind, row.id));
+        if (include_cells && !cells_.empty()) {
+            for (const auto& id : cells_)
+                output.push_back(text.key("WaterCell", id));
+            std::ranges::sort(output, [](const auto& a, const auto& b) { return less(a, b); });
+            const auto duplicate = std::ranges::unique(
+                output, [](const auto& a, const auto& b) { return a.kind == b.kind && a.id == b.id; });
+            output.erase(duplicate.begin(), duplicate.end());
+        }
+    };
+    project(result.rows_[0], required_, true);
+    project(result.rows_[1], present_, complete);
+    const auto first = [&](auto& output, const first_seen& order) {
+        reserve(work, view_row_bytes * order.size());
+        output.reserve(order.size());
+        for (const auto* row : order)
+            output.push_back(text.key(row->kind, row->id));
+    };
     if (complete)
-        requested.known_empty = parent.known_empty;
-    requested.unavailable = acquired.unavailable;
-    return {std::move(requested), std::move(acquired)};
+        first(result.rows_[2], empty_order_);
+    first(result.rows_[3], unavailable_order_);
+    result.appended_[0] = appended(result.parent_->required, result.rows_[0], work);
+    result.appended_[1] = appended(result.parent_->present, result.rows_[1], work);
+    return result;
 }
 
 } // namespace khaoz::worlddata::map

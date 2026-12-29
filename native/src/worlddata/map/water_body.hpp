@@ -57,6 +57,14 @@ using water_body_result = std::variant<water_body_geometry, refusal>;
                                                    const water_body_input& input, const water_work_limits& limits,
                                                    std::optional<water_effective_domain> cell = std::nullopt);
 
+[[nodiscard]] water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
+                                                   const water_body_input& input, const water_work_limits& limits,
+                                                   std::optional<water_effective_domain> cell,
+                                                   const water_body* published);
+
+[[nodiscard]] bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view,
+                                       const water_body_input& input, water_domain_shape& shape);
+[[nodiscard]] std::string water_domain_issue_text(const refusal& problem);
 [[nodiscard]] std::string_view water_body_status_name(water_body_status status) noexcept;
 [[nodiscard]] std::string_view water_region_kind_name(water_region_kind kind) noexcept;
 [[nodiscard]] std::string water_body_manifest(const fp::FpScope& scope, const water_body& body);

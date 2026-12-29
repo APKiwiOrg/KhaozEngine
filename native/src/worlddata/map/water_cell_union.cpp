@@ -3,11 +3,13 @@
 #include "paint_clip.hpp"
 #include "water_cell_plan.hpp"
 #include "water_exact.hpp"
+#include "water_region_builder.hpp"
 
 #include <algorithm>
 #include <array>
 #include <memory_resource>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -214,12 +216,11 @@ std::vector<band> bands(paint::arithmetic& math, std::span<const polygon> polygo
     return result;
 }
 
-} // namespace
-
-std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::span<const surface_triangle> input,
-                                               float surface_y, water_pair_budget& pairs, std::int32_t vertex_allowance,
-                                               scene_acquisition_admission::workspace* scene) {
-    if (input.empty())
+template <typename Triangles>
+std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles input, std::size_t count, float surface_y,
+                                         water_pair_budget& pairs, std::int32_t vertex_allowance,
+                                         scene_acquisition_admission::workspace* scene) {
+    if (count == 0)
         return {};
     auto& memory = *std::pmr::new_delete_resource();
     paint::arithmetic math(memory);
@@ -227,10 +228,10 @@ std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::sp
     std::optional<scene_acquisition_admission::workspace> workspace;
     if (scene) {
         workspace.emplace(scene->subscope());
-        workspace->reserve(512U + 384U * input.size());
+        workspace->reserve(512U + 384U * count);
     }
     std::vector<polygon> polygons;
-    polygons.reserve(input.size());
+    polygons.reserve(count);
     for (const auto& triangle : input)
         polygons.push_back({wide_point::from(triangle[0]).xz(), wide_point::from(triangle[1]).xz(),
                             wide_point::from(triangle[2]).xz()});
@@ -247,9 +248,15 @@ std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::sp
     };
     std::vector<ordered_band> ordered;
     ordered.reserve(strips.size());
+    std::size_t triangles = 0;
     for (const auto& strip : strips) {
         paint::arithmetic points(memory);
-        ordered.push_back({&strip, retained.keep(at(points, strip.low, strip.left)), ordered.size()});
+        const auto left = at(points, strip.low, strip.left);
+        if (points.compare(left, at(points, strip.high, strip.left)) != 0)
+            ++triangles;
+        if (points.compare(at(points, strip.low, strip.right), at(points, strip.high, strip.right)) != 0)
+            ++triangles;
+        ordered.push_back({&strip, retained.keep(left), ordered.size()});
     }
     std::ranges::sort(ordered, [&](const ordered_band& a, const ordered_band& b) {
         if (const auto order = math.compare(a.strip->left, b.strip->left); order != 0)
@@ -268,7 +275,7 @@ std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::sp
         return exact_point{drawing.x, level, drawing.z};
     };
     std::vector<surface_triangle> result;
-    result.reserve(2U * strips.size());
+    result.reserve(triangles);
     for (const auto& row : ordered) {
         const auto& strip = *row.strip;
         paint::arithmetic fan(memory);
@@ -293,6 +300,25 @@ std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::sp
     if (workspace)
         workspace->transfer_to(*scene, 144U * result.capacity());
     return result;
+}
+
+} // namespace
+
+std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::span<const surface_triangle> input,
+                                               float surface_y, water_pair_budget& pairs, std::int32_t vertex_allowance,
+                                               scene_acquisition_admission::workspace* scene) {
+    return union_cell(scope, input, input.size(), surface_y, pairs, vertex_allowance, scene);
+}
+
+std::vector<surface_triangle> union_water_cell(const fp::FpScope& scope, std::span<const water_region* const> rows,
+                                               float surface_y, water_pair_budget& pairs, std::int32_t vertex_allowance,
+                                               scene_acquisition_admission::workspace& workspace) {
+    std::size_t count = 0;
+    for (const auto* row : rows)
+        count += row->triangles.size();
+    auto input = rows | std::views::transform([](const water_region* row) { return std::span(row->triangles); }) |
+                 std::views::join;
+    return union_cell(scope, input, count, surface_y, pairs, vertex_allowance, &workspace);
 }
 
 } // namespace khaoz::worlddata::map

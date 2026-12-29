@@ -17,6 +17,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     public void Scoped_water_acquires_canonical_cells_before_selecting_the_draw_window()
     {
         var rows = new StringBuilder();
+        var receipts = new StringBuilder();
         foreach (string name in new[] { "cave", "river", "rooms", "shore", "stacked" })
         {
             string folder = Path.Combine(MapScenesStorage.Fixtures, name);
@@ -27,22 +28,28 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 using var source = Open(folder, document, storage);
                 var ready = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(source, assets).Source);
                 var border = MapScenesWindow.Border(name);
-                Trace(name, storage, "border", ready, border, 2, new(), rows);
-                Trace(name, storage, "padded", ready, border with { MotionPaddingMetres = .75 }, 2, new(), rows);
-                Trace(name, storage, "limited", ready, border, 2, new(MaxPairChecks: 8), rows);
+                Trace(name, storage, "border", ready, border, 2, new(), rows, receipts);
+                Trace(name, storage, "padded", ready, border with { MotionPaddingMetres = .75 }, 2, new(), rows, receipts);
+                Trace(name, storage, "limited", ready, border, 2, new(MaxPairChecks: 8), rows, receipts);
             }
         }
         Compare("water-scoped-cells.tsv", rows);
+        Compare("water-scoped-receipts.tsv", receipts);
     }
 
     static void Trace(string map, string storage, string label, MapSceneSource source, MapSceneScope scope,
-        float cellMetres, MapWaterCompileLimits limits, StringBuilder rows)
+        float cellMetres, MapWaterCompileLimits limits, StringBuilder rows, StringBuilder receipts)
     {
         var acquired = source.Acquire(scope);
         var scene = Assert.IsType<MapScopedScene>(acquired.Scene);
         try
         {
+            var admission = new MapSceneAdmission(scene.Source.Data.Limits);
+            using var entered = admission.Enter();
+            using var peak = admission.ObservePeak();
             using var result = MapWaterScopedCompiler.Compile(scene, cellMetres, limits);
+            Row(receipts, map, storage, label, admission.RetainedBytes, peak.WorkspaceBytes,
+                WitnessDigest(result.AcquiredCellWitness), WitnessDigest(result.RequestedWitness), admission.PeakBytes);
             var box = scope.DrawBounds;
             Row(rows, "scope", map, storage, label, box.MinX, box.MinZ, box.MaxX, box.MaxZ,
                 scope.MotionPaddingMetres, cellMetres, limits.MaxPairChecks, result.Status,
@@ -63,4 +70,22 @@ public sealed partial class MapSceneAcquisitionTraceTests
         }
         finally { scene.PreparationOwnership?.Dispose(); }
     }
+
+    static string WitnessDigest(MapSceneWitness witness) => MapCanonical.HashHex(writer =>
+    {
+        writer.WriteStartArray();
+        writer.WriteBooleanValue(witness.CompleteForScope);
+        writer.WriteBooleanValue(witness.WholeWorldComplete);
+        foreach (var rows in new[] { witness.Required, witness.Present, witness.KnownEmpty, witness.Unavailable })
+        {
+            writer.WriteStartArray();
+            foreach (var row in rows)
+            {
+                writer.WriteStringValue(row.Kind);
+                writer.WriteStringValue(row.Id);
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+    });
 }

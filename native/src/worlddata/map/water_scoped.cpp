@@ -18,6 +18,8 @@ namespace {
 
 using reason = refusal_reason;
 using status = scoped_scene_status;
+constexpr std::uint64_t result_overhead = 384;
+static_assert(sizeof(water_cell_storage) <= result_overhead);
 
 status body_status(water_body_status state) noexcept {
     switch (state) {
@@ -62,9 +64,9 @@ status project_scope_refusal(const refusal& detail) noexcept {
 
 class scoped_compiler {
   public:
-    scoped_compiler(const open_map& map, const scoped_scene& scene, const scene_witness& witness,
+    scoped_compiler(const open_map& map, const scoped_scene& scene, std::shared_ptr<const scene_witness> witness,
                     const water_scoped_request& request, scene_acquisition_admission& admission, const fp::FpScope& fp)
-        : map_(map), scene_(scene), parent_witness_(witness), request_(request), admission_(admission),
+        : map_(map), scene_(scene), parent_witness_(std::move(witness)), request_(request), admission_(admission),
           preparation_(admission.begin()), witness_work_(admission.begin()),
           dependencies_(scene.generation(), admission), fp_(fp),
           pairs_(request.limits.pair_checks, water_budget_mode::compile),
@@ -74,9 +76,8 @@ class scoped_compiler {
     water_scoped_result run() {
         result_.status = status::complete_for_scope;
         try {
-            preparation_.reserve(512);
-            result_.storage = std::make_unique<water_cell_storage>();
-            if (parent_witness_.complete_for_scope)
+            preparation_.reserve(result_overhead);
+            if (parent_witness_->complete_for_scope)
                 process();
             else
                 result_.status = status::incomplete;
@@ -112,6 +113,7 @@ class scoped_compiler {
         if (!water ||
             (static_cast<unsigned>(request_.scope.channels) & static_cast<unsigned>(scene_channels::water)) == 0)
             return;
+        result_.storage = std::make_unique<water_cell_storage>();
         auto ranks = preparation_.subscope();
         std::map<std::string_view, const water_body*, ordinal_less> local;
         std::map<std::string_view, const effective_transform*, ordinal_less> poses;
@@ -230,8 +232,9 @@ class scoped_compiler {
         auto finish_work = admission_.begin();
         result_.witness = witnesses_.finish(fp_, parent_witness_, policy_, complete, complete ? &finish_work : nullptr);
         if (complete) {
-            finish_work.transfer_to(preparation_, water_scope_witness_bytes(result_.witness.requested) +
-                                                      water_scope_witness_bytes(result_.witness.acquired));
+            if (result_.storage)
+                result_.storage->seal(result_.acquired, preparation_);
+            finish_work.transfer_to(preparation_, result_.witness.inventory());
             result_.preparation = preparation_.publish(preparation_.bytes());
         } else {
             std::vector<water_resource_cell>().swap(result_.acquired);
@@ -243,7 +246,7 @@ class scoped_compiler {
 
     const open_map& map_;
     const scoped_scene& scene_;
-    const scene_witness& parent_witness_;
+    std::shared_ptr<const scene_witness> parent_witness_;
     const water_scoped_request& request_;
     scene_acquisition_admission& admission_;
     scene_acquisition_admission::workspace preparation_;
@@ -261,8 +264,8 @@ class scoped_compiler {
 } // namespace
 
 std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept {
-    auto bytes = 512U + water_scope_witness_bytes(result.witness.requested) +
-                 water_scope_witness_bytes(result.witness.acquired) + sizeof(std::size_t) * result.visible.capacity() +
+    auto bytes = result_overhead + result.witness.inventory() + result.witness.excluded_inventory() +
+                 sizeof(std::size_t) * result.visible.capacity() +
                  sizeof(water_resource_cell) * result.acquired.capacity();
     if (result.storage)
         bytes += result.storage->inventory();
@@ -271,7 +274,8 @@ std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept
     return bytes;
 }
 
-water_scoped_result compile_water_scoped(const open_map& map, const scene_acquisition_result& acquired,
+water_scoped_result compile_water_scoped(const open_map& map, const scoped_scene& scene,
+                                         std::shared_ptr<const scene_witness> parent,
                                          const water_scoped_request& request) try {
     const fp::FpScope fp;
     const auto invalid = invalid_water_work_limit(request.limits);
@@ -284,19 +288,15 @@ water_scoped_result compile_water_scoped(const open_map& map, const scene_acquis
                                                                    : "cellMetres");
         return result;
     }
-    if (!acquired.scene) {
+    if (!parent) {
         water_scoped_result result;
-        result.status = acquired.status;
-        result.finding = acquired.detail;
-        result.capacity = acquired.capacity;
-        result.witness.requested = acquired.witness;
+        result.finding = refusal(reason::reference_missing).field_path("parentWitness");
         return result;
     }
-    const auto& scene = *acquired.scene;
     if (request.admission)
-        return scoped_compiler(map, scene, acquired.witness, request, *request.admission, fp).run();
+        return scoped_compiler(map, scene, std::move(parent), request, *request.admission, fp).run();
     scene_acquisition_admission admission(scene.limits());
-    return scoped_compiler(map, scene, acquired.witness, request, admission, fp).run();
+    return scoped_compiler(map, scene, std::move(parent), request, admission, fp).run();
 } catch (const std::bad_alloc&) {
     water_scoped_result result;
     result.status = scoped_scene_status::out_of_memory;

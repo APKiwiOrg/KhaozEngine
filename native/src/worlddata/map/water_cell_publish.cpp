@@ -53,17 +53,8 @@ void publish_water_cell(const fp::FpScope& fp, const water_body_geometry& body,
         preparation.reserve(water_cell_storage::region_bytes * layers.size());
         cell.regions.reserve(layers.size());
         for (const auto& [kind, rows] : layers) {
-            std::size_t count = 0;
-            for (const auto* region : rows)
-                count += region->triangles.size();
-            auto input_work = preparation.subscope();
-            input_work.reserve(144U * count);
-            std::vector<surface_triangle> triangles;
-            triangles.reserve(count);
-            for (const auto* region : rows)
-                triangles.insert(triangles.end(), region->triangles.begin(), region->triangles.end());
-            auto merged = union_water_cell(fp, triangles, body.level, pairs,
-                                           static_cast<std::int32_t>(max_vertices - vertices), &preparation);
+            auto merged = union_water_cell(fp, std::span(rows), body.level, pairs,
+                                           static_cast<std::int32_t>(max_vertices - vertices), preparation);
             vertices += 3U * static_cast<std::uint32_t>(merged.size());
             const auto& fragment = rows.front()->fragment;
             cell.regions.push_back({kind, std::move(merged),

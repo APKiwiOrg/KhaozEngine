@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
+#include "worlddata/map/normal_form.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/water_scoped.hpp"
 
@@ -62,11 +63,44 @@ void compare_cell(const water_resource_cell& cell, bool visible, std::span<const
     CHECK(visible == (row[14] == "1"));
 }
 
-void compare_window(const open_map& map, const scene_acquisition_result& acquired, const scene_scope& scope,
-                    std::span<const std::string_view, 20> row, std::span<const std::string> lines, std::size_t& at) {
+std::string witness_digest(const water_scope_witness& witness) {
+    const khaoz::fp::FpScope fp;
+    auto hash = digest_stream("");
+    std::string text;
+    form_writer out(fp, text, member_order::written, hash);
+    out.array([&] {
+        out.boolean(witness.complete_for_scope);
+        out.boolean(witness.whole_world_complete);
+        for (const auto& rows : witness.rows)
+            out.array([&] {
+                rows.visit([&](std::string_view kind, std::string_view id) {
+                    out.text(kind);
+                    out.text(id);
+                });
+            });
+    });
+    out.flush();
+    return hex_text(hash.digest());
+}
+
+void compare_window(const open_map& map, const scoped_scene& acquired,
+                    const std::shared_ptr<const scene_witness>& witness, const scene_scope& scope,
+                    std::span<const std::string_view, 20> row, std::span<const std::string> lines, std::size_t& at,
+                    const std::array<std::string_view, 8>& receipt) {
     water_scoped_request request{scope, coordinate(row[9])};
     request.limits.pair_checks = number_of<std::int32_t>(row[10]);
-    const auto result = compile_water_scoped(map, acquired, request);
+    auto byte_limits = acquired.limits();
+    byte_limits.demand.prepared_bytes = number_of<std::int64_t>(receipt[7]);
+    scene_acquisition_admission admission(byte_limits);
+    request.admission = &admission;
+    const auto result = compile_water_scoped(map, acquired, witness, request);
+    CHECK(receipt[0] == row[1]);
+    CHECK(receipt[1] == row[2]);
+    CHECK(receipt[2] == row[3]);
+    CHECK(admission.counts().retained_bytes <= number_of<std::uint64_t>(receipt[3]));
+    CHECK(admission.peak_transient_bytes() <= number_of<std::uint64_t>(receipt[4]));
+    CHECK(witness_digest(result.witness.acquired()) == receipt[5]);
+    CHECK(witness_digest(result.witness.requested()) == receipt[6]);
     CHECK(name(result.status) == row[11]);
     CHECK(bool(result.capacity) == (row[12] != "-"));
     if (result.capacity && row[12] != "-") {
@@ -76,7 +110,7 @@ void compare_window(const open_map& map, const scene_acquisition_result& acquire
     }
     CHECK(result.candidates == number_of<std::int64_t>(row[15]));
     CHECK(result.pair_checks == number_of<std::uint64_t>(row[16]));
-    CHECK(result.witness.acquired.scope_digest == row[17]);
+    CHECK(result.witness.acquired().scope_digest == row[17]);
     REQUIRE(result.acquired.size() == number_of<std::size_t>(row[18]));
     CHECK(result.visible.size() == number_of<std::size_t>(row[19]));
     for (std::size_t n = 0; n < result.acquired.size(); ++n) {
@@ -86,22 +120,22 @@ void compare_window(const open_map& map, const scene_acquisition_result& acquire
     }
     if (result.status == scoped_scene_status::complete_for_scope) {
         REQUIRE(result.preparation);
-        CHECK(water_scoped_inventory(result) <= result.preparation->bytes());
+        CHECK(water_scoped_inventory(result) <= result.preparation->bytes() + result.witness.excluded_inventory());
     }
     if (row[1] == "packed-point-contact" || row[1] == "packed-hole") {
         request.slice_size = 1;
-        REQUIRE(acquired.scene);
-        scene_acquisition_admission admission(acquired.scene->limits());
-        request.admission = &admission;
-        const auto rejoined = compile_water_scoped(map, acquired, request);
+        scene_acquisition_admission slices(acquired.limits());
+        request.admission = &slices;
+        const auto rejoined = compile_water_scoped(map, acquired, witness, request);
         REQUIRE(rejoined.preparation);
-        CHECK(admission.counts().transient_bytes == 0);
-        CHECK(admission.counts().retained_bytes == rejoined.preparation->bytes());
-        CHECK(water_scoped_inventory(rejoined) <= admission.counts().retained_bytes);
+        CHECK(slices.counts().transient_bytes == 0);
+        CHECK(slices.counts().retained_bytes == rejoined.preparation->bytes());
+        CHECK(water_scoped_inventory(rejoined) <=
+              slices.counts().retained_bytes + rejoined.witness.excluded_inventory());
         CHECK(rejoined.status == result.status);
         CHECK(rejoined.pair_checks == result.pair_checks);
         CHECK(rejoined.candidates == result.candidates);
-        CHECK(rejoined.witness.acquired.scope_digest == result.witness.acquired.scope_digest);
+        CHECK(rejoined.witness.acquired().scope_digest == result.witness.acquired().scope_digest);
         CHECK(rejoined.visible == result.visible);
         REQUIRE(rejoined.acquired.size() == result.acquired.size());
         for (std::size_t n = 0; n < result.acquired.size(); ++n)
@@ -123,6 +157,7 @@ scene_scope decode_scope(std::span<const std::string_view, 20> row, bool packed)
 TEST_CASE("public water windows keep canonical cells and typed scope limits" *
           doctest::test_suite("map_water_scoped_seeds")) {
     const auto rows = map_session::lines_of("fixtures/map/water-scoped-cells.tsv");
+    const auto receipts = map_session::lines_of("fixtures/map/water-scoped-receipts.tsv");
     std::size_t at = 0;
     std::size_t checked = 0;
     while (at < rows.size()) {
@@ -135,9 +170,11 @@ TEST_CASE("public water windows keep canonical cells and typed scope limits" *
         const auto map = map_trace::opened(row[2] == "tiled" ? open_map::from_folder((root / "tiled").string())
                                                              : open_map::from_file((root / "whole.json").string()));
         const auto scope = decode_scope(row, false);
-        const auto acquired = acquire_scene(*map, capture(*map, row[1]), scope);
+        auto acquired = acquire_scene(*map, capture(*map, row[1]), scope);
         REQUIRE(acquired.scene);
-        compare_window(*map, acquired, scope, row, rows, at);
+        REQUIRE(checked < receipts.size());
+        const auto witness = std::make_shared<const scene_witness>(std::move(acquired.witness));
+        compare_window(*map, *acquired.scene, witness, scope, row, rows, at, columns<8>(receipts[checked], '\t'));
         ++checked;
     }
     CHECK(checked == 30);
@@ -146,6 +183,7 @@ TEST_CASE("public water windows keep canonical cells and typed scope limits" *
 TEST_CASE("generated shaped water retains exact cells and fragment digests" *
           doctest::test_suite("map_water_scoped_seeds")) {
     const auto rows = map_session::lines_of("fixtures/map/water-scoped-generated.tsv");
+    const auto receipts = map_session::lines_of("fixtures/map/water-scoped-generated-receipts.tsv");
     std::size_t at = 0;
     std::size_t checked = 0;
     while (at < rows.size()) {
@@ -160,10 +198,44 @@ TEST_CASE("generated shaped water retains exact cells and fragment digests" *
         const auto captured = scene_generation::capture(*map, std::get<std::shared_ptr<const verified_assets>>(assets));
         REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
         const auto scope = decode_scope(row, true);
-        const auto scene = acquire_scene(*map, std::get<std::shared_ptr<const scene_generation>>(captured), scope);
+        auto scene = acquire_scene(*map, std::get<std::shared_ptr<const scene_generation>>(captured), scope);
         REQUIRE(scene.scene);
-        compare_window(*map, scene, scope, row, rows, at);
+        REQUIRE(checked < receipts.size());
+        const auto witness = std::make_shared<const scene_witness>(std::move(scene.witness));
+        compare_window(*map, *scene.scene, witness, scope, row, rows, at, columns<8>(receipts[checked], '\t'));
         ++checked;
     }
-    CHECK(checked == 7);
+    CHECK(checked == 8);
+}
+
+TEST_CASE("water keeps its scene witness after the scene releases its receipt" *
+          doctest::test_suite("map_water_scoped_ownership")) {
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/river/whole.json"));
+    const scene_scope scope{{{}, {0.25F, 0.25F}, {0.5F, 0.5F}, {}, {}, scene_roles, {}, {}},
+                            {0.25, -128, 0.25, 0.5, 128, 0.5},
+                            scene_channels::water};
+    const scene_acquisition_limits limits;
+    scene_acquisition_admission admission(limits);
+    auto captured = acquire_scene(*map, capture(*map, "river"), scope, limits, {}, &admission);
+    REQUIRE(captured.scene);
+    auto parent = std::make_shared<const scene_witness>(std::move(captured.witness));
+    const auto scene_bytes = admission.counts().retained_bytes;
+    REQUIRE(scene_bytes > 0);
+    water_scoped_request request{scope};
+    request.admission = &admission;
+    const auto water = compile_water_scoped(*map, *captured.scene, parent, request);
+    REQUIRE(water.status == scoped_scene_status::complete_for_scope);
+    REQUIRE(water.preparation);
+    REQUIRE_FALSE(water.acquired.empty());
+    CHECK(admission.counts().retained_bytes == scene_bytes + water.preparation->bytes());
+    const auto requested = witness_digest(water.witness.requested());
+    const auto acquired = witness_digest(water.witness.acquired());
+
+    const std::weak_ptr<const scoped_scene> scene = captured.scene;
+    captured = {};
+    parent.reset();
+    CHECK(scene.expired());
+    CHECK(admission.counts().retained_bytes == water.preparation->bytes());
+    CHECK(witness_digest(water.witness.requested()) == requested);
+    CHECK(witness_digest(water.witness.acquired()) == acquired);
 }

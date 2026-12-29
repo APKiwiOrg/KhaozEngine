@@ -40,6 +40,9 @@ worlddata.MapWaterBody
 worlddata.MapWaterCellLeaves
 worlddata.MapWaterCellUnion
 worlddata.MapWaterScopedSeeds
+worlddata.MapWaterScopedOwnership
+worlddata.MapWaterScopedRefusals
+worlddata.MapWaterQuerySeeds
 worlddata.MapWaterDependencies
 worlddata.MapWaterDependencySeeds
 worlddata.MapPayloads

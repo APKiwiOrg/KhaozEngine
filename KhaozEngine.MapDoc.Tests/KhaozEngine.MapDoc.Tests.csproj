@@ -14,8 +14,11 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="Exists('../native/tests/fixtures/map/water-query-shaped.tsv')" Include="../native/tests/fixtures/map/water-query-shaped.tsv" Link="Fixtures/water-query-shaped.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/water-scoped-files.json')" Include="../native/tests/fixtures/map/water-scoped-files.json" Link="Fixtures/water-scoped-files.json" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/water-scoped-generated.tsv')" Include="../native/tests/fixtures/map/water-scoped-generated.tsv" Link="Fixtures/water-scoped-generated.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="Exists('../native/tests/fixtures/map/water-scoped-generated-receipts.tsv')" Include="../native/tests/fixtures/map/water-scoped-generated-receipts.tsv" Link="Fixtures/water-scoped-generated-receipts.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="Exists('../native/tests/fixtures/map/water-scoped-missing-dependency.json')" Include="../native/tests/fixtures/map/water-scoped-missing-dependency.json" Link="Fixtures/water-scoped-missing-dependency.json" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/water-dependency-scenarios.tsv')" Include="../native/tests/fixtures/map/water-dependency-scenarios.tsv" Link="Fixtures/water-dependency-scenarios.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="Exists('../native/tests/fixtures/map/water-dependency-files.json')" Include="../native/tests/fixtures/map/water-dependency-files.json" Link="Fixtures/water-dependency-files.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -129,6 +129,8 @@ internal static class MapWaterReferenceCases
         return new(world, .25f, 40.25f, 3.75f, 45.75f);
     }
 
+    internal static WaterCase EqualFloorOpenings() => new(World(WaterFixtures.SideBySidePortalOpenings()), 7, -3, 9, -1);
+
     internal static WaterCase SharedCornerOrHole(bool hole)
     {
         var world = Coast(Metre, 0, 2, 2);

@@ -167,9 +167,9 @@ water_body_status status_of(space_refinement_status status) noexcept {
 class body_compile {
   public:
     body_compile(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
-                 const water_work_limits& limits)
+                 const water_work_limits& limits, const water_body* published)
         : scope_(scope), view_(view), input_(input), limits_(limits), meter_(limits, input.scene), result_{} {
-        result_.body = &input.authored;
+        result_.body = published ? published : &input.authored;
         result_.level = input.authored.surface_y;
     }
 
@@ -476,6 +476,13 @@ void body_compile::build_regions() {
 
 } // namespace
 
+bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
+                         water_domain_shape& shape) {
+    return uses_occupied(scope, view, input, shape);
+}
+
+std::string water_domain_issue_text(const refusal& problem) { return domain_detail(problem); }
+
 std::string_view water_body_status_name(water_body_status status) noexcept {
     switch (status) {
     case water_body_status::complete:
@@ -506,10 +513,16 @@ std::string_view water_region_kind_name(water_region_kind kind) noexcept {
 
 water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
                                      const water_body_input& input, const water_work_limits& limits,
-                                     std::optional<water_effective_domain> cell) try {
+                                     std::optional<water_effective_domain> cell) {
+    return compile_water_body(scope, view, input, limits, std::move(cell), nullptr);
+}
+
+water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
+                                     const water_body_input& input, const water_work_limits& limits,
+                                     std::optional<water_effective_domain> cell, const water_body* published) try {
     if (const auto invalid = invalid_water_work_limit(limits); !invalid.empty())
         return refusal(reason::value_outside_range).field_path(invalid).minimum_integer(0);
-    return body_compile(scope, view, input, limits).run(std::move(cell));
+    return body_compile(scope, view, input, limits, published).run(std::move(cell));
 } catch (const std::bad_alloc&) {
     return refusal(reason::out_of_memory);
 }

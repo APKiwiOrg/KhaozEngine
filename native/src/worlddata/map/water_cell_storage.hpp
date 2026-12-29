@@ -15,6 +15,7 @@ class water_cell_storage {
     [[nodiscard]] std::string_view text(std::string_view value, scene_acquisition_admission::workspace& work);
     [[nodiscard]] const water_cell_fragment* fragment(const water_region_fragment& value,
                                                       scene_acquisition_admission::workspace& work);
+    void seal(std::span<water_resource_cell> cells, scene_acquisition_admission::workspace& work);
     [[nodiscard]] std::uint64_t inventory() const noexcept;
 
   private:
@@ -31,6 +32,9 @@ class water_cell_storage {
     [[nodiscard]] const water_cell_boundary* boundary(const membership_boundary_identity& value,
                                                       scene_acquisition_admission::workspace& work);
 
+    std::vector<char> text_pool_;
+    std::vector<water_cell_boundary> retained_boundaries_;
+    std::vector<water_cell_fragment> retained_fragments_;
     std::set<std::string, ordinal_less> texts_;
     std::set<water_cell_boundary, boundary_less> boundaries_;
     std::set<water_cell_fragment, fragment_less> fragments_;

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_native.h"
+#include "physics/shapes/mesh_keys.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -8,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -76,6 +79,19 @@ Audit audit(const Comparison& meshes) {
     return result;
 }
 
+khaoz_installed_shape install_mesh(const SolverWorld& world, std::span<const khaoz_vec3> points,
+                                   std::span<const uint32_t> indices) {
+    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, uint32_t(points.size()), 0, uint32_t(indices.size()),
+                                     identity,         {}};
+    const khaoz_shape_desc desc{&leaf, points.data(),           indices.data(),
+                                1,     uint32_t(points.size()), uint32_t(indices.size())};
+    const khaoz_body_install body{1, identity, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
+    khaoz_installed_shape installed{};
+    khaoz_operation_error error{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &body, &installed, &error) == KHAOZ_OK);
+    return installed;
+}
+
 } // namespace
 
 TEST_SUITE("physics_mesh_audit") {
@@ -107,6 +123,12 @@ TEST_SUITE("physics_mesh_audit") {
             packed.points[2] = {4, 0, -0.0004f};
             authored = packed;
             authored.points[2].z = 0.0004f;
+        }
+        SUBCASE("a thin triangle turned upright within the accepted error") {
+            constexpr float step = 1.0f / 1024, side = 2097151 * step;
+            packed.points = {{0, 0, 0}, {2, 0, step},    {1, step / 4, step / 2},
+                             {0, 0, 0}, {side, side, 0}, {0, 0, side}};
+            authored = packed;
         }
         SUBCASE("the first corner moved") { authored.points[0].y = 0.002f; }
         SUBCASE("the second corner moved") { authored.points[1].y = 0.002f; }
@@ -152,14 +174,7 @@ TEST_SUITE("physics_mesh_audit") {
         }
 
         constexpr std::array<uint32_t, 6> indices{0, 1, 2, 3, 4, 5};
-        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, uint32_t(points.size()), 0, uint32_t(indices.size()),
-                                         identity,         {}};
-        const khaoz_shape_desc desc{&leaf, points.data(),           indices.data(),
-                                    1,     uint32_t(points.size()), uint32_t(indices.size())};
-        const khaoz_body_install body{1, identity, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
-        khaoz_installed_shape installed{};
-        khaoz_operation_error error{};
-        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &body, &installed, &error) == KHAOZ_OK);
+        const auto installed = install_mesh(world, points, indices);
 
         const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
         const khaoz_query ray{KHAOZ_QUERY_RAY, 0, {{7, 64, z}, identity.orientation}, {0, -1, 0}, 80, 0, 0};
@@ -169,5 +184,31 @@ TEST_SUITE("physics_mesh_audit") {
         REQUIRE((hit.fields & KHAOZ_HIT_FEATURE) != 0);
         CHECK(hit.feature_id == feature);
         CHECK((hit.normal.y == 1) == (feature == 1));
+    }
+
+    TEST_CASE("A repeated triangle installs once under its first feature") {
+        const SolverWorld world;
+        const std::array points{khaoz_vec3{0, 0, 0}, khaoz_vec3{4, 0, 0},     khaoz_vec3{0, 0, 4},
+                                khaoz_vec3{4, 0, 4}, khaoz_vec3{0, -0.0f, 0}, khaoz_vec3{4, 0, 0}};
+        constexpr std::array<uint32_t, 12> indices{0, 1, 2, 5, 2, 4, 0, 2, 1, 1, 3, 2};
+        const auto installed = install_mesh(world, points, indices);
+
+        std::array<khaoz_geometry_triangle, 4> rows{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_TRIANGLE, rows.data(),
+                                             uint32_t(rows.size()), &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == 3);
+        CHECK(rows[0].feature_id == 0);
+        CHECK(rows[1].feature_id == 2);
+        CHECK(rows[2].feature_id == 3);
+    }
+
+    TEST_CASE("Keys that find no free slot keep their numbers") {
+        khaoz::physics::FirstUseIds<std::array<uint32_t, 1>> ids(4);
+        for (uint32_t key = 0; key < 100; ++key)
+            CHECK(ids.add({key * 7}) == std::pair(key, true));
+        for (uint32_t key = 0; key < 100; ++key)
+            CHECK(ids.add({key * 7}) == std::pair(key, false));
+        CHECK(ids.count() == 100);
     }
 }

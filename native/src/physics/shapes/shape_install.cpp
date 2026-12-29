@@ -4,6 +4,7 @@
 #include "common/fp_scope.hpp"
 #include "physics/dynamics/rigid_speed.hpp"
 #include "physics/shapes/hull_contact_frame.hpp"
+#include "physics/shapes/mesh_keys.hpp"
 
 #include <Jolt/Core/ByteBuffer.h>
 
@@ -19,10 +20,8 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
 #include <array>
-#include <bit>
 #include <cmath>
 #include <limits>
-#include <unordered_set>
 
 namespace khaoz::physics {
 namespace {
@@ -35,16 +34,10 @@ bool valid_bounds(const JPH::AABox& bounds) {
     return bounds.IsValid() && finite(from_vec(bounds.mMin)) && finite(from_vec(bounds.mMax));
 }
 
-using MeshTriangleKey = std::array<std::array<uint32_t, 3>, 3>;
-
-struct MeshTriangleHash {
-    size_t operator()(const MeshTriangleKey& key) const { return size_t(JPH::HashBytes(key.data(), sizeof(key))); }
-};
+using MeshTriangleKey = std::array<PositionKey, 3>;
 
 MeshTriangleKey mesh_triangle_key(khaoz_vec3 a, khaoz_vec3 b, khaoz_vec3 c) {
-    const auto bits = [](float value) { return value == 0 ? 0u : std::bit_cast<uint32_t>(value); };
-    const auto point = [bits](khaoz_vec3 p) { return std::array{bits(p.x), bits(p.y), bits(p.z)}; };
-    MeshTriangleKey key{point(a), point(b), point(c)};
+    MeshTriangleKey key{position_key(a), position_key(b), position_key(c)};
     std::rotate(key.begin(), std::min_element(key.begin(), key.end()), key.end());
     return key;
 }
@@ -80,13 +73,12 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
         settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
     const size_t count = indices.size() / 3;
     settings.mIndexedTriangles.reserve(count);
-    std::unordered_set<MeshTriangleKey, MeshTriangleHash> unique;
-    unique.reserve(count);
+    FirstUseIds<MeshTriangleKey> unique(count);
     std::vector<bool> expected(count);
     for (size_t id = 0; id < count; ++id) {
         const auto ia = indices[3 * id], ib = indices[3 * id + 1], ic = indices[3 * id + 2];
         const auto a = points[ia], b = points[ib], c = points[ic];
-        if (!mesh_triangle_has_area(a, b, c) || !unique.insert(mesh_triangle_key(a, b, c)).second)
+        if (!mesh_triangle_has_area(a, b, c) || !unique.add(mesh_triangle_key(a, b, c)).second)
             continue;
         settings.mIndexedTriangles.emplace_back(ia, ic, ib, 0, uint32_t(id));
         expected[id] = true;

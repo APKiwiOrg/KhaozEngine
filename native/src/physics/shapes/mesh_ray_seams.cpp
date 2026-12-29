@@ -1,60 +1,15 @@
 #include "physics/shapes/mesh_ray_seams.hpp"
 
+#include "physics/shapes/mesh_keys.hpp"
 #include "physics/world/world.hpp"
 
-#include <Jolt/Core/HashCombine.h>
 #include <Jolt/Physics/Body/Body.h>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
-#include <limits>
 
 namespace khaoz::physics {
 namespace {
-
-// Numbers the authored positions in the order of their first use. Points with equal coordinates share a number.
-class PositionIds {
-  public:
-    PositionIds(std::span<const khaoz_vec3> points, size_t corners)
-        : points_(points), ids_(points.size(), unused),
-          slots_(std::bit_ceil(2 * std::min(points.size(), corners)), unused) {}
-
-    uint32_t operator[](uint32_t point) {
-        auto& id = ids_[point];
-        if (id != unused)
-            return id;
-        const auto position = key(points_[point]);
-        const size_t mask = slots_.size() - 1;
-        for (auto slot = size_t(JPH::HashBytes(position.data(), sizeof(position))) & mask;; slot = (slot + 1) & mask) {
-            const auto first = slots_[slot];
-            if (first == unused) {
-                slots_[slot] = point;
-                id = count_++;
-                return id;
-            }
-            if (key(points_[first]) == position) {
-                id = ids_[first];
-                return id;
-            }
-        }
-    }
-
-    uint32_t count() const { return count_; }
-
-  private:
-    static constexpr uint32_t unused = std::numeric_limits<uint32_t>::max();
-
-    static std::array<uint32_t, 3> key(khaoz_vec3 point) {
-        const auto bits = [](float value) { return value == 0 ? 0u : std::bit_cast<uint32_t>(value); };
-        return {bits(point.x), bits(point.y), bits(point.z)};
-    }
-
-    std::span<const khaoz_vec3> points_;
-    std::vector<uint32_t> ids_;
-    std::vector<uint32_t> slots_;
-    uint32_t count_ = 0;
-};
 
 size_t triangle_ordinal(std::span<const khaoz_geometry_triangle> triangles, uint32_t feature) {
     if (feature < triangles.size() && triangles[feature].feature_id == feature)
@@ -92,13 +47,14 @@ JPH::DVec3 mesh_front(const khaoz_geometry_triangle& triangle) {
 void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, std::span<const khaoz_vec3> points,
                            std::span<const uint32_t> indices) {
     corners_.assign(triangles.size(), {});
-    PositionIds ids(points, corners_.size() * 3);
-    for (size_t i = 0; i < triangles.size(); ++i) {
-        const auto authored = indices.subspan(size_t(triangles[i].feature_id) * 3, 3);
-        std::ranges::transform(authored, corners_[i].vertices.begin(), [&ids](uint32_t point) { return ids[point]; });
-    }
+    FirstUseIds<PositionKey> positions(corners_.size() * 3);
+    for (size_t i = 0; i < triangles.size(); ++i)
+        for (size_t corner = 0; corner < 3; ++corner) {
+            const auto point = indices[size_t(triangles[i].feature_id) * 3 + corner];
+            corners_[i].vertices[corner] = positions.add(position_key(points[point])).first;
+        }
 
-    offsets_.assign(size_t(ids.count()) + 1, 0);
+    offsets_.assign(size_t(positions.count()) + 1, 0);
     for (const auto& face : corners_)
         for (const uint32_t vertex : face.vertices)
             ++offsets_[size_t(vertex) + 1];

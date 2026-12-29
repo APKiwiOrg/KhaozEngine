@@ -20,6 +20,7 @@ size_t fail_size = 0;
 thread_local bool measure_allocations = false;
 thread_local size_t allocated_bytes = 0;
 thread_local size_t heap_allocations = 0;
+thread_local size_t heap_bytes = 0;
 
 void* allocate(size_t size) {
     if (measure_allocations)
@@ -113,13 +114,25 @@ int dense_static_query(khaoz_world_desc desc) {
 }
 
 // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2453
-size_t seam_allocations(uint32_t cells) {
+struct FlatGround {
+    uint32_t cells;
+    size_t unused_points = 0;
+};
+
+struct HeapUse {
+    size_t allocations;
+    size_t bytes;
+};
+
+HeapUse seam_heap(FlatGround ground) {
+    const auto cells = ground.cells;
     const size_t row = size_t(cells) + 1;
     std::vector<khaoz_vec3> points;
     points.reserve(row * row);
     for (uint32_t z = 0; z <= cells; ++z)
         for (uint32_t x = 0; x <= cells; ++x)
             points.push_back({float(x), 0, float(z)});
+    points.resize(points.size() + ground.unused_points);
     std::vector<uint32_t> indices;
     indices.reserve(size_t(cells) * cells * 6);
     for (uint32_t z = 0; z < cells; ++z)
@@ -132,15 +145,21 @@ size_t seam_allocations(uint32_t cells) {
         triangles[feature].feature_id = feature;
 
     khaoz::physics::MeshRaySeams seams;
-    const size_t before = heap_allocations;
+    const HeapUse before{heap_allocations, heap_bytes};
     seams.prepare(triangles, points, indices);
-    return heap_allocations - before;
+    return {heap_allocations - before.allocations, heap_bytes - before.bytes};
 }
 
 int mesh_seams() {
-    const size_t small = seam_allocations(4), large = seam_allocations(32);
-    if (small == 0 || large != small) {
-        std::fprintf(stderr, "Seams took %zu heap allocations for 32 triangles and %zu for 2048.\n", small, large);
+    const auto small = seam_heap({4}), large = seam_heap({32}), sparse = seam_heap({4, 4096});
+    if (small.allocations == 0 || large.allocations != small.allocations) {
+        std::fprintf(stderr, "Seams took %zu heap allocations for 32 triangles and %zu for 2048.\n", small.allocations,
+                     large.allocations);
+        return EXIT_FAILURE;
+    }
+    if (sparse.bytes != small.bytes) {
+        std::fprintf(stderr, "Seams took %zu heap bytes, and %zu with 4096 unused points.\n", small.bytes,
+                     sparse.bytes);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
@@ -172,6 +191,7 @@ void attempt_allocation(std::string_view mode) {
 
 void* operator new(size_t size) {
     ++heap_allocations;
+    heap_bytes += size;
     void* block = std::malloc(size == 0 ? 1 : size);
     if (!block)
         std::abort();

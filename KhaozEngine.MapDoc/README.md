@@ -641,8 +641,8 @@ Count and pair-check refusals use `WorkCapacityExceeded`, `ActualCount`, `Limit`
 of `WaterDomainPieces`, `WaterDomainVertices` or `WaterDomainPairChecks`.
 Forwarded lattice and placement refusals retain the original exception as the inner cause.
 Ring simplicity checks use exact integer segment predicates on a common grid or with one denominator per corner.
-Coordinates outside the integer predicate's range use wide rational predicates. Every path uses the same sweep
-order and pair charges.
+Per-corner determinants use 256 bits when their bound exceeds Int128. Corners that cannot be represented by
+three signed 64-bit components use wide rational predicates. Every path uses the same sweep order and pair charges.
 
 One canonical codec (`MapWaterSetJsonConverter` over `MapWaterJson`) writes the section in the monolithic file,
 the tiled manifest and every identity. It writes media by key and bodies by id in ordinal order, each record's

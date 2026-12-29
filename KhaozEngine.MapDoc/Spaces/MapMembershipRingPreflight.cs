@@ -76,12 +76,12 @@ internal static class MapMembershipRingPreflight
             }
             else
             {
-                bool perVertex = representation == MapRingGrid.Representation.PerVertex;
+                bool perVertex = representation is MapRingGrid.Representation.PerVertex or MapRingGrid.Representation.PerVertex256;
                 var edge = perVertex ? new MapRingRational.Edge(grid[i], grid[i + 1]) : default;
                 for (int j = i + 2; j < count; j++)
                 {
                     if (!boxes[i].Touches(boxes[j])) continue;
-                    bool meets = perVertex ? edge.Meets(grid[j], grid[j + 1])
+                    bool meets = perVertex ? edge.Meets(grid[j], grid[j + 1], representation == MapRingGrid.Representation.PerVertex256)
                         : Intersects(a, b, points[j], points[(j + 1) % count]);
                     if (meets) return MapSceneStatus.Invalid;
                 }

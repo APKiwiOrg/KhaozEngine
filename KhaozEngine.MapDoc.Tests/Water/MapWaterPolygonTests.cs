@@ -141,19 +141,21 @@ public class MapWaterPolygonTests
     }
 
     [Theory]
-    [InlineData(24, false)]
-    [InlineData(48, false)]
-    [InlineData(24, true)]
-    [InlineData(48, true)]
+    [InlineData(24, 0)]
+    [InlineData(48, 0)]
+    [InlineData(24, 40)]
+    [InlineData(48, 40)]
+    [InlineData(24, 51)]
+    [InlineData(48, 51)]
     [Trait("Issue", "2417")]
-    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side, bool mixed)
+    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side, int exponent)
     {
         int[] divisors = [11, 13, 17, 19, 23, 29];
         MapExactXz Point(int i, int row)
         {
-            if (!mixed) return new(new(i, 3), new(2 * i + row, 6));
+            if (exponent == 0) return new(new(i, 3), new(2 * i + row, 6));
             int d = divisors[i % divisors.Length];
-            const long scale = 1L << 40;
+            long scale = 1L << exponent;
             return new(new(i * scale * d + 1, d), new((2 * i + row) * scale * d + 1, d));
         }
         var along = Enumerable.Range(0, side);
@@ -170,6 +172,8 @@ public class MapWaterPolygonTests
     [InlineData("CommonGrid", true)]
     [InlineData("PerVertex", false)]
     [InlineData("PerVertex", true)]
+    [InlineData("PerVertex256", false)]
+    [InlineData("PerVertex256", true)]
     [InlineData("Wide", false)]
     [InlineData("Wide", true)]
     [Trait("Issue", "2417")]
@@ -188,6 +192,8 @@ public class MapWaterPolygonTests
     [Theory]
     [InlineData("PerVertex", false)]
     [InlineData("PerVertex", true)]
+    [InlineData("PerVertex256", false)]
+    [InlineData("PerVertex256", true)]
     [InlineData("Wide", false)]
     [InlineData("Wide", true)]
     [Trait("Issue", "2417")]
@@ -200,8 +206,8 @@ public class MapWaterPolygonTests
         var points = new MapRingGrid.Point[corners.Length + 1];
         Assert.Equal(Enum.Parse<MapRingGrid.Representation>(path), MapRingGrid.Prepare(corners, points));
         int contact = overlap ? 4 : 3;
-        Assert.True(path == "PerVertex"
-            ? new MapRingRational.Edge(points[1], points[2]).Meets(points[contact], points[contact + 1])
+        Assert.True(path is "PerVertex" or "PerVertex256"
+            ? new MapRingRational.Edge(points[1], points[2]).Meets(points[contact], points[contact + 1], path == "PerVertex256")
             : MapWaterPolygons.SegmentsMeet(ring[1], ring[2], ring[contact], ring[contact + 1]));
         Assert.False(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideTests));
         Assert.True(budget.Charged > 0);
@@ -210,9 +216,9 @@ public class MapWaterPolygonTests
 
     [Theory]
     [InlineData(false, false, "CommonGrid")]
-    [InlineData(false, true, "Wide")]
+    [InlineData(false, true, "PerVertex256")]
     [InlineData(true, false, "PerVertex")]
-    [InlineData(true, true, "Wide")]
+    [InlineData(true, true, "PerVertex256")]
     [Trait("Issue", "2417")]
     public void RingProjectionChecksTheIntegerRange(bool mixed, bool above, string path)
     {

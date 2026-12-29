@@ -4,12 +4,13 @@ namespace KhaozEngine.MapDoc.Surfaces;
 
 internal static class MapRingGrid
 {
-    internal enum Representation { CommonGrid, PerVertex, Wide }
+    internal enum Representation { CommonGrid, PerVertex, PerVertex256, Wide }
 
     internal static Representation Prepare(ReadOnlySpan<MapExactXz> ring, Span<Point> points)
     {
         if (TryProject(ring, points)) return Representation.CommonGrid;
-        return MapRingRational.TryProject(ring, points) ? Representation.PerVertex : Representation.Wide;
+        if (!MapRingRational.TryProject(ring, points, out bool fits128)) return Representation.Wide;
+        return fits128 ? Representation.PerVertex : Representation.PerVertex256;
     }
 
     static bool TryProject(ReadOnlySpan<MapExactXz> ring, Span<Point> points)

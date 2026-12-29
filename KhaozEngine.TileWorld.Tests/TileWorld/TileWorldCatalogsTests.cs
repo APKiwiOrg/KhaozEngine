@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -9,6 +10,20 @@ namespace KhaozEngine.Tests.TileWorld;
 
 public class TileWorldCatalogsTests
 {
+    [WindowsNativeFact]
+    public void ASharedCatalogReadFailureKeepsTheWindowsErrorCode()
+    {
+        using var tmp = new TempDir();
+        string path = tmp.Sub("catalog.json");
+        File.WriteAllText(path, "{}");
+        using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([path]));
+
+        Assert.Equal((TileWorldRefusal.CatalogReadFailed, path), (error.Reason, error.SourceName));
+        Assert.Equal(unchecked((int)0x80070020), Assert.IsType<IOException>(error.InnerException).HResult);
+    }
+
     const string Ground = """
         { "materials": [ { "id": 1, "name": "grass", "color": "#4d8a3a", "kind": "Ground" },
                          { "id": 4, "name": "water", "color": "#2a5a9a", "kind": "Water" } ] }
@@ -32,32 +47,33 @@ public class TileWorldCatalogsTests
     }
 
     [Fact]
-    public void Load_reads_files_and_names_duplicates()
+    public void Load_merges_each_file_before_opening_the_next()
     {
         using var tmp = new TempDir();
-        File.WriteAllText(tmp.Sub("g.json"), Ground);
-        File.WriteAllText(tmp.Sub("g2.json"), Ground);
-        var ex = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(new[] { tmp.Sub("g.json"), tmp.Sub("g2.json") }));
+        File.WriteAllText(tmp.Sub("g\u2028.json"), Ground);
+        File.WriteAllText(tmp.Sub("g2\u2028.json"), Ground);
+        var ex = Assert.Throws<TileWorldException>(
+            () => TileWorldCatalogs.Load([tmp.Sub("g\u2028.json"), tmp.Sub("g2\u2028.json"), tmp.Sub("missing.json")]));
         Assert.Equal(TileWorldRefusal.CatalogMaterialDuplicate, ex.Reason);
         Assert.Equal((ushort)1, ex.MaterialId);
         Assert.Equal("grass", ex.MaterialName);
-        Assert.Equal(tmp.Sub("g2.json"), ex.SourceName);
-        Assert.Equal(tmp.Sub("g.json"), ex.FirstSourceName);
+        Assert.Equal(tmp.Sub("g2\u2028.json"), ex.SourceName);
+        Assert.Equal(tmp.Sub("g\u2028.json"), ex.FirstSourceName);
+        Assert.DoesNotContain("\u2028", ex.Message);
     }
 
     [Fact]
     public void A_duplicate_archetype_across_files_names_the_first_file_by_its_path()
     {
         using var tmp = new TempDir();
-        File.WriteAllText(tmp.Sub("a.json"), Arch);
-        File.WriteAllText(tmp.Sub("b.json"), Arch);
-        var ex = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(new[] { tmp.Sub("a.json"), tmp.Sub("b.json") }));
-        // The bare path, never the (Name, IsFile) pair the source is recorded as.
+        File.WriteAllText(tmp.Sub("a\u2028.json"), Arch);
+        File.WriteAllText(tmp.Sub("b\u2028.json"), Arch);
+        var ex = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(new[] { tmp.Sub("a\u2028.json"), tmp.Sub("b\u2028.json") }));
         Assert.Equal(TileWorldRefusal.CatalogArchetypeDuplicate, ex.Reason);
-        Assert.Equal(tmp.Sub("b.json"), ex.SourceName);
-        Assert.Equal(tmp.Sub("a.json"), ex.FirstSourceName);
+        Assert.Equal(tmp.Sub("b\u2028.json"), ex.SourceName);
+        Assert.Equal(tmp.Sub("a\u2028.json"), ex.FirstSourceName);
         Assert.Equal("wall", ex.ArchetypeId);
-        Assert.DoesNotContain($"({tmp.Sub("a.json")}, ", ex.Message);
+        Assert.DoesNotContain("\u2028", ex.Message);
     }
 
     [Theory]

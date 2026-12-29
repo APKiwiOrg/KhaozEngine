@@ -63,6 +63,20 @@ khaoz_status khaoz::worlddata::tiles::acquire_block(khaoz_worldstore_token token
     return blocks().acquire(token, value);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The count of elements precedes the count of text units.
+khaoz_status khaoz::worlddata::tiles::export_block_share(const block_share& storage, khaoz_tiles_block_kind kind,
+                                                         uint32_t count, uint32_t text_units,
+                                                         khaoz_tiles_shared_block& out) {
+    const auto owner = std::make_shared<const native_block>(storage, kind, count, text_units);
+    if (const auto status = blocks().insert(owner, out.block); status != KHAOZ_OK)
+        return status;
+    out.address = owner->data();
+    out.kind = kind;
+    out.slots = count;
+    out.text_units = text_units;
+    return KHAOZ_OK;
+}
+
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
 khaoz_status KHAOZ_CALL khaoz_tiles_block_create(uint32_t kind, uint32_t count, const void* values,
                                                  const uint16_t* texts, uint32_t text_units,

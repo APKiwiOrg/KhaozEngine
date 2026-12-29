@@ -1,31 +1,20 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using KhaozEngine.TileWorld;
 using ModelContextProtocol.Server;
 
 namespace KhaozEngine.TileEdit.Tools;
 
-/// <summary>World lifecycle, catalog, region and history verbs over the one open tile world. Every method is a
-/// thin wrapper that delegates to <see cref="TileEditSession"/>, <see cref="QueryService"/> or
-/// <see cref="MutationService"/> through <see cref="ToolGuard.Guard{T}"/>, holding no logic of its own.
-///
-/// <para>Coordinates across the whole tool surface are TILE space: x runs east, z runs north, and a plane is a
-/// storey index from 0. A rect is given as four ints (x, z, width, height) whose far edges are EXCLUSIVE, so
-/// (0, 0, 64, 64) is the tiles 0..63 on both axes.</para>
-///
-/// <para>Paths split in two, and the split is here rather than anywhere else in the tool. The two verbs that
-/// OPEN a world (<c>world_open</c> and <c>world_create</c>) name a directory before there is a world to be
-/// relative to, so a relative path there resolves against the PROCESS working directory, which belongs to
-/// whichever client launched the server: prefer an absolute path for both. Every other path-taking verb in the
-/// tool (the heightmap import, the three prefab verbs, both renders' save paths) resolves a relative path
-/// against the OPEN WORLD's own directory instead.</para></summary>
+/// <summary>World lifecycle, catalog, region and history verbs for the tile editor.</summary>
 [McpServerToolType]
 public sealed class WorldTools(TileEditSession session, QueryService query, MutationService mutate)
 {
     /// <summary>Opens a world directory, replacing whatever was open.</summary>
-    [McpServerTool(Name = "world_open"), Description("Opens the tile world in a directory (its world.json plus the regions it names), replacing any open world. Catalog paths inside the manifest resolve relative to that directory. Returns the path, the world identity and a full summary. Fails if the world or one of its catalogs cannot be loaded.")]
+    [McpServerTool(Name = "world_open"), Description("Opens the tile world in a directory and replaces any open world. Catalog references resolve from the world directory within contentRoot. Returns the path, the world identity and a full summary.")]
     public OpenResult WorldOpen(
-        [Description("Absolute or working-directory-relative path to the world DIRECTORY (the one holding world.json).")] string path)
-        => ToolGuard.Guard(() => session.Open(path));
+        [Description("Absolute or working-directory-relative path to the world DIRECTORY (the one holding world.json).")] string path,
+        [Description("Directory containing the world and its referenced assets. Defaults to the server content root or the world directory.")] string? contentRoot = null)
+        => ToolGuard.Guard(() => session.Open(path, contentRoot));
 
     /// <summary>Creates an empty world, saves it, and keeps it open.</summary>
     [McpServerTool(Name = "world_create"), Description("Creates an empty world with one region at (0, 0), validates and saves it, then keeps it open. Catalog paths are stored in the manifest exactly as given, so a relative entry keeps the world portable. Returns the path, identity and a full summary. Refuses a directory that already holds a world.")]
@@ -33,15 +22,22 @@ public sealed class WorldTools(TileEditSession session, QueryService query, Muta
         [Description("Absolute or working-directory-relative path to the world DIRECTORY to create.")] string path,
         [Description("Stable machine id for the world, unique per world.")] string id,
         [Description("Human-readable display name for the world.")] string displayName,
-        [Description("Catalog json paths (materials and object archetypes), relative to the world directory or absolute. Empty means no catalogs, which leaves every material and archetype id unresolvable.")] string[] catalogPaths,
+        [Description("Catalog JSON paths relative to the world directory and within contentRoot. Empty means no catalogs.")] string[] catalogPaths,
         [Description("Number of vertical planes (storeys), at least 1. Defaults to 4, the OSRS-style ground plus three.")] int planeCount = 4,
-        [Description("Tile edge length in world metres. Defaults to 1.")] float tileSize = 1f)
-        => ToolGuard.Guard(() => session.Create(path, id, displayName, planeCount, tileSize, catalogPaths));
+        [Description("Tile edge length in world metres. Defaults to 1.")] float tileSize = 1f,
+        [Description("Directory containing the world and its referenced assets. Defaults to the server content root or the world directory.")] string? contentRoot = null)
+        => ToolGuard.Guard(() => session.Create(path, id, displayName, planeCount, tileSize, catalogPaths, contentRoot));
 
     /// <summary>Validates and checks clearance, then writes the open world back to its own directory.</summary>
     [McpServerTool(Name = "world_save"), Description("Validates the open world and checks its clearance rules against the meshes on disk and, when both pass, writes it back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Each clearance glb is re-read when its last write time or length changes, so a glb exported or re-exported while the world is open is seen at the next save. Returns the directory and the world hash of what landed there.")]
     public SaveResult WorldSave()
         => ToolGuard.Guard(session.Save);
+
+    /// <summary>Completes and verifies an interrupted save.</summary>
+    [McpServerTool(Name = "world_finish_save"), Description("Finishes an interrupted world save and verifies the normal region files under the writer lock. Works without an open world.")]
+    public TileWorldFinishSaveResult WorldFinishSave(
+        [Description("Absolute or working-directory-relative path to the world directory.")] string path)
+        => ToolGuard.Guard(() => session.FinishSave(path));
 
     /// <summary>A flat summary of the open world.</summary>
     [McpServerTool(Name = "world_summary"), Description("Returns a flat summary of the open world: id, display name, directory, plane count, tile size, region/object/marker counts, the world hash, the dirty flag, the undo and redo depths with their labels, and the manifest's catalog paths. Read this after any batch of edits to see where the history stands.")]

@@ -165,7 +165,7 @@ public sealed class ArchetypeHeightService(TileEditSession session)
         {
             try
             {
-                TileWorldFile.WriteAtomic(file, bytes);
+                TileWorldFile.WriteAtomic(file, bytes, shortScratchName: true);
                 written++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

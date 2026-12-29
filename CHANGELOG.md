@@ -17,6 +17,44 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 - Native static point lights reuse their shadow signatures when nearby still casters and light inputs stay unchanged.
 
+- **Breaking.** Tile worlds, prefabs and tile catalogs are read from disk in C++. The files, their hashes and the loaded
+  values are the same. See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-world-files).
+  - Opening or saving a world and loading a prefab or a catalog need `khaoz_native`, also for a world without layers. A world
+    made in memory works without it until its first layer.
+  - File validation reports `TileWorldException` and keeps the original exception in `InnerException`. This includes
+    a region placement beyond the signed 32-bit coordinate range, which retains its `InvalidOperationException`.
+  - Files have limits, 128 MiB for `world.json` and a prefab, 64 MiB for a region and a catalog, 256 planes, 16,777,216 corners
+    per plane of a prefab, and 2,097,152 JSON values and names in a file above 1 MiB. `WorldFileLimitExceeded` and
+    `PrefabFootprintTooLarge` carry `Actual` and `Limit`. A save refuses what a load would refuse, before it writes.
+  - A link that leads out of the world folder is refused with `WorldFilePathUnsafe`, and one that stays inside loads. A save
+    into a folder where `world.json`, `regions` or a region file is a link is refused. Save the loaded world into a new folder.
+  - `ke-tileedit` reads the catalogs and models that a world names only inside a content folder. Start it with
+    `--content-root <directory>` or give `contentRoot` to `world_open` and `world_create`. Without one it is the world folder,
+    so a world with its catalogs beside it needs one. An absolute path or a backslash in such a name is refused.
+- A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
+  is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
+  permission is refused before it changes a region.
+- **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
+  Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
+- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
+  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
+  list is null, unloaded markers are kept from the document's source.
+- Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
+  field without a second read for line numbers. A catalog load opens each empty path once.
+- Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.
+- Tile file diagnostics bound text previews and escape control characters. Structured refusal fields keep their original values.
+- Turning a prefab refuses an object anchor that would exceed the signed 32-bit coordinate range.
+- `TileWorldFiles.Open` reads a saved world without building it. It gives the original text of `world.json`, the regions with
+  their hashes, and the bytes of a region that match its hash. `TileWorldFiles.ResolveCatalogs` turns the catalog names of a
+  world into real paths inside a content folder. `TileWorldCatalogs.Load(paths)` keeps the paths of the caller.
+- `TileWorldFiles.FinishSave` and `world_finish_save` complete a save that was stopped and check each region.
+  `UsedStagedRegion` on `TileWorldSource` and `TileWorldFiles` tells that a region came from such a save.
+- A full load that meets a save in progress reads the new manifest and starts again, once. Migration callbacks can run twice.
+- An error of the system while a tile file is read keeps its message and code, for example a file that another program has open.
+- A tile world with region coordinates, object ids or names chosen to collide no longer makes a load or a validation slow.
+  `RegionCoord.GetHashCode` differs from process to process, so do not store it.
+- Heights that `ke-tileedit` writes into a catalog replace the file in one step, so a stop leaves the old or the new catalog.
+
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
   once.
@@ -97,7 +135,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities.
-  Comparison tests call this part of the tiles ABI, and TileWorld still loads and saves in C#.
+  Comparison tests call this part of the tiles ABI.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
@@ -501,7 +539,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 54 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 55 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

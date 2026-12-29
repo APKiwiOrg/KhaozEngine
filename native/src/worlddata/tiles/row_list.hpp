@@ -33,6 +33,8 @@ template <row_slot Slot> class row_list {
 
     [[nodiscard]] std::size_t size() const noexcept { return count_; }
     [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
+    [[nodiscard]] const block_share& storage() const noexcept { return share_; }
+    [[nodiscard]] std::uint32_t text_units() const noexcept { return text_units_; }
     [[nodiscard]] const Slot* begin() const noexcept { return static_cast<const Slot*>(share_.data()); }
     [[nodiscard]] const Slot* end() const noexcept { return begin() + count_; }
     // Through a span, because the hardened standard libraries check its index and nobody checks that of a pointer.
@@ -47,7 +49,7 @@ template <row_slot Slot> class row_list {
 
   private:
     block_share share_;
-    std::size_t count_ = 0;
+    std::uint32_t count_ = 0, text_units_ = 0;
 };
 
 using object_rows = row_list<khaoz_tiles_object_slot>;

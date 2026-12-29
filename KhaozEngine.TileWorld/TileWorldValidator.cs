@@ -18,7 +18,7 @@ public sealed record TileWorldIssue(string Code, string Message, RegionCoord? Re
 /// so callers may branch on them: <c>header.planeCount</c>, <c>header.tileSize</c>, <c>header.planeHeight</c>,
 /// <c>region.planeCount</c>, <c>material.missing</c>, <c>overlay.shape</c>, <c>archetype.missing</c>,
 /// <c>object.plane</c>, <c>object.footprint</c>, <c>object.duplicateId</c>, <c>object.region</c>,
-/// <c>marker.plane</c>, <c>marker.duplicateName</c>, <c>marker.region</c>,
+/// <c>marker.plane</c>, <c>marker.name</c>, <c>marker.duplicateName</c>, <c>marker.region</c>,
 /// <c>foliage.archetype</c>, <c>foliage.underlay</c>, <c>material.steep</c>, <c>material.relief</c>. The clearance codes
 /// <c>clearance.overlap</c>, <c>clearance.mesh</c> and <c>clearance.rule</c> share this issue type but come only from
 /// <see cref="TileWorldClearance.Check"/>, never from <see cref="Validate"/>, which has no meshes to read.</summary>
@@ -31,8 +31,10 @@ public static class TileWorldValidator
         ArgumentNullException.ThrowIfNull(catalogs);
         var issues = new List<TileWorldIssue>();
         if (doc.PlaneCount < 1) issues.Add(new("header.planeCount", $"planeCount {doc.PlaneCount} must be at least 1", null, null));
-        if (!(doc.TileSize > 0f)) issues.Add(new("header.tileSize", $"tileSize {doc.TileSize} must be positive", null, null));
-        if (!(doc.PlaneHeight >= 0f)) issues.Add(new("header.planeHeight", $"planeHeight {doc.PlaneHeight} must not be negative", null, null));
+        if (!float.IsFinite(doc.TileSize) || doc.TileSize <= 0f)
+            issues.Add(new("header.tileSize", $"tileSize {doc.TileSize} must be finite and positive", null, null));
+        if (!float.IsFinite(doc.PlaneHeight) || doc.PlaneHeight < 0f)
+            issues.Add(new("header.planeHeight", $"planeHeight {doc.PlaneHeight} must be finite and nonnegative", null, null));
 
         // The loader already refused these per file. A catalog edited in memory since, or merged from parts built
         // in code, can still carry one, and the save path is where an editor has to hear about it.
@@ -43,19 +45,19 @@ public static class TileWorldValidator
             if (GroundMaterialReliefRules.Problem(material) is { } problem)
                 issues.Add(new("material.relief", problem, null, null));
 
-        var seenIds = new HashSet<long>();
+        var seenIds = new HashSet<long>(doc.ObjectIdComparer);
         var seenMarkers = new HashSet<string>(StringComparer.Ordinal);
         foreach (TileFoliageLayer layer in doc.FoliageLayers)
         {
             foreach (TileFoliageArchetype archetype in layer.Archetypes)
                 if (catalogs.Archetype(archetype.Id) is null)
                     issues.Add(new("foliage.archetype",
-                        $"foliage layer '{layer.Id}' references archetype '{archetype.Id}', which is not in the catalog",
+                        $"foliage layer '{TileRefusalDetails.Preview(layer.Id)}' references archetype '{TileRefusalDetails.Preview(archetype.Id)}', which is not in the catalog",
                         null, null));
             foreach (ushort underlay in layer.AllowedUnderlays)
                 if (catalogs.Material(underlay) is null)
                     issues.Add(new("foliage.underlay",
-                        $"foliage layer '{layer.Id}' allows underlay {underlay}, which is not in the catalog",
+                        $"foliage layer '{TileRefusalDetails.Preview(layer.Id)}' allows underlay {underlay}, which is not in the catalog",
                         null, null));
         }
         foreach (TileRegion region in doc.Regions.Values.OrderBy(r => r.Coord.Rz).ThenBy(r => r.Coord.Rx))
@@ -70,11 +72,13 @@ public static class TileWorldValidator
             foreach (TileMarker m in region.Markers)
             {
                 if ((uint)m.Plane >= (uint)doc.PlaneCount)
-                    issues.Add(new("marker.plane", $"marker '{m.Name}' is on plane {m.Plane}, the world has {doc.PlaneCount}", region.Coord, m.Coord));
+                    issues.Add(new("marker.plane", $"marker '{TileRefusalDetails.Preview(m.Name)}' is on plane {m.Plane}, the world has {doc.PlaneCount}", region.Coord, m.Coord));
                 if (!region.Coord.Rect.Contains(m.X, m.Z))
-                    issues.Add(new("marker.region", $"marker '{m.Name}' at ({m.X}, {m.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(m.X, m.Z)}", region.Coord, m.Coord));
-                if (!seenMarkers.Add(m.Name))
-                    issues.Add(new("marker.duplicateName", $"marker name '{m.Name}' is used more than once", region.Coord, m.Coord));
+                    issues.Add(new("marker.region", $"marker '{TileRefusalDetails.Preview(m.Name)}' at ({m.X}, {m.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(m.X, m.Z)}", region.Coord, m.Coord));
+                if (m.Name is null)
+                    issues.Add(new("marker.name", $"marker at ({m.X}, {m.Z}) on plane {m.Plane} needs a name", region.Coord, m.Coord));
+                else if (!seenMarkers.Add(m.Name))
+                    issues.Add(new("marker.duplicateName", $"marker name '{TileRefusalDetails.Preview(m.Name)}' is used more than once", region.Coord, m.Coord));
             }
         }
         return issues;
@@ -89,7 +93,7 @@ public static class TileWorldValidator
         IReadOnlyList<TileWorldIssue> issues = Validate(doc, catalogs);
         if (issues.Count == 0) return;
         string head = string.Join(" | ", issues.Take(5).Select(i => $"[{i.Code}] {i.Message}"));
-        throw new TileWorldException(TileWorldRefusal.WorldValidationFailed, $"world '{doc.Id}' has {issues.Count} validation issues: {head}")
+        throw new TileWorldException(TileWorldRefusal.WorldValidationFailed, $"world '{TileRefusalDetails.Preview(doc.Id)}' has {issues.Count} validation issues: {head}")
         { WorldId = doc.Id, IssueCount = issues.Count, Issues = issues };
     }
 
@@ -132,7 +136,7 @@ public static class TileWorldValidator
         if (!seenIds.Add(o.Id))
             issues.Add(new("object.duplicateId", $"object id {o.Id} is used more than once", region.Coord, o.Coord));
         if ((uint)o.Plane >= (uint)doc.PlaneCount)
-            issues.Add(new("object.plane", $"object {o.Id} ('{o.ArchetypeId}') is on plane {o.Plane}, the world has {doc.PlaneCount}", region.Coord, o.Coord));
+            issues.Add(new("object.plane", $"object {o.Id} ('{TileRefusalDetails.Preview(o.ArchetypeId)}') is on plane {o.Plane}, the world has {doc.PlaneCount}", region.Coord, o.Coord));
         if (!region.Coord.Rect.Contains(o.X, o.Z))
             issues.Add(new("object.region", $"object {o.Id} at ({o.X}, {o.Z}) is stored in region {region.Coord} but lies in {RegionCoord.Of(o.X, o.Z)}", region.Coord, o.Coord));
         // Content reaches here straight off disk, so a region file carrying "archetypeId": null lands as a
@@ -145,7 +149,7 @@ public static class TileWorldValidator
         TileObjectArchetype? a = catalogs.Archetype(o.ArchetypeId);
         if (a is null)
         {
-            issues.Add(new("archetype.missing", $"object {o.Id} references archetype '{o.ArchetypeId}', which is not in the catalog", region.Coord, o.Coord));
+            issues.Add(new("archetype.missing", $"object {o.Id} references archetype '{TileRefusalDetails.Preview(o.ArchetypeId)}', which is not in the catalog", region.Coord, o.Coord));
             return;
         }
         TileRect fp = TileFootprint.Of(a, o.X, o.Z, o.Rotation);
@@ -153,7 +157,7 @@ public static class TileWorldValidator
             for (int x = fp.X; x < fp.X1; x++)
                 if (doc.RegionAt(x, z) is null)
                 {
-                    issues.Add(new("object.footprint", $"object {o.Id} ('{o.ArchetypeId}') footprint tile ({x}, {z}) lies in region {RegionCoord.Of(x, z)}, which does not exist", region.Coord, o.Coord));
+                    issues.Add(new("object.footprint", $"object {o.Id} ('{TileRefusalDetails.Preview(o.ArchetypeId)}') footprint tile ({x}, {z}) lies in region {RegionCoord.Of(x, z)}, which does not exist", region.Coord, o.Coord));
                     return;
                 }
     }

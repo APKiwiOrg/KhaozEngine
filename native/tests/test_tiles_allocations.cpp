@@ -2,16 +2,20 @@
 #include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_cover_fixture.hpp"
+#include "tiles_file_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
 #include "worlddata/store/document.hpp"
+#include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
+#include "worlddata/tiles/file_admission.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <latch>
@@ -506,4 +510,82 @@ TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocat
     CHECK(test::scalar_allocations() == before);
     CHECK_FALSE(outcome.failed());
     CHECK((smooth.density > 0.0F && flat.density > 0.0F));
+}
+
+TEST_CASE("An engine filename reports failure to allocate the checked spelling" *
+          doctest::test_suite("tiles_allocations")) {
+    constexpr std::u16string_view name = u"r_-2147483648_-2147483648.json.0123456789abcdef0123456789abcdef.new";
+    const auto unable_to_copy = [&] {
+        test::fail_allocation_after(0);
+        try {
+            static_cast<void>(engine_file_name(name));
+            return false;
+        } catch (const std::bad_alloc&) {
+            return true;
+        }
+    };
+    CHECK(unable_to_copy());
+    CHECK(engine_file_name(name).text() == name);
+}
+
+TEST_CASE("A late share allocation failure clears all records and preserves the earlier caller's ownership" *
+          doctest::test_suite("tiles_allocations")) {
+    test::file_fixture fixture;
+    test::file_token_owner region;
+    const auto directory = fixture.folder.path / "regions";
+    REQUIRE(std::filesystem::create_directory(directory));
+    constexpr std::string_view body = R"({"planes":[null],"objects":[{"id":19}],"markers":[{"name":"door"}]})";
+    files::test::put_file(directory / "r_0_0.json", body);
+    const auto hash = digest_hex(sha256(std::as_bytes(std::span(body))));
+    const std::vector<uint16_t> units(hash.begin(), hash.end());
+    const khaoz_tiles_text_view expected{units.data(), static_cast<uint32_t>(units.size()), 1, {}};
+    uint32_t staged = 0;
+    REQUIRE(khaoz_tiles_load_file_region(&fixture.path, {0, 0}, &expected, 1, &region.token, &staged,
+                                         &fixture.refusal) == KHAOZ_OK);
+    REQUIRE(fixture.refusal.present == 0);
+    struct row_shares {
+        khaoz_tiles_shared_region rows{};
+        ~row_shares() {
+            if (rows.objects.block)
+                khaoz_tiles_block_release(rows.objects.block);
+            if (rows.markers.block)
+                khaoz_tiles_block_release(rows.markers.block);
+        }
+    };
+    std::array<khaoz_tiles_shared_plane, 2> old_planes{};
+    row_shares original;
+    REQUIRE(khaoz_tiles_share_region(region.token, old_planes.data(), 2, &original.rows, &fixture.refusal) == KHAOZ_OK);
+    REQUIRE(original.rows.objects.block != 0);
+    REQUIRE(original.rows.markers.block != 0);
+    std::size_t allocations = 0;
+    {
+        row_shares calibration;
+        const auto before = test::scalar_allocations();
+        const auto status =
+            khaoz_tiles_share_region(region.token, old_planes.data(), 2, &calibration.rows, &fixture.refusal);
+        allocations = test::scalar_allocations() - before;
+        REQUIRE(status == KHAOZ_OK);
+    }
+    REQUIRE(allocations > 0);
+    const auto held = measure_blocks();
+    auto records = original.rows;
+    for (auto& plane : old_planes)
+        plane.layers[0] = original.rows.objects;
+    test::fail_allocation_after(allocations - 1);
+    const auto status = khaoz_tiles_share_region(region.token, old_planes.data(), 2, &records, &fixture.refusal);
+    const auto consumed = !test::allocation_failure_pending();
+    if (!consumed) {
+        test::fail_allocation_after(0);
+        ::operator delete(::operator new(sizeof(int), std::nothrow));
+    }
+    REQUIRE(consumed);
+    CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+    CHECK(records.plane_count == 0);
+    CHECK(records.objects.block == 0);
+    CHECK(records.markers.block == 0);
+    for (const auto& plane : old_planes) {
+        CHECK(plane.layers[0].block == 0);
+        CHECK(plane.layers[0].address == nullptr);
+    }
+    CHECK(measure_blocks() == held);
 }

@@ -17,6 +17,15 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
     internal void Mark() => IsMarked = true;
 
+    internal void LoadMarked(TileNativeBlock? rows, ReadOnlySpan<T> items)
+    {
+        if (IsMarked || List.Count != 0)
+            throw new InvalidOperationException("Loaded tile rows require a fresh list.");
+        List.AddItems(items);
+        _rows = rows?.MarkShared();
+        Mark();
+    }
+
     public void Changed()
     {
         if (!IsMarked) return;

@@ -785,11 +785,14 @@ sys.exit(main())
             return dict(id=number, run_id=42, run_attempt=attempt, head_sha=self.commit, name=name,
                         status="completed", conclusion=conclusion, steps=[])
 
-        managed = f"Test: native-managed-{RID}"
-        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "failure"),
-                         job("CI passed", 107, 1, "failure")]
+        managed, world_data = f"Test: native-managed-{RID}", f"Test: native-worlddata-{RID}"
+        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "success"),
+                         job(world_data, 113, 1, "failure"), job("CI passed", 107, 1, "failure")]
         first_jobs.write_text(json.dumps(dict(total_count=len(original_jobs), jobs=original_jobs)))
-        first.write_text(json.dumps(dict(identity, conclusion="failure")))
+        red = json.dumps(dict(identity, conclusion="failure"))
+        first.write_text(red)
+        run.write_text(red)
+        self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / "red"), FIXTURE_NAMED="true", **events)
         retry = json.dumps(dict(identity, run_attempt=2))
         run.write_text(retry)
         (self.hosted / "actions_runs_42_attempts_2").write_text(retry)
@@ -801,7 +804,8 @@ sys.exit(main())
         for producer in producers:
             shutil.copy(self.hosted / f"actions_jobs_{producer['id']}_logs",
                         self.hosted / f"actions_jobs_{producer['id'] + 1000}_logs")
-        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 109, 2, "success"), verdict]
+        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 1106, 2, "success"),
+                   job(world_data, 109, 2, "success"), verdict]
         retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
         self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
 

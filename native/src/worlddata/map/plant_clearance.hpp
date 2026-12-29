@@ -1,5 +1,6 @@
 #pragma once
 
+#include "plant_door_index.hpp"
 #include "plant_ground.hpp"
 
 #include <array>
@@ -16,6 +17,7 @@ namespace khaoz::worlddata::map {
 struct plant_clearance_options {
     bool cache_answers = true;
     std::atomic_size_t* target_questions = nullptr;
+    std::atomic_size_t* door_candidates = nullptr;
 };
 
 /// MapPreparedFoliageClearance: the blockers, doors, roofs and masks of one chunk, and the fade at the edge. It borrows
@@ -72,6 +74,9 @@ class plant_clearance {
     explicit plant_clearance(const plant_ground& ground, plant_clearance_options options) noexcept
         : chunk_(ground.chunk_), ground_(&ground), options_(options) {}
     void prepare_cell_answers();
+    void prepare_doors();
+    [[nodiscard]] tile door_reason(const fp::FpScope& scope, const plant_surface_point& point, float x, float z,
+                                   std::optional<std::int32_t> ordinal, plant_worker& worker) const;
     [[nodiscard]] tile own_tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x, float z,
                                        std::optional<std::int32_t>& ordinal) const;
     [[nodiscard]] tile tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x, float z,
@@ -86,6 +91,8 @@ class plant_clearance {
     const plant_ground* ground_;
     plant_clearance_options options_;
     std::vector<entry> entries_;
+    std::vector<entry> doors_;
+    std::optional<plant_door_index> door_index_;
     std::vector<grid_clearance> grids_;
     std::unique_ptr<cell_answer[]> own_answers_;
     /// One word for each index cell of each grid: the outcome of the cell and of its four neighbours without one.

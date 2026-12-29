@@ -12,7 +12,6 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
 using Bounds = KhaozEngine.MapDoc.Foliage.MapFoliageGenerationContext.Bounds;
-using SpatialIndex = KhaozEngine.MapDoc.Foliage.MapFoliageGenerationContext.SpatialIndex;
 
 namespace KhaozEngine.MapDoc.Foliage;
 
@@ -154,14 +153,14 @@ public sealed class MapPreparedFoliageClearance
     readonly IReadOnlyDictionary<string, int> _ordinals;
     readonly MapPreparedFoliageSupport _support;
     readonly Entry[] _entries;
-    readonly SpatialIndex _index;
+    readonly MapFoliageClearanceIndex _index;
 
     internal MapPreparedFoliageClearance(MapFoliageLayer layer, MapPreparedFoliageSupport support, MapFoliageStatus status,
         string? detail, MapFoliageWork work, string[] parts, Entry[] entries, IReadOnlyDictionary<string, int> ordinals)
     {
         _layer = layer; _support = support; _entries = entries;
         _ordinals = ordinals;
-        _index = new(entries.Select(e => e.Bounds).ToArray());
+        _index = new(entries, MapFoliageEvaluationWork.Current is { EveryNeighbourForTests: true });
         Status = status; Detail = detail; Work = work; Bounds = support.Bounds;
         DependencyParts = Array.AsReadOnly(parts);
     }
@@ -186,7 +185,9 @@ public sealed class MapPreparedFoliageClearance
         {
             var reason = OwnTileReason(point, worldX, worldZ);
             if (reason != MapFoliageReason.Accepted) return Reject(reason);
-            foreach (int index in _index.Query(new(worldX, worldZ, worldX, worldZ), out _))
+            var nearby = _index.Doors(worldX, worldZ, out long inspected);
+            if (MapFoliageEvaluationWork.Current is { } observed) observed.DoorCandidates += inspected;
+            foreach (int index in nearby)
             {
                 Entry entry = _entries[index];
                 if (entry.Kind == MapFoliageClearanceKind.Door && Applies(entry, point, worldX, worldZ) &&
@@ -262,7 +263,8 @@ public sealed class MapPreparedFoliageClearance
     {
         Vector2 centre = Centre(grid, cx, cz);
         MapFoliageReason reason = MapFoliageReason.Accepted;
-        foreach (int i in _index.Query(new(centre.X, centre.Y, centre.X, centre.Y), out _))
+        if (!_index.HasMasks) return reason;
+        foreach (int i in _index.Masks(centre.X, centre.Y))
         {
             Entry entry = _entries[i];
             if (entry.Kind == MapFoliageClearanceKind.Door || !Applies(entry, point, centre.X, centre.Y)) continue;

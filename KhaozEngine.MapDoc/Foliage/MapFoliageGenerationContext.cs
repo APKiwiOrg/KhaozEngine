@@ -263,15 +263,7 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             _bounds = bounds.ToArray();
             for (int i = 0; i < _bounds.Length; i++)
             {
-                int level = 0;
-                double size = Cell;
-                var (x0, z0, x1, z1) = Range(_bounds[i], size);
-                while (Cells(x0, z0, x1, z1) > MaxSpanCells)
-                {
-                    level++;
-                    size *= Branch;
-                    (x0, z0, x1, z1) = Range(_bounds[i], size);
-                }
+                var (level, x0, z0, x1, z1) = Placement(_bounds[i]);
                 while (_levels.Count <= level) _levels.Add(new());
                 foreach (var cell in Walk(x0, z0, x1, z1))
                 {
@@ -279,6 +271,22 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
                     list.Add(i);
                 }
             }
+        }
+
+        internal static int Level(Bounds bounds) => Placement(bounds).Level;
+
+        static (int Level, long X0, long Z0, long X1, long Z1) Placement(Bounds bounds)
+        {
+            int level = 0;
+            double size = Cell;
+            var (x0, z0, x1, z1) = Range(bounds, size);
+            while (Cells(x0, z0, x1, z1) > MaxSpanCells)
+            {
+                level++;
+                size *= Branch;
+                (x0, z0, x1, z1) = Range(bounds, size);
+            }
+            return (level, x0, z0, x1, z1);
         }
 
         /// <summary>Every entry meeting <paramref name="query"/>, with the count of distinct entries inspected.</summary>

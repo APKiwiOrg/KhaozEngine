@@ -714,6 +714,86 @@ TEST_SUITE("map_plants") {
         CHECK(evaluate(true) == exact);
     }
 
+    TEST_CASE("distant rule doors do not reach candidate evaluation") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules = {{"door", "house", {}, map::foliage::clearance_kind::door, {-128, -128, 128, 128}}};
+        constexpr std::size_t doors = 64, candidates = 8;
+        std::array<map::plant_blocker, doors> blockers;
+        blockers.fill(fixture.view.blockers.front());
+        for (std::size_t i = 0; i < blockers.size(); ++i)
+            blockers[i].owner.pose.x = 68.0 + static_cast<double>(i) / 8.0;
+        fixture.view.layer = &layer;
+        fixture.view.blockers = blockers;
+        fixture.view.blocker_candidates = static_cast<std::int64_t>(blockers.size());
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto origin = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(origin.reason == map::plant_reason::accepted);
+
+        const auto evaluate = [&](bool indexed, std::size_t expected) {
+            std::atomic_size_t inspected{0};
+            const auto prepared_doors =
+                map::plant_clearance::prepare(scope, ground, {.cache_answers = indexed, .door_candidates = &inspected});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_doors));
+            const auto& clearance = std::get<map::plant_clearance>(prepared_doors);
+            map_ground_tests::words answers;
+            for (std::size_t i = 0; i < candidates; ++i) {
+                const auto answer =
+                    clearance.evaluate(scope, origin, 4.25F + static_cast<float>(i) / 32, 4.25F, worker);
+                CHECK(answer.reason == map::plant_reason::accepted);
+                point(answers, answer);
+            }
+            CHECK(inspected.load() == expected);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false, doors * candidates);
+        CHECK(exact == evaluate(true, 0));
+    }
+
+    TEST_CASE("a door target can refuse outside its radius before a nearer rule door") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case fixture("plain");
+        auto layer = *fixture.view.layer;
+        layer.door_clearance = 0.75F;
+        layer.rules = {{"door", "house", {}, map::foliage::clearance_kind::door, {-128, -128, 128, 128}}};
+        layer.masks = {{"target",
+                        {},
+                        {map::foliage::support_kind::space, "absent", 1, 1, 1},
+                        map::foliage::clearance_kind::door,
+                        {-32, -32, 32, 32}}};
+        const auto original = fixture.view.blockers.front().owner;
+        auto wide = fixture.view.blockers.front();
+        wide.owner.pose.x = wide.owner.pose.z = 4.25;
+        auto target = original;
+        target.pose.x = 8.25;
+        target.pose.z = 4.25;
+        const std::array<std::optional<map::plant_owner>, 1> owners{target};
+        fixture.view.layer = &layer;
+        fixture.view.blockers = {&wide, 1};
+        fixture.view.masks_inspected = 1;
+        fixture.view.mask_owners = owners;
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        map::plant_worker worker;
+        const auto origin = ground.sample(scope, 4.25F, 4.25F, worker);
+        REQUIRE(origin.reason == map::plant_reason::accepted);
+        for (const bool indexed : {false, true}) {
+            CAPTURE(indexed);
+            const auto prepared_doors = map::plant_clearance::prepare(scope, ground, {.cache_answers = indexed});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(prepared_doors));
+            const auto answer =
+                std::get<map::plant_clearance>(prepared_doors).evaluate(scope, origin, 4.25F, 4.25F, worker);
+            CHECK(answer.status == map::plant_status::unavailable);
+            CHECK(answer.reason == map::plant_reason::refused);
+        }
+    }
+
     TEST_CASE("unrelated material and paint rows leave bounded search work") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("plain");

@@ -3999,6 +3999,10 @@ one fixed-size answer, including the reason or status. The native preparation fa
 size of the table. Managed preparation accounts for the answer in its per-face byte charge.
 Capacity refusals are retryable. Equal sort keys keep their input order by row position. Optional cell
 proof and clearance storage can fall back to exact selection on allocation failure.
+Doors use a spatial index of the sample point. A rule door can use its distance bound, clipped to
+the original proxy. A targeted door retains the original proxy because selecting its target can
+refuse outside the radius. Both kinds keep their original visit order. The index holds at most
+two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching

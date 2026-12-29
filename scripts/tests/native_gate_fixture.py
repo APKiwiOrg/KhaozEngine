@@ -30,7 +30,8 @@ SPEC.loader.exec_module(COMMAND)
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
-          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets")
+          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
+          "scripts/required_test_lists.py", "scripts/csharp_test_source.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
@@ -145,6 +146,7 @@ def files():
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
         "scripts/gpu-test-shards.py": SHARDS, "native/scripts/native_gpu_fault_parts.py": FAULT_PARTS,
+        "scripts/check-required-test-names.py": 'import sys\nassert sys.argv[1:] == ["--index"]\n',
         "scripts/native-gate-moltenvk.json": json.dumps(LISTS), "scripts/example.sh": "exit 0\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),

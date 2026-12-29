@@ -160,6 +160,11 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   listed in `PROVIDER_SKIPS` or `COMPILER_SKIPS`, and its row must carry that condition and the text of its constant `Reason`.
   The check finds test attributes by name, so it refuses an alias for one and a class whose name lacks the ending
   `Fact`, `Theory` or `Data` of its base.
+- `scripts/check-required-test-names.py` checks listed managed cases against the C# test sources. Update the
+  listed name when a test method or a theory parameter changes. The check covers the native required tests, all
+  three TileWorld companion declarations, the Metal and Vulkan rosters, and the native gate's MoltenVK list.
+  It runs without a build in CI and in both working and final native gates when its inputs change.
+  A changed theory row value requires a test run to detect.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an

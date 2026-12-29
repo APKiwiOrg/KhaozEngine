@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Listed xUnit cases keep the method and parameter names the runner writes."""
+
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+from required_test_lists import Entry, ORACLE, REQUIRED, TILES, WORLD_DATA, WORLD_PROJECT, required_entries
+
+CHECKER = runpy.run_path(str(SCRIPTS / "check-required-test-names.py"))
+CHECK = CHECKER["check"]
+PROJECT_SOURCES = CHECKER["project_sources"]
+PROJECT = "Engine.Tests"
+METHOD = "Engine.CacheTests.Reads"
+ROW = METHOD + '(first: "value, with (delimiters) and \\"quotes\\"", second: [1, 2])'
+THEORY = """
+namespace Engine;
+public class CacheTests
+{
+    [Theory, MemberData(nameof(Rows))]
+    public void Reads(string first, Dictionary<string, List<int>> second) { }
+}
+"""
+
+
+class RequiredNamesTests(unittest.TestCase):
+    def check(self, sources, *names):
+        return CHECK([(PROJECT, f"Fixture{number}.cs", source) for number, source in enumerate(sources)], [Entry("fixture roster", name, PROJECT) for name in names])
+
+    def test_method_and_parameter_names_follow_the_declarations(self):
+        for old, new, present in (
+            ("void Reads", "void Loads", "Loads"),
+            ("string first", "string renamed", "renamed"),
+            ("string first, Dictionary<string, List<int>> second", "Dictionary<string, List<int>> second, string first", "second, first"),
+            ("class CacheTests", "class OtherTests", None),
+            ("[Theory, MemberData(nameof(Rows))]", "[MemberData(nameof(Rows))]", None),
+        ):
+            with self.subTest(source_change=new):
+                self.assertEqual([], self.check([THEORY], ROW)[1])
+                counts, errors = self.check([THEORY.replace(old, new)], ROW)
+                self.assertEqual({"fixture roster": 1}, counts)
+                self.assertEqual([("fixture roster", ROW)], [(where, name) for where, name, _ in errors])
+                if present:
+                    self.assertIn(present, errors[0][2])
+
+    def test_a_library_using_xunit_does_not_count_as_a_test_project(self):
+        name = ROW
+        project = f"{PROJECT}/{PROJECT}.csproj"
+        sdk = '<PackageReference Include="Microsoft.NET.Test.Sdk" />'
+        for definition, errors in (("", [name]), (sdk, []), (sdk + "<IsTestProject>false</IsTestProject>", [name])):
+            with self.subTest(definition=definition):
+                files = {f"{PROJECT}/Cache.cs": THEORY, project: f'<Project>{definition}<PackageReference Include="xunit" /></Project>'}
+                _, problems = CHECK(PROJECT_SOURCES(files), [Entry("fixture roster", name)])
+                self.assertEqual(errors, [listed for _, listed, _ in problems])
+
+    def test_unreadable_entries_are_counted_and_rejected(self):
+        for name in ("not a name", METHOD + "(first=value)", METHOD + "(first:", ""):
+            with self.subTest(name=name):
+                counts, errors = self.check([THEORY], name)
+                self.assertEqual({"fixture roster": 1}, counts)
+                self.assertEqual([("fixture roster", name)], [(where, name) for where, name, _ in errors])
+
+    def test_facts_have_no_suffix_and_successful_theory_rows_have_one(self):
+        fact = THEORY.replace("[Theory, MemberData(nameof(Rows))]", "[Fact]").replace(
+            "string first, Dictionary<string, List<int>> second", "")
+        theory = fact.replace("[Fact]", "[Theory, InlineData()]")
+        for source, valid, invalid in ((fact, METHOD, METHOD + "()"), (theory, METHOD + "()", METHOD), (THEORY, ROW, METHOD)):
+            with self.subTest(valid=valid):
+                self.assertEqual([], self.check([source], valid)[1])
+                self.assertEqual([invalid], [name for _, name, _ in self.check([source], invalid)[1]])
+
+    def test_partial_nested_class_inherits_a_theory_from_its_generic_base(self):
+        base = """
+            namespace Engine {
+                abstract class GenericBase<T, TKey> {
+                    [Contract]
+                    public void Runs(T value) => Do(value);
+                }
+                public class ContractAttribute : ParentAttribute { }
+                public class ParentAttribute : Xunit.TheoryAttribute { }
+            }
+        """
+        part = """
+            namespace Engine;
+            public partial class Outer {
+                public partial class Child : GenericBase<List<int>, string> { }
+            }
+        """
+        other = """
+            namespace Engine;
+            public partial class Outer {
+                public partial class Child {
+                    [Xunit.Fact] void Local() { }
+                }
+            }
+        """
+        inherited, local = "Engine.Outer+Child.Runs(value: 4)", "Engine.Outer+Child.Local"
+        self.assertEqual([], self.check([base, part, other], inherited, local)[1])
+        errors = self.check([base, part.replace(": GenericBase<List<int>, string>", ""), other], inherited, local)[1]
+        self.assertEqual([inherited], [name for _, name, _ in errors])
+
+    def test_display_name_is_the_result_base_and_keeps_the_argument_names(self):
+        display = "Read (with cache)"
+        source = THEORY.replace("[Theory,", f'[Theory(DisplayName = "{display}"),')
+        self.assertEqual([], self.check([source], ROW.replace(METHOD, display))[1])
+        self.assertEqual([ROW], [name for _, name, _ in self.check([source], ROW)[1]])
+
+    def test_native_tables_classify_by_suite_even_when_a_managed_name_is_unreadable(self):
+        data = {
+            TILES: json.dumps({"companions": {"managed": {"case": "CacheTests.Reads"}}, "pending": []}),
+            ORACLE: 'var manifest = new { companions = new { managed = new { restored = "CacheTests.Reads" } } };',
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            checker = root / REQUIRED
+            checker.parent.mkdir(parents=True)
+            checker.write_text(
+                'name = "Unreadable"' '\n'
+                'REQUIRED = {"loader": {name}, "ctest": {"raw.NativeCase"}}' '\n'
+                'FAULT_PARTS = {}' '\n'
+                'CTEST_SUITES = {"ctest"}' '\n'
+                'TILE_FQN = "Engine.CacheTests.Reads"' '\n'
+                'TILE_COMPANIONS = {"managed": {"case": "CacheTests.Reads"}}' '\n'
+                'distinct_keys = dict' '\n'
+                'def tile_witness_companions(inventory): return {}' '\n',
+                encoding="utf-8",
+            )
+            entries = required_entries(root, data)
+            self.assertEqual(Entry(f"{REQUIRED} [loader]", "Unreadable"), next(entries))
+            self.assertEqual([
+                Entry(f"{REQUIRED} [TILE_FQN]", METHOD, WORLD_PROJECT),
+                Entry(f"{REQUIRED} [TILE_COMPANIONS.managed].case", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
+                Entry(f"{TILES} [companions.managed].case", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
+                Entry(f"{ORACLE} [companions.managed].restored", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
+            ], [next(entries) for _ in range(4)])
+
+
+if __name__ == "__main__":
+    unittest.main()

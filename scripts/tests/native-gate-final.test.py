@@ -73,6 +73,10 @@ class Final(GateCase):
         self.assertEqual(self.plan(("KhaozEngine.Plain/Plain.cs", "class Another { }\n"))[0],
                          {"managed build 1", *DOCUMENTS, *WHOLE_TREE, *GPU})
 
+    def test_checks_required_names_in_the_final_plan_when_a_list_changes(self):
+        steps, _ = self.plan(("scripts/native-gate-moltenvk.json", "\n"))
+        self.assertIn("required test names", steps)
+
     def test_takes_every_step_when_the_gate_or_its_tools_changed(self):
         for path in ("scripts/native_gate/steps.py", "build/WorldDataTestStage.targets"):
             with self.subTest(path):

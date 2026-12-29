@@ -2,7 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SHARDED, SUITES, GateCase, lint
+from native_gate_fixture import DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SHARDED, SUITES, GateCase, lint, without
+from required_test_lists import DATA_FILES, MODULES, REQUIRED, SCRIPT
 from native_gate.receipts import read_json
 
 VULKAN_TIMES = "classes/Vulkan-renderer.json"
@@ -39,6 +40,27 @@ class Selection(GateCase):
         self.fixture.restore()
         self.fixture.append("native/managed/KhaozNative.Render.g.cs", "// changed\n")
         self.assertEqual(self.selected() & SUITES, SUITES - {"Plain.Tests ordinary"})
+
+    def test_required_names_selects_working_sources_and_holds_every_roster_input(self):
+        source = "KhaozEngine.Plain.Tests/Tests.cs"
+        self.fixture.append(source, "// Changed test.\n")
+        run = self.fixture.gate(*without("checks"), *HERE)
+        self.assertIn("required test names", run.states("passed"), run.output)
+        listed = self.listed(*without("checks"), *HERE)
+        self.assertNotIn("required test names", listed)
+        for path in (source, REQUIRED, SCRIPT, *DATA_FILES, *MODULES):
+            with self.subTest(path=path):
+                file = self.fixture.root / path
+                previous = file.read_bytes() if file.exists() else None
+                self.fixture.append(path, "\n")
+                try:
+                    listed = self.listed(*without("checks"), *HERE)
+                    self.assertEqual("changed files", listed.get("required test names"))
+                finally:
+                    if previous is None:
+                        file.unlink()
+                    else:
+                        file.write_bytes(previous)
 
     def test_a_wide_change_keeps_the_changed_tests_and_the_shortest_within_the_budget(self):
         self.cache("timings.json", {"Audio.Tests ordinary": 500, "Tests ordinary": 300, "Physics.Tests ordinary": 100, "Physics.Tests native": 100})

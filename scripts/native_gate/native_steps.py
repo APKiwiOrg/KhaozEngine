@@ -4,6 +4,8 @@ import os
 import re
 import time
 
+from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
+
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
 from .receipts import read_json, write_json
@@ -172,4 +174,21 @@ class RepositoryCheck(Step):
         commands = {"whitespace": ["git", "diff", "--check", self.gate.fork], "doc versions": ["bash", "scripts/check-doc-versions.sh"]}
         self.call(log, *commands.get(self.name, ["sh", f"scripts/check-{self.name}.sh", "--tree"]),
                   environment=self.gate.tree.environment)
+        return {}
+
+
+class RequiredTestNames(Step):
+    """Check that listed xUnit cases still have the names their sources give them."""
+
+    kind = "lint"
+    estimated_seconds = 8
+
+    def files(self):
+        return {path: blob for path, blob in self.gate.tree.files.items() if required_names_input(path)}
+
+    def tools(self):
+        return [self.gate.tools.describe("git", "--version"), self.gate.tools.describe(python(REQUIRED_NAMES_SCRIPT)[0], "--version")]
+
+    def perform(self, log):
+        self.call(log, *python(REQUIRED_NAMES_SCRIPT, "--index"), environment=self.gate.tree.environment)
         return {}

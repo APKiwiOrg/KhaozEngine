@@ -415,6 +415,11 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
+    assert 'python3 -B scripts/tests/check-required-test-names.test.py' in stage
+    check = 'python3 -B scripts/check-required-test-names.py'
+    conventions = workflow.partition("      - name: 'Test: conventions'\n")[2].split('\n      - ', 1)[0]
+    assert check in conventions and check in legacy
+    assert 'python3 -B scripts/tests/check-required-test-names.test.py' in legacy
     if command.findall(stage) != expected:
         problems.append('Test: tooling must execute the twenty legacy fixture commands in order')
 

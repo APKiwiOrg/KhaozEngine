@@ -197,6 +197,8 @@ class Planner:
     def _checks(self):
         gate = self.gate
         steps = [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
+        if any(map(native_steps.required_names_input, self.changed)):
+            steps.append(native_steps.RequiredTestNames(gate, "required test names"))
         if self.native:
             files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED) and (self.final or path in self.changed)]
             steps += [native_steps.NativeCheck(gate, name) for name in native_steps.NativeCheck.NAMES]

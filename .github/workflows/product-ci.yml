@@ -313,6 +313,7 @@ jobs:
           sh scripts/check-fp-control-tests.sh --tree
           python3 -B scripts/check-managed-renderer-tests.py
           python3 -B scripts/check-vulkan-skips.py
+          python3 -B scripts/check-required-test-names.py
           bash scripts/check-doc-versions.sh
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         if: needs.scope.outputs.build == 'true'
@@ -457,6 +458,7 @@ jobs:
           sh scripts/tests/check-fp-control-tests.test.sh
           python3 -B scripts/tests/check-managed-renderer-tests.test.py
           python3 -B scripts/tests/check-vulkan-skips.test.py
+          python3 -B scripts/tests/check-required-test-names.test.py
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
           python3 -B scripts/tests/ci-prior-pr-verdict.test.py

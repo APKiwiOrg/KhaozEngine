@@ -8,6 +8,38 @@ namespace KhaozEngine.MapDoc.Surfaces;
 /// <summary>Checks complete authored edge sequences and owner dependencies with exact comparisons.</summary>
 public static class MapSeamValidator
 {
+    internal static IEnumerable<IReadOnlyList<MapDocumentFinding>> ValidateSources(MapScopedSurfaces view,
+        IEnumerable<MapSurfaceSeam> seams, IEnumerable<MapSurfacePatch> owners, bool ownersFirst = false)
+    {
+        var seamRows = seams.ToArray();
+        var ownerRows = owners.ToArray();
+        var sources = new MapBoundarySources(view);
+        foreach (var seam in seamRows) sources.Plan(seam);
+        foreach (var owner in ownerRows) sources.PlanCornerOwners(owner);
+        foreach (var findings in ownersFirst ? Owners().Concat(Seams()) : Seams().Concat(Owners()))
+            yield return findings;
+
+        IEnumerable<IReadOnlyList<MapDocumentFinding>> Seams()
+        {
+            foreach (var seam in seamRows)
+            {
+                var findings = ValidateFindings(seam, view, sources);
+                sources.Finish(seam);
+                yield return findings;
+            }
+        }
+
+        IEnumerable<IReadOnlyList<MapDocumentFinding>> Owners()
+        {
+            foreach (var owner in ownerRows)
+            {
+                var findings = ValidateCornerDependencyFindings(owner, view, sources);
+                sources.FinishCornerOwners(owner);
+                yield return findings;
+            }
+        }
+    }
+
     public static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view) => Validate(seam, view, null);
 
     /// <summary>Returns seam refusals in the same order as the string validator.</summary>

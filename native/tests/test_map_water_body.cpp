@@ -1,4 +1,5 @@
 #include "worlddata/common/sha256.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_work_limit.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/root_surfaces.hpp"
@@ -55,6 +56,7 @@ struct body_case {
     std::int32_t seed = -1;
     bool cycle = false;
     body_fixture variant = body_fixture::ordinary;
+    bool long_cuts = false;
 };
 
 static constexpr std::array<body_case, 15> cases{{
@@ -74,6 +76,23 @@ static constexpr std::array<body_case, 15> cases{{
     {.name = "room-limit-touches", .occupied = true, .over_room_limit = true},
     {.name = "room-cycle", .occupied = true, .cycle = true},
 }};
+
+struct outline_shape {
+    int radius;
+    int bottom;
+    int top;
+};
+
+std::vector<lattice_address> outline(outline_shape shape) {
+    constexpr std::int64_t center = 786'432, stride = 256;
+    std::vector<lattice_address> points;
+    points.reserve(2 * static_cast<std::size_t>(shape.radius) + 3);
+    for (std::int64_t step = -shape.radius; step <= shape.radius; ++step)
+        points.push_back({center + step * stride, shape.bottom + step * step, 1});
+    points.push_back({center + shape.radius * stride, shape.top, 1});
+    points.push_back({center - shape.radius * stride, shape.top, 1});
+    return points;
+}
 
 std::string point(exact_point value) {
     return water_rational_text(value.x) + "," + water_rational_text(value.y) + "," + water_rational_text(value.z);
@@ -151,7 +170,15 @@ std::string answer(const body_case& row, std::string_view digests) {
     std::vector<std::string> far_volumes;
     if (compare_connection)
         rows.push_back({"room", space_record{space_kind::room, {}, {}, {}, {}, {}, {}}});
-    if (row.variant == body_fixture::child_footprint) {
+    const auto outer = row.long_cuts ? outline({256, 65'536, 327'680}) : std::vector<lattice_address>{};
+    const auto inner = row.long_cuts ? outline({252, 81'920, 311'296}) : std::vector<lattice_address>{};
+    const std::array<water_ring, 1> outer_ring{outer}, inner_ring{inner};
+    if (row.long_cuts) {
+        static constexpr lattice_frame fine{{1, 1'048'576}, {1, 100}, row_direction::positive_z};
+        static constexpr record_ref nested{"nested-room", floor};
+        add_room("volume", {room, covers.front(), "", "storey", {fine, {}, outer_ring}, -1.F, 1.F});
+        add_room("nested-volume", {nested, room, "", "storey", {fine, {}, inner_ring}, -0.5F, 0.5F});
+    } else if (row.variant == body_fixture::child_footprint) {
         rows.push_back({"room", space_record{space_kind::room, covers.front(), {}, {}, {}, {}, {}}});
         rows.push_back({"early-footprint", space_footprint{room, floor, std::span(slots).first(1), low, top}});
     } else if (row.variant == body_fixture::above_roof || row.variant == body_fixture::below_floor) {
@@ -345,6 +372,14 @@ std::string answer(const body_case& row, std::string_view digests) {
         }
         out << '\t' << hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(fragments))));
     }
+    if (row.long_cuts) {
+        REQUIRE(compiled.requested_capacity);
+        REQUIRE(compiled.finding);
+        const auto& capacity = filled(compiled.requested_capacity);
+        const auto& finding = filled(compiled.finding).detail;
+        REQUIRE(capacity.high == 0);
+        out << '\t' << finding.budget().view() << ',' << capacity.low << ',' << finding.limit();
+    }
     return out.str();
 }
 
@@ -402,4 +437,17 @@ TEST_SUITE("map_water_body") {
             compare(row);
         CHECK(fixture.peek() == std::char_traits<char>::eof());
     }
+}
+
+TEST_CASE("occupied water hashes its exact long-cut refusal" * doctest::test_suite("map_water_body_clip_seeds")) {
+    std::ifstream fixture("fixtures/map/water-body-clip-work.tsv");
+    std::string expected;
+    REQUIRE(static_cast<bool>(std::getline(fixture, expected)));
+    const auto first = expected.find('\t');
+    const auto second = expected.find('\t', first + 1);
+    REQUIRE(first != std::string::npos);
+    REQUIRE(second != std::string::npos);
+    const auto patch = std::string_view(expected).substr(first + 1, second - first - 1);
+    const body_case row{.name = "occupied-long-cuts", .occupied = true, .long_cuts = true};
+    CHECK(answer(row, patch) == expected);
 }

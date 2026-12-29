@@ -36,6 +36,7 @@ struct convex_piece {
 
     std::variant<polygon_view, triangle> geometry;
     bounds extent;
+    bool rectangle = false;
 
     [[nodiscard]] polygon_view points() const noexcept {
         if (const auto* ring = std::get_if<polygon_view>(&geometry))

@@ -3,18 +3,19 @@
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_bound_context.hpp"
+#include "prism_coverage_fragments.hpp"
 #include "prism_coverage_partition.hpp"
+#include "prism_coverage_work.hpp"
+#include "prism_peer_ancestors.hpp"
+#include "prism_peer_work.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <limits>
 #include <string>
 
 namespace khaoz::worlddata::map {
 namespace prism_coverage {
 namespace {
-
-constexpr auto absent = std::numeric_limits<std::size_t>::max();
 
 struct room_records {
     std::vector<room_domain> rooms;
@@ -156,65 +157,6 @@ void room_finding(findings& errors, const room_domain& room, refusal_reason reas
     errors.add(std::move(key), std::move(detail));
 }
 
-struct fragment_buffer {
-    std::pmr::monotonic_buffer_resource memory;
-    std::pmr::vector<polygon> pieces{&memory};
-};
-
-class uncovered {
-  public:
-    uncovered(polygon_view source, workspace& bytes, roof_preparation_counts& counts)
-        : charged_(bytes), counts_(counts), initial_(source) {
-        observed();
-    }
-
-    void subtract(polygon_view parent) {
-        std::size_t reserve = 128;
-        for_each(
-            [&](polygon_view remaining) { reserve += 128 + 256 * parent.size() * (remaining.size() + parent.size()); });
-        charged_.reserve(reserve);
-        auto next = std::make_unique<fragment_buffer>();
-        for_each([&](polygon_view remaining) {
-            std::pmr::monotonic_buffer_resource scratch;
-            arithmetic math(scratch);
-            std::pmr::vector<polygon> outputs(&scratch);
-            prism_coverage::subtract(math, {remaining, parent}, outputs, scratch);
-            ++counts_.validation_fragment_steps;
-            for (const auto& output : outputs)
-                next->pieces.push_back(copy_polygon(output, next->memory));
-        });
-        std::size_t retained = 128;
-        for (const auto& piece : next->pieces)
-            retained += 128 + 256 * piece.size();
-        if (retained > reserve)
-            throw paint::precision_error{};
-        buffer_ = std::move(next);
-        charged_.keep(retained);
-        observed();
-    }
-
-    [[nodiscard]] bool any() const noexcept { return buffer_ ? !buffer_->pieces.empty() : !initial_.empty(); }
-
-  private:
-    template <typename Visit> void for_each(Visit visit) const {
-        if (buffer_) {
-            for (const auto& piece : buffer_->pieces)
-                visit(piece);
-        } else
-            visit(initial_);
-    }
-
-    void observed() const noexcept {
-        const auto size = buffer_ ? buffer_->pieces.size() : std::size_t{1};
-        counts_.peak_validation_uncovered = std::max(counts_.peak_validation_uncovered, size);
-    }
-
-    workspace::charge charged_;
-    roof_preparation_counts& counts_;
-    polygon_view initial_;
-    std::unique_ptr<fragment_buffer> buffer_;
-};
-
 std::vector<std::uint32_t> query(const bounds_index& index, const bounds& extent, arithmetic& math,
                                  workspace::charge& charge, roof_preparation_counts& counts) {
     auto rows =
@@ -226,12 +168,12 @@ std::vector<std::uint32_t> query(const bounds_index& index, const bounds& extent
 class coverage_checks {
   public:
     coverage_checks(workspace& bytes, roof_preparation_counts& counts, const space_refinement_limits& limits,
-                    partition& geometry, findings& errors, workspace::charge& retained)
+                    partition& geometry, findings& errors, workspace::charge& retained, occupied_clip_work& clips)
         : bytes_(bytes), counts_(counts), work_(limits.pair_checks), geometry_(geometry), errors_(errors),
-          retained_(retained) {}
+          retained_(retained), clips_(clips) {}
 
     void parents(const fp::FpScope& fp, const map_effective_view& view, std::span<const room_domain> rooms);
-    void peers(const membership_space_index& spaces);
+    void peers(const map_effective_view& view, const membership_space_index& spaces);
 
   private:
     void check_part(const room_domain& room, const vertical_bounds& heights, const convex_piece& part);
@@ -242,6 +184,7 @@ class coverage_checks {
     partition& geometry_;
     findings& errors_;
     workspace::charge& retained_;
+    occupied_clip_work& clips_;
 };
 
 void coverage_checks::parents(const fp::FpScope& fp, const map_effective_view& view,
@@ -271,33 +214,42 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     arithmetic math(memory);
     workspace::charge kernel(bytes_);
     kernel.kernel(part.points().size());
-    uncovered fragments(part.points(), bytes_, counts_);
+    uncovered fragments(part.points(), part.extent, bytes_,
+                        {counts_.validation_fragment_steps, counts_.peak_validation_uncovered});
     auto& parents = geometry_.owner(room.parent);
     prepare_index(math, parents, bytes_);
     workspace::charge candidates(bytes_);
     for (const auto local : query(filled(parents.index), part.extent, math, candidates, counts_)) {
         work_.charge();
         const auto& parent = geometry_.pieces()[parents.rows[local]];
-        std::pmr::monotonic_buffer_resource scratch;
-        arithmetic clip(scratch);
-        const auto common = paint::intersect(clip, {part.points(), parent.points}, scratch);
-        if (paint::area_sign(clip, common) == 0)
-            continue;
-        const bool separated = std::ranges::all_of(common, [&](const auto& point) {
-            const auto parent_low = at(clip, parent.vertical.lower, point);
-            const auto room_low = at(clip, heights.lower, point);
-            const auto room_high = at(clip, top, point);
-            const auto parent_high = parent.vertical.upper ? at(clip, *parent.vertical.upper, point) : room_high;
-            const auto low = clip.compare(parent_low, room_low) < 0 ? room_low : parent_low;
-            const auto high = clip.compare(parent_high, room_high) < 0 ? parent_high : room_high;
-            return clip.compare(high, low) > 0;
-        });
+        bool separated;
+        const auto floor = part.rectangle ? covered_floor(math, part.extent, parent) : std::nullopt;
+        if (floor) {
+            const auto low = std::get<exact_value>(heights.lower);
+            const auto high = std::get<exact_value>(top);
+            separated = std::max(*floor, low) < high;
+        } else {
+            std::pmr::monotonic_buffer_resource scratch;
+            arithmetic clip(scratch);
+            const auto common = prism_coverage::intersect(clip, {part.points(), parent.points}, scratch, &clips_);
+            if (paint::area_sign(clip, common) == 0)
+                continue;
+            separated = std::ranges::all_of(common, [&](const auto& point) {
+                const auto parent_low = at(clip, parent.vertical.lower, point);
+                const auto room_low = at(clip, heights.lower, point);
+                const auto room_high = at(clip, top, point);
+                const auto parent_high = parent.vertical.upper ? at(clip, *parent.vertical.upper, point) : room_high;
+                const auto low = clip.compare(parent_low, room_low) < 0 ? room_low : parent_low;
+                const auto high = clip.compare(parent_high, room_high) < 0 ? parent_high : room_high;
+                return clip.compare(high, low) > 0;
+            });
+        }
         if (!separated) {
             retained_.reserve(128 + 2 * (utf16_length(room.record->id) + 64));
             room_finding(errors_, room, refusal_reason::space_prism_parent_separation_invalid,
                          "effective separation over parent refinement");
         }
-        fragments.subtract(parent.points);
+        fragments.subtract(parent.points, parent.extent);
     }
     if (fragments.any()) {
         retained_.reserve(128 + 2 * (utf16_length(room.record->id) + 48));
@@ -305,19 +257,7 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     }
 }
 
-struct owner_relationship {
-    std::size_t ancestor;
-    std::size_t child;
-};
-
-bool ancestor(const membership_space_index& spaces, owner_relationship owners) {
-    for (auto next = spaces[owners.child].parent; next != absent; next = spaces[next].parent)
-        if (spaces[next].owner == owners.ancestor)
-            return true;
-    return false;
-}
-
-void coverage_checks::peers(const membership_space_index& spaces) {
+void coverage_checks::peers(const map_effective_view& view, const membership_space_index& spaces) {
     const auto pieces = geometry_.pieces();
     workspace::charge index_bytes(bytes_);
     index_bytes.reserve(512 + 512 * pieces.size());
@@ -328,6 +268,8 @@ void coverage_checks::peers(const membership_space_index& spaces) {
     std::pmr::monotonic_buffer_resource memory;
     arithmetic math(memory);
     const bounds_index index(math, extents);
+    peer_ancestors ancestry(view, spaces, bytes_);
+    std::size_t peer_checks = 0;
     for (std::size_t i = 0; i < pieces.size(); ++i) {
         workspace::charge row(bytes_);
         for (const auto j : query(index, pieces[i].extent, math, row, counts_)) {
@@ -335,12 +277,12 @@ void coverage_checks::peers(const membership_space_index& spaces) {
                 continue;
             const auto& a = pieces[i];
             const auto& b = pieces[j];
-            if (!prism_peer_owners(spaces, a.owner, b.owner))
+            if (!ancestry.compare_candidate(a.owner, b.owner, peer_checks))
                 continue;
             work_.charge();
             workspace::charge clipping(bytes_);
             clipping.kernel(a.points.size() + b.points.size());
-            if (!overlaps_height(a, b))
+            if (!overlaps_height(a, b, &clips_))
                 continue;
             const auto left = spaces[a.owner].record->id, right = spaces[b.owner].record->id;
             retained_.reserve(128 + 2 * (utf16_length(left) + utf16_length(right) + 32));
@@ -385,16 +327,12 @@ std::optional<space_refusal> build_partition(partition& geometry, const source_r
 } // namespace
 } // namespace prism_coverage
 
-bool prism_peer_owners(const membership_space_index& spaces, std::size_t first, std::size_t second) {
-    return first != second && !prism_coverage::ancestor(spaces, {first, second}) &&
-           !prism_coverage::ancestor(spaces, {second, first});
-}
-
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,
-                                                     membership_byte_refusal& bytes, membership_face_allowance& faces) {
+                                                     membership_byte_refusal& bytes, membership_face_allowance& faces,
+                                                     scene_acquisition_admission* scene) {
     using namespace prism_coverage;
-    workspace admitted(available, bytes);
+    workspace admitted(available, bytes, scene);
     struct observe {
         roof_preparation_counts& counts;
         const workspace& admitted;
@@ -412,13 +350,15 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
         membership_rect extent;
         if (auto failure = build_domains(fp, view, preparation.spaces(), input, admitted, retained, storage, extent))
             return failure;
-        partition geometry(fp, view, preparation.spaces(), admitted, counts, faces);
+        std::size_t occupied_clip_checks = 0;
+        occupied_clip_work clips(occupied_clip_checks);
+        partition geometry(fp, view, preparation.spaces(), admitted, counts, faces, clips);
         if (auto failure = build_partition(geometry, {input.footprints, input.rooms, extent}))
             return failure;
         retained.reserve(512 + 256 * geometry.pieces().size());
         findings checked;
         const auto limits = view.scope.limits.refinement.value_or(space_refinement_limits{});
-        coverage_checks checks(admitted, counts, limits, geometry, checked, retained);
+        coverage_checks checks(admitted, counts, limits, geometry, checked, retained, clips);
         try {
             checks.parents(fp, view, input.rooms);
             for (const auto& room : input.rooms) {
@@ -426,9 +366,15 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
                 owner.index.reset();
                 owner.bytes.reset();
             }
-            checks.peers(preparation.spaces());
+            checks.peers(view, preparation.spaces());
         } catch (const refusal_error& error) {
+            if (is_validation_work_limit(error.detail))
+                return refusal_of(error.detail);
             checked.add("prism coverage", refusal_of(error.detail));
+        } catch (const membership_cold_failure& failure) {
+            require_memory(failure);
+            checked.add("prism coverage",
+                        failure.reason().value_or(space_refusal{refusal_reason::geometry_not_representable}));
         } catch (const paint::precision_error&) {
             checked.add("prism coverage", space_refusal{refusal_reason::geometry_not_representable});
         }

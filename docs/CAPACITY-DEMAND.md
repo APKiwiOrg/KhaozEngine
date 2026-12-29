@@ -106,17 +106,22 @@ candidate sweep and exact intersections use the same cumulative `MaxPairChecks` 
 `MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
 the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
 only when the pair reaches an exact comparison. The peer pass admits the ancestry table
-as workspace and resolves each owner chain on first use.
+as workspace and resolves each owner chain on first use. Native and managed
+coverage check the second owner's ancestry before the first owner's ancestry.
 
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
-count during the cut. This is cumulative across a strict room coverage pass.
+count during the cut. This is cumulative across a strict room coverage pass. Native strict roof
+preparation reports this same work refusal when its fragment pass reaches the ceiling. Equal canonical
+footprint cells can share refinement while each authored occurrence retains its original
+piece checks. An optional refinement cache lives only through the footprint pass.
 
 `MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
 half-plane pass of a polygon intersection or difference. The charge applies when either starting
 polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
 Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
-has its own `MaxPrismFragmentWork` charge.
+has its own `MaxPrismFragmentWork` charge. Native strict roof and occupied water
+return the same typed clip-budget refusal as the managed paths.
 
 | Limit | Evaluated sites |
 | --- | --- |

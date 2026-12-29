@@ -379,7 +379,7 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
         return false;
     }));
 
-    water_occupied_collector result(storage.exact(), limits, storage.workspace());
+    water_occupied_collector result(storage.exact(), limits, storage.workspace(), raw.clips());
     for (std::size_t index = 0; index < input.size(); ++index) {
         auto& cuts = children[index];
         std::vector<std::pair<std::size_t, std::size_t>> order;
@@ -404,7 +404,7 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
                     ? std::make_unique<scene_acquisition_admission::workspace>(storage.workspace()->subscope())
                     : nullptr;
             auto local = std::make_unique<water_exact_storage>(memory, charge.get());
-            water_occupied_collector next(*local, limits, charge.get());
+            water_occupied_collector next(*local, limits, charge.get(), raw.clips());
             for (const auto& part : pieces)
                 carve_water_part(next, part, part_at(cut), pairs);
             owned = std::move(next).take(charge.get());

@@ -1,4 +1,7 @@
+using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
@@ -49,6 +52,47 @@ public sealed class MapOccupiedClipWorkTests
         Assert.Equal("MaxOccupiedClipWork", refusal.Budget);
         Assert.Equal(cost, refusal.ActualCount);
         Assert.Equal(cost - 1, refusal.Limit);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeOccupiedCutReceiptKeepsTheInclusiveLimit(bool difference)
+    {
+        static MapWideXz P(long x, long z) => new(MapWideRational.From(x), MapWideRational.From(z));
+        MapWideXz[] longOutline =
+        [
+            P(-2, -2), P(-1, -2), P(1, -2), P(2, -2), P(2, -1), P(2, 1),
+            P(2, 2), P(1, 2), P(-1, 2), P(-2, 2), P(-2, 1), P(-2, -1),
+        ];
+        MapWideXz[] triangle = [P(0, 0), P(1, 0), P(0, 1)];
+        MapWideXz[] enclosing = [P(-4, -4), P(4, -4), P(4, 4), P(-4, 4)];
+        int cost = difference ? 364 : 48;
+        long initial = MapOccupiedClipWork.Limit - cost;
+        var rows = new StringBuilder();
+        foreach (long seed in new[] { initial, initial + 1 })
+        {
+            var work = new MapOccupiedClipWork();
+            work.Charge(checked((int)seed - 1));
+            var refusal = Record.Exception(() =>
+            {
+                if (difference)
+                {
+                    var inside = MapOccupiedPartitions.Intersect(longOutline, enclosing, work);
+                    _ = MapOccupiedPartitions.Difference(longOutline, inside, work).ToArray();
+                }
+                else
+                    _ = MapOccupiedPartitions.Intersect(triangle, longOutline, work);
+            });
+            var finding = refusal is null ? null : Assert.IsType<MapDocumentException>(refusal);
+            rows.Append(FormattableString.Invariant(
+                $"{seed}\t{work.Charged}\t{finding?.Reason.ToString() ?? "-"}\t{finding?.Budget ?? "-"}\t{finding?.ActualCount ?? 0}\t{finding?.Limit ?? 0}\n"));
+        }
+        string file = difference ? "prism-difference-work.tsv" : "prism-intersection-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_PRISM_CLIP_WORK_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), rows.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)).ReplaceLineEndings("\n"), rows.ToString());
     }
 
     [Fact]

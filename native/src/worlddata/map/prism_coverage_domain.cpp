@@ -144,7 +144,8 @@ std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair
     std::vector<convex_piece> result;
     result.reserve(count);
     if (convex) {
-        result.push_back({ring, paint::polygon_bounds(math, ring)});
+        const auto extent = paint::polygon_bounds(math, ring);
+        result.push_back({ring, extent, is_rectangle(ring, extent)});
         return result;
     }
     std::vector<std::size_t> remaining(ring.size());

@@ -369,7 +369,9 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
 
     auto storage =
         std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs, meter.scene());
-    water_occupied_collector raw(storage->exact(), limits, storage->workspace());
+    std::size_t clip_checks = 0;
+    prism_coverage::occupied_clip_work clips(clip_checks);
+    water_occupied_collector raw(storage->exact(), limits, storage->workspace(), &clips);
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::validation, &meter.pairs());
     const auto& held = std::get<membership_bound_context>(context);
     water_bound_planner planned(held, limits, meter);
@@ -423,6 +425,12 @@ water_occupied_result prepare_water_occupied(const fp::FpScope& scope, const map
             (failure.detail.budget().view() == "MaxPreparedFaces" ||
              failure.detail.budget().view() == "MaxPreparedBytes"))
             throw;
+        if (failure.detail.budget().view() == prism_coverage::occupied_clip_budget) {
+            const auto text = "capacity exceeded: MaxOccupiedClipWork (" +
+                              std::to_string(failure.detail.actual_count()) + " > " +
+                              std::to_string(failure.detail.limit()) + ")";
+            return refuse(status::capacity_exceeded, failure.detail, text);
+        }
         const auto code = failure.detail.reason == reason::work_capacity_exceeded       ? status::capacity_exceeded
                           : failure.detail.reason == reason::geometry_not_representable ? status::not_representable
                                                                                         : status::missing_geometry;

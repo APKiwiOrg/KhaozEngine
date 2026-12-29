@@ -28,7 +28,7 @@ public sealed class MapPlantReviewedSceneTests
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
         "band-no-candidates", "band-missing-density", "band-ordinary",
         "height-below-limit", "height-rounds-over-limit",
-        "view-incomplete", "view-capacity", "view-not-representable", "cardinal-height-outside",
+        "view-incomplete", "view-capacity", "view-not-representable", "cardinal-height-outside", "centre-outside",
     ];
 
     [Fact]
@@ -47,6 +47,7 @@ public sealed class MapPlantReviewedSceneTests
         var floor = Patch("floor", 16, 1);
         set.Patches.Add(floor.Key, floor);
         if (scene.StartsWith("height-", StringComparison.Ordinal)) Array.Fill(floor.Heights, 99_999_006);
+        if (scene == "centre-outside") Array.Fill(floor.Heights, -10_000);
         if (scene == "cardinal-height-outside")
             for (int i = 0; i < floor.Heights.Length; i++)
                 floor.Heights[i] = i % 17 >= 5 ? 99_999_006 : 99_998_900;
@@ -135,7 +136,7 @@ public sealed class MapPlantReviewedSceneTests
             Assert.Equal(MapFoliageReason.Accepted, root.Reason);
             Assert.Equal(MapFoliageStatus.Unavailable, made.Evaluate(root, 4.25f, 4.25f).Status);
         }
-        if (scene is "cardinal-height-outside" or "height-rounds-over-limit")
+        if (scene is "cardinal-height-outside" or "height-rounds-over-limit" or "centre-outside")
         {
             var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits);
             Assert.Equal(MapFoliageStatus.Unavailable, batch.Status);
@@ -222,7 +223,10 @@ public sealed class MapPlantReviewedSceneTests
             if (sampleHeight)
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"),
                     new(0, scene == "height-below-limit" ? 9 : 9.94, 0, 0, 1));
-            bool effective = sampleHeight || scene is "posed-paint" or "posed-participant" or "posed-floor";
+            // The ground lies below the limit, the centre of a tile at local height zero above it.
+            if (scene == "centre-outside")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, 1_000_050, 0, 0, 1));
+            bool effective = sampleHeight || scene is "posed-paint" or "posed-participant" or "posed-floor" or "centre-outside";
             _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
             var context = new MapEffectiveContext(effective ? set : new(), poses, new string('0', 64), []);
             _view = effective ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);

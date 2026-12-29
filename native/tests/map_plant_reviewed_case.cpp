@@ -33,6 +33,8 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
     if (id == "floor" && scene == "cardinal-height-outside")
         for (std::size_t i = 0; i < corners; ++i)
             heights[i] = i % (side + 1) >= 5 ? 99'999'006 : 99'998'900;
+    if (id == "floor" && scene == "centre-outside")
+        std::fill_n(heights, corners, -10'000);
     auto* cells = storage->allocate<map::surface_cell>(count);
     std::fill_n(cells, count, map::surface_cell{underlay, 0, 0, 0, 0, 0});
     auto* presence = storage->allocate<std::uint64_t>(words);
@@ -82,6 +84,9 @@ reviewed_case::reviewed_case(std::string_view scene) {
         floor_pose = map::space_pose{0, 0.5, 0, 0.0625, 1.125};
     if (sample_height)
         floor_pose = map::space_pose{0, scene == "height-below-limit" ? 9.0 : 9.94, 0, 0, 1};
+    // The ground lies below the limit, the centre of a tile at local height zero above it.
+    if (scene == "centre-outside")
+        floor_pose = map::space_pose{0, 1'000'050, 0, 0, 1};
     surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, floor_pose});
     if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
         add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, scene, 3);

@@ -30,12 +30,16 @@ internal static class SegmentAdmissionFixture
 
     internal static GroundNavigation Build(NavAreaFootprint footprint, MoveTuning tuning, float upper = float.NaN,
         NavLink[]? links = null, Func<int, int, int, int, bool>? allowsEdge = null)
+        => BuildLayers(footprint, tuning, float.IsNaN(upper) ? [0f] : [0f, upper], links, allowsEdge);
+
+    internal static GroundNavigation BuildLayers(NavAreaFootprint footprint, MoveTuning tuning, float[] heights,
+        NavLink[]? links = null, Func<int, int, int, int, bool>? allowsEdge = null)
     {
         int width = footprint.Columns.Width, height = footprint.Columns.Height;
         PhysicsNavBakeOptions options = footprint.Options;
         NavGrid Layer(float y) => NavGrid.FromSurfaces(width, height, options.CellSize, options.MinX, options.MinZ,
             (_, _) => new NavSurfaceSample(true, y, float.PositiveInfinity), stepHeight: 0.4f, agentHeight: 1.5f);
-        NavGrid[] grids = float.IsNaN(upper) ? [Layer(0f)] : [Layer(0f), Layer(upper)];
+        NavGrid[] grids = heights.Select(Layer).ToArray();
         var accepted = new bool[width * height];
         Array.Fill(accepted, true);
         var exits = new byte[accepted.Length];

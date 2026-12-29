@@ -34,6 +34,9 @@
   <ItemGroup>
     <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="GroundCorpus/Sets/*.kenc" LogicalName="GroundCorpus.%(Filename)%(Extension)" />
+  </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

@@ -205,8 +205,11 @@ bool scene_dependency_store::same_resolution(std::span<const std::string_view> o
         std::ranges::equal(previous_->declared, declared) && std::ranges::equal(previous_->queries, queries_))
         return true;
     forget_cached_resolution();
-    previous_.emplace(
-        resolution_key{{owners.begin(), owners.end()}, {declared.begin(), declared.end()}, queries_, limits});
+    resolution_key key{{owners.begin(), owners.end()}, {}, queries_, limits};
+    key.declared.reserve(declared.size());
+    for (const auto id : declared)
+        key.declared.push_back(pinned({id, 0, 0}).surface_id);
+    previous_.emplace(std::move(key));
     ++work_.resolutions;
     return false;
 }

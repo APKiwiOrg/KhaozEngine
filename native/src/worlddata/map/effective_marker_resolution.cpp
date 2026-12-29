@@ -87,6 +87,8 @@ effective_marker_resolution_result resolve_effective_markers(std::span<const eff
         const auto sorted = [](const auto& a, const auto& b) { return ordinal_less{}(a.id, b.id); };
         std::ranges::sort(output.intent, sorted);
         std::ranges::sort(output.markers, ordinal_less{}, id);
+        for (std::size_t index = 0; index < output.markers.size(); ++index)
+            output.markers[index].value = &output.intent[index];
         std::ranges::sort(output.supports, sorted);
         return output;
     } catch (refusal_error& error) {

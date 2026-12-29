@@ -1486,10 +1486,11 @@ target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_marker_resol
 set_property(SOURCE map/effective_marker_resolution.cpp map/effective_product_paint.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product.cpp")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_published_markers.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product_memory.cpp")
-    khaoz_add_doctest(worlddata.MapEffectiveProduct 4 --test-suite=map_effective_product)
+    khaoz_add_doctest(worlddata.MapEffectiveProduct 7 --test-suite=map_effective_product)
     khaoz_add_doctest(worlddata.MapEffectiveProductSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_product_seeds)
     khaoz_add_doctest(worlddata.MapEffectiveProductAllocations 1 TARGET khaoz_native_tiles_allocation_tests
@@ -1498,6 +1499,10 @@ if(BUILD_TESTING)
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-products.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/published-markers.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/published-markers.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-water-dependency-lifetime.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-water-dependency-lifetime.tsv" COPYONLY)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/terrain_boundary.cpp map/terrain_canonical.cpp)

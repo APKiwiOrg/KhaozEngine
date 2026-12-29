@@ -469,9 +469,14 @@ hosted CI alone, so no run of the gate takes the focus of the desktop.
 
 Working and final runs select managed script tests from the tooling validation projects outside the solution.
 For a changed file under `scripts/`, the gate starts with C# files that name it and follows the types they declare
-to the files that use them. A change in an eligible test project starts with all of that project's C# files that name
-a repository script. The plan lists the test classes it reaches. The gate divides them by measured class times and
-gives each unmeasured class its own part. The project files and the named scripts count in the test receipts.
+to the files that use them, including uses inside interpolated strings. A change in an eligible test project starts with
+all of that project's C# files that name a file under `scripts/`. The plan lists the concrete test classes it reaches,
+including classes that inherit their tests. It divides them by measured class times and gives each unmeasured class its
+own part.
+
+Each selected class must have a result with its exact owner in the TRX test definitions. The verdict names any class
+whose tests all skip and leaves it to Product CI. Test receipts include the project's dependency closure, every
+repository file named by its C# sources, and the dependency closures of any projects those sources name.
 
 `Test: tooling` runs every line of [`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time.
 After a change of a script, run the relevant script and hook fixtures with

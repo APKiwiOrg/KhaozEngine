@@ -51,6 +51,10 @@ class Step:
         """What a working run holds in the key instead."""
         return self.gate.area(self.area)
 
+    def final_files(self):
+        """What a final run holds in the key."""
+        return self.gate.area(self.area)
+
     def tools(self):
         return []
 
@@ -68,7 +72,7 @@ class Step:
         inherited = {name: value for name, value in result_environment().items() if name not in own and name not in STEP_ENVIRONMENT}
         parts = {
             "command": [type(self).__name__, self.details, gate.options.final], "gate scripts": gate.scripts,
-            "files": gate.area(self.area) if gate.options.final else self.files(),
+            "files": self.final_files() if gate.options.final else self.files(),
             "tools": [gate.tools.system(), *self.tools()], "environment": [own, inherited], "outside": self.outside()}
         return {label: digest(value) for label, value in parts.items()}
 

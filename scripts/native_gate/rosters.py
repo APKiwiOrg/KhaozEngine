@@ -14,7 +14,7 @@ ROSTER = "native/scripts/check-required-tests.py"
 MOLTENVK = "scripts/native-gate-moltenvk.json"
 NAMESPACE = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
-Result = namedtuple("Result", "name outcome seconds message")
+Result = namedtuple("Result", "name outcome seconds message owner")
 
 
 def read_results(path):
@@ -26,11 +26,16 @@ def read_results(path):
     for info in root.iter(f"{NAMESPACE}RunInfo"):
         if info.get("outcome") == "Error" and "abort" in "".join(info.itertext()).lower():
             raise StepFailed("the test host stopped before the run was complete")
+    owners = {}
+    for unit in root.iter(f"{NAMESPACE}UnitTest"):
+        method = unit.find(f"{NAMESPACE}TestMethod")
+        if method is not None and (test_id := unit.get("id")) and (owner := method.get("className")):
+            owners[test_id] = owner.partition(",")[0].strip()
     results = []
     for case in root.iter(f"{NAMESPACE}UnitTestResult"):
         hours, minutes, seconds = case.get("duration", "0:0:0").split(":")
         results.append(Result(case.get("testName"), case.get("outcome"), int(hours) * 3600 + int(minutes) * 60 + float(seconds),
-                              case.findtext(f".//{NAMESPACE}Message") or ""))
+                              case.findtext(f".//{NAMESPACE}Message") or "", owners.get(case.get("testId"))))
     counters = root.find(f".//{NAMESPACE}Counters")
     if counters is None or int(counters.get("total")) != len(results):
         raise StepFailed("the totals of the test results do not match their cases")

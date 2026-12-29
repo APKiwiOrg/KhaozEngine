@@ -2,10 +2,13 @@
 
 import unittest
 
-from native_gate_fixture import (DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SCRIPT as TOOLING_SCRIPT, SHARDED, SUITES,
-                                 TOOLING, GateCase, lint, without)
+from pathlib import Path
+
+from native_gate_fixture import (DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, OTHER_SCRIPT, SCRIPT as TOOLING_SCRIPT,
+                                 SHARDED, SUITES, TOOLING, GateCase, cases, lint, without)
 from required_test_lists import DATA_FILES, MODULES, REQUIRED, SCRIPT
 from native_gate.receipts import read_json
+from native_gate.rosters import read_results
 
 VULKAN_TIMES = "classes/Vulkan-renderer.json"
 
@@ -80,22 +83,40 @@ class Selection(GateCase):
         run = self.fixture.gate("--list", *HERE)
         self.assertRegex(run.output, r"the compile of 1 projects .*: Linux x64 product\n  the tests of the repository's scripts: ")
 
-    def test_script_selects_direct_and_transitive_classes_in_working_and_final_plans(self):
+    def script_cases(self, run):
+        evidence = (self.fixture.root / Path(step["log"]).with_suffix("") / "results.trx"
+                    for step in run.steps.values() if "log" in step)
+        return {result.name for path in evidence if path.is_file() for result in read_results(path)[1]
+                if result.owner and result.owner.startswith("Tooling.") and result.outcome == "Passed"}
+
+    def test_script_runs_direct_and_interpolated_helper_cases_in_working_and_final_modes(self):
         self.fixture.append(TOOLING_SCRIPT, "# changed\n")
         self.fixture.commit("change a script")
-        for final in (False, True):
-            with self.subTest(final=final):
-                plan = self.plan(base="base", final=final)
-                self.assertEqual({name for part in plan.parts for step in part.steps if step.name.startswith("ScriptProbe.Tests scripts")
-                                  for name in ("Tooling.Direct", "Tooling.Indirect", "Tooling.Other") if name + "." in step.filter},
-                                 {"Tooling.Direct", "Tooling.Indirect"})
+        for args in ((), ("--final",)):
+            with self.subTest(final=bool(args)):
+                run = self.fixture.gate(*args, "--no-receipts")
+                self.assertEqual(run.code, 0, run.output)
+                self.assertEqual(self.script_cases(run), {"Tooling.Direct.Run", "Tooling.Indirect.Run"})
+
+    def test_script_runs_an_inherited_test_under_its_concrete_name(self):
+        self.fixture.write(f"{TOOLING}/Base.cs",
+                           'namespace Tooling; abstract class Base<T> { string Script = "other-probe.pl"; '
+                           '[Fact] public void Run() {} }\n')
+        self.fixture.write(f"{TOOLING}/Derived.cs",
+                           'namespace Tooling; abstract class Middle<T> : Base<T> {} '
+                           'class Open<T> : Middle<T> {} class Concrete : Middle<int> {}\n'
+                           + cases("Tooling.Concrete.Run"))
+        self.fixture.commit("add inherited tests")
+        self.fixture.append(OTHER_SCRIPT, "# changed\n")
+        run = self.fixture.gate(*HERE)
+        self.assertEqual(run.code, 0, run.output)
+        self.assertEqual(self.script_cases(run), {"Tooling.Other.Run", "Tooling.Concrete.Run"})
 
     def test_tooling_project_change_selects_every_class_that_reaches_a_script(self):
         self.fixture.append(f"{TOOLING}/Fixture.cs", "// Changed fixture.\n")
         run = self.fixture.gate(*HERE)
         self.assertEqual(run.code, 0, run.output)
-        selected = {name for step in run.steps.values() for name in step["data"].get("classes", {})}
-        self.assertEqual(selected, {"Tooling.Direct", "Tooling.Indirect", "Tooling.Other"})
+        self.assertEqual(self.script_cases(run), {"Tooling.Direct.Run", "Tooling.Indirect.Run", "Tooling.Other.Run"})
 
     def test_suites_of_the_renderer_run_in_parts_that_leave_no_class_out(self):
         self.fixture.append("KhaozEngine.Render3D/Scene.cs", "class More { }\n")

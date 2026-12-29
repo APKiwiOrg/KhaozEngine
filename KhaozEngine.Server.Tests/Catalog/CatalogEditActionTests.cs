@@ -285,6 +285,34 @@ public sealed class CatalogEditActionTests : IDisposable
         Assert.True((await _harness.Store.GetOpenDraftAsync())?.IsFrozen);
     }
 
+    /// <summary>After a dead first publish and a failed second one, a hand edit is told the way out and the next publish takes it.</summary>
+    [Fact]
+    public async Task AFirstPublishThatDied_TellsAHandEditTheWayOutAndTheNextPublishSucceeds()
+    {
+        await _harness.Store.ApplyEditsAsync(
+            [ContentEdit.Add(CatalogActionHarness.Thing, new ContentKey("stone_sword"), CatalogActionHarness.Fields(4500))],
+            CatalogAdminActions.Actor, CatalogActionHarness.Operator, "first");
+        await _harness.Store.FreezeDraftAsync(0);
+        await Assert.ThrowsAsync<ContentAuthoringException>(() => _harness.Store.PublishAsync(
+            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "second", 0)
+            {
+                PublishPolicy = new RejectEveryRow(CatalogActionHarness.Thing),
+            }));
+
+        JsonElement body = await _harness.ConflictAsync("catalog-edit", """
+        { "operator": "oid:8f2c", "edits": [ { "op": "add", "typeKey": "thing", "key": "iron_sword",
+                                               "fields": { "value": 12000, "stackable": false } } ] }
+        """);
+        string remedy = Assert.IsType<string>(body.GetProperty("remedy").GetString());
+        Assert.Contains("catalog-publish", remedy, StringComparison.Ordinal);
+        Assert.Contains("IContentAuthoringStore.ClearDraftFreezeAsync", remedy, StringComparison.Ordinal);
+
+        await _harness.Store.PublishAsync(
+            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "third", 0));
+        Assert.Equal(1, await _harness.Store.GetActiveVersionAsync());
+        Assert.Null(await _harness.Store.GetOpenDraftAsync());
+    }
+
     /// <summary>
     /// A second edit naming a target the draft already holds under a DIFFERENT operation is a 409, because
     /// a draft holds ONE pending intent per row and flipping the first edit's operation would silently drop

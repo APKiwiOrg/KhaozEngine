@@ -208,8 +208,11 @@ public sealed class PublicationRefusalTests
     {
         ContentTypeRegistry registry = PublishFixtures.Registry(PublishFixtures.Thing);
         InMemoryContentAuthoringStore store = PublishFixtures.Store(registry);
-        ContentPublishPlan plan = await PublishFixtures.PublishAsync(store, PublishFixtures.Publisher(store, registry),
-            Baseline(), ContentEdit.Retire(Thing, 1, Key, ContentRetirePolicy.Placeholder, 0));
+        ContentPublisher publisher = PublishFixtures.Publisher(store, registry);
+        ContentPublishPlan seed = await PublishFixtures.PublishAsync(store, publisher, ContentPublishBaseline.Empty,
+            ContentEdit.Add(Thing, Key, PublishFixtures.Fields(1)));
+        ContentPublishPlan plan = await PublishFixtures.PublishAsync(store, publisher,
+            ContentPublishBaseline.After(seed), ContentEdit.Retire(Thing, 1, Key, ContentRetirePolicy.Placeholder, 0));
         RemapRule rule = Assert.Single(plan.Rules);
         ContentAuthoringException shorter = Assert.Throws<ContentAuthoringException>(() =>
             ContentRulePrefix.Require([rule, rule], plan));

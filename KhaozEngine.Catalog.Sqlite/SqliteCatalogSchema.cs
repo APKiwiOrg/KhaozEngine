@@ -64,7 +64,7 @@ internal static partial class SqliteCatalogSchema
     /// its one connection per call and step 9 writes the whole pack outside any lease, so no lock it can take
     /// spans steps 1 to 10. The column holds the base version the publish in flight is standing on, every
     /// draft write refuses while it is set, and a value naming a version the database no longer stands at is
-    /// a dead publish's leftover that the next baseline read clears. Still schema version 1: nothing has
+    /// an older server's leftover that the next baseline read clears. Still schema version 1: nothing has
     /// released this schema yet, so there is no deployed database for a migration to move.
     /// </para>
     /// <para>

@@ -10,7 +10,7 @@ namespace KhaozEngine.Catalog.SqlServer;
 
 /// <summary>
 /// The DRAFT FREEZE of spec 6.2: <c>catalog_draft.frozen_for_base_version</c>, the marker a publish sets at
-/// step 1, the release it runs on every exit path, and the refusal every draft write reads.
+/// step 1, its release, and the refusal every draft write reads.
 /// <para>
 /// <b>It is a column rather than the row lock the spec describes, and that is forced rather than chosen.</b>
 /// This provider's Serializable transaction covers step 10 alone, and step 9 writes the whole pack before it
@@ -19,8 +19,8 @@ namespace KhaozEngine.Catalog.SqlServer;
 /// has to be recoverable rather than merely rare.
 /// </para>
 /// <para>
-/// <b>A marker naming a base version the database no longer stands at is STALE.</b> Only a publish that
-/// committed and then died before its own release can leave one, and the draft it names would otherwise
+/// <b>A marker naming a base version the database no longer stands at is STALE.</b> A commit now
+/// deletes the draft with its marker, so only an older server can have left one. The draft it names would
 /// refuse every edit forever, so the baseline read every publish starts with clears it.
 /// </para>
 /// <para>
@@ -44,6 +44,9 @@ public sealed partial class SqlServerContentAuthoringStore
         return WriteAsync(
             async (scope, token) =>
             {
+                ContentDraftFreezeRefusals.RequireActiveBase(
+                    baseVersion, await ReadActiveVersionAsync(scope, token).ConfigureAwait(false));
+
                 // The row-only freeze is the first step of a row-only publish, so a draft holding text, or a
                 // fork of a row whose text the row-only route cannot copy, is refused before any marker is
                 // written.
@@ -53,11 +56,10 @@ public sealed partial class SqlServerContentAuthoringStore
                         .ConfigureAwait(false);
                 }
 
-                // It OVERWRITES rather than refusing an already frozen draft. A marker a dead publish left
-                // behind must not block the retry, and the retry is what an operator does to recover. The row
-                // count is the open-draft check, so the update time is decided inside the SET rather than in
-                // the WHERE. Every SET expression reads the row as it stood, and a NULL marker is never equal to
-                // the base, so a first freeze always stamps.
+                // A marker a dead publish of this version left behind is taken over, because the retry is how an
+                // operator recovers. The row count is the open-draft check, so the update time is decided
+                // inside the SET rather than in the WHERE. Every SET expression reads the row as it stood, and
+                // a NULL marker is never equal to the base, so a first freeze always stamps.
                 if (await MarkDraftFrozenAsync(scope, baseVersion, token).ConfigureAwait(false) == 0)
                 {
                     throw new ContentAuthoringException(
@@ -154,92 +156,6 @@ public sealed partial class SqlServerContentAuthoringStore
             return;
         }
 
-        throw new ContentAuthoringException(
-            ContentAuthoringRefusal.PublishInProgress,
-            FormattableString.Invariant(
-                $"{member} is refused: a publish standing on version {Convert.ToInt32(held, CultureInfo.InvariantCulture)} holds this draft frozen. The change set that publish read at step 1 is the one it will delete, so an edit arriving now would either be published without review or be deleted unpublished."),
-            default,
-            0,
-            ContentAuthoringException.PublishInProgressReason)
-        { MemberName = member, FrozenForBaseVersion = Convert.ToInt32(held, CultureInfo.InvariantCulture) };
-    }
-
-    /// <summary>
-    /// Step 10's draft delete, scoped to the row edits, text intents and introductions the plan FROZE. The
-    /// caller owns the scope.
-    /// <para>
-    /// The freeze is what makes that set the whole draft, so an edit surviving here means the marker did not
-    /// hold. It is kept rather than deleted: an edit published without review is a defect and an edit deleted
-    /// unpublished is a lost afternoon, and the draft carrying it forward is the only outcome that is
-    /// neither. The survivor's base version moves to the version that just committed, because that is what
-    /// its edits now sit on top of, and the marker goes either way.
-    /// </para>
-    /// <para>
-    /// The edit's field rows go with it through the cascade the schema declares.
-    /// </para>
-    /// </summary>
-    /// <param name="scope">The commit's connection and transaction.</param>
-    /// <param name="plan">The plan committing, whose frozen edits leave the draft.</param>
-    /// <param name="publishedText">The frozen text state the commit publishes, or null on a row-only commit.</param>
-    /// <param name="at">The version's publish time, which a rebase stamps as the draft's update time.</param>
-    /// <param name="cancellationToken">Cancels the statements.</param>
-    static async Task DeleteFrozenEditsAsync(
-        SqlServerCatalogScope scope,
-        ContentPublishPlan plan,
-        ContentDraftTextState? publishedText,
-        DateTimeOffset at,
-        CancellationToken cancellationToken)
-    {
-        if (publishedText is not null)
-        {
-            await DeletePublishedTextAsync(scope, publishedText, cancellationToken).ConfigureAwait(false);
-        }
-
-        IReadOnlyList<ContentEdit> frozen = plan.FrozenEdits;
-        for (int i = 0; i < frozen.Count; i++)
-        {
-            ContentEditTarget target = ContentChangeSet.TargetOf(frozen[i]);
-            await using SqlCommand command = Command(
-                scope,
-                """
-                DELETE FROM dbo.catalog_draft_edit
-                WHERE type_id = @type AND definition_id = @id AND content_key = @key;
-                """);
-            BindInt(command, "@type", (int)target.Type.Value);
-            BindInt(command, "@id", target.DefinitionId);
-            BindText(command, "@key", target.Key.ToString());
-            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (scope.WriteBatch is { } batch)
-        {
-            await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        int survivors = await ReadIntAsync(
-            scope,
-            """
-            SELECT (SELECT COUNT(*) FROM dbo.catalog_draft_edit)
-                 + (SELECT COUNT(*) FROM dbo.catalog_draft_text_edit)
-                 + (SELECT COUNT(*) FROM dbo.catalog_draft_text_language);
-            """,
-            cancellationToken).ConfigureAwait(false);
-        if (survivors == 0)
-        {
-            await using SqlCommand draft = Command(scope, "DELETE FROM dbo.catalog_draft;");
-            await ExecuteWriteAsync(scope, draft, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await using SqlCommand rebase = Command(
-            scope,
-            """
-            UPDATE dbo.catalog_draft
-            SET base_version = @version, frozen_for_base_version = NULL, updated_at_utc = @at
-            WHERE draft_key = 1;
-            """);
-        BindInt(rebase, "@version", plan.VersionNumber);
-        BindTime(rebase, "@at", at);
-        await ExecuteWriteAsync(scope, rebase, cancellationToken).ConfigureAwait(false);
+        throw ContentDraftFreezeRefusals.Held(member, Convert.ToInt32(held, CultureInfo.InvariantCulture));
     }
 }

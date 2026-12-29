@@ -10,7 +10,7 @@ namespace KhaozEngine.Catalog.Sqlite;
 
 /// <summary>
 /// The DRAFT FREEZE of spec 6.2: <c>catalog_draft.frozen_for_base_version</c>, the marker a publish sets at
-/// step 1, the release it runs on every exit path, and the refusal every draft write reads.
+/// step 1, its release, and the refusal every draft write reads.
 /// <para>
 /// <b>It is a column rather than the row lock the spec describes, and that is forced rather than chosen.</b>
 /// This provider leases its one connection per call, and step 9 writes the whole pack outside any lease, so
@@ -19,8 +19,8 @@ namespace KhaozEngine.Catalog.Sqlite;
 /// recoverable rather than merely rare.
 /// </para>
 /// <para>
-/// <b>A marker naming a base version the database no longer stands at is STALE.</b> Only a publish that
-/// committed and then died before its own release can leave one, and the draft it names would otherwise
+/// <b>A marker naming a base version the database no longer stands at is STALE.</b> A commit now
+/// deletes the draft with its marker, so only an older server can have left one. The draft it names would
 /// refuse every edit forever, so the baseline read every publish starts with clears it.
 /// </para>
 /// <para>
@@ -38,6 +38,8 @@ public sealed partial class SqliteContentAuthoringStore
 
         using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
         using SqliteTransaction transaction = _connection.BeginTransaction();
+        ContentDraftFreezeRefusals.RequireActiveBase(
+            baseVersion, await ReadActiveAsync(transaction, cancellationToken).ConfigureAwait(false));
 
         // The row-only freeze is the first step of a row-only publish, so a draft holding text, or a fork of a
         // row whose text the row-only route cannot copy, is refused before any marker is written.
@@ -47,9 +49,9 @@ public sealed partial class SqliteContentAuthoringStore
                 .ConfigureAwait(false);
         }
 
-        // It OVERWRITES rather than refusing an already frozen draft. A marker a dead publish left behind
-        // must not block the retry, and the retry is exactly what an operator does to recover. The row count
-        // is the open-draft check, so the update time is decided inside the SET rather than in the WHERE.
+        // A marker a dead publish of this version left behind is taken over, because the retry is how an
+        // operator recovers. The row count is the open-draft check, so the update time is decided inside the
+        // SET rather than in the WHERE.
         if (await MarkDraftFrozenAsync(baseVersion, transaction, cancellationToken).ConfigureAwait(false) == 0)
         {
             throw new ContentAuthoringException(
@@ -151,88 +153,6 @@ public sealed partial class SqliteContentAuthoringStore
         }
 
         long frozenForBaseVersion = Convert.ToInt64(held, System.Globalization.CultureInfo.InvariantCulture);
-        throw new ContentAuthoringException(
-            ContentAuthoringRefusal.PublishInProgress,
-            FormattableString.Invariant(
-                $"{member} is refused: a publish standing on version {frozenForBaseVersion} holds this draft frozen. The change set that publish read at step 1 is the one it will delete, so an edit arriving now would either be published without review or be deleted unpublished."),
-            default,
-            0,
-            ContentAuthoringException.PublishInProgressReason)
-        { MemberName = member, FrozenForBaseVersion = frozenForBaseVersion };
-    }
-
-    /// <summary>
-    /// Step 10's draft delete, scoped to the row edits, text intents and introductions the plan FROZE. The
-    /// caller owns the transaction.
-    /// <para>
-    /// The freeze is what makes that set the whole draft, so an edit surviving here means the marker did not
-    /// hold. It is kept rather than deleted: an edit published without review is a defect and an edit deleted
-    /// unpublished is a lost afternoon, and the draft carrying it forward is the only outcome that is
-    /// neither. The survivor's base version moves to the version that just committed, because that is what
-    /// its edits now sit on top of, and the marker goes either way.
-    /// </para>
-    /// <para>
-    /// The edit's field rows go with it through the cascade the schema declares, which is why the bootstrap
-    /// turns foreign keys on.
-    /// </para>
-    /// </summary>
-    /// <param name="plan">The plan committing, whose frozen edits leave the draft.</param>
-    /// <param name="publishedText">The frozen text state the commit publishes, or null on a row-only commit.</param>
-    /// <param name="at">The version's publish time, which a rebase stamps as the draft's update time.</param>
-    /// <param name="transaction">The commit's one transaction.</param>
-    /// <param name="cancellationToken">Cancels the statements.</param>
-    async Task DeleteFrozenEditsAsync(
-        ContentPublishPlan plan,
-        ContentDraftTextState? publishedText,
-        long at,
-        SqliteTransaction transaction,
-        CancellationToken cancellationToken)
-    {
-        if (publishedText is not null)
-        {
-            await DeletePublishedTextAsync(publishedText, transaction, cancellationToken).ConfigureAwait(false);
-        }
-
-        IReadOnlyList<ContentEdit> frozen = plan.FrozenEdits;
-        for (int i = 0; i < frozen.Count; i++)
-        {
-            ContentEditTarget target = ContentChangeSet.TargetOf(frozen[i]);
-            using SqliteCommand command = Command(
-                """
-                DELETE FROM catalog_draft_edit
-                WHERE type_id = $type AND definition_id = $id AND content_key = $key;
-                """,
-                transaction);
-            Bind(command, "$type", (long)target.Type.Value);
-            Bind(command, "$id", (long)target.DefinitionId);
-            Bind(command, "$key", target.Key.ToString());
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        long survivors = await ReadLongAsync(
-            """
-            SELECT (SELECT COUNT(*) FROM catalog_draft_edit)
-                 + (SELECT COUNT(*) FROM catalog_draft_text_edit)
-                 + (SELECT COUNT(*) FROM catalog_draft_text_language);
-            """,
-            transaction,
-            cancellationToken).ConfigureAwait(false);
-        if (survivors == 0)
-        {
-            using SqliteCommand draft = Command("DELETE FROM catalog_draft;", transaction);
-            await draft.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        using SqliteCommand rebase = Command(
-            """
-            UPDATE catalog_draft
-            SET base_version = $version, frozen_for_base_version = NULL, updated_at_utc = $at
-            WHERE draft_key = 1;
-            """,
-            transaction);
-        Bind(rebase, "$version", (long)plan.VersionNumber);
-        Bind(rebase, "$at", at);
-        await rebase.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        throw ContentDraftFreezeRefusals.Held(member, frozenForBaseVersion);
     }
 }

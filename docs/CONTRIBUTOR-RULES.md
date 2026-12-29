@@ -461,8 +461,9 @@ build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tes
 ```
 
 It runs the tests that name a file you changed since the branch left `origin/main`, itself or through a helper beside
-the test. It prints the tests it leaves to Product CI and the changed files that no test names. That is a quick look,
-since a test can reach a script through another script. Do not run the whole list on the Mac.
+the test. It prints the changed files that no test names and the tests it leaves to Product CI, among them those whose
+input only Product CI checks out. That is a quick look, since a test can reach a script through another script. Do not
+run the whole list on the Mac.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The

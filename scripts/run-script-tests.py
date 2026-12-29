@@ -188,6 +188,11 @@ def main():
         selected, unnamed = ({test.path for test in tests}, []) if args.all else select(root, tests, args.base)
         if unnamed:
             print("No script test names: " + ", ".join(unnamed), flush=True)
+        for test in tests:
+            missing = [] if args.all else [word for word in test.command if word.startswith("obj/") and not (root / word).exists()]
+            if missing and test.path in selected:
+                print(f"{test.path} needs {', '.join(missing)}, which Product CI checks out", flush=True)
+                selected.remove(test.path)
         if omitted := [test.path for test in tests if test.path not in selected]:
             print("Left to Product CI: " + ", ".join(omitted), flush=True)
         failed = unable = 0

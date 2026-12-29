@@ -62,6 +62,11 @@ class SanitizedBuildCache(unittest.TestCase):
         self.write("unit.cpp", source.format("ZERO"))
         self.assert_compiled_again_after(lambda: self.write("unit.cpp", source.format("0")))
 
+    def test_a_line_that_ccache_takes_for_a_mark_of_distcc(self):
+        source = 'constexpr char cells[] = R"(\n___________{}____\n)";\nint value() {{ return cells[12] == \'X\'; }}\n'
+        self.write("unit.cpp", source.format("X"))
+        self.assert_compiled_again_after(lambda: self.write("unit.cpp", source.format("_")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6408,8 +6408,9 @@ The isolated configure fixture checks that ordinary pkg-config queries work befo
 [`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
 compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
 direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
-[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds the text before macro expansion to what ccache
-compares, since the expanded text can stay the same while a column moves. Tests always run.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds a digest of the arguments and of the text before and
+after macro expansion to what ccache compares. The expanded text can stay the same while a column moves, and ccache
+skips lines that start with ten underscores. Tests always run.
 Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
 
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of

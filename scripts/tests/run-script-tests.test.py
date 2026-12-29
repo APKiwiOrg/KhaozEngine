@@ -122,6 +122,18 @@ class FixtureTests(unittest.TestCase):
         self.assert_ran(output)
         self.assertEqual({"scripts/unnamed.sh"}, self.listed(output, "No script test names: "))
 
+    def test_a_test_without_its_checkout_is_left_to_product_ci_and_fails_there(self):
+        test = self.fixture("matching", "import sys\nopen(sys.argv[1]).read()\n")
+        self.manifest(f"python3 {test} obj/checkout/matcher.py")
+        self.base()
+        self.write(test, "import sys\nprint(open(sys.argv[1]).read())\n")
+        output = self.run_runner()
+        self.assert_ran(output)
+        self.assertEqual({test}, self.listed(output, "Left to Product CI: "))
+        self.assert_ran(self.run_runner("--all", expected=1), test)
+        self.write("obj/checkout/matcher.py", "")
+        self.assert_ran(self.run_runner(), test)
+
     def test_marked_test_waits_for_earlier_tests_and_finishes_before_later_tests(self):
         before = self.fixture("before", "from pathlib import Path\nPath('before').touch()\n")
         alone = self.fixture("alone", "from pathlib import Path\n"

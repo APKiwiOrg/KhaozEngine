@@ -35,8 +35,8 @@ public sealed class MapWaterBodyTraceTests
         Add("occupied-retry-bound-limit", "water", false, new(MaxBoundFaces: 5, Reads: new(MaxPairChecks: 1)), occupied: true);
         Add("occupied-refinement-pair-limit", "water", false, new(Reads: new(MaxPairChecks: 1)), occupied: true);
         Add("occupied-missing-lattice", "water", false, new(), occupied: true, missingLattice: true);
-        Add("room-limit-disjoint", "water", false, new(), occupied: true, roomLimit: 1, roomTouches: false);
-        Add("room-limit-touches", "water", false, new(), occupied: true, roomLimit: 1);
+        Add("room-limit-disjoint", "water", false, new(), occupied: true, overRoomLimit: true, roomTouches: false);
+        Add("room-limit-touches", "water", false, new(), occupied: true, overRoomLimit: true);
         Add("room-cycle", "water", false, new(), occupied: true, cycle: true);
         for (int seed = 0; seed < 16; seed++)
         {
@@ -56,7 +56,7 @@ public sealed class MapWaterBodyTraceTests
 
         void Add(string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false,
             MapBoundKind upper = MapBoundKind.OpenTop, bool missingLattice = false, bool connected = false,
-            int roomLimit = 64, bool roomTouches = true, int seed = -1, bool cycle = false)
+            bool overRoomLimit = false, bool roomTouches = true, int seed = -1, bool cycle = false)
         {
             var key = new MapPatchKey("floor", 0, 0);
             var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
@@ -113,8 +113,13 @@ public sealed class MapWaterBodyTraceTests
                 {
                     var start = roomTouches ? 0 : 12;
                     Room(room, space, "volume", new(frame, [new(start, 0, start + 1, 1)], []), -0.5f, 0.5f);
-                    if (roomLimit == 1)
-                        Room(new("room-far", key), space, "volume-far", new(frame, [new(16, 0, 17, 1)], []), -0.5f, 0.5f);
+                    if (overRoomLimit)
+                        for (int i = 0; i < MapMembershipWorkLimit.Rooms; i++)
+                        {
+                            var label = i.ToString(CultureInfo.InvariantCulture);
+                            Room(new("room-far-" + label, key), space, "volume-far-" + label,
+                                new(frame, [new(16, 0, 17, 1)], []), -0.5f, 0.5f);
+                        }
                 }
             }
 
@@ -131,7 +136,7 @@ public sealed class MapWaterBodyTraceTests
             set.Patches.Add(key, patch);
             var view = occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
                 poses, new string('c', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]),
-                new MapQueryLimits(MaxRecordReads: roomLimit, MaxRecordDepth: seed % 4 == 3 ? 0 : 8))
+                new MapQueryLimits(MaxRecordDepth: seed % 4 == 3 ? 0 : 8))
                 : MapScopedSurfaces.CompleteView(set);
             var water = new MapWaterSet();
             water.Media.Add(new MapWaterMediumDoc("water", MapWaterMediumKind.Water, 0.75f));

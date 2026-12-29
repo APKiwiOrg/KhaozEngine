@@ -310,13 +310,14 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (!window_holds(view, input.area))
         return missing(reason::acquisition_incomplete,
                        "missing geometry: occupied water window is not proven complete in this view", "Scope");
+    constexpr const char* prism_capacity_detail = "capacity exceeded: capacity exceeded: prism records or vertices";
     if (prisms.size() > static_cast<std::size_t>(max_membership_rooms))
         return refuse(status::capacity_exceeded,
                       refusal(reason::work_capacity_exceeded)
                           .budget(membership_rooms_budget)
                           .actual_count(static_cast<std::int64_t>(prisms.size()))
                           .limit(max_membership_rooms),
-                      "prism records or vertices");
+                      prism_capacity_detail);
     std::size_t vertices = 0;
     for (const auto* row : prisms)
         vertices += prism_vertex_count(std::get<prism_domain>(row->value).footprint);
@@ -326,7 +327,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
                           .budget("MaxRefinementVertices")
                           .actual_count(static_cast<std::int64_t>(vertices))
                           .limit(limits.vertices),
-                      "capacity exceeded: capacity exceeded: prism records or vertices");
+                      prism_capacity_detail);
 
     water_bound_planner planner(view, limits, &meter);
     auto ordered = footprints;

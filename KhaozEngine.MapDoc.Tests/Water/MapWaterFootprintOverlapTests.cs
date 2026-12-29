@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Surfaces;
@@ -23,6 +26,32 @@ public sealed class MapWaterFootprintOverlapTests
             Assert.True(overlap.Meets(rectangle, new MapWaterWorkBudget(new MapWaterCompileLimits().MaxPairChecks)));
         Assert.Equal(0, admission.WorkspaceBytes);
         Assert.Equal(0, admission.RetainedBytes);
+    }
+
+    [Fact]
+    public void IndexedRectangleVisitsAndFirstPairRefusalMatchTheNativeTrace()
+    {
+        var domain = Compile(Enumerable.Range(0, 16).Select(i => new MapWaterRect(2 * i, 0, 2 * i + 1, 1)).ToArray());
+        using var overlap = new MapWaterFootprintOverlap(domain);
+        var budget = new MapWaterWorkBudget(3, compile: true);
+        var rows = new List<string>();
+        Add("outside", new(64, 0, 65, 1), budget);
+        Add("gap-at-limit", new(1, 0, 2, 1), budget);
+        var refusal = Assert.Throws<MapWaterCapacityException>(() => overlap.Meets(Compile(new MapWaterRect(1, 0, 2, 1)), budget));
+        var refused = refusal.Finding;
+        rows.Add(FormattableString.Invariant($"gap-over-limit\t{(int?)refused.Reason}\t{refused.Budget}\t{refused.ActualCount}\t{refused.Limit}"));
+        Add("hit", new(0, 0, 1, 1), new());
+        const string file = "water-footprint-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_WATER_BODY_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), string.Join('\n', rows) + "\n");
+        else
+            Assert.Equal(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)), rows);
+
+        void Add(string label, MapWaterRect rectangle, MapWaterWorkBudget work)
+        {
+            bool hit = overlap.Meets(Compile(rectangle), work);
+            rows.Add(FormattableString.Invariant($"{label}\t{(hit ? 1 : 0)}\t{work.Charged}"));
+        }
     }
 
     [Theory]

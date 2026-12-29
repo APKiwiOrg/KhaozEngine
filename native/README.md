@@ -4113,10 +4113,18 @@ cell supplies the rectangle owner, including at a duplicate cell. The lowest rep
 lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
 merge sequences and four scoped reads against C#.
 
-Water containment reads cover records in their authored order. Hydraulic connectivity follows
-alias owners to the canonical apertures and joins only where the exact aperture bottom is below
-the level. Unavailable and invalid apertures preserve their order and read facts.
-`worlddata.MapWaterConnectivity` compares six aperture and six cover cases against C#.
+Water containment reads cover records in their authored order. Footprint rectangles outside a
+water body's extent return before their pair work begins. For bodies with more than eight pieces,
+containment shares one exact bounds index across rectangles. It charges visited nodes and sends
+the intersecting candidates to the exact sweep in authored piece order. The rectangles and exact
+sweep use the same pair allowance. The footprint trace checks a disjoint rectangle, a visit at
+the limit, one additional visit and an intersecting rectangle. The synthetic 11,690-piece lake
+fits the native prepared-byte allowance and exceeds the managed allowance.
+
+Hydraulic connectivity follows alias owners to the canonical apertures and joins only where the
+exact aperture bottom is below the level. Unavailable and invalid apertures preserve their order
+and read facts. `worlddata.MapWaterConnectivity` compares six aperture and six cover cases against
+C#.
 
 Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
 coverage areas and separation. It checks source faces before clipping, charges candidate pairs

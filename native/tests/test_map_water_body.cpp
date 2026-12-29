@@ -1,4 +1,5 @@
 #include "worlddata/common/sha256.hpp"
+#include "worlddata/map/membership_work_limit.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/water_body.hpp"
@@ -35,7 +36,7 @@ struct body_case {
     bound_kind upper = bound_kind::open_top;
     bool missing_lattice = false;
     bool connected = false;
-    std::int32_t room_limit = 64;
+    bool over_room_limit = false;
     bool room_touches = true;
     std::int32_t seed = -1;
     bool cycle = false;
@@ -54,8 +55,8 @@ static constexpr std::array<body_case, 15> cases{{
     {"occupied-retry-bound-limit", "water", false, {.bound_faces = 5, .reads = {.pair_checks = 1}}, true},
     {"occupied-refinement-pair-limit", "water", false, {.reads = {.pair_checks = 1}}, true},
     {"occupied-missing-lattice", "water", false, {}, true, bound_kind::open_top, true},
-    {.name = "room-limit-disjoint", .occupied = true, .room_limit = 1, .room_touches = false},
-    {.name = "room-limit-touches", .occupied = true, .room_limit = 1},
+    {.name = "room-limit-disjoint", .occupied = true, .over_room_limit = true, .room_touches = false},
+    {.name = "room-limit-touches", .occupied = true, .over_room_limit = true},
     {.name = "room-cycle", .occupied = true, .cycle = true},
 }};
 
@@ -113,6 +114,8 @@ std::string answer(const body_case& row, std::string_view digests) {
         rows.push_back({room_shape.space.id, space_record{space_kind::room, room_shape.parent, {}, {}, {}, {}, {}}});
         rows.push_back({volume, room_shape});
     };
+    std::vector<std::string> far_rooms;
+    std::vector<std::string> far_volumes;
     if (row.cycle) {
         static constexpr record_ref peer{"peer", floor};
         const water_domain shape{frame.lattice, primary_rect, {}};
@@ -124,10 +127,22 @@ std::string answer(const body_case& row, std::string_view digests) {
         add_room("peer-volume", {{"peer", floor}, covers.front(), "", "storey", {half, peer_rect, {}}, -1.75F, 0.25F});
     } else if (row.occupied) {
         add_room("volume", {room, covers.front(), "", "storey", {frame.lattice, primary_rect, {}}, -0.5F, 0.5F});
-        if (row.room_limit == 1)
-            add_room(
-                "volume-far",
-                {{"room-far", floor}, covers.front(), "", "storey", {frame.lattice, distant_rect, {}}, -0.5F, 0.5F});
+        if (row.over_room_limit) {
+            far_rooms.reserve(max_membership_rooms);
+            far_volumes.reserve(max_membership_rooms);
+            for (std::int64_t i = 0; i < max_membership_rooms; ++i) {
+                const auto label = std::to_string(i);
+                far_rooms.push_back("room-far-" + label);
+                far_volumes.push_back("volume-far-" + label);
+                add_room(far_volumes.back(), {{far_rooms.back(), floor},
+                                              covers.front(),
+                                              "",
+                                              "storey",
+                                              {frame.lattice, distant_rect, {}},
+                                              -0.5F,
+                                              0.5F});
+            }
+        }
     }
     if (row.connected) {
         static constexpr std::array<std::int32_t, 1> open_slots{1};
@@ -167,7 +182,6 @@ std::string answer(const body_case& row, std::string_view digests) {
     map_effective_view view{};
     view.scope.roles = roles;
     view.scope.maximum = seeded ? float_xz{2.F, 2.F} : float_xz{1.F, 1.F};
-    view.scope.limits.record_reads = row.room_limit;
     view.scope.limits.record_depth = row.seed % 4 == 3 ? 0 : 8;
     view.lists_every_surface = true;
     view.surfaces = surfaces;

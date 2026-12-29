@@ -753,9 +753,11 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-polygons.tsv" COPYONLY)
     set_tests_properties(worlddata.MapWaterPolygon PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp")
-    khaoz_add_doctest(worlddata.MapWaterDomain 1 --test-suite=map_water_domain)
+    khaoz_add_doctest(worlddata.MapWaterDomain 2 --test-suite=map_water_domain)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-domains.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-domains.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-footprint-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-footprint-work.tsv" COPYONLY)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterDomain PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

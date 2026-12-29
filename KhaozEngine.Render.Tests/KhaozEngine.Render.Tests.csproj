@@ -207,6 +207,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../native/tests/fixtures/map/terrain-partitions.tsv" Link="Fixtures/map/terrain-partitions.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/terrain-canonical.tsv" Link="Fixtures/map/terrain-canonical.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs" Link="MapDoc/MapScenesPart.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs" Link="MapDoc/MapScenesWindow.cs" />

@@ -189,14 +189,28 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
     const auto compiled = compile_ground(std::get<validated_ground>(validated));
     if (const auto* error = std::get_if<refusal>(&compiled))
         return plant_status_of(*error);
-    const auto& regions = std::get<ground_shape>(compiled).data();
+    const auto failure = apply_compiled_world_paint(target, patch.data(), std::get<ground_shape>(compiled).data(), paint);
+    return failure ? plant_status_of(*failure) : plant_status::complete;
+}
+
+std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& target, const surface_patch_view& patch,
+                                                  const ground_shape_view& regions,
+                                                  std::span<paint_coverage> paint) noexcept {
+    const auto context = [&](refusal_reason reason) {
+        return refusal(reason).surface_id(regions.key.surface_id).other_surface_id(target.key.surface_id).patch(target.key);
+    };
+    const auto overflow = [&] { return context(refusal_reason::geometry_not_representable).operation("paint override"); };
+    const auto crosses = [&](std::size_t face, std::string_view field) {
+        return context(refusal_reason::surface_paint_crosses_physical_face).index(static_cast<std::int32_t>(face))
+            .field_path(field);
+    };
 
     wide_cross cross;
     for (std::size_t i = 0; i < target.faces.size(); ++i) {
         const auto face = corners_of(target, target.faces[i]);
         cell_range_local cells;
-        if (!painted_cells(surface.frame, patch.data(), face, cells))
-            return plant_status::not_representable;
+        if (!painted_cells(regions.frame, patch, face, cells))
+            return overflow();
         exact_value covered;
         const paint_coverage* selected = nullptr;
         for (auto z = cells.min_z; z <= cells.max_z; ++z) {
@@ -206,15 +220,15 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
                     exact_value area;
                     if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3},
                                            corners_of(regions, regions.faces[other]), area))
-                        return plant_status::not_representable;
+                        return overflow();
                     if (area.sign() == 0)
                         continue;
                     const auto& next = regions.paint[other];
                     if (selected != nullptr && !same(*selected, next))
-                        return plant_status::invalid;
+                        return crosses(i, "Material");
                     selected = &next;
                     if (covered.add(area, covered) != exact_status::ok)
-                        return plant_status::not_representable;
+                        return overflow();
                 }
             }
         }
@@ -222,12 +236,12 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
             continue;
         exact_value whole;
         if (!unsigned_cross(cross, face[0], face[1], face[2], whole) || !half(whole, whole))
-            return plant_status::not_representable;
+            return overflow();
         if (covered != whole)
-            return plant_status::invalid;
+            return crosses(i, "Presence");
         paint[i] = *selected;
     }
-    return plant_status::complete;
+    return std::nullopt;
 }
 
 paint_coverage plant_coverage(const fp::FpScope& scope, std::span<const plant_paint_region> regions,

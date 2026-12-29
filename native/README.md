@@ -5907,6 +5907,20 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Canonical terrain acquisition
+
+The reader takes a complete acquired surface view and returns ordered canonical
+faces with exact triangles, anchors, original vertex indices and paint coverage.
+It applies whole-face overrides by ascending priority and descending source ID,
+then transforms the physical patch. Wall strips resolve both acquired chains
+and preserve their front and back face keys. Published partial paint regions
+remain separate from physical faces.
+
+The managed trace compares five public scenes over two windows and both whole
+and tiled sources. It compares every encoded face field, cumulative compilation
+counts, peak and retained bytes, and the first byte or face allowance refusal.
+The reader borrows the view's owner IDs and releases its draft on refusal.
+
 ### Terrain paint partitions
 
 The map reader can prepare the exact render coverage of an acquired canonical

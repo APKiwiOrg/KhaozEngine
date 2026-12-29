@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Decide what a Product CI run may reuse, take over and save of the native builds."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
+from native_object_policy import LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS, switched_off
+from native_source import NATIVE, pack_source_identity
+from native_stage import (LIBRARIES, domain_set, inventory_files, read_inventory, require_fresh_objects, sha256,
+                          validate)
+
+REPO = RESOLVER["REPO"]
+StageUnavailable = RESOLVER["StageUnavailable"]
+
+
+def shipping_domains():
+    return domain_set(subprocess.check_output(
+        [sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"), "--list-domains"], text=True,
+    ).strip())
+
+
+def summarize(text):
+    print(text, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as stream:
+            stream.write(text + "\n")
+
+
+def run_url(run):
+    return f"https://github.com/{REPO}/actions/runs/{run}"
+
+
+def output(name, value):
+    print(f"{name}={value if isinstance(value, str) else json.dumps(value, separators=(',', ':'))}")
+
+
+def switch(_args):
+    off = set(LINUX_RIDS)
+    if os.environ["GITHUB_EVENT_NAME"] in REUSE_EVENTS:
+        try:
+            off = switched_off(RESOLVER["github_object"](f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"))
+        except Exception as error:  # Any doubt about the switch compiles everything.
+            summarize(f"The object cache switch could not be read, so this run compiles everything: {error}")
+    output("reuse", [rid for rid in LINUX_RIDS if rid not in off])
+    output("hash", os.environ["IMAGE_HASH"])
+
+
+def hosted_stage(cache, domains, source, rid, proof, candidates, **options):
+    """A stage of one platform from the candidate runs that the resolver accepts, with its producer record."""
+    stage = RESOLVER["hosted_stage"](cache, domains, source, rid=rid, physics_qualification=proof,
+                                     candidates=candidates, **options)
+    return stage, json.loads(proof.read_text(encoding="utf-8"))
+
+
+def differing_files(fresh, partner, rid):
+    listed = [inventory_files(rid, read_inventory(stage)[rid]) for stage in (fresh, partner)]
+    return sorted(path for path in listed[0].keys() | listed[1].keys()
+                  if path not in listed[0] or path not in listed[1] or sha256(fresh / path) != sha256(partner / path))
+
+
+def compare(args):
+    rid = args.rid
+    source = pack_source_identity()
+    domains = shipping_domains()
+    fresh = args.stage.resolve(strict=True)
+    require_fresh_objects(validate(fresh, domains, {rid}, source, require_current_commit=True))
+    # A listing that fails raises here, so it never reads as a run without a partner.
+    candidates = [run for run in RESOLVER["successful_runs"]() if run["event"] in REUSE_EVENTS]
+    finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None}
+    with tempfile.TemporaryDirectory() as temp:
+        try:
+            partner, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "partner.json",
+                                           candidates, allow_reused_objects=True)
+        except StageUnavailable as error:
+            summarize(f"`{rid}`: no pull request or merge group run has this library to compare with. {error}")
+        else:
+            producer = record["producer"]
+            differences = differing_files(fresh, partner, rid)
+            finding.update(status="different" if differences else "equal", differences=differences, partner={
+                "run": producer["run"], "attempt": producer["attempt"], "commit": record["producer_source"]["commit"],
+                "reused_objects": record["reused_objects"] or 0})
+            verdict = f"differs in {', '.join(differences)}" if differences else "is byte for byte equal"
+            summarize(f"`{rid}`: the library from nothing {verdict} to that of {run_url(producer['run'])}, "
+                      f"which reused {record['reused_objects'] or 0} objects.")
+    args.finding.parent.mkdir(parents=True, exist_ok=True)
+    args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
+    output("status", finding["status"])
+    return 1 if finding["status"] == "different" else 0
+
+
+def takeover(args):
+    source = pack_source_identity()
+    domains = shipping_domains()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    producers = {}
+    for rid in TAKEOVER_RIDS:
+        with tempfile.TemporaryDirectory(dir=args.destination) as temp:
+            try:
+                candidates = [run for run in RESOLVER["successful_runs"]() if run["headSha"] == source["commit"]]
+                stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
+                                             candidates)
+            except (StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
+                summarize(f"`{rid}`: no library from nothing of this commit to take over, so it is built. {error}")
+                continue
+            # The package job refuses parts of another commit, even with the same native inputs.
+            if record["producer_source"] != source:
+                summarize(f"`{rid}`: the newest library from nothing is of another commit, so it is built.")
+                continue
+            shutil.move(stage, args.destination / rid)
+            producer = record["producer"]
+            producers[rid] = {"run": producer["run"], "attempt": producer["attempt"]}
+            summarize(f"`{rid}`: taking over the stage of {run_url(producer['run'])}, attempt {producer['attempt']}.")
+    output("rids", list(producers))
+    output("producers", producers)
+
+
+def verify_takeover(args):
+    stage = args.stage.resolve(strict=True)
+    require_fresh_objects(validate(stage, shipping_domains(), {args.rid}, pack_source_identity(),
+                                   require_current_commit=True))
+
+
+def world_data(args):
+    commit = pack_source_identity()["commit"]
+    name = f"Test: native-worlddata-{args.rid}"
+    run = RESOLVER["github_object"](f"actions/runs/{args.run}/attempts/{args.attempt}")
+    if (run.get("head_sha") != commit or run.get("path") != f".github/workflows/{RESOLVER['WORKFLOW']}"
+            or not RESOLVER["same_repository"](run)):
+        raise ValueError(f"{run_url(args.run)} did not test commit {commit}")
+    jobs = [job for job in RESOLVER["jobs_in_attempt"](args.run, args.attempt, commit) if job["name"] == name]
+    if len(jobs) != 1 or not RESOLVER["successful_job"](jobs[0]):
+        raise ValueError(f"{name} did not pass in attempt {args.attempt} of {run_url(args.run)}")
+    summarize(f"Taking over `{name}` from {run_url(args.run)}, attempt {args.attempt}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+
+    def command(name, run):
+        added = commands.add_parser(name)
+        added.set_defaults(handler=run)
+        return added
+
+    command("switch", switch)
+    added = command("compare", compare)
+    added.add_argument("--rid", required=True, choices=LINUX_RIDS)
+    added.add_argument("--stage", required=True, type=Path)
+    added.add_argument("--finding", required=True, type=Path)
+    command("takeover", takeover).add_argument("destination", type=Path)
+    added = command("verify-takeover", verify_takeover)
+    added.add_argument("--rid", required=True, choices=LIBRARIES)
+    added.add_argument("stage", type=Path)
+    added = command("world-data", world_data)
+    added.add_argument("--rid", required=True, choices=LIBRARIES)
+    added.add_argument("--run", required=True, type=int)
+    added.add_argument("--attempt", required=True, type=int)
+    args = parser.parse_args()
+    try:
+        return args.handler(args) or 0
+    except (*RESOLVER["INVALID_INVENTORY"], StageUnavailable, RESOLVER["GitHubTransientFailure"],
+            subprocess.CalledProcessError) as error:
+        print(f"native-object-cache: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

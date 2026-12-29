@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Exercise the object cache decisions of Product CI against owned stages and a fake GitHub."""
+
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from side_by_side import SideBySide
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
+from native_stage import LIBRARIES, library_path, read_inventory, sha256, symbol_path, write_inventory
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+RID = "linux-x64"
+LINUX = ["linux-x64", "linux-arm64"]
+
+GH = """#!{python}
+import json, os, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+host = Path(os.environ['FIXTURE_HOST'])
+endpoint = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/')
+if args[:2] == ['run', 'list']:
+    if os.environ.get('FIXTURE_LISTING_FAILS'):
+        sys.exit('gh: not found (HTTP 404)')
+    print((host / 'runs.json').read_text())
+elif args[:1] == ['api']:
+    name = 'issues' if endpoint.startswith('issues?') else endpoint.replace('/', '_')
+    if not (host / name).exists():
+        sys.exit('gh: not found (HTTP 404)')
+    if '--include' in args:
+        sys.stdout.buffer.write(b'HTTP/2 200 OK\\r\\n\\r\\n')
+    sys.stdout.buffer.write((host / name).read_bytes())
+else:
+    sys.exit(2)
+"""
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name).resolve()
+        self.repo = self.temp / "repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        fixtures["copy_validation"](self.repo)
+        for name in ("native-object-cache.py", "native_object_policy.py"):
+            shutil.copy2(SCRIPTS / name, self.repo / "scripts")
+        self.git("init", "-q")
+        self.git("add", "native")
+        self.git("commit", "-qm", "Native inputs")
+        self.git("remote", "add", "origin", "https://github.com/APKiwiOrg/KhaozEngine")
+        self.commit = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+        self.host = self.temp / "github"
+        self.host.mkdir()
+        binary = self.temp / "bin"
+        binary.mkdir()
+        gh = binary / "gh"
+        gh.write_text(GH.format(python=sys.executable))
+        gh.chmod(0o755)
+        self.summary = self.temp / "summary"
+        self.summary.touch()
+        self.runs = []
+        self.env = {**os.environ, "PATH": f"{binary}{os.pathsep}{os.environ['PATH']}", "FIXTURE_HOST": str(self.host),
+                    "GITHUB_STEP_SUMMARY": str(self.summary), "GITHUB_EVENT_NAME": "workflow_dispatch",
+                    "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.temp)}
+        self.publish_listing()
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+             "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", *args], cwd=self.repo, text=True).strip()
+
+    def stage(self, name, *, reused=0, changed=(), commit_source=True):
+        """A complete stage of this commit, with one byte appended to each file named in changed."""
+        stage = self.temp / name
+        fixtures["write_stage"](self.repo, stage)
+        inventory = read_inventory(stage)
+        for rid, entry in inventory.items():
+            entry["reused_objects"] = reused if rid.startswith("linux-") else 0
+            for asset in [entry["library"], *entry["symbols"]]:
+                if asset["path"] in changed:
+                    path = stage / asset["path"]
+                    path.write_bytes(path.read_bytes() + b"x")
+                    asset.update(size=path.stat().st_size, sha256=sha256(path))
+        write_inventory(stage, inventory)
+        return stage
+
+    def part(self, stage, rid=RID):
+        destination = self.temp / f"part-{stage.name}-{rid}"
+        inventory = read_inventory(stage)
+        for kind in ("lib", "symbols"):
+            shutil.copytree(stage / kind / rid, destination / kind / rid)
+        write_inventory(destination, {rid: inventory[rid]})
+        return destination
+
+    def publish(self, stage, *, run_id, event="merge_group", commit=None, day=3, checkout=None):
+        jobs = fixtures["publish_stage"](self.host, run_id, stage, commit or self.commit, event=event,
+                                         checkout=checkout)
+        self.runs.append(dict(databaseId=run_id, createdAt=f"2026-12-{day:02}T00:00:00Z", event=event,
+                              headSha=commit or self.commit))
+        self.publish_listing()
+        return jobs
+
+    def publish_pull_request(self, stage, *, run_id, day=3):
+        """A pull request run tests GitHub's merge of its branch into main, from a branch of this repository."""
+        head = self.git("commit-tree", "HEAD^{tree}", "-p", self.commit, "-m", f"Branch {run_id}")
+        merge = self.git("commit-tree", "HEAD^{tree}", "-p", self.commit, "-p", head, "-m", f"Merge {run_id}")
+        self.git("update-ref", f"refs/remotes/origin/feature/{run_id}", head)
+        inventory = read_inventory(stage)
+        for entry in inventory.values():
+            entry["source"]["commit"] = merge
+        write_inventory(stage, inventory)
+        self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
+
+    def publish_listing(self):
+        (self.host / "runs.json").write_text(json.dumps(self.runs))
+
+    def run_script(self, *args, code=0, **environment):
+        result = subprocess.run([sys.executable, "-B", str(self.repo / "scripts/native-object-cache.py"), *args],
+                                cwd=self.repo, env={**self.env, **environment}, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+        return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+
+class SwitchTests(Fixture):
+    def switch(self, event="pull_request", issues=None, **environment):
+        if issues is not None:
+            (self.host / "issues").write_text(json.dumps(issues))
+        outputs = self.run_script("switch", GITHUB_EVENT_NAME=event, IMAGE_HASH="abc123", **environment)
+        self.assertEqual("abc123", outputs["hash"])
+        return json.loads(outputs["reuse"])
+
+    def test_only_pull_requests_and_merge_groups_reuse(self):
+        for event, expected in (("pull_request", LINUX), ("merge_group", LINUX), ("push", []), ("schedule", []),
+                                ("workflow_dispatch", [])):
+            with self.subTest(event):
+                self.assertEqual(expected, self.switch(event, issues=[]))
+
+    def test_an_open_switch_issue_turns_reuse_off(self):
+        for case, issues, expected in (
+            ("one platform", [{"title": "Cache off for linux-x64"}], ["linux-arm64"]),
+            ("both", [{"title": "linux-arm64 differs"}, {"title": "linux-x64 differs"}], []),
+            ("no platform in the title", [{"title": "Look into the cache"}], []),
+            ("a pull request is no issue", [{"title": "Fix linux-x64", "pull_request": {}}], LINUX),
+            ("a full page may hide one", [{"title": "linux-x64"}] * 100, []),
+        ):
+            with self.subTest(case):
+                self.assertEqual(expected, self.switch(issues=issues))
+
+    def test_a_switch_that_cannot_be_read_compiles_everything(self):
+        self.assertEqual([], self.switch())
+
+
+class CompareTests(Fixture):
+    def compare(self, fresh, *, code=0, rid=RID, **environment):
+        finding = self.temp / "finding" / f"{rid}.json"
+        outputs = self.run_script("compare", "--rid", rid, "--stage", str(self.part(fresh, rid)),
+                                  "--finding", str(finding), code=code, **environment)
+        if not finding.exists():
+            return None
+        record = json.loads(finding.read_text())
+        self.assertEqual(record["status"], outputs["status"])
+        self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
+        return record
+
+    def test_a_differing_byte_is_red_and_names_the_file(self):
+        partner = self.stage("partner", reused=7)
+        self.publish(partner, run_id=42)
+        for name, path in (("library", library_path(RID)), ("symbols", symbol_path(RID))):
+            with self.subTest(name):
+                finding = self.compare(self.stage(f"fresh-{name}", changed=[path]), code=1)
+                self.assertEqual(("different", [path]), (finding["status"], finding["differences"]))
+                self.assertEqual((42, 7), (finding["partner"]["run"], finding["partner"]["reused_objects"]))
+
+    def test_equal_bytes_are_green(self):
+        self.publish_pull_request(self.stage("partner", reused=7), run_id=42)
+        finding = self.compare(self.stage("fresh"))
+        self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
+
+    def test_the_partner_is_the_newest_pull_request_or_merge_group_run(self):
+        changed = self.stage("changed", changed=[library_path(RID)])
+        self.publish(changed, run_id=40, event="merge_group", day=1)
+        self.publish_pull_request(self.stage("landing"), run_id=41, day=2)
+        # A newer library run compiled from nothing too, so it says nothing about the cache.
+        self.publish(changed, run_id=42, event="workflow_dispatch", day=3)
+        finding = self.compare(self.stage("fresh"))
+        self.assertEqual(("equal", 41), (finding["status"], finding["partner"]["run"]))
+
+    def test_no_partner_is_green_and_says_so(self):
+        finding = self.compare(self.stage("fresh"))
+        self.assertEqual(("no-partner", None), (finding["status"], finding["partner"]))
+        self.assertIn(RID, self.summary.read_text())
+
+    def test_a_listing_that_fails_is_an_error_and_no_missing_partner(self):
+        self.assertIsNone(self.compare(self.stage("fresh"), code=1, FIXTURE_LISTING_FAILS="1"))
+
+    def test_a_build_with_reused_objects_is_no_reference(self):
+        self.assertIsNone(self.compare(self.stage("fresh", reused=3), code=1))
+
+
+class TakeOverTests(Fixture):
+    def take_over(self):
+        destination = self.temp / "taken"
+        shutil.rmtree(destination, ignore_errors=True)
+        outputs = self.run_script("takeover", str(destination))
+        return json.loads(outputs["rids"]), json.loads(outputs["producers"]), destination
+
+    def test_a_fresh_stage_of_this_commit_is_taken_over(self):
+        self.publish(self.stage("landing", reused=5), run_id=42)
+        rids, producers, destination = self.take_over()
+        self.assertEqual(["osx-arm64", "win-x64"], rids)
+        self.assertEqual({rid: {"run": 42, "attempt": 1} for rid in rids}, producers)
+        for rid in rids:
+            self.run_script("verify-takeover", "--rid", rid, str(destination / rid))
+
+    def test_a_stage_of_another_commit_or_with_reused_objects_is_built_again(self):
+        other = self.git("commit-tree", "HEAD^{tree}", "-m", "Docs")
+        for case, commit, changes in (("another commit", other, {}), ("reused objects", None, {"osx-arm64": 2})):
+            with self.subTest(case):
+                self.runs = []
+                stage = self.stage(case)
+                inventory = read_inventory(stage)
+                for rid, count in changes.items():
+                    inventory[rid]["reused_objects"] = count
+                for entry in inventory.values():
+                    entry["source"]["commit"] = commit or self.commit
+                write_inventory(stage, inventory)
+                self.publish(stage, run_id=42, commit=commit)
+                rids, _, _ = self.take_over()
+                self.assertEqual([] if commit else ["win-x64"], rids)
+
+    def test_no_stage_builds_both(self):
+        self.assertEqual([], self.take_over()[0])
+
+    def test_the_world_data_result_needs_the_passing_job_of_that_run_and_attempt(self):
+        jobs = self.publish(self.stage("landing"), run_id=42)
+        listing = self.host / "actions_runs_42_attempts_1_jobs?per_page=100"
+        recorded = json.loads(listing.read_text())
+        args = ("world-data", "--rid", "win-x64", "--run", "42", "--attempt", "1")
+        self.run_script(*args)
+        world_data = next(job for job in recorded["jobs"] if job["id"] == jobs["Test: native-worlddata-win-x64"])
+        for case, changes in (("failed", {"conclusion": "failure"}), ("skipped", {"conclusion": "skipped"}),
+                              ("renamed", {"name": "Test: native-worlddata-linux-x64-copy"})):
+            with self.subTest(case):
+                original = dict(world_data)
+                world_data.update(changes)
+                listing.write_text(json.dumps(recorded))
+                self.run_script(*args, code=1)
+                world_data.clear()
+                world_data.update(original)
+
+
+def load_tests(loader, _tests, _pattern):
+    return SideBySide(loader.loadTestsFromTestCase(case)
+                      for case in (SwitchTests, CompareTests, TakeOverTests))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -647,14 +647,15 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
-                 allow_reused_objects=False):
+                 allow_reused_objects=False, candidates=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
                  "event": "workflow_dispatch"}]
     else:
         merged = merged_heads(source["native_inputs"], native)
-        runs = (run for run in successful_runs() if trusted_run(run, native)
+        listed = successful_runs() if candidates is None else candidates
+        runs = (run for run in listed if trusted_run(run, native)
                 and producer_candidate(run, source["native_inputs"], native, merged)
                 and gpu_run in (None, run["databaseId"]))
     for run in runs:

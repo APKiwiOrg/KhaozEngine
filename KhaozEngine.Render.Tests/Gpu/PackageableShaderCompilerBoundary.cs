@@ -16,7 +16,7 @@ internal static class PackageableShaderCompilerBoundary
     static readonly string[] NativeCompilerFamilies =
         ["shaderc", "spirv-cross", "spirv_cross", "glslang", "slang", "slangc"];
     static readonly string[] RequiredRuntimeAssemblies =
-        ["KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan",
+        ["KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan",
             "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
     const string FrontEndType = "KhaozEngine.Gpu.Internal.SpirvFrontEnd";
 

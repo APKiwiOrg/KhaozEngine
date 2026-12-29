@@ -14,7 +14,7 @@ public partial class ArchitectureTests
         Assert.Equal(new[] { "MapDoc", "Render3D", "Terrain.Render3D" },
             render.ProjectRefs.Select(Short).Order(StringComparer.Ordinal));
         Assert.Empty(render.PackageRefs);
-        // Render3D -> Windowing already carries Gpu.Metal, Gpu.D3D11 and Gpu.Vulkan. Direct backend edges stay forbidden here.
+        // Render3D -> Windowing already carries Gpu.Metal and Gpu.Vulkan. Direct backend edges stay forbidden here.
         var closure = TransitiveClosure(render.Name, graph);
         Assert.DoesNotContain(closure, n => n == "KhaozEngine.MapDoc.Physics" ||
             n.StartsWith("KhaozEngine.TileWorld", StringComparison.Ordinal) || n.StartsWith("KhaozEngine.MapEdit", StringComparison.Ordinal));

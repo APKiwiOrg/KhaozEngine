@@ -21,7 +21,7 @@ public sealed class MotionShaderSignatureTests
     public void TheFragmentReadsAGapFreeBlockItsVertexEmitsAtTheSameIndices(string id, string variant)
     {
         var program = Render3DShaderBundle.Get(id, variant);
-        D3D11FxcValidationTests.AssertHlslStageLinkage(program.Vertex, program.Fragment);
+        EmittedHlslTests.AssertHlslStageLinkage(program.Vertex, program.Fragment);
     }
 
     [Theory, MemberData(nameof(MotionPrograms))]

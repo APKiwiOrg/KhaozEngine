@@ -40,7 +40,6 @@ PLANNED = {
 }
 # Required items that wait for a result of their own run, with the exact condition each may have.
 OPEN = {
-    ("product/tests", "step", "Test: product"): "steps.plan.outputs.test == 'true'",
     ("all/vulkan-stage", "archive", "vulkan-suite-native-linux-x64"):
         "needs.legs.outputs.vulkan_candidate == 'true' && steps.stage.outputs.available == 'true'",
 }
@@ -134,6 +133,10 @@ class RosterTests(unittest.TestCase):
              {("vulkan-headless-linux-arm64/reference", "job", f"vulkan-headless-linux-arm64 / {reference}"),
               ("vulkan-headless-windows/reference", "job", f"vulkan-headless-windows / {reference}"),
               ("desktop-packed/reference", "job", f"desktop-packed / windows-goldens / {reference}")}),
+            ("managed native job excluded", (product, "native-managed", "needs.native-build.result != 'skipped'",
+                                            "needs.native-build.result == 'skipped'"),
+             {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")
+              for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")}),
             ("renderer fault part omitted",
              (product, "native-gpu-faults-linux-x64", "part: [1, 2, 3]", "part: [1, 2]"),
              {("product/vulkan-faults/3", "job", "Test: native-gpu-faults-linux-x64 (3)")}),
@@ -196,8 +199,7 @@ class RosterTests(unittest.TestCase):
                  ("vulkan", "control", "ubuntu-latest / vulkan-native-control"),
                  ("vulkan", "candidate", "ubuntu-latest / vulkan-native-candidate"),
                  ("metal", "control", "macos-26 / metal-native-control"),
-                 ("metal", "candidate", "macos-26 / metal-native-candidate"),
-                 ("direct3d11", "control", "windows-latest / direct3d11-native"))
+                 ("metal", "candidate", "macos-26 / metal-native-candidate"))
               for shard in SHARDS["shards"](api + "-native")[-1:]}
              | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
                 for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}

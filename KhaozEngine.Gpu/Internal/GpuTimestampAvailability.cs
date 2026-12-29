@@ -3,10 +3,7 @@ using System.Collections.Immutable;
 
 namespace KhaozEngine.Gpu.Internal
 {
-    /// <summary>
-    /// Optional retained-completion wait for a timestamp pool whose query data can trail its completion fence.
-    /// Direct3D 11 implements it. Vulkan query results are available at fence completion and do not.
-    /// </summary>
+    /// <summary>Optional wait for a timestamp pool whose query data can trail its completion fence. No current backend needs it.</summary>
     internal interface IGpuTimestampAvailabilityWait
     {
         /// <summary>

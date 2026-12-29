@@ -8,7 +8,7 @@ import sys
 GPU_SEGMENTS = {'map-editor', 'render', 'tile-edit', 'world-map-gui'}
 WINDOW_LIFE_INPUTS = (
     'KhaozEngine.Windowing/', 'KhaozEngine.Platform/', 'KhaozEngine.Gpu.Vulkan/', 'KhaozEngine.Gpu/',
-    'KhaozEngine.Gpu.D3D11/', 'KhaozEngine.Render.Tests/Windowing/',
+    'KhaozEngine.Render.Tests/Windowing/',
 )
 
 

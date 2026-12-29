@@ -71,6 +71,23 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(6, step);
     }
 
+    internal static void ReplayUnshownPace()
+    {
+        var device = new PresentCountDevice();
+        using var window = CreateWindow("unshown replay", device);
+        window.Show();
+        Focus(Window("unshown replay"));
+        int[] paces = [0, FramePace.UnknownDisplayHz, 0];
+        int turn = 0;
+        window.Run(_ =>
+        {
+            if (turn > 0) Assert.Equal(paces[turn - 1], window.Pace.Hz);
+            device.Shows = turn != 1;
+            if (++turn > paces.Length) window.Close();
+        });
+        Assert.Equal(paces.Length + 1, turn);
+    }
+
     internal static void ReplayNativeLeasedDestroy(bool vulkan)
     {
         const string title = "leased window replay";

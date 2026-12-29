@@ -2,7 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SHARDED, SUITES, GateCase, lint
+from native_gate_fixture import DOCUMENTS, HERE, METAL, ON_NATIVE, ORDINARY, SHARDED, SUITES, GateCase, lint, without
+from required_test_lists import DATA_FILES, MODULES, REQUIRED, SCRIPT
 from native_gate.receipts import read_json
 
 VULKAN_TIMES = "classes/Vulkan-renderer.json"
@@ -31,7 +32,7 @@ class Selection(GateCase):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
         plan = self.plan()
         self.assertEqual({step.name for part in plan.parts for step in part.steps if step.name.startswith("tidy")}, lint("tests/test_render.cpp"))
-        self.assertIn("lint of 10 other sources: Test: native-lint", plan.notes.hosted)
+        self.assertIn("lint of 10 other sources: Test: native-tidy", plan.notes.hosted)
 
     def test_a_managed_file_selects_the_tests_of_its_users(self):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
@@ -40,6 +41,27 @@ class Selection(GateCase):
         self.fixture.append("native/managed/KhaozNative.Render.g.cs", "// changed\n")
         self.assertEqual(self.selected() & SUITES, SUITES - {"Plain.Tests ordinary"})
 
+    def test_required_names_selects_working_sources_and_holds_every_roster_input(self):
+        source = "KhaozEngine.Plain.Tests/Tests.cs"
+        self.fixture.append(source, "// Changed test.\n")
+        run = self.fixture.gate(*without("checks"), *HERE)
+        self.assertIn("required test names", run.states("passed"), run.output)
+        listed = self.listed(*without("checks"), *HERE)
+        self.assertNotIn("required test names", listed)
+        for path in (source, REQUIRED, SCRIPT, *DATA_FILES, *MODULES):
+            with self.subTest(path=path):
+                file = self.fixture.root / path
+                previous = file.read_bytes() if file.exists() else None
+                self.fixture.append(path, "\n")
+                try:
+                    listed = self.listed(*without("checks"), *HERE)
+                    self.assertEqual("changed files", listed.get("required test names"))
+                finally:
+                    if previous is None:
+                        file.unlink()
+                    else:
+                        file.write_bytes(previous)
+
     def test_a_wide_change_keeps_the_changed_tests_and_the_shortest_within_the_budget(self):
         self.cache("timings.json", {"Audio.Tests ordinary": 500, "Tests ordinary": 300, "Physics.Tests ordinary": 100, "Physics.Tests native": 100})
         self.fixture.append("native/src/gpu/gpu.cpp", "int more = 1;\n")
@@ -47,7 +69,7 @@ class Selection(GateCase):
         plan = self.plan()
         steps = {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}
         self.assertEqual(steps & SUITES, SUITES - {"Plain.Tests ordinary", "Tests ordinary"})
-        self.assertRegex("\n".join(plan.notes.hosted), r"the tests of 1 managed projects, .*, KhaozEngine\.Tests: Linux x64 product")
+        self.assertRegex("\n".join(plan.notes.hosted), r"the tests of 1 managed projects, .*, KhaozEngine\.Tests: Test: product")
 
     def test_a_change_that_no_suite_builds_is_left_to_product_ci(self):
         # A file that Git ran nothing for before counts by its mode as well.

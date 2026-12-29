@@ -3,14 +3,13 @@ using System.Collections.Immutable;
 using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
 internal sealed partial class RendererPerfConstructionFixture : IGpuDeviceDiagnosticConfiguration,
-    IGpuDeviceLifecycle, IGpuResourceMemoryDiagnostics
+    IGpuResourceMemoryDiagnostics
 {
     internal Action<string>? ColdAction;
     internal string ArtifactSalt = "";
@@ -19,11 +18,10 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDeviceDiagno
     internal System.Collections.Generic.List<KhaozEngine.Tests.Gpu.Performance.GpuPerfTimestampTestPool> Pools => _inner.Pools;
     internal GpuBackendKind ActualBackend = GpuBackendKind.VulkanNative;
     internal GpuEffectiveDiagnosticConfiguration Configuration = Production;
-    internal readonly D3D11MemoryDiagnostics Memory = new();
+    internal readonly FixtureMemory Memory = new();
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration
     { get { ColdAction?.Invoke("configuration"); return Configuration; } }
     public GpuDeviceCounters Counters { get { ColdAction?.Invoke("counters"); return default; } }
-    public void MarkDeviceDisposed() => ColdAction?.Invoke("context.mark");
     public GpuResourceMemorySnapshot ReadMemorySnapshot()
     { ColdAction?.Invoke("memory"); return Memory.ReadMemorySnapshot(); }
     GpuPipelineCompilerReadResult ColdRead(GpuPipelineConstructionIdentity witness, GpuPipelineCompilerReadRequest request,
@@ -38,5 +36,33 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDeviceDiagno
         return LastRead = new VulkanPipelineDiagnostics(true, Configuration.PipelineStatisticsSupported,
             Configuration.PipelineExecutableFeatureEnabled, CompilerApi, "injected native operations", effective: Configuration)
             .Read(1, (PipelineCreateFlags)Configuration.PipelineCaptureFlags, identity, request, check, cancellation, witness);
+    }
+
+    // Buffer payload accounting, enough for the report to carry a peak and a live count.
+    internal sealed class FixtureMemory
+    {
+        ulong _buffers, _peak, _count;
+
+        internal IDisposable TrackBuffer(in GpuBufferDescription d)
+        {
+            ulong bytes = d.SizeInBytes;
+            _buffers += bytes; _count++; _peak = Math.Max(_peak, _buffers);
+            return new Lease(() => { _buffers -= bytes; _count--; });
+        }
+
+        internal GpuResourceMemorySnapshot ReadMemorySnapshot() => new(Logical(_buffers), Logical(0), Logical(0),
+            Missing(), Missing(), Logical(_peak), Logical(_count, "count"), Missing(), Missing(), Missing(), null);
+
+        static GpuDiagnosticMetric Logical(ulong value, string unit = "bytes") => new(
+            new(GpuDiagnosticValueType.UInt64, UInt64: value), unit, "fixture live buffers",
+            GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.LogicalPayload);
+
+        static GpuDiagnosticMetric Missing() => new(null, "bytes", "fixture live buffers",
+            GpuDiagnosticStatus.Unsupported, "The fixture does not count this.", GpuDiagnosticProvenance.Unknown);
+
+        sealed class Lease(Action release) : IDisposable
+        {
+            public void Dispose() => release();
+        }
     }
 }

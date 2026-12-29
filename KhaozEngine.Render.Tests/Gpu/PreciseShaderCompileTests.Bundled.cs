@@ -1,12 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
@@ -126,43 +122,6 @@ public sealed partial class PreciseShaderCompileTests
 
         Assert.Equal(new[] { ordinary.Compute, ordinary.Vertex, ordinary.Fragment, strict.Compute, strict.Vertex }.Order(),
             fixture.ShaderApi.Destroyed.Order());
-    }
-
-    [Fact]
-    public void BundledFxcKeepsPreciseVertexAndDefaultFragmentSettingsInItsDxbcCache()
-    {
-        if (OperatingSystem.IsWindows())
-            VerifyBundledFxcOnWindows();
-    }
-
-    [SupportedOSPlatform("windows")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    static void VerifyBundledFxcOnWindows()
-    {
-        const uint flags = D3D11ShaderDebug.Optimized;
-        const uint ieeeStrictness = 0x00002000u;
-        var bundle = GpuShaderBundle.FromAssembly(typeof(PreciseShaderCompileTests).Assembly);
-        var ordinary = bundle.Get("landing12Compute.vertex-default");
-        var precise = bundle.Get("landing12Compute.vertex-precise");
-        using var directory = new CacheDirectory();
-        var cache = new D3D11DxbcCache(directory.Path);
-        var diagnostics = new D3D11ShaderCompileDiagnostics();
-        using var scope = diagnostics.Use();
-
-        var defaultPair = D3D11ShaderBuild.Program(ordinary, flags, cache);
-        var precisePair = D3D11ShaderBuild.Program(precise, flags, cache);
-        var records = diagnostics.GetRecords();
-        var defaultVertex = Assert.Single(records, record => record.Stage == GpuShaderStages.Vertex && record.FxcFlags == flags);
-        var preciseVertex = Assert.Single(records, record => record.Stage == GpuShaderStages.Vertex && record.FxcFlags == (flags | ieeeStrictness));
-        var fragment = Assert.Single(records, record => record.Stage == GpuShaderStages.Fragment && !record.CacheHit);
-        Assert.Equal("vs_5_0", preciseVertex.FxcProfile);
-        Assert.Equal(precise.Vertex.EntryPoint, preciseVertex.EntryPoint);
-        Assert.Equal(flags, fragment.FxcFlags);
-        Assert.NotEqual(defaultVertex.SourceKey, preciseVertex.SourceKey);
-        Assert.Equal(defaultPair.FragmentDxbc, precisePair.FragmentDxbc);
-        Assert.Equal(defaultPair.VertexDxbc, cache.TryRead(defaultVertex.SourceKey));
-        Assert.Equal(precisePair.VertexDxbc, cache.TryRead(preciseVertex.SourceKey));
-        Assert.Equal(precisePair.FragmentDxbc, cache.TryRead(fragment.SourceKey));
     }
 
     static byte[] DriverModule(VulkanResourceFixture fixture, VulkanComputeShader shader)

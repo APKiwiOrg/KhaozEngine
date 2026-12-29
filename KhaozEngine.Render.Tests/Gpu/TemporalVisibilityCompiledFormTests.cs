@@ -56,7 +56,7 @@ void main() {
         public void PassTwoHasItsPinnedOpcodeCounts(string id, string variant, int fetches, int gathers, int loops,
             int metalReads, int metalGathers, int metalLoops)
         {
-            GpuShaderProgram program = TemporalDxbcCapture.Program(id, variant);
+            GpuShaderProgram program = TemporalShippedPrograms.Program(id, variant);
             ReadOnlySpan<byte> spirv = program.Fragment.Spirv.Span;
             Assert.Equal((fetches, gathers, loops),
                 (Count(spirv, OpImageFetch), Count(spirv, OpImageGather), Count(spirv, OpLoopMerge)));
@@ -66,10 +66,10 @@ void main() {
         }
 
         [Theory]
-        [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
+        [MemberData(nameof(TemporalShippedPrograms.Rows), MemberType = typeof(TemporalShippedPrograms))]
         public void BundledVulkanAndMetalFragmentsPreserveTheTemporalReadsAndOrderedRelease(string id, string variant)
         {
-            var program = TemporalDxbcCapture.Program(id, variant);
+            var program = TemporalShippedPrograms.Program(id, variant);
             Assert.Empty(TemporalBundledSpirv.Inspect(program, program.Fragment.Spirv.Span));
             Assert.Empty(TemporalBundledMetal.Inspect(program, program.Fragment.Msl));
             if (variant == "certified")

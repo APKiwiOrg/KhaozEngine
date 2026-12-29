@@ -51,12 +51,11 @@ namespace KhaozEngine.Render3D.Rendering
             Main = 1,
         }
 
-        /// <summary>The bytes one pass actually reads: <c>FrameUniforms</c>. This is the window the resource set
-        /// binds, and the size <c>D3D11ResourceModelTests</c> checks the constant-count rule against.</summary>
+        /// <summary>The byte count of <c>FrameUniforms</c> bound for each pass.</summary>
         internal const uint FramePayloadBytes = 96;
 
         /// <summary>The distance between two passes' slots. 256 is the dynamic-offset alignment that is safe on
-        /// Metal, Direct3D 11 and Vulkan alike, the same stride every other slotted UBO in the engine uses.</summary>
+        /// both Metal and Vulkan, the same stride every other slotted UBO in the engine uses.</summary>
         internal const uint FrameSlotBytes = 256;
 
         /// <summary>How many slots the buffer holds: one per member of <see cref="FramePass"/>.</summary>

@@ -1,9 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Metal.Internal;
-using KhaozEngine.Tests.Gpu.CoveragePerf;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -47,29 +44,4 @@ public sealed class GpuTimestampRefusalTests
         state.End();
         state.Resolved();
     }
-
-    [Fact]
-    public void ForeignCompletionAndShortOutputAreDistinguishedBeforePolling()
-    {
-        using var rig = new D3D11TimestampEndFixture(false);
-        rig.Start();
-        rig.Arm();
-        rig.List.End();
-        using var metal = new MetalRingHarness();
-        using var foreign = metal.Timeline.CreateFence();
-        var ex = Assert.Throws<GpuResourceOwnershipArgumentException>(() => rig.Pool.TryResolve(foreign, new ulong[2], out _));
-        Assert.IsAssignableFrom<ArgumentException>(ex);
-        Assert.Equal(GpuResourceOwnershipRefusal.ForeignBackend, ex.Reason);
-        Assert.Equal("completion", ex.ParamName);
-        Assert.Equal(GpuBackendKind.Direct3D11Native, ex.ExpectedBackend);
-        Assert.Equal(typeof(MetalGpuFence), ex.ActualType);
-        using var own = rig.Fences.CreateFence();
-        var output = Assert.Throws<GpuTimestampArgumentException>(() => rig.Pool.TryResolve(own, new ulong[1], out _));
-        Assert.Equal(GpuTimestampRefusal.OutputTooSmall, output.Reason);
-        Assert.Equal("ticks", output.ParamName);
-        Assert.Equal(1, output.SuppliedCount);
-        Assert.Equal(2u, output.RequiredCount);
-        Assert.Equal(GpuTimestampStatus.Pending, rig.Pool.TryResolve(own, new ulong[2], out _));
-    }
-
 }

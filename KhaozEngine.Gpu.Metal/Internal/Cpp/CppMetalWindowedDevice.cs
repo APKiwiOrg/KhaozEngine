@@ -59,7 +59,7 @@ internal static unsafe class CppMetalWindowedDevice
             var device = new CppMetalWindowDevice(token) { ObservedIdentity = observation.Identity };
             device.InitializePresentation();
             CppMetalStartup.ReportOpened(CppMetalProvider.DeviceLog, framesInFlight, device.ObservedIdentity.DeviceClass);
-            return new(device, null, null);
+            return new(device);
         }
         catch
         {

@@ -57,20 +57,39 @@ internal static class PackedStartupProbe
     static AppWindow CreateWindow()
         => new("GPU startup qualification", 128, 96, PresentMode.Immediate, FrameCap.Uncapped, focusOnLaunch: false);
 
-    static WarpControlReport OpenWarpControl()
+    // A Windows session with a working graphics stack can create a WARP device, so a Vulkan refusal in the same
+    // session is about Vulkan. The engine has no Direct3D, so the probe calls the system API itself.
+    static unsafe WarpControlReport OpenWarpControl()
     {
-        if (!OperatingSystem.IsWindows()
-            || Environment.GetEnvironmentVariable(GpuBackendSelector.EnvVarName) != "direct3d11-native"
-            || Environment.GetEnvironmentVariable("KE_D3D11_ADAPTER") != "warp")
-            throw new InvalidOperationException("The Direct3D 11 control requires a Windows WARP pin.");
+        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("The WARP control requires Windows.");
 
-        GpuBackends.RegisterResolvedIfUnregistered();
-        using var context = GpuDeviceContext.CreateHeadless();
-        if (context.Selection.Backend != GpuBackendKind.Direct3D11Native || !context.Selection.WasPinnedByEnvironment
-            || context.GpuDevice.Backend != GpuBackendKind.Direct3D11Native || context.Diagnostics.SoftwareAdapter != true)
-            throw new InvalidOperationException("The Direct3D 11 control did not open a software adapter.");
-
-        return new WarpControlReport(context.AdapterDescription, Software: true);
+        const int warpDriver = 5;
+        const uint sdkVersion = 7;
+        var library = NativeLibrary.Load("d3d11.dll", typeof(PackedStartupProbe).Assembly, DllImportSearchPath.System32);
+        var create = (delegate* unmanaged[Stdcall]<nint, int, nint, uint, nint, uint, uint, nint*, nint, nint, int>)
+            NativeLibrary.GetExport(library, "D3D11CreateDevice");
+        nint device = 0, dxgiDevice = 0, adapter = 0;
+        Marshal.ThrowExceptionForHR(create(0, warpDriver, 0, 0, 0, 0, sdkVersion, &device, 0, 0));
+        try
+        {
+            var dxgiDeviceId = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(device, in dxgiDeviceId, out dxgiDevice));
+            // IDXGIDevice::GetAdapter and IDXGIAdapter::GetDesc by vtable slot. DXGI_ADAPTER_DESC starts with
+            // WCHAR Description[128], VendorId, DeviceId and is smaller than the buffer.
+            var getAdapter = (delegate* unmanaged[Stdcall]<nint, nint*, int>)(*(nint**)dxgiDevice)[7];
+            Marshal.ThrowExceptionForHR(getAdapter(dxgiDevice, &adapter));
+            var getDescription = (delegate* unmanaged[Stdcall]<nint, char*, int>)(*(nint**)adapter)[8];
+            char* description = stackalloc char[256];
+            Marshal.ThrowExceptionForHR(getDescription(adapter, description));
+            uint vendor = *(uint*)(description + 128), model = *(uint*)(description + 130);
+            return new WarpControlReport(new string(description), Software: vendor == 0x1414 && model == 0x8c);
+        }
+        finally
+        {
+            if (adapter != 0) Marshal.Release(adapter);
+            if (dxgiDevice != 0) Marshal.Release(dxgiDevice);
+            Marshal.Release(device);
+        }
     }
 
     static unsafe void RejectAdapters(string loader)

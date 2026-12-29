@@ -117,8 +117,7 @@ namespace KhaozEngine.Tests.Gpu
         public void TheContextReadsTheDeviceLive()
         {
             var device = new CountingGpuDevice { Reported = CleanSoak() };
-            using var ctx = new GpuDeviceContext(device, threadingCaps: null, threadingProbeFailure: null,
-                Selection(), ownsDevice: true);
+            using var ctx = new GpuDeviceContext(device, Selection(), ownsDevice: true);
 
             Assert.Equal(0L, ctx.Counters.BackpressureStallCount);
 

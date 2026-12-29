@@ -22,22 +22,20 @@ Windowing and input foundation for KhaozEngine.
   - `RegisterResolvedIfUnregistered(userPreference = null)` - **what `AppWindow` calls at boot**, and what a
     headless host should call. It registers a provider for the kind the selector RESOLVES to with the stored
     preference in the chain, AND for this platform's own kind, which is where a failed request falls back to.
-    Registering only the platform's own is the bug it was written to fix: a Windows player who picked
-    `Direct3D11Native`, or a developer who pinned `vulkan-native` on a Mac, was told to add a package the umbrella
-    already ships. So `GpuBackendSelector.SupportedBackends()` lists Direct3D 11 on Windows only when it is the
-    stored or pinned choice, or when the game registered it with `KhaozEngineD3D11.Register()` before it asked. It touches nothing already registered, per kind, so a host's own provider (a wrapper that
+    Registering only the platform's own is the bug it was written to fix: a developer who pinned
+    `vulkan-native` on a Mac was told to add a package the umbrella already ships. It touches nothing already registered, per kind, so a host's own provider (a wrapper that
     counts allocations, a fake in a test) stays authoritative even though `AppWindow` writes late. It returns
     the kind it registered, or null when both were already there. A package that cannot run on this OS is not
-    registered at all, so a `d3d11-native` request on a Mac gets the ordinary missing-provider throw rather than
+    registered at all, so a `metal-native` request on Windows gets the ordinary missing-provider throw rather than
     a seated provider that answers no to everything.
   - `RegisterPlatformDefault()` - this OS's own backend and nothing else: Metal on macOS, Vulkan on Windows,
     Linux and everything else. Idempotent, thread-safe, and never null, since the probe's
     Vulkan arm is a catch-all rather than a Linux special case.
-  - `RegisterAll()` - all three whatever the OS, for a process that means to reach every backend it can, which
+  - `RegisterAll()` - every backend the OS can run, for a process that means to reach every backend it can, which
     in practice is a test harness or a tool comparing two implementations in one process. A GAME does not want
     it: `GpuBackendSelector.SupportedBackends()` offers the player every registered kind that probes true, and a
     foreign kind that somehow probed true would be a settings row that cannot boot.
-  - A custom host still calls a package's own `KhaozEngineMetal.Register()` / `KhaozEngineD3D11.Register()` /
+  - A custom host still calls a package's own `KhaozEngineMetal.Register()` /
     `KhaozEngineVulkan.Register()` when it wants exactly one backend, or one this platform does not default to.
     Registration is idempotent and last-writer-wins per kind, so the two mix freely and in any order.
 - **Shared frame completion.** `Frame.Submission` exposes the window's lazily created `GpuFrameSubmission`.
@@ -77,7 +75,7 @@ Windowing and input foundation for KhaozEngine.
     `AppWindow.FrameCap` (and the plain `new AppWindow(title, w, h)` ctor) default to `Auto`. `FrameCap.Resolve(backend,
     present, displayRefreshHz)` is pure, and since 18.0.0 it resolves to UNCAPPED on every live backend. The only
     backend whose present did not throttle the CPU from vsync alone was the Veldrid Metal incumbent, deleted in
-    18.0.0, so what is left is **D3D11Native / VulkanNative**, and the engine's own **`MetalNative`**, measured on
+    18.0.0, so what is left is **`VulkanNative`** and the engine's own **`MetalNative`**, measured on
     2026-08-11 as blocking the CPU
     in the drawable acquire for the whole vertical-blank wait. A consumer-set value always wins. `AppWindow.FrameCapHz`
     setter is the explicit int form (positive = fixed, 0 = intentional `Uncapped`), and its getter returns the RESOLVED
@@ -90,6 +88,9 @@ Windowing and input foundation for KhaozEngine.
     advancing. **Unfocused but visible:** render capped to `UnfocusedHz` (default 15, or lower). `Disabled` opts out
     (render full-rate in the background). `BackgroundThrottlePolicy.Plan(activity, baseCapHz)` is the pure,
     headless-tested per-frame decision (render gate + effective cap).
+  - A rendered frame that a C++ backend did not present, for example in a window that another one covers completely,
+    skips the usual wait for the display. `Run` holds it to the display's refresh rate, 60 when that is unknown, or to
+    the lower cap, whatever `FrameCap` and `BackgroundThrottle` say.
 - **Runtime display settings** (since 9.24.0). Present mode, frame cap, window mode, and resolution are all
   changeable live mid-session (no crash, no leaked swapchain), via the cohesive `IDisplaySettings` surface that
   `AppWindow` implements (also surfaced on `GameApp.Display`):
@@ -211,20 +212,17 @@ Windowing and input foundation for KhaozEngine.
 - **GPU diagnostics accessors on `AppWindow`** - read-only facts about the device the window created, for a
   game's own debug overlay or bug-report dump. Every one of them is the value `KhaozEngine.Gpu` already logs at
   device creation, so an overlay row and the log cannot disagree. `BackendSelection` (since 17.21.0) says which
-  backend ran and who chose it. The four below live on the `AppWindow.Diagnostics.cs` partial.
-  - `ThreadingCaps` (a `GpuThreadingCaps?`, since 17.22.0) - the Direct3D11 driver's multi-threading
-    capabilities. Null on every other backend, off Windows, and when the query failed, so render it with
-    `GpuThreadingDiagnostics.Describe`. A false `DriverCommandLists` is the case worth putting on screen.
+  backend ran and who chose it. The three below live on the `AppWindow.Diagnostics.cs` partial.
   - `AdapterDescription` (a `string`, since 17.24.0) - the adapter the device runs on, or empty when the backend
-    reports none. On Direct3D11 it is exactly the DXGI adapter description, so it is the line a bug report needs
+    reports none. It is the line a bug report needs
     to say which physical card rendered. The same value as `Capabilities.DeviceName`.
   - `InjectedModules` (an `IReadOnlyList<string>?`, since 17.24.0) - known third-party overlay / capture software
     found hooked into this process when the device was created. **Null (nothing was scanned, off Windows or the
     scan failed) and empty (the scan ran and found none) are opposite facts**, so render it with
     `GpuInjectedModules.Describe` rather than testing the count. Worth a row: this software injects itself into
-    Direct3D and is a known cause of stutter, corrupted frames, and driver crashes that look like engine bugs.
+    the graphics API and is a known cause of stutter, corrupted frames, and driver crashes that look like engine bugs.
   - `Diagnostics` (a `GpuDeviceDiagnostics`, since 17.32.0) - whether this session is on a software rasterizer
-    (`SoftwareAdapter`) and why the device was lost if it has been (`DeviceLossReason`). Unlike the three above
+    (`SoftwareAdapter`) and why the device was lost if it has been (`DeviceLossReason`). Unlike the ones above
     it is read LIVE through to the device on every access rather than captured at creation, because a device loss
     happens at an arbitrary moment long afterwards. Both members are nullable and null means "nobody answered",
     which is what the Metal and Vulkan backends say, since neither API answers either question. Hand it to
@@ -493,12 +491,14 @@ and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.
 When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
 thread can still dispose the window.
 
-The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen
-for seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is
-inconclusive, disposal attempts to hide the window first, processes the system's events and repeats the close for up
-to two seconds. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
-attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so
-a GPU that never finishes can block `Dispose` for about four seconds.
+The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen for
+seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is inconclusive,
+disposal hides the window, processes the system's events and repeats the close for up to two seconds. On the C++ Metal
+backend the window stays visible until every submitted frame is done, because macOS does not give back a picture that
+a hidden window presents. A lost device waits for no picture, so its window is hidden at once. No input filter, frame
+or resize of the game runs in that time. A GPU that is ready at the first attempt costs no wait. Each attempt can
+take the backend's own budget on top, a second for the C++ Metal backend, so a GPU that never finishes can block
+`Dispose` for about four seconds.
 
 A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
 window, so if its GPU never finishes, it stays hidden with its device until the process ends.
@@ -546,8 +546,8 @@ backend needs the same library. It is the way back for a fault of the SDL window
 release line. Choosing a host loads neither the native library nor GLFW, so a process that opens no window needs
 neither of them for windowing.
 
-On a platform the library does not ship for, `AppWindow` chooses Silk, but the default graphics backend refuses there
-with `NativeLibraryUnavailable`. Only Direct3D 11 on win-arm64 still starts.
+On a platform the library does not ship for, `AppWindow` chooses Silk, but no graphics backend starts there. It refuses
+with `NativeLibraryUnavailable`.
 
 ### What a game ships
 
@@ -635,8 +635,7 @@ window operations and disposal on the UI owner thread.
 
 A C++ GPU backend receives the SDL window itself and holds an exclusive
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
-lease. The Direct3D 11 backend takes the window's native handles instead, so a stored Direct3D 11 choice that
-fails can fall back to Vulkan on the same window. `AppWindow` opens the device in its
+lease. `AppWindow` opens the device in its
 constructor, before it pumps events.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
@@ -690,6 +689,10 @@ happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo
 `ApplyDisplay` asks for bounds the window does not have. Asking for the bounds it already has, as
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
 can move a window, so a new position or monitor leaves a maximized window alone.
+
+On macOS the size and position go to the window before its frame comes back from borderless, and once more after it.
+AppKit counts a window as zoomed when it gets its frame while it fills the display, and SDL drops the bounds of a zoomed
+window.
 
 Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
 reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized

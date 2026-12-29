@@ -80,8 +80,6 @@ public sealed partial class RendererPerfCompilerProtocolTests
     public void Conditional_profiles_refuse_before_the_header_and_preserve_the_combined_cap()
     {
         Assert.Null(RendererPerfCompilerReadContract.ForAvailable(GpuBackendKind.VulkanNative, 786431));
-        Assert.Null(RendererPerfCompilerReadContract.ForAvailable(GpuBackendKind.Direct3D11Native, 1048575));
-        Assert.Equal(1048576, RendererPerfCompilerReadContract.ForAvailable(GpuBackendKind.Direct3D11Native, 1048576)!.MaximumEncodedBytes);
         var historical = RendererPerfCompilerReadContract.ForAvailable(GpuBackendKind.VulkanNative, 268435456L - 199883475 - 16777216)!;
         Assert.Equal(12448, historical.Request.MaximumTotalStatistics);
         Assert.Equal(51773440, historical.MaximumEncodedBytes);

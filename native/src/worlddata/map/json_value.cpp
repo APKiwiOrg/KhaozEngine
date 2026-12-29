@@ -15,9 +15,18 @@ std::optional<std::string> raw_text::decoded() const {
     return escaped ? json::unescaped(raw) : std::string(raw);
 }
 
+json_value json_value::read() const {
+    auto value = *this;
+    if (first_ == json::token::none) {
+        auto reader = before_;
+        const auto first = reader.read();
+        value.keep(first, reader);
+    }
+    return value;
+}
+
 json_kind json_value::kind() const {
-    auto reader = before_;
-    switch (reader.read()) {
+    switch (first_ != json::token::none ? first_ : read().first_) {
     case json::token::start_object:
         return json_kind::object;
     case json::token::start_array:
@@ -35,25 +44,15 @@ json_kind json_value::kind() const {
     }
 }
 
-raw_text json_value::string() const {
-    auto reader = before_;
-    reader.read();
-    return {reader.text(), reader.escaped(), reader.fault()};
-}
+raw_text json_value::string() const { return first_ != json::token::none ? scalar_ : read().scalar_; }
 
-std::string_view json_value::number() const {
-    auto reader = before_;
-    reader.read();
-    return reader.text();
-}
+std::string_view json_value::number() const { return string().raw; }
 
-bool json_value::boolean() const {
-    auto reader = before_;
-    reader.read();
-    return reader.text() == "true";
-}
+bool json_value::boolean() const { return string().raw == "true"; }
 
 bool json_value::has_readable_text() const {
+    if (spans_ != nullptr && spans_->readable())
+        return true;
     auto reader = before_;
     const auto depth = reader.depth();
     do {
@@ -157,15 +156,16 @@ std::int64_t json_value::compact_size() const {
     return size;
 }
 
-void json_value::skip(json::token_reader& reader, json_spans::cursor& ends) {
+json::token json_value::skip(json::token_reader& reader, json_spans::cursor& ends) {
     const auto depth = reader.depth();
-    do {
-        const auto token = reader.read();
-        if (token != json::token::start_object && token != json::token::start_array)
-            continue;
-        if (const auto end = ends.end_of(reader.position() - 1); end != 0)
-            reader.leave(end);
-    } while (reader.depth() > depth);
+    const auto first = reader.read();
+    for (auto token = first;; token = reader.read()) {
+        if (token == json::token::start_object || token == json::token::start_array)
+            if (const auto end = ends.end_of(reader.position() - 1); end != 0)
+                reader.leave(end);
+        if (reader.depth() <= depth)
+            return first;
+    }
 }
 
 json_children::json_children(const json_value& value)
@@ -178,16 +178,16 @@ std::optional<json_children::entry> json_children::next() {
     std::optional<raw_text> name;
     if (object_) {
         finished_ = reader_.read() == json::token::end_object;
-        if (!finished_)
-            name = raw_text{reader_.text(), reader_.escaped(), reader_.fault()};
-    } else {
-        auto ahead = reader_;
-        finished_ = ahead.read() == json::token::end_array;
+        if (finished_)
+            return std::nullopt;
+        name = raw_text{reader_.text(), reader_.escaped(), reader_.fault()};
     }
+    json_value value(reader_, spans_);
+    const auto first = json_value::skip(reader_, ends_);
+    finished_ = first == json::token::end_array;
     if (finished_)
         return std::nullopt;
-    const json_value value(reader_, spans_);
-    json_value::skip(reader_, ends_);
+    value.keep(first, reader_);
     return entry{name, value};
 }
 

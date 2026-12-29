@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// Live-device cover for the diagnostics <see cref="GpuDeviceContext"/> reads at creation and hands on to
     /// <c>AppWindow</c>: the adapter description and the injected-module scan. The pure halves are covered headless
-    /// in <see cref="GpuInjectedModulesTests"/> and <see cref="GpuThreadingDiagnosticsTests"/>. What only a real
+    /// in <see cref="GpuInjectedModulesTests"/>. What only a real
     /// device can check is the WIRING, which is exactly where these two can go wrong without any test noticing.
     /// </summary>
     public sealed class GpuDeviceDiagnosticsGpuTests

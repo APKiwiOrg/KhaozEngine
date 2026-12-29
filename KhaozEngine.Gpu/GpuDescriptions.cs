@@ -15,7 +15,7 @@ namespace KhaozEngine.Gpu
         public uint SizeInBytes { get; }
         /// <summary>How the buffer is used.</summary>
         public GpuBufferUsage Usage { get; }
-        /// <summary>The structured element stride in bytes, or zero for other buffers. Direct3D 11 uses byte-address views and requires a four-byte-aligned buffer size.</summary>
+        /// <summary>The structured element stride in bytes, or zero for other buffers.</summary>
         public uint StructureByteStride { get; }
 
         public GpuBufferDescription(uint sizeInBytes, GpuBufferUsage usage, uint structureByteStride = 0)
@@ -61,12 +61,7 @@ namespace KhaozEngine.Gpu
         /// <para>
         /// IT NAMES THE 2D-ARRAY CASE AND NOTHING ELSE. A cubemap (<see cref="GpuTextureUsage.Cubemap"/>) keeps
         /// its own layer-count rule in every backend, since a cube is already six faces and the seam has no
-        /// one-cube cube-array caller. A MULTISAMPLED ARRAY is not a shape this seam carries at all, and the
-        /// constructor refuses one rather than letting each backend decide: Metal and Vulkan would take the
-        /// multisample type, and Direct3D 11's shader resource view nests its multisample test INSIDE the
-        /// non-array arm, so the same description would take a plain (non-multisampled)
-        /// <c>Texture2DArray</c> view over a multisampled resource there. No backend agreeing on it is the
-        /// reason it is refused rather than documented.
+        /// one-cube cube-array caller. A multisampled array is refused by the constructor.
         /// </para></summary>
         public bool IsArray { get; }
 
@@ -80,22 +75,15 @@ namespace KhaozEngine.Gpu
             RequireNoMultisampledArray(IsArray, SampleCount);
         }
 
-        /// <summary>A MULTISAMPLED TEXTURE ARRAY IS NOT EXPRESSIBLE ON THIS SEAM, and saying so here is what stops
-        /// it from becoming a per-backend surprise. The three natives derive a multisampled type before they
-        /// derive an array type, Direct3D 11 derives the array type first and loses the multisample one, and no
-        /// engine path asks for the shape either way (every array the engine builds goes through
-        /// <see cref="Texture2DArray"/>, which is single-sample). Refusing at description time costs one
-        /// comparison and turns a silently wrong view into a message at the call that asked for it.</summary>
+        /// <summary>A multisampled texture array is not a shape this seam carries, refused here rather than left to each backend.</summary>
         static void RequireNoMultisampledArray(bool isArray, uint sampleCount)
         {
             if (!isArray || sampleCount <= 1) return;
 
             throw new ArgumentOutOfRangeException(nameof(sampleCount), sampleCount,
-                "A texture cannot be both a 2D ARRAY and MULTISAMPLED on this seam. The backends do not agree on "
-                + "which type wins: Metal, Vulkan and Direct3D 11's own render-target views take the multisample "
-                + "type, while Direct3D 11's shader resource view takes a plain Texture2DArray and drops the "
-                + "multisampling. Build the multisampled render target as a single-layer texture and resolve it "
-                + "(IGpuCommandList.ResolveTexture) into an array layer, or drop the sample count to 1.");
+                "A texture cannot be both a 2D ARRAY and MULTISAMPLED on this seam. Build the multisampled render "
+                + "target as a single-layer texture and resolve it (IGpuCommandList.ResolveTexture) into an array "
+                + "layer, or drop the sample count to 1.");
         }
 
         /// <summary>Convenience for a single-mip, single-layer 2D texture (mirrors <c>TextureDescription.Texture2D</c>).</summary>
@@ -129,7 +117,7 @@ namespace KhaozEngine.Gpu
         /// <summary>Mip-level bias added to the computed LOD, in whole mip levels.
         /// A positive value biases sampling toward blurrier mips, which tames grazing-angle / distance shimmer on
         /// high-frequency tiling textures (e.g. noisy terrain albedo). 0 (default) keeps the historical behaviour.
-        /// Honoured on D3D11 / Vulkan; Metal's sampler has no LOD bias, so it is a no-op there.</summary>
+        /// Honoured on Vulkan; Metal's sampler has no LOD bias, so it is a no-op there.</summary>
         public int MipLodBias { get; }
 
         public GpuSamplerDescription(GpuSamplerFilter filter,
@@ -166,13 +154,8 @@ namespace KhaozEngine.Gpu
         /// <para>
         /// THE CONTRACT IS A DYNAMIC-OFFSET UNIFORM BUFFER, AND ONLY THAT.
         /// <see cref="GpuResourceKind.UniformBuffer"/> is the one kind every backend rebases. Declaring any other
-        /// kind dynamic is not portable and two of the three backends refuse it at layout creation rather than
-        /// dropping the offset silently: Vulkan because a storage descriptor has no dynamic offset at all
-        /// (<c>STORAGE_BUFFER_DYNAMIC</c> is a different descriptor type with its own limit accounting, which
-        /// this engine does not use), and Direct3D 11 because a structured buffer binds through a view created
-        /// once over the whole buffer and neither <c>*SetShaderResources</c> nor <c>*SetUnorderedAccessViews</c>
-        /// carries a per-bind window for the offset to go in. That second one is not a gap somebody could close:
-        /// the API has nowhere to put the number.
+        /// kind dynamic is not portable and Vulkan refuses it at layout creation rather than dropping the offset
+        /// silently, since <c>STORAGE_BUFFER_DYNAMIC</c> is a different descriptor type this engine does not use.
         /// </para>
         /// <para>
         /// THE METAL BACKEND ACCEPTS MORE, AND THAT IS A DOCUMENTED SUPERSET RATHER THAN THE CONTRACT
@@ -373,8 +356,7 @@ namespace KhaozEngine.Gpu
         /// <para>
         /// It is the ONLY member here with no direct Metal equivalent, and that is why the contract is spelled
         /// out. Metal has no rasterizer depth-clip enable, so the Metal backend expresses <c>false</c> as
-        /// <c>MTLDepthClipModeClamp</c> on the render encoder. Direct3D 11 passes it to
-        /// <c>RasterizerDescription.DepthClipEnable</c> and Vulkan passes its INVERSE to
+        /// <c>MTLDepthClipModeClamp</c> on the render encoder, and Vulkan passes its INVERSE to
         /// <c>depthClampEnable</c>. Until 17.39.0 both Metal paths of the day derived the mode from
         /// <see cref="GpuDepthStencilState.DepthTestEnabled"/> and read this flag nowhere, which made four
         /// shipped pipelines rasterize differently on macOS

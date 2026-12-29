@@ -2,51 +2,15 @@ namespace KhaozEngine.Gpu
 {
     /// <summary>
     /// The graphics backend the engine runs on. Selection is centralized in <see cref="GpuBackendSelector"/>, and
-    /// the active backend is exposed on <see cref="GpuDeviceContext.Backend"/>. <see cref="Direct3D11Native"/>,
-    /// <see cref="VulkanNative"/> and <see cref="MetalNative"/> name the engine-owned implementations, which
-    /// arrive through <see cref="GpuBackendProviders"/> and are the only members that can create a device.
-    /// <see cref="Metal"/>, <see cref="Vulkan"/>, <see cref="Direct3D11"/> and <see cref="OpenGL"/> named the
-    /// Veldrid backend removed in 18.0.0 and are RETIRED (<see cref="GpuBackendSelector.IsRetired"/>).
+    /// the active backend is exposed on <see cref="GpuDeviceContext.Backend"/>. <see cref="VulkanNative"/> and
+    /// <see cref="MetalNative"/> are the live members, which arrive through <see cref="GpuBackendProviders"/>.
+    /// Every other member is retired (<see cref="GpuBackendSelector.IsRetired"/>).
     /// </summary>
     /// <remarks>
-    /// Members are APPEND-ONLY and pinned to explicit values, the same contract
-    /// <see cref="GpuBackendSource"/> carries. A consuming game persists the player's chosen backend as a stored
-    /// preference and hands it back here as a <see cref="GpuBackendKind"/>, so renumbering would silently repoint
-    /// every saved graphics setting at a different backend. Never reorder, renumber, or remove one.
-    /// <para>
-    /// Appending IS supported, and section 4.3 of
-    /// <c>docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md</c> is the audit an append has to pass, walked a
-    /// second time for Vulkan in section 4.2 of
-    /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c> and a third time for Metal in section 4.2 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>. The enum
-    /// itself is the safe part. What is not safe is every place that switches on it, compares against it, or
-    /// derives a string from it: three of those degrade a new backend SILENTLY rather than failing, and the worst
-    /// of them did not throw at all (a discard arm that asked Veldrid for a Metal device). Walk the table.
-    /// </para>
-    /// <para>
-    /// The audit is an executable one now, which is what made the second append a diff rather than a
-    /// re-derivation: <c>GpuBackendKindAppendAuditTests</c> and its Vulkan and Metal siblings in
-    /// <c>KhaozEngine.Render.Tests</c> carry one device-free test per site, so a fourth append finds every
-    /// decision already written down and pinned.
-    /// </para>
-    /// <para>
-    /// SINCE 18.0.0 THE THREE NATIVE MEMBERS ARE THE ONLY LIVE ONES. The OS probe answers
-    /// <see cref="MetalNative"/> on macOS and <see cref="VulkanNative"/> on everything else,
-    /// <see cref="Direct3D11Native"/> runs only when it is asked for, and the Veldrid backend that implemented
-    /// the other four was deleted by https://github.com/APKiwiOrg/KhaozEngine/issues/687.
-    /// </para>
-    /// <para>
-    /// THE FOUR MEMBERS THEMSELVES ARE KEPT FOREVER, because the enum is append-only and a game has persisted
-    /// them as a player's saved choice. They are RETIRED rather than removed and rather than repointed:
-    /// <see cref="GpuBackendSelector.IsRetired"/> answers for them, a stored preference or a
-    /// <c>KE_GRAPHICS_BACKEND</c> token naming one is redirected onto that API's native backend with a WARN
-    /// (reported to the game as <see cref="GpuBackendSource.FallbackAfterFailure"/>, which is the signal it
-    /// already clears a stored choice on), and naming one in CODE throws
-    /// <see cref="GpuBackendRetiredException"/>. Section 5.2 of
-    /// <c>docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md</c> rules out the tidy-looking alternative by name:
-    /// repointing <see cref="Direct3D11"/> at <see cref="Direct3D11Native"/> would move every Windows tester's
-    /// stored choice onto a different implementation with no rebuild signal and no player notice.
-    /// </para>
+    /// Members are APPEND-ONLY and pinned to explicit values, because games persist them. A retired member is
+    /// never removed or repointed: a stored preference or a <c>KE_GRAPHICS_BACKEND</c> token naming one is
+    /// redirected with a warning, and naming one in code throws <see cref="GpuBackendRetiredException"/>. An
+    /// append has to pass the audit in <c>GpuBackendKindAppendAuditTests</c> and its Vulkan and Metal siblings.
     /// </remarks>
     public enum GpuBackendKind
     {
@@ -62,10 +26,7 @@ namespace KhaozEngine.Gpu
         /// one-release opt-out after it. Redirects to <see cref="VulkanNative"/>. See the remarks above.
         /// </summary>
         Vulkan = 1,
-        /// <summary>
-        /// RETIRED IN 18.0.0. Direct3D 11 through Veldrid: the Windows default until 17.40.0 and the
-        /// one-release opt-out after it. Redirects to <see cref="Direct3D11Native"/>. See the remarks above.
-        /// </summary>
+        /// <summary>Retired in 18.0.0: Direct3D 11 through Veldrid. It redirects to the platform default.</summary>
         Direct3D11 = 2,
         /// <summary>
         /// RETIRED IN 18.0.0. OpenGL through Veldrid, and the one retirement with NO native replacement: the
@@ -76,7 +37,7 @@ namespace KhaozEngine.Gpu
         /// </summary>
         OpenGL = 3,
 
-        /// <summary>Direct3D 11 through <c>KhaozEngine.Gpu.D3D11</c>, never a default and selectable on Windows by stored preference or <c>KE_GRAPHICS_BACKEND=d3d11-native</c>.</summary>
+        /// <summary>Retired in 25.0.0: the engine's own Direct3D 11 backend. It redirects to the platform default.</summary>
         Direct3D11Native = 4,
 
         /// <summary>Vulkan through <c>KhaozEngine.Gpu.Vulkan</c>, the default on every system except macOS and selectable by <c>KE_GRAPHICS_BACKEND=vulkan-native</c>.</summary>
@@ -86,40 +47,14 @@ namespace KhaozEngine.Gpu
         MetalNative = 6,
     }
 
-    /// <summary>
-    /// Predicates over <see cref="GpuBackendKind"/> that more than one site needs, one per API that has two
-    /// implementations. They live here rather than being spelled out at each site so the answer cannot drift:
-    /// <see cref="IsDirect3D11"/> in particular is read by the driver-threading probe and by the log line that
-    /// reports what the probe found, and a copy that disagreed would produce a session log claiming an answer
-    /// nobody asked for.
-    /// </summary>
+    /// <summary>Predicates over <see cref="GpuBackendKind"/>, one per graphics API with more than one member.</summary>
     public static class GpuBackendKinds
     {
-        /// <summary>
-        /// Whether <paramref name="kind"/> is Direct3D 11 through EITHER implementation. This is the right question
-        /// for anything that talks to the D3D11 API or reports on the D3D11 driver (the
-        /// <c>D3D11_FEATURE_DATA_THREADING</c> probe and its log line), because the driver underneath is the same
-        /// one whichever implementation drove it. It is the WRONG question for anything that creates a device,
-        /// since <see cref="GpuBackendKind.Direct3D11"/> is retired and no longer maps onto an implementation.
-        /// </summary>
+        /// <summary>Whether <paramref name="kind"/> is a Direct3D 11 member, both retired, which old session logs can still name.</summary>
         public static bool IsDirect3D11(this GpuBackendKind kind)
             => kind is GpuBackendKind.Direct3D11 or GpuBackendKind.Direct3D11Native;
 
-        /// <summary>
-        /// Whether <paramref name="kind"/> is Vulkan through EITHER implementation. The sibling of
-        /// <see cref="IsDirect3D11"/> and it exists for the same reason (decision V-I5 of
-        /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>): the question gets asked at more than
-        /// one site, and a copy of it spelled out at each site drifts.
-        /// <para>
-        /// It is the right question for anything that talks to the Vulkan API or reports on the Vulkan driver,
-        /// because the driver and the ICD underneath are the same ones whichever implementation drove them. It is
-        /// the WRONG question for anything that creates a device, since <see cref="GpuBackendKind.Vulkan"/> is
-        /// retired and no longer maps onto an implementation. Nothing in the engine gates on it today, unlike
-        /// <see cref="IsDirect3D11"/>, whose two readers are the driver-threading probe and the log line that
-        /// reports what the probe found: Vulkan has no <c>D3D11_FEATURE_DATA_THREADING</c> analogue to ask about,
-        /// so those two sites correctly exclude both Vulkan implementations.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether <paramref name="kind"/> is Vulkan, the question for anything that reports on the driver rather than creates a device.</summary>
         public static bool IsVulkan(this GpuBackendKind kind)
             => kind is GpuBackendKind.Vulkan or GpuBackendKind.VulkanNative;
 

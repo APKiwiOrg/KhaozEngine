@@ -30,6 +30,10 @@ class json_spans {
     };
 
     [[nodiscard]] std::size_t size() const noexcept { return rows_.size(); }
+    /// The objects and lists of the whole text.
+    [[nodiscard]] std::size_t containers() const noexcept { return containers_; }
+    /// Whether C# can read every name and string of the text.
+    [[nodiscard]] bool readable() const noexcept { return readable_; }
 
   private:
     struct span {
@@ -38,6 +42,8 @@ class json_spans {
     };
 
     std::vector<span> rows_;
+    std::size_t containers_ = 0;
+    bool readable_ = true;
 };
 
 } // namespace khaoz::worlddata::map

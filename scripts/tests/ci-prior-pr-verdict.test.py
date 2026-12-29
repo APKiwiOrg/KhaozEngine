@@ -72,9 +72,10 @@ def job(run_id, name, conclusion='success', *, attempt=1):
     return {**verdict(run_id, conclusion, name=name, attempt=attempt), 'id': next(JOB_IDS)}
 
 
-def product_jobs(run_id, *, attempt=1):
+def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
     return [scope(run_id, step=PRODUCT_SCOPE_STEP, attempt=attempt),
             job(run_id, 'Linux x64 product', attempt=attempt),
+            *(job(run_id, f'Test: product ({part})', attempt=attempt) for part in parts),
             job(run_id, 'GPU / select legs', attempt=attempt),
             job(run_id, 'GPU / macos-26 / metal-native', attempt=attempt),
             job(run_id, 'GPU / Build: Linux x64 native stage', 'skipped', attempt=attempt),
@@ -181,6 +182,8 @@ print(json.dumps(pages))
                     return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
                 arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])),
                              '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
+                if workflow == WORKFLOW:
+                    arguments += ['--product-test-parts', json.dumps(group['parts'])]
                 return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
                                       cwd=ROOT, env=dict(env, PR_BASE='', GITHUB_SHA=''),
                                       capture_output=True, text=True, check=False)
@@ -189,10 +192,11 @@ print(json.dumps(pages))
 
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
                      checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
-                     scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render'):
+                     scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render',
+                     parts=(1,)):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
-            jobs = {(10, 1): product_jobs(10) if workflow == WORKFLOW
+            jobs = {(10, 1): product_jobs(10, parts=parts) if workflow == WORKFLOW
                     else [scope(10), verdict(10, 'success', name=name)]}
         scope_ids = [entry['id'] for entries in jobs.values() for entry in entries if entry['name'] == 'Scope']
         api = {f'pulls/{PR}': dict(number=PR, head=dict(sha=HEAD, repo=pull_head), base=dict(repo=REPOSITORY)),
@@ -202,12 +206,13 @@ print(json.dumps(pages))
                            logs={scope_id: checkout_log(MERGE) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
                            group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step,
-                                      scope_full=scope_full, scope_reason=scope_reason))
+                                      scope_full=scope_full, scope_reason=scope_reason, parts=parts))
 
     def test_merge_group_reuses_a_same_repository_run_of_the_same_tree_and_base(self):
         workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
-        for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), {}),
-                                        (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full)),
+        for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), dict(parts=())),
+                                        (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
+                                                                  parts=(1, 2, 3))),
                                         *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
             with self.subTest(workflow=workflow, routes=routes, **scope):
                 result = self.group_lookup(workflow=workflow, routes=routes, **scope)
@@ -244,13 +249,14 @@ print(json.dumps(pages))
                 ('failed GPU route', dict(jobs={(10, 1): replaced(
                     'GPU / macos-26 / metal-native', job(10, 'GPU / macos-26 / metal-native', 'failure'))}), 2),
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
+                ('missing selected product part', dict(parts=(1, 2), jobs={(10, 1): without('Test: product (2)')}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),
                 ('no run for the head', dict(runs=[]), 1),
                 ('pull_request_target run', dict(runs=[{**run(10), 'event': 'pull_request_target'}]), 1),
                 ('workflow_run run', dict(runs=[{**run(10), 'event': 'workflow_run'}]), 1),
                 ('run of another workflow file', dict(runs=[run(10, workflow='cross-platform-gpu.yml')]), 1),
                 ('group scope fell back to a full run',
-                 dict(scope_full='true', scope_reason='Full run: no base commit to compare'), 2),
+                 dict(scope_full='true', scope_reason='Full run: no base commit to compare', parts=(1, 2, 3)), 2),
                 ('pull request unreadable', dict(unavailable=f'pulls/{PR}'), 3),
                 ('group head unreadable', dict(unavailable=f'git/commits/{GROUP_HEAD}'), 3),
                 ('checkout commit unreadable', dict(unavailable=f'git/commits/{MERGE}'), 3),

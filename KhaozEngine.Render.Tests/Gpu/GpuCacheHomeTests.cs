@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
@@ -96,9 +95,6 @@ public sealed class GpuCacheHomeTests : IDisposable
 
         for (int device = 0; device < 2; device++) Assert.Null(VulkanPipelineCacheFile.Open(null, identity));
         Assert.Equal(1, log.Count(LogLevel.Warn, nameof(GpuDiskCache)));
-
-        for (int device = 0; device < 2; device++) Assert.Null(D3D11DxbcCache.Open(null));
-        Assert.Equal(2, log.Count(LogLevel.Warn, nameof(GpuDiskCache)));
     }
 
     /// <summary>Only Linux takes the data folder from the environment, so only there a child can lack it.</summary>

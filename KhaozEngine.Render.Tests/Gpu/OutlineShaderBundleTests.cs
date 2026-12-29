@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Primitives;
@@ -99,7 +98,6 @@ public sealed class OutlineShaderBundleTests
         var layouts = description.ResourceLayouts.Cast<FakeResourceLayout>().Select(layout => layout.Description).ToArray();
         GpuShaderBindingCheck.RequireMatches(program, layouts);
         MetalShaderIndexTable.FromEntries(program.Bindings, program.Id).RequireLayoutShape(layouts, program.Id);
-        D3D11RegisterScheme.RequireBundleRegisters(program, layouts.Select(layout => new D3D11ResourceLayout(layout)).ToArray());
 
         VulkanVertexInput.Build(description.VertexLayouts, out VulkanVertexAttribute[] attributes);
         var vertex = new LitModelPackingTests.SpirvPacking(program.Vertex.Spirv.Span);

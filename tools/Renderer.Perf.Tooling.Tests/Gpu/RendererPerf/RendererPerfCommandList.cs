@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Primitives;
 
@@ -23,17 +22,12 @@ internal class RendererPerfCommandList : IGpuCommandList
     internal static IGpuCommandList Wrap(IGpuCommandList native, RendererPerfRecorder recorder)
     {
         if (!recorder.Enabled && recorder.Capture is null) return native;
-        int flags = (native is IGpuCommandListTimestampEnd ? 1 : 0) | (native is IVulkanRenderingScope ? 2 : 0)
-            | (native is ID3D11SwapchainBindTracking ? 4 : 0);
+        int flags = (native is IGpuCommandListTimestampEnd ? 1 : 0) | (native is IVulkanRenderingScope ? 2 : 0);
         return flags switch
         {
             1 => new Cap1(native, recorder),
             2 => new Cap2(native, recorder),
             3 => new Cap3(native, recorder),
-            4 => new Cap4(native, recorder),
-            5 => new Cap5(native, recorder),
-            6 => new Cap6(native, recorder),
-            7 => new Cap7(native, recorder),
             _ => new RendererPerfCommandList(native, recorder)
         };
     }
@@ -215,15 +209,10 @@ internal class RendererPerfCommandList : IGpuCommandList
     public void EndTimestamps(IGpuTimestampPool pool) => Native.EndTimestamps(pool);
     public void FinishTimestampsOnEnd(IGpuTimestampPool pool, uint finalIndex) => ((IGpuCommandListTimestampEnd)Native).FinishTimestampsOnEnd(pool, finalIndex);
     public void EndActiveRendering() => ((IVulkanRenderingScope)Native).EndActiveRendering();
-    public bool BoundSwapchainFramebuffer => ((ID3D11SwapchainBindTracking)Native).BoundSwapchainFramebuffer;
 
     readonly record struct Binding(object? Resource, uint Offset);
     readonly record struct Scissor(bool Known, uint X, uint Y, uint Width, uint Height);
     sealed class Cap1(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IGpuCommandListTimestampEnd;
     sealed class Cap2(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IVulkanRenderingScope;
     sealed class Cap3(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IGpuCommandListTimestampEnd, IVulkanRenderingScope;
-    sealed class Cap4(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), ID3D11SwapchainBindTracking;
-    sealed class Cap5(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IGpuCommandListTimestampEnd, ID3D11SwapchainBindTracking;
-    sealed class Cap6(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IVulkanRenderingScope, ID3D11SwapchainBindTracking;
-    sealed class Cap7(IGpuCommandList native, RendererPerfRecorder recorder) : RendererPerfCommandList(native, recorder), IGpuCommandListTimestampEnd, IVulkanRenderingScope, ID3D11SwapchainBindTracking;
 }

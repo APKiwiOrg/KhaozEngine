@@ -56,12 +56,12 @@ public sealed partial class MapStoredSurfaceSource
         if (entry.Hash is not { Length: 64 } || entry.Hash.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
             throw PinnedTileRefusal(MapPatchStatus.Corrupt, entry, null);
         byte[] bytes;
-        try { bytes = File.ReadAllBytes(MapTileFile.PathOf(_directory, entry.Coord, entry.Hash)); }
+        try { bytes = MapFileReader.Bytes(MapTileFile.PathOf(_directory, entry.Coord, entry.Hash), MapDocumentLimits.MaxTileBytes, PinnedTileBytes); }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             throw PinnedTileRefusal(MapPatchStatus.Missing, entry, ex);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MapDocumentException)
         {
             throw PinnedTileRefusal(MapPatchStatus.Corrupt, entry, ex);
         }
@@ -81,6 +81,17 @@ public sealed partial class MapStoredSurfaceSource
             throw PinnedTileRefusal(MapPatchStatus.Corrupt, entry, ex);
         }
     }
+
+    static MapDocumentException PinnedTileBytes(long bytes) => new(MapDocumentRefusal.WorkCapacityExceeded, "tile storage byte limit")
+    {
+        FieldPath = "ByteCount",
+        ActualByteCount = bytes,
+        ActualInteger = bytes,
+        MinimumInteger = 0,
+        MaximumInteger = MapDocumentLimits.MaxTileBytes,
+        Budget = nameof(MapDocumentLimits.MaxTileBytes),
+        Limit = MapDocumentLimits.MaxTileBytes
+    };
 
     static MapDocumentException PinnedTileRefusal(MapPatchStatus status, MapTileEntry entry, Exception? inner)
     {

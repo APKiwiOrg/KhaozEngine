@@ -2,7 +2,6 @@ using System;
 using System.Buffers.Binary;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Vulkan;
 using Xunit;
@@ -20,7 +19,7 @@ public sealed class ShaderValidationStructuredTests
             typeof(ShaderValidationException).GetConstructor([typeof(string), typeof(Exception)])!,
         };
         Assert.Empty(RefusalConstructorFence.EngineCallers(
-            [typeof(ShaderValidationException).Assembly, typeof(KhaozEngineD3D11).Assembly,
+            [typeof(ShaderValidationException).Assembly,
                 typeof(KhaozEngineMetal).Assembly, typeof(KhaozEngineVulkan).Assembly], constructors));
         Assert.Null(new ShaderValidationException("consumer").Reason);
         var inner = new InvalidOperationException();

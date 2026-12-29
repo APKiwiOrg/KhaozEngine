@@ -43,11 +43,13 @@ public static class MapDocumentHash
 
     /// <summary>The canonical hash of four content lists that did not come from a spatial index (a parsed tile
     /// file, on the verification path).</summary>
-    internal static string OfLists(in MapTileLists lists, MapDocRegistry registry)
+    internal static string OfLists(in MapTileLists lists, MapDocRegistry registry) => OfLists(lists, registry, out _);
+
+    internal static string OfLists(in MapTileLists lists, MapDocRegistry registry, out long compactBytes)
     {
         JsonSerializerOptions options = MapDocumentFile.CreateCompactOptions(registry);
         MapTileLists local = lists;
-        return MapCanonical.HashHex(w => MapCanonical.WriteTileBody(w, local, options, schemaRef: null));
+        return MapCanonical.HashHex(w => MapCanonical.WriteTileBody(w, local, options, schemaRef: null), out compactBytes);
     }
 
     /// <summary>The canonical hash of the global half: format version, id, bounds, tileSize, sculptCellSize,

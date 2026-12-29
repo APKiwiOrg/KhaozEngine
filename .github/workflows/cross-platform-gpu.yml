@@ -1,8 +1,10 @@
-# cross-platform-gpu: desktop GPU test matrix over the three engine-owned native backends (macOS Metal /
-# Windows Direct3D 11 / Linux and Windows Vulkan), plus one Vulkan synchronisation-validation job.
+# cross-platform-gpu: desktop GPU test matrix over the two engine-owned native backends (macOS Metal /
+# Linux and Windows Vulkan), a weekly Linux Vulkan row for the managed 3D renderer and one Vulkan
+# synchronisation-validation job.
 #
-# FOUR LEGS. metal-native, direct3d11-native and vulkan-native each own the golden family named after them.
-# windows-vulkan-native runs Vulkan on Windows against the family of the Linux leg.
+# LEGS. metal-native and vulkan-native each own the golden family named after them. windows-vulkan-native runs
+# Vulkan on Windows against the family of the Linux leg. managed-vulkan-native is the Linux leg with
+# KE_RENDERER=managed, on the schedule and by dispatch alone.
 #
 # THE STOCK PROVIDER. A run without a provider choice sets no provider variable, so it tests and bakes what
 # Register() seats, the C++ backends on Vulkan and Metal. Those jobs need a verified Product CI library with the gpu
@@ -16,9 +18,9 @@
 # Schedule and dispatch shard every full leg unless the run bakes or sets renderTestFilter.
 # Each sharded leg uses rest, render slices and named project shards:
 #   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
-#   direct3d11-native   rest + projects-1 + projects-2 + 3 render slices = 6 jobs
 #   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
 #   windows-vulkan-native   rest + 9 render slices = 10 jobs
+#   managed-vulkan-native   rest + projects-1 + 11 render slices = 13 jobs
 # Each leg has its own slice table, balanced from that leg's measured per-test times. The split lives
 # in scripts/gpu-test-shards.py, which is also the coverage guard: every render shard checks that its
 # leg's slices partition the listed Render.Tests methods exactly once before it runs, and the per-leg
@@ -30,12 +32,8 @@
 # paths still build KhaozEngine.slnx. Reduced solutions explicitly preserve Release on project references
 # and reject Debug output. The build selection does not change test selection or coverage guards.
 #
-# A default dispatch starts 33 backend jobs (4 Metal, 6 Windows Direct3D 11, 13 Linux Vulkan, 10 Windows
-# Vulkan) plus sync and the FXC job. One summary per leg verifies shard coverage. planFor plans the jobs of a pull
-# request or a merge group instead.
-#
-# The FXC job (shader-fxc below) runs on every trigger that has a Windows leg. It cross-compiles every shipped
-# shader to HLSL and compiles that with FXC, which the Direct3D 11 backend needs and no Vulkan leg would notice.
+# A default dispatch starts 40 backend jobs (4 Metal, 13 Linux Vulkan, 10 Windows Vulkan, 13 managed renderer)
+# plus sync. One summary per leg verifies shard coverage. planFor plans the jobs of a pull request or a merge group instead.
 #
 # Backend coverage:
 #   * Metal runs on hosted macos-26, pinned so runner-image promotions cannot move the golden gate.
@@ -86,23 +84,15 @@
 #     in-process variable from a launch one in a process that was launched with it. A third row stood down for
 #     the same reason until 18.0.0: MM6's incumbent CONTROL reproduced the Veldrid Metal mis-binding on purpose,
 #     which the layer saw as a draw with an unbound fragment buffer. It went with the incumbent it controlled.
-#   * The GitHub-hosted D3D11 NATIVE leg (2x billing) runs the engine's own KhaozEngine.Gpu.D3D11
-#     backend (KE_GRAPHICS_BACKEND=direct3d11-native) in full on the weekly schedule and on workflow_dispatch,
-#     and on no other trigger. Vulkan is the Windows default, so its leg has the pull request tier.
-#     It OWNS the direct3d11-native golden family from 17.41.0
-#     (row 2 of #683, superseding decision I3's guest ruling): it verifies the committed direct3d11-native
-#     goldens on the WARP rasterizer, and it bakes them on a bake dispatch like any other owning
-#     leg (see the test step).
 #   * The GitHub-hosted Vulkan NATIVE leg (1x) runs the engine's own KhaozEngine.Gpu.Vulkan backend
 #     (KE_GRAPHICS_BACKEND=vulkan-native): the reduced selection from
 #     GOLDEN_FILTER in scripts/gpu-test-shards.py, covering goldens, FoliageGpuTests and the managed bloom check
 #     BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale on push, pull request and merge
 #     group, the full suite on the weekly schedule and on workflow_dispatch (decision
-#     V-T8). It OWNS the vulkan-native golden family from 17.41.0, exactly as direct3d11-native owns
-#     direct3d11-native's (row 2 of #683, superseding decision V-T1's guest ruling): it verifies the
-#     committed vulkan-native goldens on the lavapipe rasterizer and bakes them on a bake
-#     dispatch. Two things are its own rather than the D3D11
-#     leg's: it sets KE_VULKAN_REQUIRED=1, because the rows that need a native device go DORMANT
+#     V-T8). It OWNS the vulkan-native golden family from 17.41.0
+#     (row 2 of #683, superseding decision V-T1's guest ruling): it verifies the committed
+#     vulkan-native goldens on the lavapipe rasterizer and bakes them on a bake
+#     dispatch. It sets KE_VULKAN_REQUIRED=1, because the rows that need a native device go DORMANT
 #     without one and a dormant row on the one leg built to run them is a pass that asserted nothing,
 #     and its scheduled full suite runs under KE_VULKAN_VALIDATION=strict, which is the first
 #     validation layer this repo has ever installed anywhere (decision V-T4).
@@ -123,6 +113,11 @@
 #     suite proves the provider, driver and library of every test host. Its managed shards arm no validation layer, see
 #     docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and never writes them, so a bake dispatch
 #     leaves it out.
+#   * The MANAGED RENDERER row (managed-vulkan-native, jobs `ubuntu-latest / vulkan-native-managed-renderer / ...`)
+#     is the full suite of the managed 3D renderer: the Linux leg's runner, rasterizer, strict validation and
+#     shards, on the stock provider with KE_RENDERER=managed. It runs on the schedule and by dispatch, never on
+#     a pull request, and stays while the managed 3D renderer does. It verifies the vulkan-native goldens and
+#     never writes them, so a bake dispatch leaves it out, and so does a dispatch that picks a provider.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
 #     is a separate job rather than a matrix leg because it runs a different suite for a different
 #     reason: the golden subset plus the compute suite under KE_VULKAN_VALIDATION=sync, on the
@@ -133,15 +128,14 @@
 #     MV5 and MV6 in the design's section 16 are both read off it).
 #   * Committed per-backend goldens live at KhaozEngine.Render.Tests/Gpu/goldens/<name>.<backend>.txt.
 #     The family in that filename is the GoldenBackendToken, not the leg name. Since 17.41.0 the two
-#     coincide on every live leg, because every kind owns the family named after it: direct3d11-native
-#     reads the direct3d11-native files. That is a property of the mapping rather than of the name, and
+#     coincide on every live leg, because every kind owns the family named after it: vulkan-native
+#     reads the vulkan-native files. That is a property of the mapping rather than of the name, and
 #     it is the mapping the goldens follow.
 #   * Every leg is committed and blocking, and they do not carry the same history. macOS Metal's
-#     runner, Windows WARP and Linux lavapipe are long validated as RASTERIZERS, with months of green runs
-#     behind them under the Veldrid incumbent that used to share each one. The three native BACKENDS block
-#     BY DESIGN rather than by record: each is its backend's continuous exercise (decisions RO3, V-RO1 and
-#     M-T6), so it gated from its first run. Their first recorded evidence is rollout gate 1 on issues #460
-#     (Direct3D 11) and #529 (Vulkan).
+#     runner and Linux lavapipe are long validated as RASTERIZERS, with months of green runs
+#     behind them under the Veldrid incumbent that used to share each one. The native BACKENDS block
+#     BY DESIGN rather than by record: each is its backend's continuous exercise (decisions V-RO1 and
+#     M-T6), so it gated from its first run. Vulkan's first recorded evidence is rollout gate 1 on issue #529.
 #   * THERE IS NO ESCAPE HATCH LEG ANY MORE. Decision V-RO2 kept the incumbent Vulkan leg selectable
 #     indefinitely as the fallback if the native backend went bad, and it was deliberately not coupled to
 #     that backend's health for exactly that reason. #683 closed the question the other way: the incumbent
@@ -149,35 +143,30 @@
 #
 # Generating goldens for a NEW scene or backend:
 #   1. Run this workflow manually (Actions -> cross-platform-gpu -> Run workflow) with bake = true.
-#   2. The three owning legs render with KE_UPDATE_GOLDENS=1 and upload their own family's grids as artifacts
+#   2. The two owning legs render with KE_UPDATE_GOLDENS=1 and upload their own family's grids as artifacts
 #      named goldens-<backend> (e.g. scene2d.<backend>.txt). The Windows Vulkan leg owns no family and sits a
 #      bake out. The sync-validation job still sits a bake dispatch
 #      out: it is a validation instrument over a subset, not a producer of references, and the
 #      vulkan-native matrix leg bakes that family.
 #   3. Download the artifacts, drop the files into KhaozEngine.Render.Tests/Gpu/goldens/, and commit them.
-#      The constraint that used to sit here died with row 4 of #683: the three native families were
+#      The constraint that used to sit here died with row 4 of #683: the native families were
 #      byte-identical COPIES of the incumbent ones and GoldenFamilyCopyGoldenTests asserted it, so a
 #      native leg's bake output could not be committed on its own. The incumbent families are gone and so
 #      is that test, and each leg's artifact is now committed as it comes.
 #   4. After that, the pull request, merge group and push legs VERIFY what was baked, each against its family.
 #
-# The disableGpuDiskCache input disables the Direct3D 11 DXBC and Vulkan driver pipeline caches.
+# The disableGpuDiskCache input disables the Vulkan driver pipeline cache.
 #
 # Software rasterizers (the Windows and Linux runners have no real GPU):
 #   * Linux uses Mesa lavapipe (software Vulkan). The workflow looks the lavapipe ICD manifest up in the
 #     mesa-vulkan-drivers file list at runtime (its name and path drift across Ubuntu images) and points
 #     VK_ICD_FILENAMES/VK_DRIVER_FILES at it. The
-#     leg additionally pins KE_VULKAN_DEVICE=llvmpipe (decision V-G2), for the reason the Windows leg pins
-#     its adapter: the loader-level ICD pin has needed repairing before when a runner image moved the
+#     leg additionally pins KE_VULKAN_DEVICE=llvmpipe (decision V-G2): the loader-level ICD pin has needed repairing before when a runner image moved the
 #     manifest, and an unpinned physical-device selection could then land on something else entirely without
 #     the leg saying so. The variable has exactly one reader, the native backend's own physical-device
 #     selection. Empty on Windows and macOS.
 #   * Windows Vulkan uses the pinned lavapipe build named above and the same KE_VULKAN_DEVICE=llvmpipe. The
 #     registry selects the driver, because an elevated Vulkan loader ignores VK_DRIVER_FILES.
-#   * Windows D3D11 falls back to WARP (software) automatically when no hardware adapter is present. The leg
-#     does not ride that accident: it pins KE_D3D11_ADAPTER=warp (decision G2), so a runner image that
-#     grows a paravirtual adapter cannot silently change the rasterizer under the golden gate. The variable
-#     is read only by the native backend's adapter selection.
 #
 # Job setup: Windows matrix jobs restore the NuGet global packages folder from the Actions cache before
 # `dotnet restore`, and the Windows primary entry saves it. Linux and macOS restore from NuGet directly.
@@ -185,7 +174,7 @@
 # stale engine bytes. The matrix restores only content-addressed Slang stages from earlier builds.
 #
 # The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so no window
-# library is required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no
+# library is required here (only the Vulkan or Metal runtime plus a (software) rasterizer where there is no
 # real GPU). What a shipped windowed game needs is in KhaozEngine.Windowing/README.md, "What a game ships".
 #
 # Product CI gives ordinary headless feedback independently of this workflow.
@@ -234,7 +223,7 @@ on:
         description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, windows-vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
+        options: [all, metal-native, vulkan-native, windows-vulkan-native, managed-vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
       productCiRunId:
         description: 'Successful Product CI dispatch run ID for the dedicated headless Vulkan and desktop packed routes.'
         type: string
@@ -334,21 +323,13 @@ on:
         options: [deep, push, capture]
       # The same switch reaches the main matrix and the Vulkan sync-validation job.
       disableGpuDiskCache:
-        description: 'Disable the Direct3D 11 DXBC and Vulkan pipeline disk caches.'
+        description: 'Disable the Vulkan pipeline disk cache.'
         type: boolean
         default: false
       renderTestFilter:
         description: 'Optional Render.Tests filter for diagnosis. Empty retains the standard full release gate.'
         type: string
         default: ''
-      # Arms D3D11FxcValidationTests.DumpVisibilityDisassembly in the FXC job, the only source of the
-      # visibility DXBC fixtures. The dump fails the job on purpose so the runner prints its listings, and
-      # scripts/recapture-taa-dxbc.py reads them back from the run. Default false, so no other trigger changes.
-      dumpDxbc:
-        description: 'Print the visibility DXBC listings in the FXC job for scripts/recapture-taa-dxbc.py. Fails that job on purpose. Needs a Windows leg.'
-        type: boolean
-        default: false
-
 # Least privilege: this workflow only checks out, builds, tests, and uploads run artifacts. No step
 # writes back to the repo or publishes a package, so contents: read covers everything it does.
 permissions:
@@ -357,6 +338,8 @@ permissions:
 # GpuDiskCache resolves a blank value to the platform default path.
 env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
+  # A test host can start slowly beside the graphics tests, and the runner's 90 seconds turned a green leg red.
+  VSTEST_CONNECTION_TIMEOUT: 900
 
 jobs:
   vulkan-window-system-probe:
@@ -429,7 +412,6 @@ jobs:
       physics_rids: ${{ steps.pick.outputs.physics-rids }}
       # RIDs whose jobs run a C++ backend, so their stage must be a verified library with the gpu domain.
       gpu_rids: ${{ steps.pick.outputs.gpu-rids }}
-      fxc: ${{ steps.pick.outputs.fxc }}
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
       metal_window_contracts: ${{ steps.pick.outputs.metal_window_contracts }}
@@ -451,7 +433,7 @@ jobs:
           github.event_name == 'workflow_dispatch' && inputs.legs == 'all' && !inputs.bake &&
           inputs.renderer == 'both' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
           inputs.metalImplementation == 'both' && !inputs.renderTestFilter && !inputs.vulkanHeapDiagnostic &&
-          !inputs.dumpDxbc && inputs.planFor == 'workflow_dispatch'
+          inputs.planFor == 'workflow_dispatch'
         run: echo "Full desktop provider comparison"
       - name: Record the stock Metal suite
         if: >-
@@ -477,24 +459,9 @@ jobs:
           set -euo pipefail
 
           # The shard planner turns the landing or scheduled policy into each row's filter and shard set.
-          # `d3d11Adapter` is the leg's KE_D3D11_ADAPTER value, pinned to warp (decision G2). The leg pins it
-          # rather than inheriting an accident of the runner image: unpinned, the selection resolves
-          # DriverType.Hardware against whatever adapter the image exposes, so a golden difference could be
-          # the adapter rather than the implementation. KE_D3D11_ADAPTER has exactly one reader,
-          # D3D11AdapterSelection in the native backend package. Empty on macOS and Linux, where blank reads
-          # as "let the API pick".
-          #
           # `fullSuite` says when a leg runs. `landing`: every trigger, in full on landings. `scheduled`: every
           # trigger, in full on the schedule and a dispatch. `weekly`: the schedule and a dispatch only, in full.
           #
-          # A Direct3D 11 device has no native renderer token, so this leg is the one full suite of the managed 3D
-          # renderer. Removing that backend needs a new home for the suite, or removes managed 3D with it.
-          #
-          # direct3d11-native is the engine's own native D3D11 backend (decision T5), the only one for that API
-          # since 18.0.0. It is `weekly` because Windows defaults to Vulkan. It ran beside a Veldrid incumbent leg on the same runner and the same tier until
-          # then, which was the point while there were two implementations of one API to compare. They shared
-          # one set of goldens until 17.41.0 (decision I3) and each owned its own after (row 2 of #683), seeded
-          # byte-identical from the shared set, so nothing about this leg's bytes moved when its twin left.
           # METAL RUNS ON HOSTED macos-26, which is `macos-latest` and GA. Pinned to the number, not to
           # `macos-latest`, so a future image promotion cannot silently move the GPU under a golden gate.
           # macos-14 is DEPRECATED by GitHub and is the one image that does not work at all:
@@ -519,8 +486,8 @@ jobs:
           # cannot do anything. It is gone rather than emptied: the RULE it enforced lives in
           # GoldenCompare.BakeRefusal, which is under test, and a dead matrix column is not.
           #
-          # `vulkanDevice` is the leg's KE_VULKAN_DEVICE value, pinned for the reason d3d11Adapter is pinned on
-          # the Windows leg, and reaching only the native backend's selection.
+          # `vulkanDevice` is the leg's KE_VULKAN_DEVICE value, pinned so an unpinned selection cannot land on a
+          # rasterizer nobody chose. It reaches only the native backend's selection.
           #
           # `vulkanValidation` is the tier this leg's FULL suite gates at, and only the full suite: the
           # push-path golden subset runs with validation off, because that path is the fast signal and
@@ -533,16 +500,16 @@ jobs:
           # own after (row 2 of #683), metal-native seeded byte-identical from metal. It takes the
           # expensive tier for the reason in the header: it is the only leg in the program that runs everything
           # on real hardware, and the family it verifies carries the fleet's reference bytes.
-          # It pins NO device. Windows pins its adapter and Linux pins its physical device because an unpinned
+          # It pins NO device. Linux pins its physical device because an unpinned
           # native selection there could land on a rasterizer nobody chose. macOS has no such choice to get
           # wrong: the native backend's default is MTLCreateSystemDefaultDevice() rather than the enumeration's
           # first element, so a pin would add a name that has to match a runner image and buy nothing.
           # KE_METAL_DEVICE stays unset.
           all='[
-            {"leg":"metal-native",         "os":"macos-26",      "backend":"metal-native",      "runner":"macos-26",       "rid":"osx-arm64", "fullSuite":"landing",   "d3d11Adapter":"",     "vulkanDevice":"",         "vulkanValidation":""},
-            {"leg":"direct3d11-native",    "os":"windows-latest","backend":"direct3d11-native", "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"weekly",    "d3d11Adapter":"warp", "vulkanDevice":"",         "vulkanValidation":""},
-            {"leg":"vulkan-native",        "os":"ubuntu-latest", "backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"scheduled", "d3d11Adapter":"",     "vulkanDevice":"llvmpipe", "vulkanValidation":"strict"},
-            {"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native",     "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"scheduled", "d3d11Adapter":"",     "vulkanDevice":"llvmpipe", "vulkanValidation":""}
+            {"leg":"metal-native",         "os":"macos-26",      "backend":"metal-native",      "runner":"macos-26",       "rid":"osx-arm64", "fullSuite":"landing",   "vulkanDevice":"",         "vulkanValidation":""},
+            {"leg":"vulkan-native",        "os":"ubuntu-latest", "backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"scheduled", "vulkanDevice":"llvmpipe", "vulkanValidation":"strict"},
+            {"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native",     "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"scheduled", "vulkanDevice":"llvmpipe", "vulkanValidation":""},
+            {"leg":"managed-vulkan-native","os":"ubuntu-latest","backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"weekly",    "vulkanDevice":"llvmpipe", "vulkanValidation":"strict", "renderer":"managed"}
           ]'
 
           if [ "$WANT" = all ]; then
@@ -723,7 +690,7 @@ jobs:
   metal-window-fixture:
     name: 'Build: Metal window fixture'
     needs: legs
-    if: needs.legs.outputs.metal_window_contracts == 'true'
+    if: inputs.pr-stage-source != 'current' && needs.legs.outputs.metal_window_contracts == 'true'
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
@@ -755,100 +722,7 @@ jobs:
             ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
           if-no-files-found: error
           retention-days: 1
-
-  # FXC is d3dcompiler, so only Windows runs these tests, and they need no device. One job per run holds them for
-  # every Windows leg, and the planner keeps them out of the full Windows suites.
-  shader-fxc:
-    name: windows-latest / FXC shader validation
-    needs: [legs, windows-physics-stage]
-    if: ${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.fxc == 'true' }}
-    runs-on: windows-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read
-    env:
-      RENDER_TESTS: KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-      FOLIAGE_DUMP: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter == 'FullyQualifiedName~DumpFoliageOpaqueDisassembly' && '1' || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: '10.0.x'
-      - uses: ./.github/actions/slangc-cache
-        with:
-          save: 'false'
-      - uses: ./.github/actions/shader-stage-cache
-      - name: Restore the NuGet package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.nuget/packages
-            !~/.nuget/packages/khaozengine.*
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'nuget.config', 'global.json') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.pr-stage-source == '' && needs.windows-physics-stage.outputs.available == 'true'
-        with:
-          name: windows-physics-stage-win-x64
-          path: ${{ runner.temp }}/suite-physics-stage
-      - uses: ./.github/actions/physics-test-stage
-        if: inputs.pr-stage-source == ''
-        with:
-          stage: ${{ needs.windows-physics-stage.outputs.available == 'true' && format('{0}/suite-physics-stage', runner.temp) || '' }}
-          world-data: 'true'
-          allow-host-build: 'true'
-      - uses: ./.github/actions/physics-test-stage
-        if: inputs.pr-stage-source != ''
-        with:
-          source: ${{ inputs.pr-stage-source }}
-          rid: win-x64
-          attest: 'true'
-          world-data: 'true'
-      - name: Build the render tests in Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p local-feed
-          sh scripts/build-release-tests.sh "$RENDER_TESTS"
-      - name: Shader FXC validation and Vortice struct sizes (no device)
-        shell: bash
-        env:
-          KE_DUMP_FOLIAGE_DXBC: ${{ env.FOLIAGE_DUMP }}
-          KE_FOLIAGE_DXBC_OUTPUT: ${{ runner.temp }}/foliage-dxbc.txt
-          KE_DUMP_VISIBILITY_DXBC: ${{ (github.event_name == 'workflow_dispatch' && inputs.dumpDxbc) && '1' || '' }}
-        # Without TreatNoTestsAsError a filter that matches nothing passes. The MSBuild property of that name does
-        # nothing here (measured on SDK 10.0.302), the runsettings argument works.
-        run: |
-          filter=$(python3 scripts/gpu-test-shards.py fxc-filter)
-          if [[ "$KE_DUMP_FOLIAGE_DXBC" == 1 && "$KE_DUMP_VISIBILITY_DXBC" != 1 ]]; then
-            filter='FullyQualifiedName~DumpFoliageOpaqueDisassembly'
-          fi
-          dotnet test "$RENDER_TESTS" -c Release --no-build --filter "$filter" \
-            --logger 'trx;LogFileName=fxc.trx' --results-directory TestResults \
-            -- RunConfiguration.TreatNoTestsAsError=true
-      - name: 'Keep test results: fxc-results'
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: fxc-results
-          path: TestResults/fxc.trx
-          if-no-files-found: ignore
-          retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
-      - name: Upload bundled foliage DXBC capture
-        if: always() && env.FOLIAGE_DUMP == '1'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: foliage-dxbc-direct3d11-native
-          path: ${{ runner.temp }}/foliage-dxbc.txt
-          if-no-files-found: error
-          retention-days: 7
 
   gpu-golden:
     needs: [legs, vulkan-stage, metal-stage, metal-window-fixture, macos-physics-stage, windows-physics-stage]
@@ -863,11 +737,11 @@ jobs:
       actions: read
     # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (163 minutes, an unsharded Vulkan dispatch).
     timeout-minutes: 330
-    # Every leg is blocking, with no continue-on-error on any of them. The three owning legs verify their OWN golden
+    # Every leg is blocking, with no continue-on-error on any of them. The owning legs verify their OWN golden
     # family since 17.41.0, on the rasterizer its deleted incumbent used to share (macOS paravirtual Metal,
-    # Windows WARP, Linux Mesa lavapipe), and each blocks by design rather than by record: a native
-    # backend's CI leg is its continuous exercise (decisions RO3, V-RO1 and M-T6), so it gates from its first
-    # run. The first recorded evidence is rollout gate 1 on issues #460 and #529.
+    # Linux Mesa lavapipe), and each blocks by design rather than by record: a native
+    # backend's CI leg is its continuous exercise (decisions V-RO1 and M-T6), so it gates from its first
+    # run. Vulkan's first recorded evidence is rollout gate 1 on issue #529.
     # Goldens are tolerance-based (32x18 averaged grid), robust to software-rasterizer noise. If
     # the lavapipe leg ever flakes on a runner-image change, re-add
     # `continue-on-error: ${{ matrix.backend == 'vulkan-native' }}` here to drop it back to informational.
@@ -875,22 +749,19 @@ jobs:
     # Runner split: every leg is GitHub-hosted, and free, because the repo is public. Windows and Linux are
     # software rasterizers and were always hosted, so the visibility flip cost them nothing. Metal was the one
     # leg that needed real hardware, and it moved to hosted macos-26 (#552).
-    # The two software legs use GOLDEN_FILTER from scripts/gpu-test-shards.py on push for feedback speed
+    # The software legs use GOLDEN_FILTER from scripts/gpu-test-shards.py on push for feedback speed
     # (decision T5).
     # The matrix keys stay on `os` (drives the OS-specific setup steps + the leg name). `runner` picks where.
     strategy:
       fail-fast: false
       # Built by the `legs` job above, which is also where the leg table and its per-leg rationale live.
-      # One combination per leg, carrying os / backend / runner / fullSuite / d3d11Adapter / vulkanDevice /
+      # One combination per leg, carrying os / backend / runner / fullSuite / vulkanDevice /
       # vulkanValidation exactly as a static `include` list would, plus `shard` and `primary`. A sharded
       # full suite (#1438) is one combination per shard of the same leg, identical but for those two.
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
     env:
-      # The Direct3D 11 leg's Catalog.Tests shard runs without khaoz_native, and a native renderer entry with
-      # evidence runs the candidate library its own setup fetches.
       PHYSICS_STAGE_REQUIRED: >-
-        ${{ !(matrix.nativeRenderer && (matrix.vulkanEvidence || matrix.metalEvidence)) &&
-            (matrix.shard != 'projects-1' || matrix.backend != 'direct3d11-native') }}
+        ${{ !(matrix.nativeRenderer && (matrix.vulkanEvidence || matrix.metalEvidence)) }}
       PHYSICS_STAGE_AVAILABLE: >-
         ${{ matrix.rid == 'osx-arm64' && needs.macos-physics-stage.outputs.available == 'true' ||
             matrix.rid == 'win-x64' && needs.windows-physics-stage.outputs.available == 'true' ||
@@ -1188,8 +1059,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: >-
           env.PHYSICS_STAGE_REQUIRED == 'true' && inputs.pr-stage-source == '' &&
-          !(matrix.metalEvidence && matrix.provider == 'candidate') &&
-          (env.PHYSICS_STAGE_AVAILABLE == 'true' || matrix.backend != 'direct3d11-native')
+          !(matrix.metalEvidence && matrix.provider == 'candidate')
         with:
           name: ${{ matrix.rid == 'osx-arm64' && 'macos-physics-stage-osx-arm64' || matrix.rid == 'win-x64' && 'windows-physics-stage-win-x64' || 'vulkan-physics-stage-linux-x64' }}
           path: ${{ runner.temp }}/suite-physics-stage
@@ -1217,8 +1087,6 @@ jobs:
         with:
           stage: ${{ env.PHYSICS_STAGE_AVAILABLE == 'true' && format('{0}/suite-physics-stage', runner.temp) || '' }}
           world-data: 'true'
-          # A host build has no gpu domain, so only the leg without a C++ backend may take one.
-          allow-host-build: ${{ matrix.backend == 'direct3d11-native' }}
       - uses: ./.github/actions/physics-test-stage
         if: inputs.pr-stage-source != ''
         with:
@@ -1437,9 +1305,6 @@ jobs:
           KE_TEST_LEG: ${{ matrix.leg }}
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
-          # The Windows leg pins the adapter (decision G2, matrix comment above). Empty on macOS and Linux,
-          # and blank is parsed as "let DXGI pick". Read only by the native backend's adapter selection.
-          KE_D3D11_ADAPTER: ${{ matrix.d3d11Adapter }}
           # The Linux leg pins the physical device (decision V-G2, matrix comment above). Empty on Windows
           # and macOS. Read only by the native backend's physical-device selection.
           KE_VULKAN_DEVICE: ${{ matrix.vulkanDevice }}
@@ -1594,7 +1459,6 @@ jobs:
           KE_POOL_WATCH_DIR: ${{ github.workspace }}/TestResults/pool-watch
           # Logging must not suspend the test host. Dumps belong to an explicit diagnostic run.
           KE_POOL_WATCH_DUMP: ''
-          KE_D3D11_SHADER_CACHE: ${{ env.GPU_DISK_CACHE }}
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
           # ARMED ON EVERY LEG ON A BAKE DISPATCH since 17.41.0. It used to be held empty on the two guest legs
           # for every trigger (decisions I3 and V-T1), because GoldenCompare.BakeRefusal turns KE_UPDATE_GOLDENS=1
@@ -1604,15 +1468,9 @@ jobs:
           # itself checked against, which is what owning a family means. The refusal itself is unchanged and
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
-          KE_RENDERER: ${{ ((github.event_name == 'workflow_dispatch' && inputs.bake) || (!matrix.nativeRenderer && (matrix.provider == 'control' || matrix.provider == 'candidate'))) && 'managed' || '' }}
+          KE_RENDERER: ${{ ((github.event_name == 'workflow_dispatch' && inputs.bake) || (!matrix.nativeRenderer && (matrix.provider == 'control' || matrix.provider == 'candidate'))) && 'managed' || matrix.renderer || '' }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
-          # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while
-          # retaining parallel execution among those hosts. Reduced-selection and targeted render runs
-          # stay single-pass.
-          # A sharded full suite (#1438) isolates by construction, because Render.Tests never shares a job with
-          # another test assembly, so this only still acts on the unsharded full run a bake dispatch takes.
-          KE_TEST_ISOLATE_RENDER: ${{ (matrix.backend == 'direct3d11-native' && matrix.full && !(github.event_name == 'workflow_dispatch' && inputs.renderTestFilter)) && '1' || '' }}
           # BOTH Vulkan legs' full-suite runs: serialize MSBuild projects, target frameworks, test hosts
           # and xUnit collections, one live device at a time. Collection settings alone cannot stop two
           # assemblies opening devices at once
@@ -1637,8 +1495,7 @@ jobs:
         # runner-image change away from a suite that fails green.
         #
         # SHARDS (#1438, #1458). `rest` runs the generated solution without Render.Tests or the named projects
-        # on the `projects-N` shards, so a new test project lands in rest with no edit. The unsharded Windows isolation
-        # pass keeps every non-Render project. `render-N` first
+        # on the `projects-N` shards, so a new test project lands in rest with no edit. `render-N` first
         # lists every Render.Tests method on this build and runs the coverage guard over this backend's whole
         # slice table (each listed method in exactly one slice, or the shard fails before running anything),
         # then runs Render.Tests under this trigger's filter ANDed with its own slice's filter.
@@ -1670,16 +1527,16 @@ jobs:
           fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
-          # ONE NON-RENDER ASSEMBLY AT A TIME ON WINDOWS (#1471). Four test hosts at once on the 4 vCPU runner
-          # starved a loopback Kestrel host until its 20 s HttpClient timeout fired, the way WARP once starved
-          # Server.Tests (#1396). Collections inside each assembly stay parallel. The serial time is spread over
-          # rest and the projects-N shards instead (scripts/gpu-test-shards.py), so no job grows past the gate.
-          non_render_args=()
-          if [ "$KE_GRAPHICS_BACKEND" = "direct3d11-native" ]; then
-            non_render_args=(-m:1)
-          fi
           read -r -a logger_args <<< "$KE_TEST_LOGGER_ARGS"
           read -r -a extra_args <<< "$KE_TEST_EXTRA_ARGS"
+          if [ "$KE_TEST_LEG" = managed-vulkan-native ] && [[ "$KE_TEST_SHARD" = render-1 || -z "$KE_TEST_SHARD" ]]; then
+            receipt_dir="$PWD/TestResults/managed-renderer"
+            KE_VERIFY_MANAGED_RENDERER=1 dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj \
+              -c Release --no-build "${build_args[@]}" \
+              --filter FullyQualifiedName=KhaozEngine.Tests.Gpu.ManagedRendererReceiptTests.WeeklyRowFinishesAFrameWithTheManagedRenderer \
+              --logger 'trx;LogFileName=managed-renderer.trx' --results-directory "$receipt_dir" "${extra_args[@]}" || exit $?
+            python3 -B scripts/ci-product-trx.py --require-all "$receipt_dir/managed-renderer.trx" KhaozEngine.Render.Tests || exit $?
+          fi
           suite_filter="$KE_TEST_FILTER"
           run_suite() {
             local filter
@@ -1710,7 +1567,7 @@ jobs:
             run_suite KhaozEngine.TileEdit.Tests/KhaozEngine.TileEdit.Tests.csproj || status=$?
           elif [ "$KE_TEST_SHARD" = "rest" ] || [ "${KE_TEST_SHARD#projects-}" != "$KE_TEST_SHARD" ]; then
             write_project_solution "$KE_TEST_SHARD" TestResults/KhaozEngine.NonRender.slnx
-            run_suite TestResults/KhaozEngine.NonRender.slnx "${non_render_args[@]}" || status=$?
+            run_suite TestResults/KhaozEngine.NonRender.slnx || status=$?
             rm TestResults/KhaozEngine.NonRender.slnx
           elif [ -n "$KE_TEST_SHARD" ]; then
             render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
@@ -1721,12 +1578,6 @@ jobs:
             suite_filter="($KE_TEST_FILTER)&($slice)"
             echo "shard $KE_TEST_SHARD filter: $suite_filter"
             run_suite "$render" || status=$?
-          elif [ "$KE_TEST_ISOLATE_RENDER" = "1" ]; then
-            write_project_solution "" TestResults/KhaozEngine.NonRender.slnx
-            # Run both passes even after a test failure, and retain either failure as the step's exit status.
-            run_suite TestResults/KhaozEngine.NonRender.slnx "${non_render_args[@]}" || status=$?
-            run_suite KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj || status=$?
-            rm TestResults/KhaozEngine.NonRender.slnx
           elif [ "$KE_GRAPHICS_BACKEND" = "metal-native" ] && [ -z "$KE_RENDER_TEST_FILTER" ]; then
             # Keep the cold native MCP capture clear of the other assemblies in single-job runs too (#1897).
             write_project_solution projects-1 TestResults/KhaozEngine.MapEditor.slnx
@@ -2160,18 +2011,6 @@ jobs:
         with:
           name: golden-deltas-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: KhaozEngine.Render.Tests/Gpu/goldens-evidence/golden-deltas.*.txt
-          if-no-files-found: ignore
-
-      # On an HLSL byte-equality FAILURE: upload the emitted HLSL the pinned hashes no longer match (decision
-      # S3). Without the text there are two indistinguishable explanations, a deliberate shader edit that was
-      # not re-baked and a cross-compile option drift, and with it they are one diff apart. Kilobytes,
-      # failure-only. ignore = no spurious failure on a leg that failed for another reason.
-      - name: Upload emitted-HLSL evidence
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: hlsl-evidence-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
-          path: KhaozEngine.Render.Tests/Gpu/hlsl-evidence/
           if-no-files-found: ignore
 
       # When baking: upload the freshly written per-backend goldens so they can be downloaded and committed,

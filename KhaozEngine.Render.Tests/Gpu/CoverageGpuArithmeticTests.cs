@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -43,7 +42,6 @@ public sealed partial class CoverageGpuArithmeticTests(ITestOutputHelper output)
         Assert.Contains("precise float ", hlsl);
         Assert.Contains("fma(", msl);
         Assert.False(MslCompilePin.FastMathEnabledFor(MetalShaderStage.Compute, Precise));
-        Assert.Equal(0x00002000u, D3D11ShaderCompileFlags.For(D3D11ShaderStage.Compute, 0, Precise));
         string? directory = Environment.GetEnvironmentVariable("KE_SHADER_CORPUS_DUMP");
         if (!string.IsNullOrEmpty(directory))
         {
@@ -53,7 +51,7 @@ public sealed partial class CoverageGpuArithmeticTests(ITestOutputHelper output)
             File.WriteAllText(Path.Combine(directory, "CoverageArithmetic.compute.hlsl"), hlsl);
             File.WriteAllText(Path.Combine(directory, "CoverageArithmetic.compute.msl"), msl);
         }
-        output.WriteLine("Bundled SPIR-V NoContraction, HLSL precise, FXC IEEE_STRICTNESS=0x2000, MSL fast math off");
+        output.WriteLine("Bundled SPIR-V NoContraction, HLSL precise, MSL fast math off");
     }
 
     [Theory]

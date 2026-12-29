@@ -5937,6 +5937,20 @@ covers four material and shape arrangements across four sizes, four capacity
 refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
 painted face and checks that preparation can be retried.
 
+### Terrain sheets and feather outlines
+
+Exact three-dimensional edges connect patches of the same owner or patches
+joined by a validated seam of the same role. A point contact leaves the sheets
+separate. The ordinal-lowest sheet represents each connected component.
+Feather outlines cancel opposing runs of matching visible material, including
+bare coverage, and preserve the source edge order. The optional one-metre
+cell index is admitted before its entries are allocated. A point outside the
+indexed coordinate range uses the complete outline.
+
+The managed outline trace covers eight arrangements over four sizes and four
+first-demand refusals. It compares the returned edge order and seam findings,
+including duplicate pairs and mismatched heights.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic

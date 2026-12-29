@@ -186,5 +186,6 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapTerrainCanonicalAllocations
 worlddata.MapTerrainCanonicalSeeds
+worlddata.MapTerrainOutlines
 worlddata.MapTerrainPartition
 worlddata.MapTerrainPartitionAllocations

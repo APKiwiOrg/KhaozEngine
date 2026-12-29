@@ -10,6 +10,7 @@ using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Prefabs;
+using KhaozEngine.Tests.MapDoc.Scene;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -35,6 +36,21 @@ public class MapPrefabResidencyTests
         var tiles = MapNavTiling.Partition(world, Grids, Nav);
         Assert.Equal(tiles.Count, tiles.Select(t => t.Coord).Distinct().Count());
         Assert.All(entries, e => Assert.All(e.NavTiles, t => Assert.Contains(tiles, tile => tile.Coord == t)));
+    }
+
+    [Fact]
+    [Trait("Issue", "2439")]
+    public void SupportBoundsRefusesTheOutsideWallVertexOnAnAlreadyReadPatch()
+    {
+        using var fixture = NativeSceneFixtures.Create("terrain");
+        var upper = NativeSceneFixtures.AddWallWithOutsideUpperVertex(fixture.Document.Surfaces);
+        var resources = MapPrefabResolver.Expand(fixture.Document, fixture.Assets);
+
+        var refusal = Assert.Throws<MapDocumentException>(() => MapPrefabSupportBounds.Bounds(resources));
+
+        Assert.Equal(MapDocumentRefusal.SpaceChainUnresolved, refusal.Reason);
+        Assert.Equal(upper.Id, refusal.RecordId);
+        Assert.Equal(upper.Anchor, refusal.Patch);
     }
 
     [Fact]

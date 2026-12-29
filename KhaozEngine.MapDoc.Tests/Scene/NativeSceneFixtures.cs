@@ -26,6 +26,41 @@ internal sealed record NativeSceneFixture(MapDocument Document, MapAssetClosure 
 
 internal static partial class NativeSceneFixtures
 {
+    internal static void AddSecondWallOnSameSource(MapSurfaceSet set)
+    {
+        var patch = set.Patches.Values.Single();
+        var lower = patch.Records.OfType<MapBoundaryChain>().Single(chain => chain.Id == "lower");
+        int index = patch.Records.IndexOf(lower);
+        patch.Records[index] = lower with
+        {
+            Kind = MapChainKind.SurfaceEdge,
+            SourcePatch = patch.Key,
+            Vertices = lower.Vertices.Select(v => v with { HeightUnits = null }).ToArray(),
+        };
+        patch.Records.Add(patch.Records.OfType<MapWallStrip>().Single() with { Id = "second-wall" });
+        var surface = set.Refs.Single();
+        set.Refs[0] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
+            [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))]) };
+    }
+
+    internal static MapRecordRef AddWallWithOutsideUpperVertex(MapSurfaceSet set)
+    {
+        var patch = set.Patches.Values.Single();
+        MapLatticeAddress first = patch.CornerAddress(0, 0);
+        MapLatticeAddress last = patch.CornerAddress(patch.Width, 0);
+        var lower = new MapBoundaryChain("wall-lower", MapChainKind.SurfaceEdge, patch.Key, [Vertex(first), Vertex(last)]);
+        var upper = new MapBoundaryChain("wall-upper", MapChainKind.SurfaceEdge, patch.Key,
+            [Vertex(first), Vertex(MapLatticeAddress.Corner(last.X + 1, last.Z))]);
+        var upperRef = new MapRecordRef(upper.Id, patch.Key);
+        patch.Records.AddRange([lower, upper, new MapWallStrip("wall", new(lower.Id, patch.Key), upperRef, MapStripFacing.Front, 1)]);
+        var surface = set.Refs.Single();
+        set.Refs[0] = surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
+            [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))]) };
+        return upperRef;
+
+        MapChainVertex Vertex(MapLatticeAddress address) => new(new(patch.Key.SurfaceId, address), null);
+    }
+
     internal static NativeSceneFixture Create(string variant)
     {
         if (variant.StartsWith("water-", StringComparison.Ordinal)) return Water(variant);

@@ -565,17 +565,21 @@ plant_clearance::tile plant_clearance::door_reason(const fp::FpScope& scope, con
         return *std::get_if<bool>(&applied) && std::sqrt(dx * dx + dz * dz) < door.door_radius ? plant_reason::door
                                                                                                : plant_reason::accepted;
     };
+    const auto accepted = [](const tile& outcome) {
+        const auto* reason = std::get_if<plant_reason>(&outcome);
+        return reason != nullptr && *reason == plant_reason::accepted;
+    };
     const auto nearby = door_index_ ? door_index_->query(x, z, worker.door_hits) : std::nullopt;
     if (nearby) {
         for (const auto i : *nearby) {
             const auto outcome = visit(doors_[i]);
-            if (outcome != tile{plant_reason::accepted})
+            if (!accepted(outcome))
                 return outcome;
         }
     } else {
         for (const auto& door : doors_) {
             const auto outcome = visit(door);
-            if (outcome != tile{plant_reason::accepted})
+            if (!accepted(outcome))
                 return outcome;
         }
     }

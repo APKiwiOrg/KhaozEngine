@@ -1,0 +1,15 @@
+map	window	policy	status	capacity	cells	placements	roofs
+cave	full	cluster	CompleteForScope	-	props/0/0/0/1:roof	roof	roof
+cave	full	ordinary	CompleteForScope	-	-	roof	roof
+cave	border	cluster	CompleteForScope	-	-	-	-
+cave	border	ordinary	CompleteForScope	-	-	-	-
+rooms	full	cluster	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-
+rooms	full	ordinary	CompleteForScope	-	-	east/roof,west/roof	east/roof,west/roof
+rooms	border	cluster	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-
+rooms	border	ordinary	CompleteForScope	-	-	west/roof	west/roof
+shore	full	cluster	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof
+shore	full	ordinary	CompleteForScope	-	-	door,roof	roof
+shore	full	cluster-budget	CapacityExceeded	MaxPreparedBytes,67109120,67108864	-	-	-
+shore	border	cluster	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof
+shore	border	ordinary	CompleteForScope	-	-	door,roof	roof
+shore-union	border	cluster	CompleteForScope	-	props/0/0/0/0:outlying/leaf,roof	door,outlying/leaf,roof	door

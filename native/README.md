@@ -4635,6 +4635,34 @@ check the last refused byte and the first accepted byte. The native test also tr
 `worlddata.MapRoofAllocations` checks that the masks and their charge are released together, the first
 query, scratch reuse across a change of membership and complete-policy recovery after failed allocations.
 
+Placement cells divide each 64-tile region into equal half-open cells no wider than 1,024 metres.
+Discovery keeps the binary64 boundaries. Each local cell rectangle is relative to a whole-metre
+anchor. A roof cell reacquires physical coverage from its required resource metadata, then extends
+it to encompass any acquired prism. The replacement keeps the previous scene alive until it succeeds.
+`worlddata.MapPlacementCells` compares 111 grid cases with the managed reader.
+`worlddata.MapPlacementCellSeeds` compares 12 acquisitions, including the scope frame, patch
+witnesses and candidate-patch refusals.
+
+Placement routing validates caller layer assets and LOD counts against the captured asset graph.
+It returns ordinary, clustered or animated placements in acquired scene order. Animated assets
+cannot belong to a clustered layer or an acquired roof. `worlddata.MapPlacementRouting` compares
+the caller policy checks and ordered routes with the managed reader.
+
+Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
+the finished binary32 matrix and absolute binary64 bounds. Their content stamp follows the
+geometry and verified render resources. A roof index addresses a separate evaluator, so a change
+in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares matrix and
+bounds bits, the unwelded managed cluster digest, and roof row identity.
+
+A placement window prepares the canonical cells selected by clustered placements. It publishes
+ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
+cell retains its source scene and any roof evaluator. Roof classification combines the window and
+canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares
+14 window and routing combinations, including stable cell stamps across overlapping
+windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
+after allocation failure while preparing window rows.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the

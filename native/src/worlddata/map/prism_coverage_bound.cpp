@@ -308,7 +308,8 @@ std::vector<surface_triangle> footprint_context::faces(const bound_plan& plan) c
         const auto& patch = counted_.at(cell.read);
         const auto& shape = patch.placed ? patch.placed->data() : filled(patch.local).data();
         const auto local = patch_coordinates(patch.validated.patch(), cell.slot);
-        const auto index = static_cast<std::size_t>(local.z * shape.rectangle.width + local.x);
+        const auto index = static_cast<std::size_t>(local.z) * static_cast<std::size_t>(shape.rectangle.width) +
+                           static_cast<std::size_t>(local.x);
         const auto first = shape.first_face[index], last = shape.first_face[index + 1];
         for (const auto& face : shape.faces.subspan(first, last - first))
             result.push_back({shape.exact[face.a], shape.exact[face.b], shape.exact[face.c]});

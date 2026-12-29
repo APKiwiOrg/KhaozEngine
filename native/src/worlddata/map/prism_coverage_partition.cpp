@@ -80,7 +80,7 @@ void partition::build(const source_rooms& input) {
         rooms_by_owner_[input.rooms[i].owner].push_back(i);
     pair_budget work(limits_.pair_checks);
     for (std::size_t i = 0; i < input.rooms.size(); ++i)
-        build_room(i, 0, input.rooms, work);
+        build_room({i, 0}, input.rooms, work);
     for (auto& owner : owners_) {
         owner.index.reset();
         owner.bytes.reset();
@@ -120,13 +120,14 @@ void partition::build_footprints(const source_rooms& input) {
                     footprint_missing(*row, footprint, !refined.complete_lower ? footprint.lower : footprint.upper)};
             for (auto& piece : refined.pieces) {
                 const auto size = piece.points.size();
-                append(owner, std::move(piece.points), std::move(piece.vertical), size);
+                append(owner, std::move(piece.points), piece.vertical, size);
             }
         }
     }
 }
 
-void partition::build_room(std::size_t rank, std::size_t depth, std::span<const room_domain> rooms, pair_budget& work) {
+void partition::build_room(room_visit visit, std::span<const room_domain> rooms, pair_budget& work) {
+    const auto [rank, depth] = visit;
     if (visits_[rank] == 2)
         return;
     const auto& room = rooms[rank];
@@ -140,7 +141,7 @@ void partition::build_room(std::size_t rank, std::size_t depth, std::span<const 
         reject(refusal(refusal_reason::space_prism_parent_cycle).record_id(room.record->id));
     visits_[rank] = 1;
     for (const auto parent : rooms_by_owner_[room.parent])
-        build_room(parent, depth + 1, rooms, work);
+        build_room({parent, depth + 1}, rooms, work);
     workspace::charge domain_charge(bytes_);
     domain_charge.reserve(domain_bytes(*room.prism));
     {
@@ -236,7 +237,7 @@ void partition::append(std::size_t owner, polygon points, vertical_bounds vertic
     rows.bytes.reset();
     rows.rows.push_back(pieces_.size());
     rows.boxes.push_back(bounds);
-    pieces_.push_back({owner, std::move(saved), bounds, std::move(vertical)});
+    pieces_.push_back({owner, std::move(saved), bounds, vertical});
     counts_.validation_vertices = vertices;
     ++counts_.validation_raw_pieces;
     candidate.keep(0);

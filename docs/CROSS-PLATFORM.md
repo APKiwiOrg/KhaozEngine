@@ -2184,7 +2184,8 @@ Product CI uses separate jobs for the four native shipping builds. In a PR or la
 waits for the macOS ARM64 build, and `GPU` runs the rest of the selected legs after the Linux x64 and
 Windows x64 builds. The two calls share a run ID, so the reusable workflow includes the leg selection
 in its concurrency group to keep both calls active. The distinct call names let `CI passed` audit
-exactly one skipped job for each full-run exception.
+exactly one skipped job for each full-run exception. For Gate 3, use Product CI and GPU evidence
+that meets the [fresh-object stage rules](../native/README.md#verified-staging-and-packaging).
 
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with

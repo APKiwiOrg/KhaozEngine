@@ -259,6 +259,20 @@ sys.exit(main())
                 write_inventory(self.stage, entries)
                 self.publish()
                 self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                qualification = self.temp / "gpu-qualification.json"
+                suite = ("--single-rid", "--gpu-suite-rid", RID, "--gpu-suite-qualification", str(qualification))
+                self.resolve(*suite, hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                self.resolve(*suite, "--allow-reused-objects", hosted_only=True, FIXTURE_HOSTED="true")
+                self.assertEqual(json.loads(qualification.read_text())["reused_objects"], reuse.get("reused_objects"))
+
+    def test_packed_gpu_options_refuse_reused_objects(self):
+        qualification = self.temp / "qualification.json"
+        suite = ("--single-rid", "--gpu-suite-rid", "osx-arm64", "--gpu-suite-qualification", str(qualification))
+        for packed in (("--gpu-suite-package", str(self.temp / "native.nupkg")),
+                       ("--gpu-suite-product-run", "42", "main")):
+            with self.subTest(packed=packed[0]):
+                self.resolve(*suite, *packed, "--allow-reused-objects", hosted_only=True, code=2)
+                self.assertFalse(qualification.exists())
 
     def test_existing_full_stage_cache_supplies_host_rid(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
@@ -744,6 +758,9 @@ sys.exit(main())
                     self.assertEqual(json.loads(qualification.read_text())["producer"]["run"], run_id)
 
     def test_window_system_workflow_resolves_the_verified_rid_part(self):
+        inventory = read_inventory(self.stage)
+        inventory[RID]["reused_objects"] = 3
+        write_inventory(self.stage, inventory)
         self.publish(event="workflow_dispatch")
         output, runner = self.window_probe_stage()
         self.assertTrue(output.exists(), (runner / "profile-stage.txt").read_text())
@@ -756,6 +773,7 @@ sys.exit(main())
         self.assertEqual(asset["sha256"], sha256(archive))
         self.assertEqual(list(read_inventory(library.parents[2])), [RID])
         self.assertEqual(qualification["sha256"], sha256(library))
+        self.assertEqual(qualification["reused_objects"], inventory[RID]["reused_objects"])
         self.assertEqual(qualification["consumer_source"]["commit"], self.commit)
         self.assertEqual(qualification["consumer_source"]["native_inputs"], self.source)
 

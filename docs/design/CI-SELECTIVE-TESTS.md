@@ -173,6 +173,8 @@ requires a successful Product CI run. Each moved lane verifies the
 producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
 If a recorded artifact has expired on retry, the lane resolves another qualified producer by
 native tree and records the replacement receipt. A miss directs the operator to Product CI.
+The [native stage rules](../../native/README.md#verified-staging-and-packaging) define which tests
+can use a stage with reused objects and which qualification paths require a fresh compile.
 
 ### Linux check
 

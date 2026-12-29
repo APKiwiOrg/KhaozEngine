@@ -2,7 +2,6 @@
 
 #include "answer_errors.hpp"
 #include "map_text.hpp"
-#include "scene_preparation_inventory.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -63,7 +62,8 @@ scoped_acquisition_result acquire_key(const std::shared_ptr<const map_lease>& le
     auto opened = surface_session::open(map_lease::of(lease), scope, {{}, rows, false, shared});
     if (auto* failure = std::get_if<refusal>(&opened))
         return std::move(*failure);
-    return scoped_acquisition::acquire(*std::get<std::unique_ptr<surface_session>>(opened), {.scope = scope, .scene_workspace = workspace});
+    return scoped_acquisition::acquire(*std::get<std::unique_ptr<surface_session>>(opened),
+                                       {.scope = scope, .scene_workspace = workspace});
 }
 
 scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
@@ -129,7 +129,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 const auto* pinned = result.lease->surface(descriptor.ground.id);
                 if (descriptors.insert(pinned->ground.id).second) {
                     if (workspace)
-                        workspace->reserve(256U + (descriptor.indoor ? 8U * descriptor.indoor->domain_tags.size() : 0U));
+                        workspace->reserve(256U +
+                                           (descriptor.indoor ? 8U * descriptor.indoor->domain_tags.size() : 0U));
                     result.surfaces.push_back(pinned);
                 }
             }
@@ -139,10 +140,6 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 if (workspace)
                     workspace->reserve(64);
                 auto patch = window.patch_owner(read.key);
-                if (workspace && query) {
-                    const auto bytes = scene_patch_inventory(patch->data());
-                    query->transfer_to(*workspace, bytes);
-                }
                 const auto retained_key = patch->data().key;
                 present.emplace(retained_key, scene_native_patch{std::move(patch), std::string(read.digest)});
             }

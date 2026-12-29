@@ -375,7 +375,7 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
         return false;
     }));
 
-    water_occupied_collector result(storage.exact, limits);
+    water_occupied_collector result(storage.exact(), limits);
     for (std::size_t index = 0; index < input.size(); ++index) {
         auto& cuts = children[index];
         std::vector<std::pair<std::size_t, std::size_t>> order;
@@ -409,7 +409,7 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
     auto output = std::move(result).take();
     for (auto& part : output) {
         paint::polygon points(&memory);
-        const auto clipped = water_geometry::clip_to_rect(storage.exact, part.polygon, rectangle);
+        const auto clipped = water_geometry::clip_to_rect(storage.exact(), part.polygon, rectangle);
         points.assign(clipped.begin(), clipped.end());
         paint::normalize(math, points);
         part.polygon.assign(points.begin(), points.end());

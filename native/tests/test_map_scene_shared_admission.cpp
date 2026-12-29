@@ -23,14 +23,15 @@ std::shared_ptr<const scene_generation> capture(const open_map& map) {
 
 std::string_view status_name(scoped_scene_status value) {
     constexpr std::array<std::string_view, 10> labels{
-        "CompleteForScope", "WholeWorldComplete", "Incomplete", "Missing", "Corrupt", "Stale",
-        "CapacityExceeded", "NotRepresentable", "Invalid", "OutOfMemory"};
+        "CompleteForScope", "WholeWorldComplete", "Incomplete", "Missing",    "Corrupt", "Stale",
+        "CapacityExceeded", "NotRepresentable",   "Invalid",    "OutOfMemory"};
     return labels.at(static_cast<std::size_t>(value));
 }
 
 scene_scope admission_window(float low, float high) {
     return {{{}, {low, low}, {high, high}, {}, {}, scene_roles, {}, {}},
-            {low, -128, low, high, 128, high}, scene_channels::all};
+            {low, -128, low, high, 128, high},
+            scene_channels::all};
 }
 
 void set_scene_admission_limit(scene_acquisition_limits& limits, std::string_view field, std::int64_t amount) {
@@ -103,9 +104,8 @@ TEST_CASE("scene admission preserves cumulative work and replacement inventory" 
             admission.emplace(limits);
         }
         REQUIRE(admission.has_value());
-        const auto result = row[2] == "2"
-            ? acquire_scene_dependencies(*map, *current, second, &*admission)
-            : acquire_scene(*map, source, first, {}, {}, &*admission);
+        const auto result = row[2] == "2" ? acquire_scene_dependencies(*map, *current, second, &*admission)
+                                          : acquire_scene(*map, source, first, {}, {}, &*admission);
         check_admission_row(result, *admission, row);
         if (row[2] == "1")
             REQUIRE(result.scene);

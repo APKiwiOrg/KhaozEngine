@@ -138,7 +138,8 @@ class composed_session final : public acquisition_source {
             native_.push_back(std::move(part));
         }
         if (data_->generated.has_surfaces())
-            generated_ = unwrap(data_->generated.open(scope, {options.discovery_surfaces, budget_, options.scene_admission}));
+            generated_ =
+                unwrap(data_->generated.open(scope, {options.discovery_surfaces, budget_, options.scene_admission}));
     }
 
     std::string_view snapshot_id() const noexcept override { return data_->snapshot; }

@@ -1,5 +1,7 @@
 #include "water_work.hpp"
 
+#include "membership_bound_context.hpp"
+
 #include "surface_records.hpp"
 
 #include <algorithm>
@@ -77,6 +79,15 @@ std::string_view invalid_water_work_limit(const water_work_limits& limits) noexc
     return {};
 }
 
+membership_context_preparation scene_bound_preparation(scene_acquisition_admission::workspace* scene) noexcept {
+    if (!scene)
+        return {};
+    return membership_context_preparation{
+        scene, [](void* workspace, std::size_t faces, std::size_t bytes) {
+            static_cast<scene_acquisition_admission::workspace*>(workspace)->reserve_compilation(faces, bytes);
+        }};
+}
+
 water_pair_budget::water_pair_budget(std::int64_t limit, water_budget_mode mode, water_pair_budget* parent)
     : limit_(static_cast<std::uint64_t>(limit)), mode_(mode), parent_(parent) {
     if (limit < 0)
@@ -94,8 +105,8 @@ void water_pair_budget::charge(std::uint64_t checks) {
     }
 }
 
-water_work_meter::water_work_meter(const water_work_limits& limits)
-    : limits_(limits), pairs_(limits.pair_checks, water_budget_mode::compile) {}
+water_work_meter::water_work_meter(const water_work_limits& limits, scene_acquisition_admission::workspace* scene)
+    : limits_(limits), scene_(scene), pairs_(limits.pair_checks, water_budget_mode::compile) {}
 
 void water_work_meter::charge_domain(const water_domain& domain) {
     const auto pieces = static_cast<std::uint64_t>(domain.rects.size()) + domain.rings.size();
@@ -109,11 +120,15 @@ void water_work_meter::charge_domain(const water_domain& domain) {
     counts_.piece_vertices = reported_count(vertices);
     if (vertices > static_cast<std::uint64_t>(limits_.piece_vertices))
         capacity("MaxPieceVertices", uint128::from(vertices), limits_.piece_vertices);
+    if (scene_)
+        scene_->reserve(256U * pieces + 256U * vertices);
 }
 
 void water_work_meter::charge_footprint_cells(std::int32_t cells) {
     counts_.footprint_cells = charged_count(static_cast<std::int64_t>(counts_.footprint_cells) + cells,
                                             limits_.footprint_cells, "MaxFootprintCells");
+    if (scene_)
+        scene_->reserve(256U * static_cast<std::uint64_t>(cells));
 }
 
 void water_work_meter::count_footprint_rects(std::int32_t rects) {
@@ -126,14 +141,18 @@ void water_work_meter::charge_bound_traversal(water_bound_traversal traversal) {
     const auto requested = bounded_demand_sum(traversal_.slots, traversal_.cells);
     if (requested > uint128::from(static_cast<std::uint64_t>(limits_.bound_cells)))
         capacity("MaxBoundCells", requested, limits_.bound_cells);
+    if (scene_)
+        scene_->reserve(8U * (traversal.slots + traversal.cells).low);
 }
 
-void water_work_meter::charge_read(std::int64_t faces) {
+void water_work_meter::charge_read(std::int64_t faces, scene_acquisition_admission::workspace* chunk) {
     if (faces > std::numeric_limits<std::int64_t>::max() - bound_faces_)
         throw std::overflow_error("water bound face count overflow");
     bound_faces_ += faces;
     if (bound_faces_ > limits_.bound_faces)
         capacity("MaxBoundFaces", uint128::from(static_cast<std::uint64_t>(bound_faces_)), limits_.bound_faces);
+    if (chunk)
+        chunk->reserve(256U + 512U * static_cast<std::uint64_t>(faces));
     counts_.bound_reads = added_count(counts_.bound_reads, 1);
 }
 
@@ -148,6 +167,9 @@ void water_work_meter::count_lower_faces(std::int32_t faces) {
 void water_work_meter::charge_triangles(std::int32_t triangles) {
     counts_.triangles =
         charged_count(static_cast<std::int64_t>(counts_.triangles) + triangles, limits_.triangles, "MaxTriangles");
+    if (scene_)
+        scene_->reserve_compilation(static_cast<std::uint64_t>(triangles),
+                                    144U * static_cast<std::uint64_t>(triangles));
 }
 
 water_work water_work_meter::work() const noexcept {

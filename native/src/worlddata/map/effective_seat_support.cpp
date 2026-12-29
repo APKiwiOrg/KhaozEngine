@@ -111,13 +111,14 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
     const acquisition_request request{{frame, {x - 2, z - 2}, {x + 2, z + 2}, {}, {}, roles, {}, input.limits},
                                       input.asset_hashes,
                                       effective_policy,
-                                      effective_policy, workspace ? &*workspace : nullptr};
+                                      effective_policy,
+                                      workspace ? &*workspace : nullptr};
     if (input.admission)
         input.admission->before_scope(request.scope);
     const auto acquired = std::visit(
         [&](const auto& source) -> scoped_acquisition_result {
-            auto session = source.open(request.scope,
-                                       {.scene_admission = input.admission ? input.admission->shared() : nullptr});
+            auto session =
+                source.open(request.scope, {.scene_admission = input.admission ? input.admission->shared() : nullptr});
             if (auto* error = std::get_if<refusal>(&session))
                 return std::move(*error);
             if (std::holds_alternative<exact_status>(session))

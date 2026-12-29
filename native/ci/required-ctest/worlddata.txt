@@ -37,6 +37,7 @@ worlddata.MapWaterRefinement
 worlddata.MapWaterBoundSource
 worlddata.MapWaterOccupied
 worlddata.MapWaterBody
+worlddata.MapWaterCellLeaves
 worlddata.MapPayloads
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations
@@ -205,6 +206,7 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
+worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds
 worlddata.MapSceneAcquisitionAllocations
 worlddata.MapTerrainCanonicalAllocations

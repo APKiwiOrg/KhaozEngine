@@ -33,6 +33,7 @@ using bound_source_result = std::variant<water_bound_faces, water_bound_gap>;
 [[nodiscard]] bound_source_result read_water_bound_faces(const fp::FpScope& scope, const map_effective_view& view,
                                                          const water_bound_request& request,
                                                          const space_refinement_limits& limits,
-                                                         water_work_meter* meter = nullptr);
+                                                         water_work_meter* meter = nullptr,
+                                                         scene_acquisition_admission::workspace* scene = nullptr);
 
 } // namespace khaoz::worlddata::map

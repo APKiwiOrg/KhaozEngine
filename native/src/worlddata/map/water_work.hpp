@@ -2,6 +2,7 @@
 
 #include "int128.hpp"
 #include "refusal.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "space_effective_view.hpp"
 
 #include <cstdint>
@@ -13,6 +14,10 @@
 namespace khaoz::worlddata::map {
 
 struct water_domain;
+struct membership_context_preparation;
+
+[[nodiscard]] membership_context_preparation
+scene_bound_preparation(scene_acquisition_admission::workspace* scene) noexcept;
 
 struct water_work_limits {
     std::int32_t pieces = 65'536;
@@ -74,12 +79,13 @@ struct water_bound_traversal {
 
 class water_work_meter {
   public:
-    explicit water_work_meter(const water_work_limits& limits);
+    explicit water_work_meter(const water_work_limits& limits, scene_acquisition_admission::workspace* scene = nullptr);
     void charge_domain(const water_domain& domain);
     void charge_footprint_cells(std::int32_t cells);
     void count_footprint_rects(std::int32_t rects);
     void charge_bound_traversal(water_bound_traversal traversal);
-    void charge_read(std::int64_t faces);
+    void charge_read(std::int64_t faces, scene_acquisition_admission::workspace* chunk = nullptr);
+    [[nodiscard]] scene_acquisition_admission::workspace* scene() const noexcept { return scene_; }
     void count_upper_faces(std::int32_t faces);
     void count_lower_faces(std::int32_t faces);
     void charge_triangles(std::int32_t triangles);
@@ -88,6 +94,7 @@ class water_work_meter {
 
   private:
     water_work_limits limits_;
+    scene_acquisition_admission::workspace* scene_;
     water_pair_budget pairs_;
     water_work counts_;
     std::int64_t bound_faces_ = 0;

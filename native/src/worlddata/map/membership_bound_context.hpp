@@ -35,11 +35,18 @@ struct membership_context_bound {
     std::optional<space_legacy_tag> legacy;
 };
 
+struct membership_context_preparation {
+    void* workspace = nullptr;
+    void (*compile)(void*, std::size_t faces, std::size_t bytes) = nullptr;
+    explicit operator bool() const noexcept { return compile != nullptr; }
+};
+
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
     std::size_t* compiled_faces = nullptr;
     bool admit_only = false;
+    membership_context_preparation preparation{};
 };
 
 /// The patches one plan has validated, with their number carried along.
@@ -101,7 +108,8 @@ class membership_bound_context {
     [[nodiscard]] const membership_prepared_triangles* opening(record_ref ref,
                                                                membership_cell_demand cell) const noexcept;
 
-    [[nodiscard]] std::span<const surface_triangle> opening_faces(record_ref ref, membership_cell_demand cell) const noexcept;
+    [[nodiscard]] std::span<const surface_triangle> opening_faces(record_ref ref,
+                                                                  membership_cell_demand cell) const noexcept;
 
   private:
     struct patch {

@@ -67,10 +67,9 @@ std::uint64_t product_rows(const effective_product& product) noexcept {
     const auto& roof = product.building_intent();
     const auto& markers = product.markers();
     auto bytes = 128U * seats.placements.size() + 256U * seats.supports.size() + 192U * seats.requests.size() +
-                 192U * annotations.lights.size() + 160U * markers.intent.size() +
-                 80U * markers.markers.size() + 192U * markers.supports.size() +
-                 48U * roof.roofs.size() + 160U * roof.links.size() + 48U * roof.groups.size() +
-                 56U * roof.storeys.size();
+                 192U * annotations.lights.size() + 160U * markers.intent.size() + 80U * markers.markers.size() +
+                 192U * markers.supports.size() + 48U * roof.roofs.size() + 160U * roof.links.size() +
+                 48U * roof.groups.size() + 56U * roof.storeys.size();
     for (const auto& row : seats.placements)
         bytes += 16U * row.tags.size();
     for (const auto& row : markers.intent)
@@ -88,18 +87,17 @@ std::uint64_t product_rows(const effective_product& product) noexcept {
     return bytes;
 }
 
-} // namespace
-
-std::uint64_t scene_patch_inventory(const surface_patch_view& patch) noexcept {
+std::uint64_t remapped_patch_bytes(const surface_patch_view& patch) noexcept {
     return 4U * patch.heights.size() + 8U * (patch.cells.size() + patch.presence.size()) +
-           56U * patch.corner_dependencies.size() + 16U * patch.edge_subdivisions.size() +
-           records_bytes(patch.records);
+           56U * patch.corner_dependencies.size() + 16U * patch.edge_subdivisions.size() + records_bytes(patch.records);
 }
+
+} // namespace
 
 std::uint64_t scene_context_workspace(const effective_enumeration& enumeration) noexcept {
     return 512U + child_row * enumeration.children.size() + transform_row * enumeration.transforms.size() +
-           surface_row * enumeration.authored.geometry.selected_surfaces.value_or(
-                             std::span<const root_surface* const>{}).size();
+           surface_row *
+               enumeration.authored.geometry.selected_surfaces.value_or(std::span<const root_surface* const>{}).size();
 }
 
 std::uint64_t scene_product_workspace(const effective_source_input& source) noexcept {
@@ -110,15 +108,25 @@ std::uint64_t scene_product_workspace(const effective_source_input& source) noex
 }
 
 std::uint64_t scene_view_inventory(const map_effective_view& view) noexcept {
-    return 384U + surfaces_bytes(view.surfaces) + read_row * view.reads.size() +
-           96U * view.records.size() + 64U * (view.known_empty.size() + view.unavailable.size());
+    return 384U + surfaces_bytes(view.surfaces) + read_row * view.reads.size() + 96U * view.records.size() +
+           64U * (view.known_empty.size() + view.unavailable.size());
 }
 
 std::uint64_t scene_product_inventory(const effective_product& product) noexcept {
     const auto source = product.context().source();
-    auto bytes = scene_product_workspace(source) + 768U +
-                 transform_row * product.transforms().size() + product_rows(product);
-    bytes += child_row * product.context().enumeration().children.size();
+    auto bytes =
+        scene_product_workspace(source) + 768U + transform_row * product.transforms().size() + product_rows(product);
+    const auto& capture = product.context().enumeration();
+    bytes += child_row * capture.children.size();
+    const auto authored = capture.authored.geometry.patches.value_or(std::span<const effective_authored_patch>{});
+    auto borrowed = authored.begin();
+    for (const auto& row : source.patches) {
+        const auto key = row.patch->data().key;
+        while (borrowed != authored.end() && key_compare(borrowed->patch->data().key, key) < 0)
+            ++borrowed;
+        if (borrowed == authored.end() || borrowed->patch != row.patch)
+            bytes += remapped_patch_bytes(row.patch->data());
+    }
     for (const auto& row : product.paint_regions())
         bytes += row.retained_bytes;
     return bytes;
@@ -133,10 +141,8 @@ std::uint64_t scene_publication_inventory(const scoped_scene& scene, const scene
     const auto& view = scene.acquisition().view();
     auto bytes = scene_product_inventory(scene.product()) + scene_view_inventory(view) + 128U +
                  8U * scene.surfaces().size() + 32U * scene.patches().size() +
-                 witness_row * (witness.required.size() + witness.present.size() +
-                                witness.known_empty.size() + witness.unavailable.size());
-    for (const auto& row : scene.patches())
-        bytes += scene_patch_inventory(row.patch->data());
+                 witness_row * (witness.required.size() + witness.present.size() + witness.known_empty.size() +
+                                witness.unavailable.size());
     if (const auto* foliage = scene.foliage())
         for (const auto& layer : foliage->layers)
             bytes += 64U + 8U * layer.advertised.size() + (64U + foliage::density_bytes) * layer.densities.size();

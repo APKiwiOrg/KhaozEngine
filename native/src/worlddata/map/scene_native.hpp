@@ -45,10 +45,9 @@ struct scene_native_input {
 using scene_native_result = std::variant<scene_native_input, scene_native_failure, refusal>;
 
 /// Loads the selected native patch closure and borrows its immutable payloads.
-[[nodiscard]] scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed,
-                                                       const scene_native_limits& limits,
-                                                       scene_native_work& work,
-                                                       scene_acquisition_admission* shared = nullptr,
-                                                       scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
+[[nodiscard]] scene_native_result
+acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed, const scene_native_limits& limits,
+                     scene_native_work& work, scene_acquisition_admission* shared = nullptr,
+                     scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

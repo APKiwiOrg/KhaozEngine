@@ -10,6 +10,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <map>
 #include <optional>
 #include <ostream>
 
@@ -417,4 +418,75 @@ TEST_CASE("scene resource and native patch scope ceilings keep the managed first
         ++cases;
     }
     CHECK(cases == 6);
+}
+
+namespace {
+
+struct managed_ceiling {
+    std::int64_t peak;
+    std::string result;
+};
+
+void check_public_byte_ceilings(std::string_view scene) {
+    using key = std::pair<std::string, std::string>;
+    std::map<key, managed_ceiling> ceilings;
+    for (const auto& line :
+         map_session::lines_of(std::string("fixtures/map/scene-shared-bytes-").append(scene).append(".tsv"))) {
+        const auto row = columns<5>(line, '\t');
+        ceilings.emplace(key{std::string(row[0]), std::string(row[1])},
+                         managed_ceiling{number_of<std::int64_t>(row[3]), std::string(row[2])});
+    }
+    REQUIRE_FALSE(ceilings.empty());
+    const auto path = std::filesystem::path("fixtures/map/maps") / scene;
+    const auto whole = map_trace::opened(open_map::from_file((path / "whole.json").string()));
+    const auto tiled = map_trace::opened(open_map::from_folder((path / "tiled").string()));
+    const auto resident_generation = capture(*whole, scene);
+    const auto pinned_generation = capture(*tiled, scene);
+    std::size_t compared = 0;
+    for (const auto& line :
+         map_session::lines_of(std::string("fixtures/map/scene-windows-").append(scene).append(".tsv"))) {
+        if (!line.starts_with("W\t"))
+            continue;
+        const auto row = columns<51>(line, '\t');
+        const auto managed = ceilings.find({std::string(row[1]), std::string(row[2])});
+        if (managed == ceilings.end())
+            continue;
+        CAPTURE(scene);
+        CAPTURE(row[1]);
+        CAPTURE(row[2]);
+        CAPTURE(managed->second.peak);
+        const bool stored = row[1] == "tiled";
+        const window_scope scope(row);
+        scene_acquisition_limits limit;
+        limit.demand.prepared_bytes = managed->second.peak;
+        scene_acquisition_admission shared(limit);
+        auto result = acquire_scene(stored ? *tiled : *whole, stored ? pinned_generation : resident_generation,
+                                    scope.value, {}, {}, &shared);
+        CHECK(status_name(result.status) == managed->second.result);
+        if (result.capacity) {
+            CAPTURE(result.capacity->budget().view());
+            CAPTURE(result.capacity->has(refusal_field::actual_count) ? result.capacity->actual_count() : 0);
+            CHECK_FALSE(result.capacity.has_value());
+        }
+        if (result.scene) {
+            CHECK(shared.counts().peak_bytes <= static_cast<std::uint64_t>(managed->second.peak));
+            CHECK(shared.counts().retained_bytes == result.work.retained_bytes);
+            result.scene.reset();
+            CHECK(shared.counts().retained_bytes == 0);
+        }
+        CHECK(shared.counts().transient_bytes == 0);
+        ++compared;
+    }
+    CHECK(compared == ceilings.size());
+}
+
+} // namespace
+
+TEST_CASE("native scene windows fit their managed preparation peaks" *
+          doctest::test_suite("map_scene_shared_byte_ceilings")) {
+    SUBCASE("cave") { check_public_byte_ceilings("cave"); }
+    SUBCASE("river") { check_public_byte_ceilings("river"); }
+    SUBCASE("rooms") { check_public_byte_ceilings("rooms"); }
+    SUBCASE("shore") { check_public_byte_ceilings("shore"); }
+    SUBCASE("stacked") { check_public_byte_ceilings("stacked"); }
 }

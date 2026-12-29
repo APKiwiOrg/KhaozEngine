@@ -184,9 +184,9 @@ membership_cold_failure opening_owner_failure(record_ref ref, patch_key_view key
 
 } // namespace
 
-std::variant<std::size_t, membership_cold_failure> count_membership_opening_faces(
-    const surface_patch_view& patch, std::int32_t slot) noexcept {
-    return opening_count(patch, slot);
+std::variant<std::size_t, membership_cold_failure> count_membership_opening_faces(const surface_patch_view& patch,
+                                                                                  std::int32_t slot) noexcept {
+    return count_opening_surface_faces(patch, slot);
 }
 
 std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
@@ -264,6 +264,10 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     result.validated_.grow(view.reads.size());
     result.patches_.resize(view.reads.size());
     std::vector<std::size_t> per_patch(view.reads.size());
+    std::vector<std::size_t> encounter;
+    std::vector<bool> encountered;
+    if (limits.preparation)
+        encountered.resize(view.reads.size());
     std::map<record_ref, opening_selection, record_reference_less> opening_requests;
     opening_sources sources;
     std::size_t opening_sets = 0;
@@ -316,15 +320,21 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         if (per_patch[cell.read] > max_faces_per_patch)
             return count_failure(view, cell.read, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
         static_cast<void>(mask.add(cell.slot));
+        if (!encountered.empty() && !encountered[cell.read]) {
+            encountered[cell.read] = true;
+            encounter.push_back(cell.read);
+        }
     }
     if (limits.admit_only)
         return result;
-    for (std::size_t i = 0; i < result.patches_.size(); ++i) {
+    const auto compile = [&](std::size_t i) -> std::optional<membership_cold_failure> {
         auto& patch = result.patches_[i];
         if (!std::ranges::any_of(patch.mask.rows, [](auto row) { return row != 0; }))
-            continue;
+            return std::nullopt;
         if (limits.compiled_faces != nullptr)
             *limits.compiled_faces += per_patch[i];
+        if (const auto& preparation = limits.preparation; preparation)
+            preparation.compile(preparation.workspace, per_patch[i], 512U * per_patch[i]);
         auto shape = compile_ground(*result.validated_.find(i), {patch.mask});
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
@@ -339,6 +349,16 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         } else {
             return precision;
         }
+        return std::nullopt;
+    };
+    if (limits.preparation) {
+        for (const auto i : encounter)
+            if (auto failure = compile(i))
+                return *failure;
+    } else {
+        for (std::size_t i = 0; i < result.patches_.size(); ++i)
+            if (auto failure = compile(i))
+                return *failure;
     }
     result.face_count_ = count;
     if (opening_mode == membership_opening_mode::exact_triangles)
@@ -348,6 +368,12 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     for (const auto& [reference, request] : opening_requests) {
         if (limits.compiled_faces != nullptr)
             *limits.compiled_faces += request.faces;
+        if (const auto& preparation = limits.preparation; preparation) {
+            std::size_t cells = 0;
+            for (const auto mask : request.selected.rows)
+                cells += static_cast<std::size_t>(std::popcount(mask));
+            preparation.compile(preparation.workspace, 4U * cells, 144U * request.faces);
+        }
         const auto pose = pose_for(indexed.surface(view.reads[request.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < request.selected.rows.size(); ++row) {
             auto bits = request.selected.rows[row];
@@ -355,12 +381,14 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
                 const auto column = static_cast<std::size_t>(std::countr_zero(bits));
                 const auto slot = static_cast<std::int32_t>(row * 64 + column);
                 bits &= bits - 1;
-                const auto source = opening_surface_geometry(fp, *result.validated_.find(request.read), slot, pose_ptr(pose));
+                const auto source =
+                    opening_surface_geometry(fp, *result.validated_.find(request.read), slot, pose_ptr(pose));
                 if (const auto* failure = std::get_if<membership_cold_failure>(&source))
                     return *failure;
                 const auto& geometry = std::get<opening_surface_faces>(source);
                 if (opening_mode == membership_opening_mode::exact_triangles) {
-                    result.exact_openings_.push_back({reference, {request.read, slot}, geometry.triangles, geometry.count});
+                    result.exact_openings_.push_back(
+                        {reference, {request.read, slot}, geometry.triangles, geometry.count});
                 } else {
                     auto plane = build_plane(fp, geometry);
                     if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
@@ -411,11 +439,12 @@ const membership_prepared_triangles* membership_bound_context::opening(record_re
 }
 
 std::span<const surface_triangle> membership_bound_context::opening_faces(record_ref ref,
-                                                                            membership_cell_demand cell) const noexcept {
-    const auto found = std::ranges::lower_bound(exact_openings_, captured_demand{ref, cell}, [](const auto& a, const auto& b) {
-        const auto order = compare_record_ref(a.ref, b.ref);
-        return order == 0 ? a.cell.slot < b.cell.slot : order < 0;
-    });
+                                                                          membership_cell_demand cell) const noexcept {
+    const auto found =
+        std::ranges::lower_bound(exact_openings_, captured_demand{ref, cell}, [](const auto& a, const auto& b) {
+            const auto order = compare_record_ref(a.ref, b.ref);
+            return order == 0 ? a.cell.slot < b.cell.slot : order < 0;
+        });
     if (found == exact_openings_.end() || !same_ref(found->ref, ref) || found->cell != cell)
         return {};
     return std::span(found->triangles).first(found->count);

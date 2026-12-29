@@ -82,13 +82,6 @@ public class SheerFaceMeshRun60ContactTests
 
 internal static class SheerFaceContactScenario
 {
-    // A 5:1 face, 78.7 degrees, rises to +X from its toe at x 0 out of a floor at 0. Terrain starts 0.05 from the toe.
-    // A prop face meets the shell first, so a prop body starts where its shell's lowest hemisphere, at
-    // StepHeight + radius above the feet, clears the face plane by the skin, and every jump is a wall jump. The floor
-    // is the only ground a body can stand on, so a footed tick has its feet on it. The jump's ballistic reach is
-    // JumpSpeed^2 / 2g, and the air pass lands only onto walkable support within StepHeight of the feet, so no tick
-    // rises past that reach plus StepHeight and a 0.05 margin. Over 3000 held-jump ticks, after the first tenth, the
-    // second half never peaks 20 mm above the first: the cycle gains no altitude.
     internal static void AssertHeldJumpNeverClimbsASheerFace(string ground, int hz, bool run, bool momentum)
     {
         const float Grade = 5;
@@ -98,10 +91,12 @@ internal static class SheerFaceContactScenario
             (x, _) => x < 0 ? 0 : Grade * x, (x, _) => x < 0 ? Vector3.UnitY : faceNormal);
         MoveTuning tuning = Tuning with { AirMomentum = momentum };
         float dt = 1f / hz;
+        // A prop face meets the shell first, so a prop body starts where the shell's lowest hemisphere clears it.
         float start = g.IsTerrain
             ? -0.05f
             : ((tuning.StepHeight + tuning.CapsuleRadius) * MathF.Cos(angle) - tuning.CapsuleRadius -
                 ShellMotion.ContactSkin) / MathF.Sin(angle) - HalfSkin;
+        // The air pass lands only within StepHeight of the feet, which bounds a rise above the jump's ballistic reach.
         double ceiling = (double)tuning.JumpSpeed * tuning.JumpSpeed / (2 * tuning.Gravity) + tuning.StepHeight + 0.05;
 
         const int Ticks = 3000, Settled = Ticks / 10, Half = Settled + (Ticks - Settled) / 2;

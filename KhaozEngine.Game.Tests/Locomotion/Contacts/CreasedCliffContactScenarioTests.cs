@@ -12,8 +12,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public class CreasedCliffContactScenarioTests
 {
-    // The legacy normal for the creased cliff: a central difference over a 5 m stencil, wider than the 4 m creases, so
-    // it never matches the plane under the feet.
+    // A 5 m central difference, wider than the 4 m creases, so this normal never matches the plane under the feet.
     static Vector3 SmoothedCreaseNormal(float x, float z)
     {
         const float Stencil = 5;
@@ -27,13 +26,8 @@ public class CreasedCliffContactScenarioTests
         from hz in new[] { 30, 60 }
         select new object[] { ground, hz };
 
-    // Every cell is a plane of 68.6 to 77.1 degrees whose fall lines lie within 24 degrees of each other, so there is
-    // no footing and no wedge anywhere. Terrain seeds at rest on the face at (2, 2) with each cell's own normal, or
-    // with the legacy smoothed normal. The mesh is the same planes, so its body seeds a radius and a skin out along
-    // the plane's normal, where the shell clears it, and falls along the face. Holding a run and the jump along each
-    // of 24 headings for 10 s, no tick is footed or launched and every tick descends, which is stronger than
-    // invariant 5's bound on a footless rise. The peak feet between one crease crossing and the next never rise above
-    // the previous peak, over at least two crossings.
+    // Every cell is a plane of 68.6 to 77.1 degrees with fall lines within 24 degrees of each other, so there is no
+    // footing and no wedge anywhere.
     [Theory]
     [MemberData(nameof(CreaseRows))]
     public void CreasedCliffNeverRatchets(string ground, int hz)
@@ -45,7 +39,8 @@ public class CreasedCliffContactScenarioTests
             _ => new Ground(null, CreasedCliffHeight, CreasedCliffNormal),
         };
         float dt = 1f / hz;
-        // The seed cell's plane: x gradient 0.5, z gradient -4.1.
+        // The seed cell's plane: x gradient 0.5, z gradient -4.1. A mesh body starts a radius and a skin out along its
+        // normal, where the shell clears it.
         Vector3 plane = Vector3.Normalize(new Vector3(-0.5f, 1, 4.1f));
         var surface = new Vector3(2, CreasedCliffHeight(2, 2), 2);
         Vector3 seed = g.IsTerrain ? surface : surface + (Tuning.CapsuleRadius + ShellMotion.ContactSkin) * plane;

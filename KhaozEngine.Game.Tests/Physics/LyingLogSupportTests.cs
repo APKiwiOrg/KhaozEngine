@@ -85,8 +85,7 @@ public partial class LyingLogSupportTests
                             yield return [capsule, radius, aboutX, across, along];
     }
 
-    // Every seam row, including the exact end seams and their adjacent binary32 axes, certifies against the
-    // represented oracle. The former refusals came only from the coefficient box spanning both readings.
+    // The exact end seams and their adjacent binary32 axes certify too, and never refuse.
     public static IEnumerable<object[]> LyingLogPoseSeamRows() => LyingLogRepresentations(LyingLogSeamRows());
 
     [Theory, MemberData(nameof(LyingLogPoseSeamRows)), Trait("Category", "NativePhysics")]

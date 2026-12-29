@@ -10,11 +10,8 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public class CliffToeContactScenarioTests
 {
-    // A 60 degree face rises to +X from its toe at x 0 out of a floor at 0, both 24 m across. A walker starting 1 short
-    // of the toe walks into it, and along it at 45 degrees, for 3 s. Steep ground above the feet is a wall to a footed
-    // body, so every tick stays footed on the floor: footing never alternates. The walk into the face reaches the toe
-    // within one tick's travel, or for a prop the point where its foot disc touches the face. The walk along it keeps
-    // at least half of its free travel along the face.
+    // Steep ground above the feet is a wall to a footed body, so footing never alternates at the toe. A prop walker
+    // stops where its foot disc touches the face.
     [Theory]
     [MemberData(nameof(ContactScenarioTests.Rates), MemberType = typeof(ContactScenarioTests))]
     public void CliffToeNeverFlipsFooting(string ground, int hz)

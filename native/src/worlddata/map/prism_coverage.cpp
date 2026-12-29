@@ -389,8 +389,8 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
     try {
         retained.reserve(32768 + 256 * counts.header.records);
         const auto view = preparation.indexed_view();
-        auto input = gather(preparation, view);
         std::pmr::monotonic_buffer_resource storage;
+        auto input = gather(preparation, view);
         membership_rect extent;
         if (auto failure = build_domains(fp, view, preparation.spaces(), input, admitted, retained, storage, extent))
             return failure;

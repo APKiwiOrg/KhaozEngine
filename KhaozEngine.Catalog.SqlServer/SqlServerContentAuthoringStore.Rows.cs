@@ -241,7 +241,7 @@ public sealed partial class SqlServerContentAuthoringStore
             BindInt(command, "@parent", row.ParentId);
             BindBigInt(command, "@family", insert.FamilyId);
             BindInt(command, "@retired", row.IsRetired ? 1 : 0);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
 
         ContentFieldSchema schema = RequireType(row.Type).Schema;
@@ -270,7 +270,7 @@ public sealed partial class SqlServerContentAuthoringStore
             BindInt(command, "@kind", (int)value.Kind);
             BindBigInt(command, "@int", ContentFieldValue.StoresNumber(value.Kind) ? value.Number : null);
             BindBlob(command, "@blob", ContentFieldValue.StoresBytes(value.Kind) ? value.Bytes.ToArray() : null);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -296,7 +296,7 @@ public sealed partial class SqlServerContentAuthoringStore
         BindInt(command, "@type", (int)close.Type.Value);
         BindInt(command, "@id", close.DefinitionId);
         BindInt(command, "@from", close.ValidFromVersion);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

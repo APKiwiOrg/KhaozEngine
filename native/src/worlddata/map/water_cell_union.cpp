@@ -223,7 +223,7 @@ struct cell_union_parameters {
 };
 
 template <typename Triangles>
-std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles input, cell_union_parameters parameters,
+std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles& input, cell_union_parameters parameters,
                                          water_pair_budget& pairs, scene_acquisition_admission::workspace* scene) {
     const auto [count, surface_y, vertex_allowance] = parameters;
     if (count == 0)

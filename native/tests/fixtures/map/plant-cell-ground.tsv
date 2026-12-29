@@ -1,0 +1,12 @@
+theme	constant	room	other-lattice	footprint	faces	height	scope	exact-result
+plain	1117	0	0	0	223	0	21	0
+legacy	1843	0	0	0	389	0	35	781
+paint	429	0	0	0	76	0	7	0
+layered	238	0	0	0	102	0	15	0
+limits	974	0	0	0	234	0	10	0
+spaces	0	0	0	0	0	0	0	0
+budget	0	0	0	0	0	0	0	0
+posed-legacy	0	0	0	0	0	0	0	0
+freeze-y	0	0	0	0	0	0	0	0
+freeze-halo	0	0	0	0	0	0	0	0
+freeze-bound	0	0	0	0	0	0	0	0

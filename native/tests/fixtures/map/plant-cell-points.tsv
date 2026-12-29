@@ -1,0 +1,7 @@
+scene	first	second	hits
+constant	0	0	1
+constant-space	0	0	1
+search-band	0	1	0
+window-edge	0	0	0
+near-zero	0	6	0
+other-floor	0	0	0

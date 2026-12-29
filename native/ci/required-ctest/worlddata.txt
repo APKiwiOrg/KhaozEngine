@@ -9,9 +9,11 @@ worlddata.MapSpaces
 worlddata.MapSpaceGrowth
 worlddata.MapSupportReach
 worlddata.MapRoofs
+worlddata.MapPlants
 worlddata.MapPatch
 worlddata.MapMemory
 worlddata.MapRoofAllocations
+worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
 worlddata.MapJsonSpans
@@ -35,6 +37,7 @@ worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
 worlddata.MapGroundSeeds
+worlddata.MapPlantSeeds
 worlddata.MapResourcePoseSeeds
 worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds

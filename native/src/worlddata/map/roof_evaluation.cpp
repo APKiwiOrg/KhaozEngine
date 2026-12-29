@@ -196,9 +196,10 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (header->bytes > scene.limits.prepared_bytes)
         return refuse_capacity(counts,
                                {roof_capacity_limit::prepared_bytes, header->bytes, scene.limits.prepared_bytes});
-    if (header->faces > scene.limits.prepared_faces)
+    const auto preflight_faces = preparation.inventory().preflight_faces;
+    if (preflight_faces > scene.limits.prepared_faces)
         return refuse_capacity(counts,
-                               {roof_capacity_limit::prepared_faces, header->faces, scene.limits.prepared_faces});
+                               {roof_capacity_limit::prepared_faces, preflight_faces, scene.limits.prepared_faces});
     if (const auto status = ids.preflight(); status != membership_prepare_status::complete)
         return refuse(project(status));
     const membership_prepare_limits workspace{0, measurement_bytes, &bytes};

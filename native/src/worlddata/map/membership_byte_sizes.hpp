@@ -12,6 +12,7 @@ inline constexpr std::size_t indexed_record = 40;
 inline constexpr std::size_t space = 40;
 inline constexpr std::size_t membership_part = 184;
 inline constexpr std::size_t membership_flag = 1;
+inline constexpr std::size_t point_cut_space = 144;
 inline constexpr std::size_t patch_descriptor = 64;
 inline constexpr std::size_t cell_mask = 512;
 inline constexpr std::size_t patch_demand = 528;

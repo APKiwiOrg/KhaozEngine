@@ -212,7 +212,7 @@ public sealed class MapSpaceMembership
             if (nested && _view.Status == MapAcquireStatus.Incomplete) return Failure(MapMembershipStatus.MissingGeometry, Unavailable());
             var candidates = new List<Candidate>();
             var demands = new List<MapBoundFaceDemand>();
-            var portalChains = new Dictionary<MapRecordRef, (MapBoundaryChain Chain, MapCellDemand[] Cells)>();
+            var portalChains = new Dictionary<MapRecordRef, (MapBoundaryChain Chain, MapCellDemand[] Cells, MapExactValue? Height)>();
             foreach (MapSpaceFootprint footprint in records.Footprints)
             {
                 if (MapSpaceGeometry.FootprintCell(_view, footprint, xz) is null) continue;
@@ -376,12 +376,13 @@ public sealed class MapSpaceMembership
                 if (portalChains.ContainsKey(reference)) return;
                 MapBoundaryChain chain = PointChain(MapSpaceGeometry.Record<MapBoundaryChain>(_view, reference), xz);
                 MapCellDemand[] cells = bounds.SourceCells(chain).ToArray();
-                portalChains.Add(reference, (chain, cells));
+                portalChains.Add(reference, (chain, cells, null));
                 demands.AddRange(cells.Select(cell => new MapBoundFaceDemand(cell, null)));
             }
             MapExactValue PortalHeight(MapRecordRef reference)
             {
-                var (source, cells) = portalChains[reference];
+                var (source, cells, cached) = portalChains[reference];
+                if (cached is { } height) return height;
                 // A supplied context must also have prepared every source cell for this selected segment.
                 foreach (MapCellDemand cell in cells) _ = context.Faces(cell);
                 MapChainResolution chain = MapBoundaryGeometry.ResolveChain(source, _view,
@@ -390,9 +391,11 @@ public sealed class MapSpaceMembership
                     { Reason: MapDocumentRefusal.ValueNonfinite or MapDocumentRefusal.ValueOutsideRange, Operation: nameof(MapResourceTransform.Freeze) })
                     throw new MapExactOverflowException();
                 if (chain.Status != MapResolveStatus.Resolved) throw chain.Refuse(chain.Detail ?? "missing geometry: portal band", reference);
-                return MapSpaceGeometry.ChainHeight(chain.Points, xz) ?? throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid,
+                var sampled = MapSpaceGeometry.ChainHeight(chain.Points, xz) ?? throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid,
                     "invalid portal vertex sequence")
                 { RecordId = reference.Id, Patch = reference.Anchor, FieldPath = "Vertices" };
+                portalChains[reference] = (source, cells, sampled);
+                return sampled;
             }
             MapMembershipResult Resolve(MapSpaceDoc space, MapLegacyCellTag? compatibility, MapBoundFaceContext prepared,
                 MapSpaceBoundsPart? selected)

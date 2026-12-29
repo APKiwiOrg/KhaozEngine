@@ -20,7 +20,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     readonly record struct Demand(MapMembershipPreparedGeometry.Cell Cell, int Opening);
     internal long InventoryBytes => checked(256L + (_prepared?.InventoryBytes ?? 0) + MapMembershipExact.StorageBytes +
         (long)Unsafe.SizeOf<Active>() * _active.Length + (long)Unsafe.SizeOf<Demand>() * _demands.Length +
-        8L * (_validated.Length + _physical.Length + _opening.Length) + 8L * _patchFaces.Length +
+        8L * (_validated.Length + _physical.Length + _opening.Length) + 8L * _patchFaces.Length + _spanParentBytes +
         MapMembershipPointScratch.Bytes(_scratch.Raw.Length, _scratch.Prisms.Length));
     internal long SharedBytes => _prepared?.SharedBytes ?? 0;
     readonly MapMembershipPreparedView? _prepared;
@@ -39,6 +39,8 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     readonly long[] _validated, _physical, _opening;
     long _generation;
     readonly long[] _patchFaces;
+    readonly string[] _spanParents = [];
+    readonly long _spanParentBytes;
     readonly MapMembershipPointScratch _scratch;
     readonly MapMembershipExact _exact = new();
     readonly long _prismVertices;
@@ -70,6 +72,13 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
         _roomFailure = _prepared.RoomFailure;
         _prismVertices = _prepared.PrismVertices;
         _prismCount = Prisms.Length;
+        if (view.Surfaces.Any(surface => surface.IndoorSpan is not null))
+        {
+            int ancestors = _ancestors.Values.Select(chain => chain.Length).DefaultIfEmpty().Max();
+            _spanParentBytes = 24L + 8L * ancestors;
+            MapMembershipBuild.Inventory(_spanParentBytes);
+            _spanParents = new string[ancestors];
+        }
         _active = new Active[_footprints.Length];
         _demands = new Demand[checked(2 * _footprints.Length + 16 * _portals.Length + view.Surfaces.Count)];
         // Selected cell and face-set counts are known only after preparation, not in the input header.
@@ -171,20 +180,8 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
                     ? MapMembershipStatus.MissingGeometry : _scratch.Status);
             var picked = _scratch.Selected!.Value;
             var selected = Target(picked.Space);
-            var ancestry = _ancestors[selected.Id];
-            for (int i = 0; i < _view.Surfaces.Count; i++)
-            {
-                var surface = _view.Surfaces[i];
-                if (surface.IndoorSpan is not { } span) continue;
-                bool parent = false;
-                for (int j = 0; j < ancestry.Length; j++) parent |= ancestry[j].Id == span.ParentSpace.Id;
-                if (!parent) continue;
-                var cell = _geometry.Surfaces[surface.Id].Find(_point, _exact);
-                if (cell is not { } found || !found.Indoor) continue;
-                var lower = MapMembershipPreparedGeometry.Height(found.SpanLower, _point, _exact);
-                var upper = MapMembershipPreparedGeometry.Height(found.SpanUpper, _point, _exact);
-                if (lower is null || upper is null) return Result(_exact.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.MissingGeometry);
-            }
+            if (_spanParents.Length != 0 && !CheckSpans(selected))
+                return Result(_exact.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.MissingGeometry);
             _space = selected.Id;
             return Result(MapMembershipStatus.Resolved);
         }
@@ -199,6 +196,24 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
                     ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry,
                 error.Budget == MapMembershipWorkLimit.PartsBudget ? MapDocumentFinding.FromException(error) : null);
         }
+    }
+    bool CheckSpans(MapSpaceDoc selected)
+    {
+        var ancestry = _ancestors[selected.Id];
+        for (int i = 0; i < ancestry.Length; i++) _spanParents[i] = ancestry[i].Id;
+        Array.Sort(_spanParents, 0, ancestry.Length, StringComparer.Ordinal);
+        for (int i = 0; i < _view.Surfaces.Count; i++)
+        {
+            var surface = _view.Surfaces[i];
+            if (surface.IndoorSpan is not { } span ||
+                Array.BinarySearch(_spanParents, 0, ancestry.Length, span.ParentSpace.Id, StringComparer.Ordinal) < 0) continue;
+            var cell = _geometry.Surfaces[surface.Id].Find(_point, _exact);
+            if (cell is not { } found || !found.Indoor) continue;
+            var lower = MapMembershipPreparedGeometry.Height(found.SpanLower, _point, _exact);
+            var upper = MapMembershipPreparedGeometry.Height(found.SpanUpper, _point, _exact);
+            if (lower is null || upper is null) return false;
+        }
+        return true;
     }
     MapMembershipObservation Result(MapMembershipStatus status, MapDocumentFinding? finding = null)
     {

@@ -82,18 +82,20 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
     if (marks.stamps[read] != marks.generation) {
         if (checks.distinct >= checks.limit)
             return membership_status::capacity_exceeded;
-        const auto validated = validate_ground(surface.ground, *acquired.payload);
-        if (const auto* detail = std::get_if<refusal>(&validated)) {
-            space_refusal reason{detail->reason};
-            reason.detail = *detail;
-            return membership_prepare_failure{invalid, reason};
+        if (read >= marks.validated.size() || !marks.validated[read]) {
+            const auto validated = validate_ground(surface.ground, *acquired.payload);
+            if (const auto* detail = std::get_if<refusal>(&validated)) {
+                space_refusal reason{detail->reason};
+                reason.detail = *detail;
+                return membership_prepare_failure{invalid, reason};
+            }
+            if (checks.counts != nullptr)
+                ++checks.counts->ceiling_validations;
         }
         marks.stamps[read] = marks.generation;
         ++checks.distinct;
-        if (checks.counts != nullptr) {
-            ++checks.counts->ceiling_validations;
+        if (checks.counts != nullptr)
             ++checks.counts->ceiling_read_writes;
-        }
     }
     return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
 }

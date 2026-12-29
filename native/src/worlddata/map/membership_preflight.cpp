@@ -212,6 +212,7 @@ membership_inventory_result measure_membership(const map_effective_view& view,
         if (validated == nullptr)
             return faces > max_faces_per_patch ? capacity : bad;
         result.patches[i] = *validated;
+        result.preflight_faces += static_cast<std::size_t>(faces);
     }
     return result;
 }

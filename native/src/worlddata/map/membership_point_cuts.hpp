@@ -31,6 +31,8 @@ class membership_point_cuts {
     };
 
   public:
+    static constexpr std::size_t bytes_per_space = sizeof(space_row) + sizeof(summary) + sizeof(std::size_t);
+
     void reserve(std::size_t spaces) {
         clear();
         ranks_.resize(spaces, no_space);

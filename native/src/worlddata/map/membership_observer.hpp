@@ -57,8 +57,7 @@ class membership_observer {
     [[nodiscard]] bool add_chain(const membership_portal_segment& part);
     void add_bound(const membership_bound_plan& part);
     [[nodiscard]] bool charge_faces() noexcept;
-    [[nodiscard]] membership_status check_spans(const fp::FpScope& fp, std::size_t space,
-                                                exact_xz point) const noexcept;
+    [[nodiscard]] membership_status check_spans(const fp::FpScope& fp, std::size_t space, exact_xz point) noexcept;
     void reset();
 
     const membership_prepared_view& scene_;
@@ -74,6 +73,7 @@ class membership_observer {
     std::vector<std::uint64_t> recount_stamps_;
     std::vector<std::uint64_t> opening_stamps_;
     std::vector<std::uint32_t> patch_faces_;
+    std::vector<std::size_t> span_parents_;
     std::uint64_t generation_ = 0;
     std::size_t validated_ = 0;
 };

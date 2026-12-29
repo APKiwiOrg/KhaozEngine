@@ -23,7 +23,9 @@ bool above(std::size_t value, std::int32_t limit) noexcept {
 membership_observer::membership_observer(const membership_prepared_view& scene)
     : scene_(scene), indexed_(scene.indexed_view()),
       work_(scene.parts(), scene.prisms().size(),
-            scene.source().has_effective_context || !scene.prisms().empty() ? scene.spaces().spaces().size() : 0),
+            !scene.query_refusal() && (scene.source().has_effective_context || !scene.prisms().empty())
+                ? scene.spaces().spaces().size()
+                : 0),
       portal_bands_(scene.portals().size()), patch_stamps_(scene.cells().patch_count()),
       cell_stamps_(scene.cells().rows().size()), recount_stamps_(scene.cells().rows().size()),
       opening_stamps_(scene.openings().size()), patch_faces_(scene.cells().patch_count()) {
@@ -31,6 +33,9 @@ membership_observer::membership_observer(const membership_prepared_view& scene)
     horizontal_scope.min_y.reset();
     horizontal_scope.max_y.reset();
     scope_status_ = exact_scope(horizontal_scope, scope_);
+    if (!scene.query_refusal() &&
+        std::ranges::any_of(indexed_.surfaces, [](const auto& surface) { return surface.indoor.has_value(); }))
+        span_parents_.reserve(scene.spaces().spaces().size());
     active_.reserve(scene.footprints().size());
     demands_.reserve(2 * scene.footprints().size() + 16 * scene.portals().size() + indexed_.surfaces.size());
 }
@@ -224,17 +229,20 @@ bool membership_observer::charge_faces() noexcept {
     return true;
 }
 
-membership_status membership_observer::check_spans(const fp::FpScope& fp, std::size_t space,
-                                                   exact_xz point) const noexcept {
+membership_status membership_observer::check_spans(const fp::FpScope& fp, std::size_t space, exact_xz point) noexcept {
+    if (span_parents_.capacity() == 0)
+        return resolved;
     const auto& spaces = scene_.spaces();
     const auto& cells = scene_.cells();
+    span_parents_.clear();
+    for (auto ancestor = space; ancestor != no_space; ancestor = spaces[ancestor].parent)
+        span_parents_.push_back(ancestor);
+    std::ranges::sort(span_parents_);
     for (const auto& surface : indexed_.surfaces) {
         if (!surface.indoor)
             continue;
-        auto ancestor = space;
-        while (ancestor != no_space && spaces[ancestor].record->id != filled(surface.indoor).parent_space.id)
-            ancestor = spaces[ancestor].parent;
-        if (ancestor == no_space)
+        const auto parent = spaces.find(filled(surface.indoor).parent_space.id);
+        if (!std::ranges::binary_search(span_parents_, parent))
             continue;
         const auto rank = cells.find(fp, indexed_, surface, point);
         if (rank == no_membership_cell || !cells.rows()[rank].indoor)

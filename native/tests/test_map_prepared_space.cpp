@@ -282,6 +282,18 @@ TEST_SUITE("map_spaces") {
         }
     }
 
+    TEST_CASE("preflight face admission counts the window before preparing geometry") {
+        map_space_tests::prepared_fixture fixture(6);
+        const auto prepared = map::membership_prepared_view::build(fixture.view, {0, 64U * 1024U * 1024U});
+        const auto* failure = std::get_if<map::membership_prepare_failure>(&prepared);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->status() == map::membership_prepare_status::capacity_exceeded);
+        REQUIRE(failure->reason());
+        CHECK(failure->reason()->detail.budget().view() == "MaxPreparedFaces");
+        CHECK(failure->reason()->detail.actual_count() > 0);
+        CHECK(failure->reason()->detail.limit() == 0);
+    }
+
     TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {
         const map_space_tests::prepared_fixture fixture(3);
         const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);

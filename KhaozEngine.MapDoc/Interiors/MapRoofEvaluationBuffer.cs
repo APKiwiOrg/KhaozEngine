@@ -48,7 +48,7 @@ public sealed class MapRoofEvaluationBuffer
         if (status != MapSceneStatus.CompleteForScope) return new(status, null, detail);
         var limits = scene.Source.Data.Limits;
         if (!CapacityDemandDiagnostics.Check(scene, "MapRoofEvaluationBuffer.Bytes", "MaxPreparedBytes", 0, demand.Bytes, limits.MaxPreparedBytes, demand.Bytes > limits.MaxPreparedBytes, CapacityDemandLifetime.Transient, allowanceSource: limits) &&
-            !CapacityDemandDiagnostics.Check(scene, "MapRoofEvaluationBuffer.Faces", "MaxPreparedFaces", 0, demand.Faces, limits.MaxPreparedFaces, demand.Faces > limits.MaxPreparedFaces, CapacityDemandLifetime.Inventory, allowanceSource: limits))
+            !CapacityDemandDiagnostics.Check(scene, "MapRoofEvaluationBuffer.Faces", "MaxPreparedFaces", 0, demand.AdmissionFaces, limits.MaxPreparedFaces, demand.AdmissionFaces > limits.MaxPreparedFaces, CapacityDemandLifetime.Inventory, allowanceSource: limits))
         {
             status = MapMembershipPreflight.Check(scene, demand);
             if (status != MapSceneStatus.CompleteForScope) return Refused(status);
@@ -61,7 +61,7 @@ public sealed class MapRoofEvaluationBuffer
         ArgumentNullException.ThrowIfNull(admission);
         var status = MapMembershipPreparation.Measure(scene, out var demand, out string? detail);
         if (status != MapSceneStatus.CompleteForScope) return new(status, null, detail);
-        if (admission.CanReservePreparation(demand.Bytes, demand.Faces))
+        if (admission.CanReservePreparation(demand.Bytes, demand.AdmissionFaces))
         {
             status = MapMembershipPreflight.Check(scene, demand);
             if (status != MapSceneStatus.CompleteForScope) return Refused(status);
@@ -73,7 +73,7 @@ public sealed class MapRoofEvaluationBuffer
         var counts = new MapRoofPreparationCounts { HeaderBytes = demand.Bytes };
         using var interval = new MapMembershipPreparationInterval(admission, counts);
         interval.Stage(counts.Header);
-        if (admission.PreparationRefusal(demand.Bytes, demand.Faces) is { } headerCapacity) return Refused(headerCapacity, counts);
+        if (admission.PreparationRefusal(demand.Bytes, demand.AdmissionFaces) is { } headerCapacity) return Refused(headerCapacity, counts);
         using var active = admission.Enter();
         using var preparation = admission.BeginPreparation();
         using var build = new MapMembershipBuild(admission, preparation, counts, scene);

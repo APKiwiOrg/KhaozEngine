@@ -24,6 +24,7 @@ static_assert(!membership_byte_sizes::release_container_layout ||
 
 static_assert(sizeof(membership_part) <= membership_byte_sizes::membership_part);
 static_assert(sizeof(std::uint8_t) <= membership_byte_sizes::membership_flag);
+static_assert(membership_point_cuts::bytes_per_space <= membership_byte_sizes::point_cut_space);
 
 static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
 static_assert(!membership_byte_sizes::release_container_layout ||
@@ -127,17 +128,31 @@ membership_preparation::measure(const map_effective_view& view, membership_prepa
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
         return *failure;
     auto& inventory = std::get<membership_inventory>(measured);
-    if (mode == measurement::membership) {
+    if (mode == measurement::membership && !inventory.query_refusal) {
         namespace charge = membership_byte_sizes;
         constexpr auto part_bytes = 2 * charge::membership_part + charge::rank + charge::membership_flag;
+        const auto walked = view.has_effective_context || inventory.prisms != 0 ? charge::rank : 0;
+        const auto cuts = inventory.prisms == 0 ? 0 : charge::point_cut_space;
+        const auto spans =
+            std::ranges::any_of(view.surfaces, [](const auto& surface) { return surface.indoor.has_value(); })
+                ? charge::rank
+                : 0;
         if (!reserve_membership_bytes(inventory.prisms, charge::membership_flag, limits.bytes) ||
-            !reserve_membership_bytes(inventory.parts, part_bytes, limits.bytes))
+            !reserve_membership_bytes(inventory.parts, part_bytes, limits.bytes) ||
+            (walked + cuts + spans != 0 &&
+             !reserve_membership_bytes(spaces.spaces().size(), walked + cuts + spans, limits.bytes)))
             return capacity;
     }
     return membership_preparation(view, std::move(record_index), std::move(spaces), std::move(inventory), limits);
 }
 
 std::optional<membership_prepare_failure> membership_preparation::preflight(const fp::FpScope& scope) const {
+    if (inventory_.preflight_faces > limits_.faces) {
+        const membership_count_refusal refusal{"MaxPreparedFaces",
+                                               static_cast<std::int64_t>(inventory_.preflight_faces),
+                                               static_cast<std::int64_t>(limits_.faces)};
+        return membership_prepare_failure{capacity_exceeded, refusal.finding()};
+    }
     return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
@@ -215,6 +230,7 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         return capacity;
     {
         membership_ceiling_marks marks;
+        marks.validated = inventory_.patches;
         for (const auto& footprint : demands_.bounds) {
             auto built = prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, marks,
                                            available.bytes, available.byte_refusal, counts);

@@ -44,6 +44,7 @@ struct membership_footprint {
 struct membership_ceiling_marks {
     std::vector<std::size_t> stamps;
     std::size_t generation = 0;
+    std::span<const std::optional<validated_ground>> validated;
 };
 
 using membership_footprint_result = std::variant<membership_footprint, membership_prepare_failure>;

@@ -123,16 +123,16 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
                     const auto cell = slot_cell(x, z);
                     if (const auto stopped = charge_membership_cell_test(tested_cells))
                         return membership_prepare_failure{capacity_exceeded, stopped->finding()};
+                    const auto previous = selected.lower_bound(index);
+                    const bool known = previous != selected.end() && previous->first == index;
+                    if (known && previous->second.contains(cell))
+                        continue;
                     const auto target = authored_cell(scope, *surface, patch.key, cell);
                     const auto* quad = prepared_geometry_value(target);
                     if (quad == nullptr)
                         return precision;
                     if (!extent.touches(polygon_extent(*quad)) ||
                         ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
-                        continue;
-                    const auto previous = selected.lower_bound(index);
-                    const bool known = previous != selected.end() && previous->first == index;
-                    if (known && previous->second.contains(cell))
                         continue;
                     if (!reserve_membership_bytes(1, charge::cell_demand, remaining, byte_refusal))
                         return capacity;

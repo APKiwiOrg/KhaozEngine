@@ -8,8 +8,10 @@ namespace KhaozEngine.MapDoc.Spaces;
 
 /// <summary>Allocation-free borrowed-input checks and control inventory before sparse planning.</summary>
 internal readonly record struct MapMembershipPreparation(long Bytes, long Faces, int Cells, int Records,
-    int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null)
+    int Footprints, int Prisms, int Parts, long? PrismVertices = null, MapDocumentFinding? QueryRefusal = null, long PreflightFaces = 0)
 {
+    internal long AdmissionFaces => Math.Max(Faces, PreflightFaces);
+
     internal static MapSceneStatus Measure(MapScopedScene scene, out MapMembershipPreparation demand, out string? detail)
     {
         var view = scene.SurfaceView;
@@ -19,12 +21,11 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
         {
             int footprints = 0, prisms = 0;
             long prismVertices = 0;
-            Int128 openingFaces = 0, identityBytes = 0;
+            Int128 identityBytes = 0;
             for (int i = 0; i < view.Witness.Records.Count; i++)
             {
                 if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true)) continue;
                 identityBytes = checked(identityBytes + 4096 + 16L * record!.Id.Length);
-                if (record is MapHorizontalOpening opening) openingFaces = checked(openingFaces + 4L * opening.SlotCells.Count);
                 if (record is MapSpaceFootprint) footprints++;
                 if (record is MapPrismDomain prism)
                 {
@@ -59,7 +60,8 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 partCount = Math.Min(partCount * aliases, MapMembershipWorkLimit.Parts);
             }
             int parts = (int)partCount;
-            Int128 faces = openingFaces; int cells = 0;
+            long faces = 0;
+            int cells = 0;
             if (footprints != 0 || prisms != 0 || HasIndoor(view) || HasPortal(view))
                 for (int p = 0; p < view.Witness.Present.Count; p++)
                 {
@@ -77,11 +79,8 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                             long physical = MapSurfaceCompiler.CountFaces(surface, patch, (z + patch.CellMinZ) * 64 + x + patch.CellMinX);
                             patchFaces += physical;
                             if (patchFaces > MapSurfaceCompiler.MaxFacesPerPatch) return Capacity(out detail);
-                            // Raised indoor bounds keep two additional exact triangle sets. A transformed legacy
-                            // fallback keeps four affine chart triangles even though it has no physical faces.
-                            faces = checked(faces + physical * (surface.IndoorSpan is null ? 1 : 3) +
-                                (MapSurfaceCompiler.Fallback(surface, patch.Cells[z * patch.Width + x]) ? 4 : 0));
                         }
+                    faces = checked(faces + patchFaces);
                 }
             // Only the borrowed-input header is known before admitting sparse discovery. Geometry,
             // associations and temporary phase capacities are reserved by their construction owners.
@@ -89,8 +88,9 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                 (Int128)view.Surfaces.Count * 512 + identityBytes +
                 (Int128)view.Witness.Records.Count * view.Witness.Records.Count * 16 +
                 MapMembershipPointScratch.Bytes(parts, prisms) + IntentBytes(scene.CapturedBuildingIntent));
-            if (bytes > long.MaxValue || faces > long.MaxValue) return Capacity(out detail);
-            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, records, footprints, prisms, parts, prismVertices);
+            if (bytes > long.MaxValue) return Capacity(out detail);
+            demand = new((long)bytes, 0, cells == 0 ? 0 : 1, records, footprints, prisms, parts, prismVertices,
+                PreflightFaces: faces);
             return MapSceneStatus.CompleteForScope;
         }
     }

@@ -40,7 +40,6 @@ class membership_view_cache {
     std::size_t boundary_count_ = 0;
     std::unique_ptr<prism_slot[]> prisms_;
     std::size_t prism_count_ = 0;
-    mutable std::mutex guard_;
 };
 
 } // namespace khaoz::worlddata::map

@@ -204,7 +204,7 @@ TEST_SUITE("map_space_growth") {
         REQUIRE(upper.size() == many);
         CHECK(std::ranges::all_of(
             upper, [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
-        CHECK(counts.ceiling_validations == many);
+        CHECK(counts.ceiling_validations == 0);
         CHECK(counts.ceiling_read_writes >= many);
         CHECK(counts.ceiling_read_writes <= reads.size() + many);
     }

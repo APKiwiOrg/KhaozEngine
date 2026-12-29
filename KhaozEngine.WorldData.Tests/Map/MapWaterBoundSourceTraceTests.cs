@@ -28,11 +28,41 @@ public sealed class MapWaterBoundSourceTraceTests
         Add("opening-turned", true, true, new());
         Add("floor-turned", false, true, new());
 
+        AddRead("bound-chunked", false, 2);
+        AddRead("bound-single-cell-refusal", false, 1);
+        AddRead("opening-bound-chunks", true, 2);
+        AddRead("bound-cell-preflight", false, 2, cells: 4);
+        AddRead("bound-face-preflight", false, 2, faces: 3);
+
         string actual = text.ToString();
         if (Environment.GetEnvironmentVariable("KE_WATER_BOUND_UPDATE") is { } output)
             File.WriteAllText(Path.Combine(output, FileName), actual);
         else
             Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", FileName)), actual);
+
+        void AddRead(string name, bool opening, int perRead, int cells = 4_194_304, int faces = 1_048_576)
+        {
+            var fixture = Make(opening, false);
+            var reads = new MapRefinementLimits(MaxSourceFacesPerBound: perRead);
+            var meter = new MapWaterWorkMeter(new(MaxBoundFaces: faces, MaxBoundCells: cells, Reads: reads));
+            var min = new MapExactXz(default, default);
+            var max = new MapExactXz(new(2, 1), new(2, 1));
+            text.Append(name).Append('\t');
+            try
+            {
+                var result = MapWaterBoundReads.Read(fixture.View, fixture.Footprint, fixture.Footprint.Lower, min, max,
+                    reads, meter, upper: false);
+                text.Append(result.Status).Append(',').Append(result.Faces.Count).Append(',').Append(result.PatchesRead.Count)
+                    .Append(',').Append(result.Finding?.Budget ?? "-").Append(',').Append(result.Finding?.ActualCount?.ToString() ?? "-");
+            }
+            catch (MapWaterCapacityException error)
+            {
+                text.Append("CapacityExceeded,0,0,").Append(error.Finding.Budget).Append(',').Append(error.Finding.ActualCount);
+            }
+            var work = meter.Work;
+            text.Append('\t').Append(work.BoundSlots).Append(',').Append(work.BoundCells).Append(',').Append(work.BoundReads)
+                .Append(',').Append(work.LowerFaces).Append('\n');
+        }
 
         void Add(string name, bool opening, bool turned, MapRefinementLimits limits)
         {

@@ -1,4 +1,5 @@
 #include "worlddata/map/patch_storage.hpp"
+#include "worlddata/map/water_bound_read.hpp"
 #include "worlddata/map/water_bound_source.hpp"
 
 #include "common/fp_scope.hpp"
@@ -43,7 +44,8 @@ std::string_view name(space_refinement_status status) {
     return "Invalid";
 }
 
-void add(std::ostream& rows, std::string_view label, bool opening, bool turned, const space_refinement_limits& limits) {
+void add(std::ostream& rows, std::string_view label, bool opening, bool turned, const space_refinement_limits& limits,
+         std::optional<water_work_limits> limit = std::nullopt) {
     static constexpr patch_key_view key{"floor", 0, 0};
     static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
     static constexpr std::array<std::int32_t, 9> heights{-100, -93, -86, -79, -72, -65, -58, -51, -44};
@@ -73,6 +75,29 @@ void add(std::ostream& rows, std::string_view label, bool opening, bool turned, 
     const khaoz::fp::FpScope scope;
     exact_value end;
     REQUIRE(exact_value::make(turned ? 4 : 2, 1, end) == exact_status::ok);
+    if (limit) {
+        water_work_meter meter(*limit);
+        rows << label << '\t';
+        try {
+            const auto result =
+                read_water_bound(scope, view, {"footprint", footprint, lower, {{}, {end, end}}}, limits, meter, false);
+            const auto& detail = result.gap;
+            rows << name(result.status) << ',' << result.geometry.faces.size() << ',' << result.patches.size() << ','
+                 << (detail && detail->finding.detail.has(refusal_field::budget)
+                         ? detail->finding.detail.budget().view()
+                         : "-")
+                 << ','
+                 << (detail && detail->finding.detail.has(refusal_field::actual_count)
+                         ? std::to_string(detail->finding.detail.actual_count())
+                         : "-");
+        } catch (const water_work_refusal& error) {
+            rows << "CapacityExceeded,0,0," << error.finding.budget().view() << ',' << error.finding.actual_count();
+        }
+        const auto work = meter.work();
+        rows << '\t' << work.bound_slots << ',' << work.bound_cells << ',' << work.bound_reads << ','
+             << work.lower_faces << '\n';
+        return;
+    }
     const auto result = read_water_bound_faces(scope, view, {"footprint", footprint, lower, {{}, {end, end}}}, limits);
     rows << label << '\t';
     if (const auto* failure = std::get_if<water_bound_gap>(&result)) {
@@ -103,6 +128,11 @@ std::string trace() {
     add(rows, "opening-context-faces", true, false, {.context_faces = 1});
     add(rows, "opening-turned", true, true, {});
     add(rows, "floor-turned", false, true, {});
+    add(rows, "bound-chunked", false, false, {.source_faces_per_bound = 2}, water_work_limits{});
+    add(rows, "bound-single-cell-refusal", false, false, {.source_faces_per_bound = 1}, water_work_limits{});
+    add(rows, "opening-bound-chunks", true, false, {.source_faces_per_bound = 2}, water_work_limits{});
+    add(rows, "bound-cell-preflight", false, false, {.source_faces_per_bound = 2}, water_work_limits{.bound_cells = 4});
+    add(rows, "bound-face-preflight", false, false, {.source_faces_per_bound = 2}, water_work_limits{.bound_faces = 3});
     return rows.str();
 }
 

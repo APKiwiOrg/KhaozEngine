@@ -191,6 +191,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_aperture.cpp
     map/water_bound_chunks.cpp
     map/water_bound_plan.cpp
+    map/water_bound_read.cpp
     map/water_bound_source.cpp
     map/water_bounds_index.cpp
     map/water_bounds_sweep.cpp

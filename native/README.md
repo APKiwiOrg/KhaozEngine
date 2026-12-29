@@ -3969,6 +3969,11 @@ opening faces in face-key order. Their keys borrow the immutable acquisition and
 the patch compilation context is released. `worlddata.MapWaterBoundSource` compares nine native
 and posed reads and capacity cases against C#.
 
+The water sweep preflights lattice slots and cells before reading across them. Within a patch it
+combines complete rows that fit the per-read allowance and splits an oversized row into runs.
+A face-free run keeps its compatibility read for the legacy recipe. Five additional bound-source
+trace rows check the chunked reads and the retained counts on a refusal.
+
 Occupied water prepares bound contexts across the acquired footprints, then plans each included
 cell again when reading its faces. Both passes charge the water meter at the reference sites.
 Room pieces preserve the parent path and canonical boundary at equal heights.

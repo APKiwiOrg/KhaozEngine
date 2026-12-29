@@ -257,7 +257,7 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     membership_face_allowance face_allowance(face_limit, scene.shared);
     if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
-    const auto space_bytes = preparation.spaces().spaces().size() * sizeof(membership_space);
+    const auto space_bytes = preparation.spaces().spaces().size() * charge::space;
     const auto geometry_budget = remaining;
     auto built = std::move(preparation).finish(fp, &face_allowance, &counts, &remaining);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built))

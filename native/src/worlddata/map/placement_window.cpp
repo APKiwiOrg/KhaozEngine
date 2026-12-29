@@ -1,7 +1,9 @@
 #include "placement_window.hpp"
 
+#include "../common/sha256.hpp"
 #include "common/fp_scope.hpp"
 #include "filled.hpp"
+#include "membership_byte_sizes.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
@@ -9,6 +11,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <set>
@@ -69,8 +72,8 @@ placement_cell_key member_key(const effective_annotation_frames& poses, const ro
     return demand(placement_cell_for(row.layer->id, {pose.x, pose.z}, tile, row.roof));
 }
 
-std::vector<selected_cell> select_cells(const effective_annotation_frames& poses,
-                                        std::span<const routed_placement> routes, float tile) {
+std::vector<selected_cell> select_cells(float tile, const effective_annotation_frames& poses,
+                                        std::span<const routed_placement> routes) {
     std::set<placement_cell_key, cell_less> unique;
     std::vector<selected_cell> cells;
     for (std::size_t n = 0; n < routes.size(); ++n) {
@@ -127,6 +130,17 @@ struct prepared_cell {
     std::optional<placement_roof_product> roofs;
 };
 
+constexpr std::size_t prepared_cell_bytes = 640;
+constexpr std::size_t window_bytes = 640;
+constexpr std::size_t window_cell_bytes = 640;
+constexpr std::size_t route_row_bytes = 24;
+constexpr std::size_t cell_stamp_bytes = 2 * digest256{}.size() + 1;
+
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(prepared_cell) <= prepared_cell_bytes);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window) <= window_bytes);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window_cell) <= window_cell_bytes);
+static_assert(sizeof(routed_placement) <= route_row_bytes);
+
 struct scene_context {
     const open_map& document;
     const scene_acquisition_result& initial;
@@ -144,7 +158,7 @@ std::uint64_t cluster_assets(placement_routing_policy policy) noexcept {
 
 prepared_cell prepare_cell(const scene_context& context, placement_cell_key key, scene_acquisition_admission& shared) {
     auto memory = shared.begin();
-    memory.reserve(sizeof(prepared_cell));
+    memory.reserve(prepared_cell_bytes);
     auto acquired = acquire_placement_cell(context.document, *context.initial.scene, key, &shared).acquired;
     if (!acquired.scene)
         throw window_refused({acquired.status, std::move(acquired.detail), std::move(acquired.capacity)});
@@ -157,16 +171,19 @@ prepared_cell prepare_cell(const scene_context& context, placement_cell_key key,
     cell.memory.reserve(512 + 128 * placements + 64 * roofs + 128 * cluster_assets(context.policy));
     const auto routes = demand(route_placements(*cell.scene, context.policy));
     const effective_annotation_frames poses(product.transforms());
-    for (const auto& row : routes)
-        if (row.route == placement_route::cluster && row.layer->id == key.layer &&
-            member_key(poses, row, context.tile) == key)
-            cell.members.push_back(row);
-    std::ranges::sort(cell.members, ordinal_less{}, [](const auto& row) { return row.placement->id; });
-    if (cell.members.empty())
+    const auto belongs = [&](const routed_placement& row) {
+        return row.route == placement_route::cluster && row.layer->id == key.layer &&
+               member_key(poses, row, context.tile) == key;
+    };
+    const auto members = static_cast<std::size_t>(std::ranges::count_if(routes, belongs));
+    if (members == 0)
         throw window_refused(
             {status::invalid,
              refusal(reason::acquisition_contract_mismatch).layer_id(key.layer).field_path("Instances")});
-    cell.memory.keep(sizeof(prepared_cell) + cell.members.capacity() * sizeof(routed_placement));
+    cell.members.reserve(members);
+    static_cast<void>(std::ranges::copy_if(routes, std::back_inserter(cell.members), belongs));
+    std::ranges::sort(cell.members, ordinal_less{}, [](const auto& row) { return row.placement->id; });
+    cell.memory.keep(prepared_cell_bytes + members * route_row_bytes);
     return cell;
 }
 
@@ -242,7 +259,7 @@ void finish_cell(placement_window& product, prepared_cell cell, float tile, work
     }
     auto domain = demand(placement_cell_domain(tile, cell.key, y));
     auto stamp = cell_content_stamp(rows);
-    auto ownership = cell.memory.publish(sizeof(placement_window_cell) + stamp.capacity() + 1);
+    auto ownership = cell.memory.publish(window_cell_bytes + cell_stamp_bytes);
     product.cells.push_back({std::move(ownership), cell.key, domain, first, cell.members.size(), std::move(stamp),
                              std::move(cell.scene), std::move(cell.roofs)});
 }
@@ -266,7 +283,7 @@ placement_window_result prepare_placement_window(const open_map& document, const
         routing.reserve(256);
         const effective_annotation_frames poses(product.transforms());
         const auto routes = demand(route_placements(primary, policy));
-        routing.keep(routes.capacity() * sizeof(routed_placement));
+        routing.keep(routes.size() * route_row_bytes);
         const auto cluster_count =
             static_cast<std::size_t>(std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
         std::vector<prepared_cell> cells;
@@ -277,14 +294,14 @@ placement_window_result prepare_placement_window(const open_map& document, const
             const auto discovery = 512 + 128 * cluster_count + 64 * roofs + 8 * layers;
             auto selection = shared->begin();
             selection.reserve(discovery);
-            const auto keys = select_cells(poses, routes, tile);
+            const auto keys = select_cells(tile, poses, routes);
             const scene_context context{document, window, policy, tile};
             cells.reserve(keys.size());
             for (const auto& key : keys)
                 cells.push_back(prepare_cell(context, key.key, *shared));
         }
 
-        admission.reserve(sizeof(placement_window));
+        admission.reserve(window_bytes);
         auto result = std::make_unique<placement_window>();
         result->scene = window.scene;
         auto roof_index_memory = shared->begin();

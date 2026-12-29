@@ -4729,7 +4729,8 @@ after allocation failure while preparing window rows.
 
 The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
 and selected resources accumulate across acquisitions. Prepared bytes follow the window,
-cell scenes and roof evaluators that own them.
+cell scenes and roof evaluators that own them. Placement inventory charges use fixed object
+sizes, row counts and encoded stamp lengths across the supported standard libraries.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

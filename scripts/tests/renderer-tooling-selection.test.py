@@ -305,7 +305,8 @@ function dotnet {
                      'native/scripts/compile_commands.py', 'native/scripts/native_archive.py',
                      'native/scripts/native_isa.py', 'native/scripts/native_notices.py',
                      'native/scripts/native_pdb_lines.py', 'native/scripts/native_pose_object.py',
-                     'native/scripts/native_sub_builds.py', 'native/cmake/ClangClSubBuild.cmake',
+                     'native/scripts/native_sub_builds.py', 'native/scripts/native_separate_tests.py',
+                     'native/cmake/ClangClSubBuild.cmake',
                      'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):

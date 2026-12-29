@@ -78,7 +78,7 @@ prefab_surface walk_surface(const walk& visit, prefab_path path, const prefab_su
     mapped.presence_policy = visit.own(mapped.presence_policy);
     mapped.semantic_sha256 = visit.own(mapped.semantic_sha256);
     mapped.paint_target_surface_id = paint;
-    if (mapped.indoor_span) {
+    if (mapped.indoor_span && parent) {
         auto& indoor = *mapped.indoor_span;
         indoor.id = visit.own(indoor.id);
         indoor.parent_space = *parent;

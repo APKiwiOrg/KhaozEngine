@@ -208,6 +208,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/gltf/repository-models.txt" Link="OutlineCorpus/repository-models.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../KhaozEngine.Render3D/assets/**/*.glb;../KhaozEngine.Render3D/assets/**/*.gltf" Link="OutlineCorpus/KhaozEngine.Render3D/assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../KhaozEngine.Showcase/assets/**/*.glb;../KhaozEngine.Showcase/assets/**/*.gltf" Link="OutlineCorpus/KhaozEngine.Showcase/assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs" Link="MapDoc/MapScenesPart.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs" Link="MapDoc/MapScenesWindow.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs" Link="MapDoc/MapScenesWriter.cs" />

@@ -549,8 +549,15 @@ class NativeCiTests(unittest.TestCase):
                 body = self.workflow_job(workflow, job)
                 self.assertRegex(body, r"(?m)^    env: \*native_build_env$")
                 self.assertRegex(body, r"(?m)^    steps: \*native_build_steps$")
-        checks = re.findall(r"check-required-tests\.py (\S+) (--suite ctest .+)", first)
-        self.assertEqual(len(checks), 3)
+        required = r"check-required-tests\.py (\S+) (--suite ctest .+)"
+        apart = self.workflow_job(workflow, "native-worlddata")
+        self.assertRegex(apart, r"(?m)^      KE_SAVE_KILLS: '1'$")
+        self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}", apart)
+        in_build, checks = re.findall(required, first), re.findall(required, apart)
+        self.assertEqual(["--without-tests worlddata" in options for _, options in in_build], [True, False, True])
+        self.assertEqual((len(checks), "--require-cocoa" in in_build[1][1]), (2, True))
+        checks.append(in_build[1])
+        self.assertFalse([options for _, options in checks if "--without-tests" in options])
         cases = trace_cases("native")
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "ctest.xml"
@@ -673,6 +680,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
             with self.subTest(suite=suite), self.assertRaises(ValueError):
                 CHECK_RESULTS(results(suite, names, skipped=names[0]), suite)
+
+    def test_the_cases_of_a_domain_run_in_one_job_only(self):
+        world, others = (sorted(REQUIRED_TEST_GATE["domain_ctest_names"](domain, SCRIPTS.parent)) for domain in ("worlddata", "physics"))
+        base = [*CTEST_NAMES, *others]
+        check = dict(domains="physics;worlddata", without_tests=("worlddata",))
+        self.assertEqual(CHECK_RESULTS(results("ctest", base), "ctest", **check), len(base))
+        for names in (base[:-1], [*base, world[0]]):
+            with self.subTest(last=names[-1]), self.assertRaises(ValueError):
+                CHECK_RESULTS(results("ctest", names), "ctest", **check)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results("ctest", base), "ctest", check["domains"])
 
     def test_registered_managed_project_must_execute_a_native_case(self):
         suite = "managed"
@@ -1605,7 +1623,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build-linux-x64", []), ("native-managed-linux-x64", ["build", "physics"]),
+        for job, expected in (("native-build-linux-x64", []), ("native-worlddata", []),
+                              ("native-managed-linux-x64", ["build", "physics"]),
                               ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)

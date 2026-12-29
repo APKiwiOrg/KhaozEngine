@@ -11,7 +11,6 @@ from pathlib import Path
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
 from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
                                   SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
-from native_stage import SEPARATE_TESTS
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
@@ -259,10 +258,8 @@ def audit_sources(problems, areas):
 
 def configured_boundaries(boundaries, domains, tests, areas, without_tests=()):
     for source in boundaries:
-        is_test = source.is_relative_to(NATIVE / "tests")
-        # Its name belongs to no domain, and the physics tests are the ones that compile it.
-        domain = "physics" if source == NATIVE / "tests/test_fp_scope.cpp" else source_domain(source, areas)
-        if is_test and (not tests or domain in without_tests):
+        domain = source_domain(source, areas)
+        if source.is_relative_to(NATIVE / "tests") and (not tests or domain in without_tests):
             continue
         enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
         if "core" in enabled or domains is None or enabled.intersection(domains):
@@ -275,7 +272,7 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--tests", action=argparse.BooleanOptionalAction, default=True,
                         help="whether the build includes native tests")
-    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+    parser.add_argument("--without-tests", action="append", default=[],
                         help="domain whose tests another job builds")
     args = parser.parse_args()
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))

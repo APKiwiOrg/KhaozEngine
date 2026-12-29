@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
 
@@ -12,12 +11,9 @@ internal sealed class ContactTerrainHeightBand(Vector3 from, Vector3 to, double 
     readonly DescentNumber _radiusSquared = new DescentNumber(radius) * new DescentNumber(radius);
     readonly record struct Vertex(DescentPoint Point, DescentNumber Excess);
 
-    internal bool Allows(ReadOnlySpan<PhysicsEvidencePoint> face, IReadOnlyList<DescentPoint> polygon, double lower, double upper)
-    {
-        var heights = new DescentNumber[polygon.Count];
-        for (int i = 0; i < polygon.Count; i++) heights[i] = DescentGeometry.Height(face, polygon[i]);
-        return !Violates(polygon, heights, new(upper), true) && !Violates(polygon, heights, new(lower), false);
-    }
+    internal bool Allows(IReadOnlyList<DescentPoint> polygon, DescentNumber[] heights,
+        DescentNumber lower, DescentNumber upper) =>
+        !Violates(polygon, heights, upper, true) && !Violates(polygon, heights, lower, false);
 
     bool Violates(IReadOnlyList<DescentPoint> polygon, DescentNumber[] heights, DescentNumber limit, bool above)
     {

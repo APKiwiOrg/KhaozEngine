@@ -1,52 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
-
-/// <summary>Exact rational predicates over the captured binary coordinates. No epsilon manufactures coverage.</summary>
-internal readonly struct DescentNumber : IComparable<DescentNumber>, IEquatable<DescentNumber>
-{
-    readonly BigInteger _n, _d;
-    BigInteger D => _d.IsZero ? BigInteger.One : _d;
-    DescentNumber(BigInteger n, BigInteger d)
-    {
-        if (d.Sign < 0) { n = -n; d = -d; }
-        if (d.IsZero) throw new DivideByZeroException();
-        BigInteger gcd = BigInteger.GreatestCommonDivisor(BigInteger.Abs(n), d);
-        _n = n / gcd; _d = d / gcd;
-    }
-    internal DescentNumber(double value)
-    {
-        if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
-        long bits = BitConverter.DoubleToInt64Bits(value);
-        int exponent = (int)((bits >> 52) & 2047);
-        long mantissa = bits & 0xFFFFFFFFFFFFFL;
-        if (exponent != 0) mantissa |= 1L << 52;
-        int shift = (exponent == 0 ? -1022 : exponent - 1023) - 52;
-        BigInteger n = bits < 0 ? -new BigInteger(mantissa) : new BigInteger(mantissa);
-        BigInteger numerator = shift < 0 ? n : n << shift;
-        BigInteger denominator = shift < 0 ? BigInteger.One << -shift : BigInteger.One;
-        BigInteger gcd = BigInteger.GreatestCommonDivisor(BigInteger.Abs(numerator), denominator);
-        _n = numerator / gcd;
-        _d = denominator / gcd;
-    }
-    internal int Sign => _n.Sign;
-    internal double Value => (double)_n / (double)D;
-    public int CompareTo(DescentNumber b) => (_n * b.D).CompareTo(b._n * D);
-    public bool Equals(DescentNumber b) => CompareTo(b) == 0;
-    public override bool Equals(object? obj) => obj is DescentNumber q && Equals(q);
-    public override int GetHashCode() { var gcd = BigInteger.GreatestCommonDivisor(BigInteger.Abs(_n), D); return HashCode.Combine(_n / gcd, D / gcd); }
-    public static DescentNumber operator +(DescentNumber a, DescentNumber b) => new(a._n * b.D + b._n * a.D, a.D * b.D);
-    public static DescentNumber operator -(DescentNumber a, DescentNumber b) => new(a._n * b.D - b._n * a.D, a.D * b.D);
-    public static DescentNumber operator *(DescentNumber a, DescentNumber b) => new(a._n * b._n, a.D * b.D);
-    public static DescentNumber operator /(DescentNumber a, DescentNumber b) => new(a._n * b.D, a.D * b._n);
-    public static bool operator <(DescentNumber a, DescentNumber b) => a.CompareTo(b) < 0;
-    public static bool operator >(DescentNumber a, DescentNumber b) => a.CompareTo(b) > 0;
-    public static bool operator <=(DescentNumber a, DescentNumber b) => a.CompareTo(b) <= 0;
-    public static bool operator >=(DescentNumber a, DescentNumber b) => a.CompareTo(b) >= 0;
-}
 
 internal readonly record struct DescentPoint(DescentNumber X, DescentNumber Z)
 {

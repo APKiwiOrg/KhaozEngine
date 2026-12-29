@@ -760,12 +760,15 @@ through its `Terrain.Render3D` edge. The document-level non-edge between `TileWo
 KhaozEngine.Movement -> KhaozEngine.Locomotion
 KhaozEngine.Movement -> KhaozEngine.Navigation
 KhaozEngine.Movement -> KhaozEngine.Physics
+KhaozEngine.Movement -> KhaozEngine.Primitives
 ```
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
-Movement has no direct Primitives reference and carries no backend, input, rendering, ECS, NetWorld or
-TileWorld dependency. The caller composes the physics world. The nonpackable Movement test project
-references Movement, the Jolt adapter and TestSupport.Native to run headless against the native library.
+Movement and Render3D use the internal Primitives fraction for exact binary64 terrain and binary32 water
+geometry. Primitives grants both assemblies friend access and has no dependencies. Movement stays free
+of backend, input, rendering, ECS, NetWorld and TileWorld dependencies. The caller composes the physics
+world. The nonpackable Movement test project references Movement, the Jolt adapter and TestSupport.Native
+to run headless against the native library.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and

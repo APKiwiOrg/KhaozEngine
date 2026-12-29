@@ -41,14 +41,15 @@ internal sealed class ContactTerrainDropCertificate
 
     ContactTerrainDropCertificate(PhysicsNavDescentEvidence evidence, NavAreaFootprint ground, MoveTuning tuning,
         NavSpace space, NavLink link, Vector3 from, Vector3 to, float allowance, HashSet<int> faces,
-        HashSet<int> upper, HashSet<int> steep, HashSet<int> landing, int sourceFace, int targetFace)
+        HashSet<int> upper, HashSet<int> steep, HashSet<int> landing, int sourceFace, int targetFace,
+        ContactTerrainPreparation? preparation)
     {
         _evidence = evidence; Ground = ground; From = from; To = to; _link = link;
         _targetGrid = space.Layers[link.ToLayer];
         _upper = upper; _steep = steep; _landing = landing;
         _sourceCell = Component(evidence, [sourceFace], upper.Intersect(evidence.Column(link.FromX, link.FromZ).ToArray().Select(c => c.Face)).ToHashSet());
         _targetCell = Component(evidence, [targetFace], landing.Intersect(evidence.Column(link.ToX, link.ToZ).ToArray().Select(c => c.Face)).ToHashSet());
-        _fringe = new(evidence, [steep.ToArray()], tuning);
+        _fringe = preparation?.Band(steep) ?? new(evidence, [steep.ToArray()], tuning);
         Corridor = new(evidence, ground, tuning, from, to, allowance);
         foreach (int face in faces) _keys.Add(evidence.Face(face).Key, face);
         Representation = new(evidence, faces, ProjectedRange(evidence, tuning, from, to));
@@ -60,13 +61,13 @@ internal sealed class ContactTerrainDropCertificate
 
     internal static ContactTerrainDropCertificate? Create(PhysicsNavDescentEvidence evidence,
         ContactTerrainProfileEvidence sources, NavAreaFootprint ground, MoveTuning tuning, NavSpace space,
-        NavLink link, Vector3 from, Vector3 to, float allowance, float? slopeCos = null)
+        NavLink link, Vector3 from, Vector3 to, float allowance, float? slopeCos = null, ContactTerrainPreparation? preparation = null)
     {
         if (space.Layers.Any(grid => grid.Width != evidence.Width || grid.Height != evidence.Height ||
                 grid.CellSize != evidence.Options.CellSize || grid.OriginX != evidence.Options.MinX || grid.OriginZ != evidence.Options.MinZ) ||
             !sources.TryGet(link.FromLayer, link.FromX, link.FromZ, out var source) ||
             !sources.TryGet(link.ToLayer, link.ToX, link.ToZ, out var target) ||
-            !new ContactTerrainDropCorridor(evidence, ground, tuning, from, to, allowance).Certify()) return null;
+            !new ContactTerrainDropCorridor(evidence, ground, tuning, from, to, allowance).Certify(preparation?.Columns)) return null;
         var faces = ProjectedFaces(evidence, tuning, from, to);
         float cos = slopeCos ?? MathF.Cos(tuning.MaxSlopeRadians);
         var walkable = faces.Where(i => evidence.Face(i).Analytic && evidence.Face(i).Normal.Y >= cos).ToHashSet();
@@ -82,7 +83,7 @@ internal sealed class ContactTerrainDropCertificate
         if (seeds.Any(i => !chain.Contains(i)) ||
             !chain.Any(i => evidence.Joins(i).ToArray().Any(landing.Contains))) return null;
         var certificate = new ContactTerrainDropCertificate(evidence, ground, tuning, space, link, from, to, allowance,
-            faces, upper, chain, landing, source.Face, target.Face);
+            faces, upper, chain, landing, source.Face, target.Face, preparation);
         return certificate.TargetInBand(sources, space, tuning, allowance) ? certificate : null;
     }
 

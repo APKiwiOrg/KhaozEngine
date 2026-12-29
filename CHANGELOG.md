@@ -236,6 +236,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
   bound and refusal order.
+- Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
+  bands across links in one preparation call. Certificates, routes and refusals retain their previous results.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

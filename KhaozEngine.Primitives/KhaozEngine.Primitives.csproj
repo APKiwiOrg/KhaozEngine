@@ -27,6 +27,8 @@
     <!-- Coverage readers share cold bounded admission helpers without exposing them as public API. -->
     <InternalsVisibleTo Include="KhaozEngine.Attachments" />
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement" />
+    <InternalsVisibleTo Include="KhaozEngine.FloatingPoint.Tests" />
     <InternalsVisibleTo Include="Coverage.Verify" />
   </ItemGroup>
 </Project>

@@ -3959,6 +3959,11 @@ alias owners to the canonical apertures and joins only where the exact aperture 
 the level. Unavailable and invalid apertures preserve their order and read facts.
 `worlddata.MapWaterConnectivity` compares five aperture and six cover cases against C#.
 
+Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
+coverage areas and separation. It checks source faces before clipping, charges candidate pairs
+before intersecting, and checks output faces before unique vertices. `worlddata.MapWaterRefinement`
+compares nine refinement and refusal cases against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

@@ -2724,11 +2724,15 @@ peak fields on the shared result record are reserved for visual decode.
 
 The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas.
 It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
-cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
-build. Physics entry points and workers use round-to-nearest and preserve subnormals.
+cross-platform determinism enabled. Jolt uses C++ exceptions and RTTI on every platform so macOS
+shares the standard exception type information from libc++. Profiling and debug rendering are disabled
+in the shipping build. Physics entry points and workers use round-to-nearest and preserve subnormals.
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.MeshAudit` CTest breaks a packed mesh once for each reason the audit refuses it. The
+`physics.MeshSeamsDoNotAllocatePerTriangle` CTest keeps the preparation of ray seams in flat tables sized by the
+triangles, because a server pays it for every ground mesh at start.
 The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
 It verifies that reinstall restores a single live owner.
 

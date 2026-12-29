@@ -129,6 +129,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
   - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
+- On macOS, the native ABI reports the C++ standard-library exception message through
+  `khaoz_last_error_message` when a call fails with an internal error.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -857,6 +859,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
   walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
   statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
+- Jolt mesh shapes install faster. Repeated triangles and shared seams are found in flat tables with a bound on the work
+  that a mesh can cause. Refusals and ray hits are unchanged. [#2453](https://github.com/APKiwiOrg/KhaozEngine/issues/2453)
 - Jolt rays report the face they enter. A hit on a box, hull or cylinder edge takes the incident face most opposed to
   the ray, instead of Jolt's point-only normal, which can name a face parallel to the ray. A hit within a packed mesh's
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
@@ -953,6 +957,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A row-only catalog publish includes the last edit saved before the draft freezes, with or without a publish
   policy. An empty replacement draft refuses with `NoPendingDraft`.
   [#1701](https://github.com/APKiwiOrg/KhaozEngine/issues/1701)
+- Publishing or upgrading a catalog on SQL Server takes far fewer round trips to the database, so it finishes sooner
+  when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
+  round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
+  are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even

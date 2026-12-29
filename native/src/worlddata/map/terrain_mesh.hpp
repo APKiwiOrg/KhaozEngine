@@ -82,7 +82,8 @@ struct terrain_mesh_rows {
                                                    submission_anchor anchor, const terrain_outlines& outlines,
                                                    std::span<const std::optional<terrain_feather_index>> indices,
                                                    std::uint64_t triangles, std::pmr::memory_resource& memory,
-                                                   const scene_acquisition_admission::workspace* scene = nullptr);
+                                                   const scene_acquisition_admission::workspace* scene = nullptr,
+                                                   terrain_feather_work* feather_budget = nullptr);
 
 [[nodiscard]] std::uint16_t terrain_base_material(paint_coverage paint) noexcept;
 

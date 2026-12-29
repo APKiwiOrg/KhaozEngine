@@ -13,8 +13,9 @@ internal interface IMapBoundarySource
 /// <summary>Queries checked boundary geometry through just the cells at an address or along a segment.</summary>
 internal sealed class MapBoundaryPatchSource : IMapBoundarySource
 {
-    [ThreadStatic] static long t_sourceChecks;
+    [ThreadStatic] static long t_sourceChecks, t_projectedLineVertices;
 
+    internal static long ThreadProjectedLineVertices => t_projectedLineVertices;
     internal static long ThreadSourceChecks => t_sourceChecks;
 
     readonly MapExactValue _cellUnit;
@@ -67,6 +68,26 @@ internal sealed class MapBoundaryPatchSource : IMapBoundarySource
 
     internal IEnumerable<KeyValuePair<MapLatticeAddress, MapExactPoint>> Along(MapExactXz first, MapExactXz last)
     {
+        var parents = new MapLatticeTriangle[4];
+        foreach (var (column, row, line) in CellsAlong(first, last))
+            foreach (var vertex in Geometry.VerticesOnLine(column, row, line, parents))
+            {
+                t_projectedLineVertices++;
+                yield return new(vertex.Address, vertex.Exact);
+            }
+    }
+
+    internal HashSet<MapLatticeAddress> CollectAddressesAlong(MapExactXz first, MapExactXz last)
+    {
+        var parents = new MapLatticeTriangle[4];
+        var addresses = new HashSet<MapLatticeAddress>();
+        foreach (var (column, row, line) in CellsAlong(first, last))
+            Geometry.CollectLineAddresses(column, row, line, parents, addresses);
+        return addresses;
+    }
+
+    IEnumerable<(int Column, int Row, MapBoundaryCellLine Line)> CellsAlong(MapExactXz first, MapExactXz last)
+    {
         if (first == last) yield break;
         var (x0, z0) = Coordinates(first);
         var (x1, z1) = Coordinates(last);
@@ -75,7 +96,6 @@ internal sealed class MapBoundaryPatchSource : IMapBoundarySource
         int firstRow = FirstCell(z0, patch.Depth), lastRow = LastCell(z1, patch.Depth);
         if (firstRow > lastRow) yield break;
         var line = new MapBoundaryLineClip(x0, z0, x1, z1);
-        var parents = new MapLatticeTriangle[4];
         bool sameRow = z0.Equals(z1);
         for (int row = firstRow; row <= lastRow; row++)
         {
@@ -84,8 +104,7 @@ internal sealed class MapBoundaryPatchSource : IMapBoundarySource
             int firstColumn = FirstCell(MapWideRational.Min(a, b), patch.Width);
             int lastColumn = LastCell(MapWideRational.Max(a, b), patch.Width);
             for (int column = firstColumn; column <= lastColumn; column++)
-                foreach (var vertex in Geometry.VerticesOnLine(column, row, line.InCell(column, row), parents))
-                    yield return new(vertex.Address, vertex.Exact);
+                yield return (column, row, line.InCell(column, row));
         }
     }
 

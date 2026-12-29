@@ -155,6 +155,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/prism_coverage_bound.cpp
     map/prism_coverage_domain.cpp
     map/prism_coverage_geometry.cpp
+    map/prism_coverage_fragments.cpp
+    map/prism_peer_ancestors.cpp
     map/prism_coverage_partition.cpp
     map/prism_coverage_refinement.cpp
     map/paint_regions.cpp
@@ -727,7 +729,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapRoomDoors 4 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 12 --test-suite=map_roofs)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/prism-fragment-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/prism-fragment-work.tsv" COPYONLY)
+    foreach(fixture prism-intersection-work.tsv prism-difference-work.tsv prism-peer-work.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+    khaoz_add_doctest(worlddata.MapRoofs 18 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
@@ -754,9 +762,11 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-polygons.tsv" COPYONLY)
     set_tests_properties(worlddata.MapWaterPolygon PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp")
-    khaoz_add_doctest(worlddata.MapWaterDomain 1 --test-suite=map_water_domain)
+    khaoz_add_doctest(worlddata.MapWaterDomain 2 --test-suite=map_water_domain)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-domains.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-domains.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-footprint-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-footprint-work.tsv" COPYONLY)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterDomain PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -817,7 +827,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_cell_union.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    foreach(fixture water-cell-union.tsv water-scoped-cells.tsv water-scoped-generated.tsv water-scoped-files.json water-query.tsv water-query-shaped.tsv water-query-refusals.tsv water-query-receipts.tsv water-query-shaped-receipts.tsv water-scoped-receipts.tsv water-scoped-generated-receipts.tsv water-scoped-missing-dependency.json)
+    foreach(fixture water-cell-union.tsv water-scoped-cells.tsv water-scoped-generated.tsv water-scoped-files.json water-query.tsv water-query-shaped.tsv water-query-refusals.tsv water-query-order.tsv water-query-receipts.tsv water-query-shaped-receipts.tsv water-scoped-receipts.tsv water-scoped-generated-receipts.tsv water-scoped-missing-dependency.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -875,6 +885,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPrefabSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_prefab_seeds)
     khaoz_add_doctest(worlddata.MapAssetGraphSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_asset_graph_seeds)
     khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
+    target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_body.cpp")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-body-clip-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-body-clip-work.tsv" COPYONLY)
+    khaoz_add_doctest(worlddata.MapWaterBodyClipSeeds 1 TARGET khaoz_native_map_seed_tests
+                     --test-suite=map_water_body_clip_seeds)
+    set_tests_properties(worlddata.MapWaterBodyClipSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
     khaoz_add_doctest(worlddata.MapSessionSeeds 3 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
@@ -1532,7 +1548,7 @@ if(BUILD_TESTING)
     set(terrain_outline_test "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_outlines.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${terrain_outline_test}")
     set_property(SOURCE "${terrain_outline_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapTerrainOutlines 4 --test-suite=map_terrain_outlines)
+    khaoz_add_doctest(worlddata.MapTerrainOutlines 5 --test-suite=map_terrain_outlines)
     set_tests_properties(worlddata.MapTerrainOutlines PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-outlines.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/terrain-outlines.tsv" COPYONLY)
@@ -1543,10 +1559,12 @@ if(BUILD_TESTING)
     set(terrain_mesh_test "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_mesh.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${terrain_mesh_test}")
     set_property(SOURCE "${terrain_mesh_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapTerrainMesh 2 --test-suite=map_terrain_mesh)
+    khaoz_add_doctest(worlddata.MapTerrainMesh 3 --test-suite=map_terrain_mesh)
     set_tests_properties(worlddata.MapTerrainMesh PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-mesh-rows.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/terrain-mesh-rows.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-feather-work.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/terrain-feather-work.tsv" COPYONLY)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/terrain_window.cpp)

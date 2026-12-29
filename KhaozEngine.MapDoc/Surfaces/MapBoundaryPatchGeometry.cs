@@ -70,8 +70,43 @@ internal sealed class MapBoundaryPatchGeometry
 
     internal IEnumerable<MapSurfaceVertex> VerticesOnLine(int x, int z, MapBoundaryCellLine line, MapLatticeTriangle[] parents)
     {
+        foreach (var run in LineRuns(x, z, line, parents))
+        {
+            MapSurfaceVertex from = _builder.Point(x, z, run.From);
+            if (run.Segments == 0)
+            {
+                yield return from;
+                continue;
+            }
+            MapSurfaceVertex to = _builder.Point(x, z, run.To);
+            for (int step = run.First; step != run.Stop; step += run.Direction)
+                yield return _builder.Insert(x, z, run.Edge, step, run.Segments, from, to, run.Start, run.End);
+        }
+    }
+
+    internal void CollectLineAddresses(int x, int z, MapBoundaryCellLine line, MapLatticeTriangle[] parents,
+        HashSet<MapLatticeAddress> addresses)
+    {
+        MapLatticeAddress origin = Patch.CornerAddress(x, z);
+        foreach (var run in LineRuns(x, z, line, parents))
+        {
+            if (run.Segments == 0)
+            {
+                addresses.Add(_builder.PointAddress(x, z, run.From));
+                continue;
+            }
+            for (int step = run.First; step != run.Stop; step += run.Direction)
+                addresses.Add(_builder.InsertAddress(origin, run.Edge, step, run.Segments));
+        }
+    }
+
+    readonly record struct LineRun(MapLatticePoint From, MapLatticePoint To = default, MapCellEdge Edge = default,
+        int Segments = 0, int Start = 0, int End = 0, int First = 0, int Stop = 0, int Direction = 0);
+
+    IEnumerable<LineRun> LineRuns(int x, int z, MapBoundaryCellLine line, MapLatticeTriangle[] parents)
+    {
         for (var corner = MapLatticePoint.Sw; corner <= MapLatticePoint.Ne; corner++)
-            if (line.Includes(corner)) yield return _builder.Point(x, z, corner);
+            if (line.Includes(corner)) yield return new(corner);
         if (!Patch.IsPresent(x, z)) yield break;
 
         int count = MapSurfaceCompiler.Describe(Patch, x, z, parents);
@@ -81,7 +116,7 @@ internal sealed class MapBoundaryPatchGeometry
             for (int i = 0; i < 3; i++)
             {
                 MapLatticePoint from = ParentPoint(parent, i), to = ParentPoint(parent, (i + 1) % 3);
-                if (line.Includes(from)) yield return _builder.Point(x, z, from);
+                if (line.Includes(from)) yield return new(from);
                 if (!MapSubdividedTriangle.Edge(from, to, out var edge, out int start, out int end)) continue;
                 int segments = Segments(x, z, edge);
                 var (first, last) = line.Edge(edge).InteriorSteps(segments);
@@ -91,10 +126,9 @@ internal sealed class MapBoundaryPatchGeometry
                 first = Math.Max(first, afterStart);
                 last = Math.Min(last, beforeEnd);
                 if (first > last) continue;
-                MapSurfaceVertex a = _builder.Point(x, z, from), b = _builder.Point(x, z, to);
-                int direction = start < end ? 1 : -1;
-                for (int iStep = direction > 0 ? first : last; iStep >= first && iStep <= last; iStep += direction)
-                    yield return _builder.Insert(x, z, edge, iStep, segments, a, b, start, end);
+                yield return start < end
+                    ? new(from, to, edge, segments, start, end, first, last + 1, 1)
+                    : new(from, to, edge, segments, start, end, last, first - 1, -1);
             }
         }
     }

@@ -37,6 +37,7 @@ worlddata.MapWaterRefinement
 worlddata.MapWaterBoundSource
 worlddata.MapWaterOccupied
 worlddata.MapWaterBody
+worlddata.MapWaterBodyClipSeeds
 worlddata.MapWaterCellLeaves
 worlddata.MapWaterCellUnion
 worlddata.MapWaterScopedSeeds

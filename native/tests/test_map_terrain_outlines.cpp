@@ -227,10 +227,10 @@ void compare(std::span<const std::string_view, 8> row) {
     const std::array pairs{vertex_pair{a, c}, vertex_pair{kind == 3 ? a : kind == 8 ? wrong : b, d}};
     const lattice_vertex middle{"a", {128, 1, 2}}, paired_middle{other, middle.address};
     const std::array split_pairs{pairs.front(), vertex_pair{middle, paired_middle}, pairs.back()};
-    const surface_seam seam{{first, a, b},
+    const surface_seam seam{{first, kind == 11 ? middle : a, b},
                             {second, c, d},
-                            kind == 9 ? std::span<const vertex_pair>(split_pairs)
-                                      : std::span<const vertex_pair>(pairs)};
+                            kind == 9 || kind == 11 || kind == 12 ? std::span<const vertex_pair>(split_pairs)
+                                                                  : std::span<const vertex_pair>(pairs)};
     const topology_record record{"join", seam};
     const std::array records{space_record_read{{record.id, first}, {}}};
     const std::array index{space_indexed_record{first, &record}};
@@ -307,7 +307,7 @@ TEST_CASE("terrain sheets and outlines match managed seam findings, order and li
         else
             compare(row);
     }
-    CHECK(count == 43);
+    CHECK(count == 45);
 }
 
 TEST_CASE("additional seams reuse their checked source patches" * doctest::test_suite("map_terrain_outlines")) {
@@ -455,6 +455,59 @@ TEST_CASE("overlapping seam source lifetimes keep metadata for one checked patch
     CHECK(memory.live_bytes() == 0);
 }
 
+TEST_CASE("seam pair lookup work is independent of edge divisions" * doctest::test_suite("map_terrain_outlines")) {
+    const khaoz::fp::FpScope scope;
+    auto& memory = *std::pmr::get_default_resource();
+    static constexpr patch_key_view first{"a", 0, 0}, second{"b", 1, 0};
+    const auto west_base = patch(first, 63, false), east_base = patch(second, 0, false);
+    static constexpr std::array surfaces{effective_surface{{"a", imported_metre_centimetre}, {}, {}},
+                                         effective_surface{{"b", imported_metre_centimetre}, {}, {}}};
+    static constexpr lattice_vertex a{"a", {64, 0, 1}}, b{"a", {64, 1, 1}};
+    static constexpr lattice_vertex c{"b", a.address}, d{"b", b.address};
+    static constexpr lattice_vertex middle{"a", {128, 1, 2}}, paired{"b", middle.address};
+    static constexpr std::array endpoints{vertex_pair{a, c}, vertex_pair{b, d}};
+    static constexpr std::array pairs{endpoints.front(), vertex_pair{middle, paired}, endpoints.back()};
+    static constexpr std::array<std::uint64_t, 1> absent{0};
+
+    const auto lookup_work = [&](std::int32_t divisions) {
+        auto west_data = west_base.data(), east_data = east_base.data();
+        const std::array west_split{edge_subdivision{0, 0, static_cast<std::uint8_t>(cell_edge::east), divisions}};
+        const std::array east_split{edge_subdivision{0, 0, static_cast<std::uint8_t>(cell_edge::west), divisions}};
+        if (divisions == 0) {
+            west_data.presence = absent;
+            east_data.presence = absent;
+        } else {
+            west_data.edge_subdivisions = west_split;
+            east_data.edge_subdivisions = east_split;
+        }
+        const auto west = patch_storage::retain_view(west_data), east = patch_storage::retain_view(east_data);
+        const std::array reads{space_patch_read{first, surface_patch_status::present, &west, {}},
+                               space_patch_read{second, surface_patch_status::present, &east, {}}};
+        map_effective_view view{};
+        view.surfaces = surfaces;
+        view.reads = reads;
+        const surface_seam seam{{first, a, b},
+                                {second, c, d},
+                                divisions == 0 ? std::span<const vertex_pair>(endpoints)
+                                               : std::span<const vertex_pair>(pairs)};
+        std::pmr::vector<refusal> findings(&memory);
+        const auto before = terrain_boundary_lookup_steps();
+        const bool valid = validate_terrain_seam(scope, view, "seam", seam, memory, &findings);
+        const auto checks = terrain_boundary_lookup_steps() - before;
+        CHECK(valid == (divisions != 64));
+        if (divisions == 64) {
+            REQUIRE(findings.size() == 1);
+            CHECK(findings.front().reason == refusal_reason::geometry_vertex_sequence_invalid);
+            CHECK(findings.front().expected_count() == 65);
+        }
+        return checks;
+    };
+    CHECK(lookup_work(0) == 4);
+    const auto sparse = lookup_work(2);
+    CHECK(sparse > 4);
+    CHECK(lookup_work(64) == sparse);
+}
+
 TEST_CASE("feather cells retain all edges that can affect an in-range sample" *
           doctest::test_suite("map_terrain_outlines")) {
     const khaoz::fp::FpScope scope;
@@ -476,7 +529,7 @@ TEST_CASE("feather cells retain all edges that can affect an in-range sample" *
     }
     REQUIRE(std::ranges::any_of(*sample, [](const auto& cell) { return cell.edge == 0; }));
     CHECK(std::ranges::none_of(*sample, [](const auto& cell) { return cell.edge == 4; }));
-    CHECK_FALSE(terrain_feather_index::create(scope, edges, index->bytes() - 1, memory));
+    CHECK_FALSE(terrain_feather_index::create(scope, edges, terrain_feather_index::selection_header_bytes, memory));
     const auto outside = wide_xz::from({exact(static_cast<std::int64_t>(std::uint64_t{1} << 41U)), {}});
     CHECK_FALSE(index->candidates(scope, outside));
 }

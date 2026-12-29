@@ -13793,12 +13793,28 @@ Window acquisition and room queries use the following inclusive work budgets.
 | `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+| `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
+| `MaxOccupiedClipWork` | 262,144 | Corner checks in long polygon intersections and differences during strict room coverage or occupied water preparation |
+| `MaxPrismPeerChecks` | 262,144 | Distinct overlapping peer candidates during strict room coverage |
+| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including peers that reach exact comparison |
+| `MaxTerrainFeatherEdgeChecks` | 2,097,152 | Candidate edges tested across all samples and mesh parts in one terrain preparation |
 
 A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
 the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must
 use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on every served effective
 patch, including patches reached by reference. Records carried only by the hand-placed source do
 not count toward this ceiling.
+
+The fixed `MaxOccupiedClipWork` budget applies when either input polygon starts with more than eight
+corners. It counts the current polygon's corners plus the initial closing corner for each clipping
+half-plane. Strict coverage and occupied water report `CapacityExceeded` on an overrun.
+
+Strict room coverage reports `CapacityExceeded` when it exceeds the fixed `MaxPrismPeerChecks`
+budget. It charges candidates before filtering by owner and ancestry. The scope can still set
+`MaxPairChecks` for exact comparisons.
+
+Water containment shares one piece index across the footprint rectangles of each body. Index-node
+visits and overlap checks use the existing water pair allowance.
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
 cell test budget applies during preparation. Use a smaller window if the preparation exceeds that budget.

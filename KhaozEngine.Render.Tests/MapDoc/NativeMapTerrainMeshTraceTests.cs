@@ -57,7 +57,8 @@ public sealed class NativeMapTerrainMeshTraceTests
             MapTerrainMesh.Admit([partition], byKey, admission);
             var boundaries = MapTerrainPaint.Boundaries([partition], view, admission);
             using var cache = new MapTerrainFeatherIndex.Cache(admission, boundaries);
-            using var fullOutline = new MapTerrainFeatherIndex.Work { FullOutlineForTests = true }.ObserveForTests();
+            var work = new MapTerrainFeatherIndex.Work { FullOutlineForTests = true };
+            using var fullOutline = work.ObserveForTests();
             long workspace = MapTerrainMesh.WorkspaceBytes([partition], byKey);
             admission.ReserveBytes(workspace);
             var result = MapTerrainMesh.Build([partition], byKey, canonical.Anchor, layers, boundaries, cache);
@@ -76,20 +77,20 @@ public sealed class NativeMapTerrainMeshTraceTests
             foreach (var key in result.FaceKeys)
                 rows.Append(FormattableString.Invariant($"|{key.OwnerId},{key.Patch?.SurfaceId ?? "-"},{key.Patch?.SlotX},{key.Patch?.SlotZ},{key.Primitive},{key.ParentTriangle},{key.Child},{(byte)key.Side}"));
             string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rows.ToString())));
-            lines.Add(prefix + FormattableString.Invariant($"\tOK\t{mesh.TriangleCount}\t{admission.PreparedFaces}\t{workspace}\t{admission.PeakBytes}\t{digest}"));
+            lines.Add(prefix + FormattableString.Invariant($"\tOK\t{mesh.TriangleCount}\t{admission.PreparedFaces}\t{workspace}\t{admission.PeakBytes}\t{digest}\t{work.Distances}"));
         }
         catch (MapSceneCapacityException failure)
         {
-            lines.Add(prefix + FormattableString.Invariant($"\tLimit\t{failure.LimitName}\t{failure.Requested}\t{failure.Allowance}\t-\t-"));
+            lines.Add(prefix + FormattableString.Invariant($"\tLimit\t{failure.LimitName}\t{failure.Requested}\t{failure.Allowance}\t-\t-\t-"));
         }
         catch (MapExactOverflowException)
         {
-            lines.Add(prefix + "\tArithmetic\t-\t-\t-\t-\t-");
+            lines.Add(prefix + "\tArithmetic\t-\t-\t-\t-\t-\t-");
         }
         catch (MapDocumentException failure)
         {
             ulong? bits = failure.ActualNumber is { } value ? BitConverter.DoubleToUInt64Bits(value) : null;
-            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.Operation}\t{failure.FieldPath}\t{bits?.ToString(CultureInfo.InvariantCulture) ?? "-"}\t-"));
+            lines.Add(prefix + FormattableString.Invariant($"\tInvalid\t{(int?)failure.Reason}\t{failure.Operation}\t{failure.FieldPath}\t{bits?.ToString(CultureInfo.InvariantCulture) ?? "-"}\t-\t-"));
         }
     }
 

@@ -8,6 +8,16 @@ namespace KhaozEngine.MapDoc.Surfaces;
 /// <summary>Checks complete authored edge sequences and owner dependencies with exact comparisons.</summary>
 public static class MapSeamValidator
 {
+    [ThreadStatic] static long t_comparedVertices, t_projectedVertices;
+    internal static long ThreadComparedVertices => t_comparedVertices;
+    internal static long ThreadProjectedVertices => t_projectedVertices;
+
+    static MapExactXz Project(MapSurfaceRef surface, MapLatticeAddress address)
+    {
+        t_projectedVertices++;
+        return surface.Frame.WorldXz(address);
+    }
+
     internal static IEnumerable<IReadOnlyList<MapDocumentFinding>> ValidateSources(MapScopedSurfaces view,
         IEnumerable<MapSurfaceSeam> seams, IEnumerable<MapSurfacePatch> owners, bool ownersFirst = false)
     {
@@ -71,8 +81,8 @@ public static class MapSeamValidator
             if (second is null) Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved seam second patch '{seam.Second.Patch}'")
             { Patch = seam.Second.Patch, FieldPath = "Second.Patch" });
             if (first is null || second is null) return findings.AsReadOnly();
-            Dictionary<MapLatticeAddress, MapExactPoint> firstEdge = Edge(seam.First, first, seam.Id, "First");
-            Dictionary<MapLatticeAddress, MapExactPoint> secondEdge = Edge(seam.Second, second, seam.Id, "Second");
+            HashSet<MapLatticeAddress> firstEdge = Edge(seam.First, first, seam.Id, "First");
+            HashSet<MapLatticeAddress> secondEdge = seam.First == seam.Second ? firstEdge : Edge(seam.Second, second, seam.Id, "Second");
             var firstPairs = new HashSet<MapLatticeAddress>();
             var secondPairs = new HashSet<MapLatticeAddress>();
             int index = -1;
@@ -91,8 +101,12 @@ public static class MapSeamValidator
                     });
                     continue;
                 }
-                MapExactXz a = first.Surface.Frame.WorldXz(pair.First.Address);
-                MapExactXz b = second.Surface.Frame.WorldXz(pair.Second.Address);
+                MapExactPoint firstPoint = default, secondPoint = default;
+                bool hasFirst = firstEdge.Contains(pair.First.Address) && first.TryGetVertex(pair.First.Address, out firstPoint);
+                bool hasSecond = secondEdge.Contains(pair.Second.Address) && second.TryGetVertex(pair.Second.Address, out secondPoint);
+                t_comparedVertices += 2;
+                MapExactXz a = hasFirst ? new(firstPoint.X, firstPoint.Z) : Project(first.Surface, pair.First.Address);
+                MapExactXz b = hasSecond ? new(secondPoint.X, secondPoint.Z) : Project(second.Surface, pair.Second.Address);
                 if (a != b) Add(new(MapDocumentRefusal.SurfaceSeamPositionMismatch, "seam position: paired vertices disagree in world XZ")
                 { Index = index, Address = pair.First.Address, SurfaceId = first.Surface.Id, FieldPath = $"Pairs[{index}]" });
                 bool firstRepeated;
@@ -104,8 +118,6 @@ public static class MapSeamValidator
                         SurfaceId = firstRepeated ? first.Surface.Id : second.Surface.Id,
                         FieldPath = $"Pairs[{index}]",
                     });
-                bool hasFirst = firstEdge.TryGetValue(pair.First.Address, out MapExactPoint firstPoint);
-                bool hasSecond = secondEdge.TryGetValue(pair.Second.Address, out MapExactPoint secondPoint);
                 if (!hasFirst || !hasSecond) Add(new(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: pair is not a declared edge vertex")
                 {
                     Index = index,
@@ -117,7 +129,7 @@ public static class MapSeamValidator
                 { Index = index, Address = pair.First.Address, SurfaceId = first.Surface.Id, FieldPath = $"Pairs[{index}]" });
             }
             bool firstIncomplete;
-            if ((firstIncomplete = !firstPairs.SetEquals(firstEdge.Keys)) || !secondPairs.SetEquals(secondEdge.Keys))
+            if ((firstIncomplete = !firstPairs.SetEquals(firstEdge)) || !secondPairs.SetEquals(secondEdge))
                 Add(new(MapDocumentRefusal.GeometryVertexSequenceInvalid, "seam subdivide: pairs must cover every vertex of both edges")
                 {
                     SurfaceId = firstIncomplete ? first.Surface.Id : second.Surface.Id,
@@ -228,7 +240,7 @@ public static class MapSeamValidator
         }
     }
 
-    static Dictionary<MapLatticeAddress, MapExactPoint> Edge(MapSurfaceEdgeRef edge, MapBoundaryPatchSource source,
+    static HashSet<MapLatticeAddress> Edge(MapSurfaceEdgeRef edge, MapBoundaryPatchSource source,
         string seamId, string side)
     {
         if (edge.From.SurfaceId != source.Surface.Id || edge.To.SurfaceId != source.Surface.Id)
@@ -244,10 +256,9 @@ public static class MapSeamValidator
         if (from == to || (from.X != to.X && from.Z != to.Z))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamEdgeInvalid, "seam position: edge must be a nonzero lattice edge")
             { RecordId = seamId, Patch = edge.Patch, SurfaceId = source.Surface.Id, FieldPath = side };
-        var vertices = new Dictionary<MapLatticeAddress, MapExactPoint>();
-        foreach (var vertex in source.Along(from, to)) vertices[vertex.Key] = vertex.Value;
-        bool missingFrom = !vertices.ContainsKey(edge.From.Address);
-        if (missingFrom || !vertices.ContainsKey(edge.To.Address))
+        var vertices = source.CollectAddressesAlong(from, to);
+        bool missingFrom = !vertices.Contains(edge.From.Address);
+        if (missingFrom || !vertices.Contains(edge.To.Address))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: edge endpoints must be declared surface vertices")
             {
                 RecordId = seamId,

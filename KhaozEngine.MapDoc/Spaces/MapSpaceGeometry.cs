@@ -154,12 +154,13 @@ internal static class MapSpaceGeometry
         return space.Id;
     }
 
-    internal static IReadOnlyList<MapSpaceDoc> Ancestors(MapScopedSurfaces view, MapSpaceDoc space, MapMembershipQueryRecords? query = null)
+    internal static IReadOnlyList<MapSpaceDoc> Ancestors(MapScopedSurfaces view, MapSpaceDoc space, MapMembershipQueryRecords? query = null, Action? admitNext = null)
     {
         var result = new List<MapSpaceDoc>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
+            if (admitNext is not null && !seen.Contains(space.Id)) admitNext();
             if (!seen.Add(space.Id)) throw new MapDocumentException(MapDocumentRefusal.SpaceParentCycle, "invalid space parent cycle")
             { SpaceId = space.Id };
             result.Add(space);

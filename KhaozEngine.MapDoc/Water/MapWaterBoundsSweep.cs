@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using KhaozEngine.MapDoc.Scene;
 
 namespace KhaozEngine.MapDoc.Water;
 
@@ -14,11 +16,20 @@ internal static class MapWaterBoundsSweep
     /// <summary>Index pairs whose bounds overlap. With <paramref name="touching"/>, bounds that only touch count as
     /// overlapping. Each pair is reported once with the smaller index first.</summary>
     internal static IEnumerable<(int A, int B)> Pairs(IReadOnlyList<MapWaterPolygons.Bounds> bounds, bool touching,
-        MapWaterWorkBudget budget)
+        MapWaterWorkBudget budget, MapSceneAdmission? admission = null)
     {
         int n = bounds.Count;
         if (n < 2) yield break;
-        MapWideRational[] zs = bounds.SelectMany(b => new[] { b.Min.Z, b.Max.Z }).Distinct().Order().ToArray();
+        using var workspace = admission?.Workspace();
+        MapWideRational[] zs;
+        using (var endpoints = admission?.Workspace())
+        {
+            endpoints?.Reserve(checked(512L + 384L * n));
+            zs = bounds.SelectMany(b => new[] { b.Min.Z, b.Max.Z }).Distinct().Order().ToArray();
+            if (endpoints is not null)
+                endpoints.MoveWorkspaceTo(workspace!, checked(128L + Unsafe.SizeOf<MapWideRational>() * (long)zs.Length));
+        }
+        workspace?.Reserve(checked(512L + (4 * sizeof(int) + sizeof(byte) + 64L) * n));
         var low = new int[n];
         var high = new int[n];
         for (int i = 0; i < n; i++)
@@ -33,7 +44,7 @@ internal static class MapWaterBoundsSweep
 
         var state = new State[n];
         var byLow = new SortedSet<(int Low, int Index)>();
-        var stab = new StabTree(zs.Length);
+        var stab = new StabTree(zs.Length, workspace);
         int retired = 0;
         foreach (int index in entry)
         {
@@ -171,12 +182,18 @@ internal static class MapWaterBoundsSweep
     {
         readonly int _size;
         readonly HashSet<int>?[] _nodes;
+        readonly MapPreparationReservation? _workspace;
+        readonly long[]? _nodeBytes;
 
-        public StabTree(int points)
+        public StabTree(int points, MapPreparationReservation? workspace = null)
         {
+            _workspace = workspace;
             _size = 1;
             while (_size < points) _size <<= 1;
-            _nodes = new HashSet<int>?[2 * _size];
+            int nodes = 2 * _size;
+            workspace?.Reserve(checked(256L + (Unsafe.SizeOf<HashSet<int>>() + sizeof(long)) * (long)nodes));
+            _nodes = new HashSet<int>?[nodes];
+            if (workspace is not null) _nodeBytes = new long[nodes];
         }
 
         public void Update(int low, int high, int item, bool add)
@@ -197,8 +214,19 @@ internal static class MapWaterBoundsSweep
 
         void Touch(int node, int item, bool add)
         {
-            if (add) (_nodes[node] ??= new HashSet<int>()).Add(item);
-            else _nodes[node]!.Remove(item);
+            if (!add)
+            {
+                _nodes[node]!.Remove(item);
+                return;
+            }
+            if (_nodes[node] is null)
+            {
+                _workspace?.Reserve(128);
+                _nodes[node] = new();
+            }
+            var entries = _nodes[node]!;
+            if (_workspace is not null) MapPreparationCollections.Set(entries, _workspace, ref _nodeBytes![node], 32);
+            entries.Add(item);
         }
     }
 }

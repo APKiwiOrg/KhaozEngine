@@ -310,13 +310,14 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (!window_holds(view, input.area))
         return missing(reason::acquisition_incomplete,
                        "missing geometry: occupied water window is not proven complete in this view", "Scope");
+    constexpr const char* prism_capacity_detail = "capacity exceeded: capacity exceeded: prism records or vertices";
     if (prisms.size() > static_cast<std::size_t>(max_membership_rooms))
         return refuse(status::capacity_exceeded,
                       refusal(reason::work_capacity_exceeded)
                           .budget(membership_rooms_budget)
                           .actual_count(static_cast<std::int64_t>(prisms.size()))
                           .limit(max_membership_rooms),
-                      "prism records or vertices");
+                      prism_capacity_detail);
     std::size_t vertices = 0;
     for (const auto* row : prisms)
         vertices += prism_vertex_count(std::get<prism_domain>(row->value).footprint);
@@ -326,7 +327,7 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
                           .budget("MaxRefinementVertices")
                           .actual_count(static_cast<std::int64_t>(vertices))
                           .limit(limits.vertices),
-                      "capacity exceeded: capacity exceeded: prism records or vertices");
+                      prism_capacity_detail);
 
     water_bound_planner planner(view, limits, &meter);
     auto ordered = footprints;
@@ -368,7 +369,9 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
 
     auto storage =
         std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs, meter.scene());
-    water_occupied_collector raw(storage->exact(), limits, storage->workspace());
+    std::size_t clip_checks = 0;
+    prism_coverage::occupied_clip_work clips(clip_checks);
+    water_occupied_collector raw(storage->exact(), limits, storage->workspace(), &clips);
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::validation, &meter.pairs());
     const auto& held = std::get<membership_bound_context>(context);
     water_bound_planner planned(held, limits, meter);
@@ -422,6 +425,12 @@ water_occupied_result prepare_water_occupied(const fp::FpScope& scope, const map
             (failure.detail.budget().view() == "MaxPreparedFaces" ||
              failure.detail.budget().view() == "MaxPreparedBytes"))
             throw;
+        if (failure.detail.budget().view() == prism_coverage::occupied_clip_budget) {
+            const auto text = "capacity exceeded: MaxOccupiedClipWork (" +
+                              std::to_string(failure.detail.actual_count()) + " > " +
+                              std::to_string(failure.detail.limit()) + ")";
+            return refuse(status::capacity_exceeded, failure.detail, text);
+        }
         const auto code = failure.detail.reason == reason::work_capacity_exceeded       ? status::capacity_exceeded
                           : failure.detail.reason == reason::geometry_not_representable ? status::not_representable
                                                                                         : status::missing_geometry;

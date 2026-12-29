@@ -8,6 +8,7 @@
 #include "membership_work_limit.hpp"
 #include "paint_work.hpp"
 #include "prism_coverage_refinement.hpp"
+#include "prism_footprint_cells.hpp"
 
 #include <bit>
 
@@ -104,8 +105,9 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes) {
 }
 
 partition::partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-                     workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces)
-    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts), face_allowance_(faces),
+                     workspace& bytes, roof_preparation_counts& counts, membership_face_allowance& faces,
+                     occupied_clip_work& clips)
+    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), clips_(clips), counts_(counts), face_allowance_(faces),
       limits_(view.scope.limits.refinement.value_or(space_refinement_limits{})), retained_(bytes),
       owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
 
@@ -133,12 +135,24 @@ void partition::build(const source_rooms& input) {
 void partition::build_footprints(const source_rooms& input) {
     footprint_context context(fp_, view_, limits_, bytes_, face_allowance_);
     plan_footprints(fp_, view_, input, context, bytes_);
+    std::optional<footprint_cells> cached;
+    if (input.footprints.size() > 1)
+        cached.emplace(bytes_);
     for (const auto* row : input.footprints) {
         const auto& footprint = std::get<space_footprint>(row->value);
         const auto owner = spaces_[spaces_.anchored(view_, footprint.space)].owner;
         for (const auto slot : footprint.slot_cells) {
             workspace::charge cell_workspace(bytes_);
             context.validate_cell(*row, slot, cell_workspace);
+            if (const auto cell = cached ? cached->find(footprint, slot) : std::nullopt) {
+                workspace::charge kernel(bytes_);
+                kernel.kernel(cell->kernel_vertices, cell->kernel_rows);
+                for (auto i = cell->first; i < cell->last; ++i) {
+                    const auto& source = pieces_[i];
+                    share(owner, source, source.vertical, true);
+                }
+                continue;
+            }
             const auto polygon = corners(fp_, view_, {*row, slot});
             const auto extent = extent_of(polygon);
             if (!overlaps_open(extent, input.extent))
@@ -155,7 +169,8 @@ void partition::build_footprints(const source_rooms& input) {
             const auto limit = static_cast<std::size_t>(std::max(limits_.faces, 0));
             const auto rows = std::min(limit, floor.size() * (bounded ? ceiling.size() : 1));
             workspace::charge kernel(bytes_);
-            kernel.kernel(4 + 3 * (floor.size() + ceiling.size()), rows);
+            const auto kernel_vertices = 4 + 3 * (floor.size() + ceiling.size());
+            kernel.kernel(kernel_vertices, rows);
             std::pmr::monotonic_buffer_resource temporary;
             arithmetic math(temporary);
             const auto top = bounded ? std::optional(std::span<const surface_triangle>(ceiling)) : std::nullopt;
@@ -164,10 +179,13 @@ void partition::build_footprints(const source_rooms& input) {
                 throw membership_cold_failure{
                     membership_status::invalid,
                     footprint_missing(*row, footprint, !refined.complete_lower ? footprint.lower : footprint.upper)};
+            const auto first = pieces_.size();
             for (auto& piece : refined.pieces) {
                 const auto size = piece.points.size();
-                append(owner, std::move(piece.points), piece.vertical, size);
+                append(owner, std::move(piece.points), piece.vertical, size, true);
             }
+            if (cached)
+                cached->remember(footprint, slot, {first, pieces_.size(), kernel_vertices, rows});
         }
     }
 }
@@ -247,9 +265,20 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
                 workspace::charge kernel(bytes_);
                 kernel.kernel(parent.points.size() + convex.points().size() + 4);
                 work.charge();
+                const auto floor = convex.rectangle ? covered_floor(room_math, convex.extent, parent) : std::nullopt;
+                if (floor) {
+                    const auto low = std::get<exact_value>(vertical.lower);
+                    const auto high = std::get<exact_value>(filled(vertical.upper));
+                    if (low < high && *floor < high) {
+                        share(room.owner, parent,
+                              {*floor >= low ? parent_vertical.lower : vertical.lower, vertical.upper}, false);
+                        ++counts_.validation_shared_floors;
+                        continue;
+                    }
+                }
                 std::pmr::monotonic_buffer_resource scratch;
                 arithmetic math(scratch);
-                const auto points = paint::intersect(math, {parent.points, convex.points()}, scratch);
+                const auto points = prism_coverage::intersect(math, {parent.points, convex.points()}, scratch, &clips_);
                 if (paint::area_sign(math, points) != 0)
                     add_room({room, vertical, parent_vertical, points}, math, scratch);
             }
@@ -283,12 +312,32 @@ void partition::add_room(const clipped_room& input, arithmetic& math, std::pmr::
     }
 }
 
-void partition::append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved) {
+void partition::append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved,
+                       bool canonical_floor) {
     workspace::charge candidate(bytes_);
     candidate.reserve(raw_bytes(std::max(initially_reserved, points.size())));
     std::pmr::monotonic_buffer_resource scratch;
     arithmetic math(scratch);
     paint::normalize(math, points);
+    check_piece(owner, points);
+    polygons_.push_back(copy_polygon(points, storage_));
+    const auto& saved = polygons_.back();
+    publish({owner, saved, paint::polygon_bounds(math, saved), vertical, canonical_floor});
+    candidate.keep(0);
+    retained_.reserve(raw_bytes(points.size()));
+}
+
+void partition::share(std::size_t owner, const occupied_piece& source, vertical_bounds vertical, bool canonical_floor) {
+    workspace::charge candidate(bytes_);
+    const auto size = source.points.size();
+    candidate.reserve(raw_bytes(size));
+    check_piece(owner, source.points);
+    publish({owner, source.points, source.extent, vertical, canonical_floor});
+    candidate.keep(0);
+    retained_.reserve(raw_bytes(size));
+}
+
+void partition::check_piece(std::size_t owner, polygon_view points) const {
     const auto faces = static_cast<std::int64_t>(pieces_.size()) + 1;
     const auto vertices = counts_.validation_vertices + points.size();
     const bool faces_exceeded = faces > limits_.faces;
@@ -300,18 +349,17 @@ void partition::append(std::size_t owner, polygon points, vertical_bounds vertic
         error.space_id = spaces_[owner].record->id;
         throw membership_cold_failure{membership_status::capacity_exceeded, std::move(error)};
     }
-    auto saved = copy_polygon(points, storage_);
-    const auto bounds = paint::polygon_bounds(math, saved);
-    auto& rows = owners_[owner];
+}
+
+void partition::publish(occupied_piece piece) {
+    auto& rows = owners_[piece.owner];
     rows.index.reset();
     rows.bytes.reset();
     rows.rows.push_back(pieces_.size());
-    rows.boxes.push_back(bounds);
-    pieces_.push_back({owner, std::move(saved), bounds, vertical});
-    counts_.validation_vertices = vertices;
+    rows.boxes.push_back(piece.extent);
+    counts_.validation_vertices += piece.points.size();
     ++counts_.validation_raw_pieces;
-    candidate.keep(0);
-    retained_.reserve(raw_bytes(points.size()));
+    pieces_.push_back(piece);
 }
 
 } // namespace khaoz::worlddata::map::prism_coverage

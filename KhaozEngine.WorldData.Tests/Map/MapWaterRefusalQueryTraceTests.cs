@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
@@ -49,6 +51,46 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 .Single(row => row.BodyId == body);
             Row(rows, label, compiled.Status, compiled.Digest, FloatBits(compiled.SurfaceY),
                 compiled.Work.FootprintCells, compiled.Work.BoundSlots, compiled.Work.BoundCells);
+        }
+    }
+
+    [Fact]
+    public void Earlier_water_failures_win_over_spatial_candidates()
+    {
+        var key = new MapPatchKey("floor", 0, 0);
+        var room = new MapRecordRef("pond", key);
+        var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
+        var set = new MapSurfaceSet();
+        set.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, new string('a', 64)));
+        var patch = new MapSurfacePatch
+        {
+            Key = key, Width = 1, Depth = 1, Heights = [-200, -200, -200, -200],
+            Cells = [new(1, 0, default, 0, default, default)], Presence = [1]
+        };
+        patch.Records.Add(new MapSpaceDoc("pond", MapSpaceKind.Exterior, null, null, [], [], [], []));
+        patch.Records.Add(new MapSpaceFootprint("footprint", room, key, [0], new(MapBoundKind.SupportFloor, "floor", null),
+            new(MapBoundKind.OpenTop, null, null)));
+        set.Patches.Add(key, patch);
+        var rows = new StringBuilder();
+        Capture("unknown-before-known", false);
+        Capture("first-known-before-tree-order", true);
+        Compare("water-query-order.tsv", rows);
+
+        void Capture(string label, bool posed)
+        {
+            var transforms = new Dictionary<string, MapEffectiveTransform>();
+            if (posed)
+                transforms.Add(MapEffectiveContext.Key(MapPrefabChildKind.WaterBody, "bad"), new(0, 0, 0, 0, 1));
+            var view = MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set, transforms, new string('c', 64)));
+            var water = new MapWaterSet();
+            water.Media.Add(new("water", MapWaterMediumKind.Water, .75f));
+            water.Bodies.Add(new("bad", posed ? 1f : float.Epsilon, "water", "",
+                new(frame, [new(posed ? -1 : 0, 0, 1, 1)], []), [room]));
+            for (int rank = 0; rank < 24; rank++)
+                water.Bodies.Add(new(FormattableString.Invariant($"ready-{rank}"), 1, "water", "",
+                    new(frame, [new(0, 0, 1, 1)], []), [room]));
+            var sample = new MapWaterQuery(view, water).SampleExact(new(new(1, 2), new(-1, 1), new(1, 2)));
+            Row(rows, label, sample.Status);
         }
     }
 

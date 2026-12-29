@@ -37,12 +37,29 @@ public sealed class BoundarySourceWalkTests
         var view = MapScopedSurfaces.CompleteView(set);
 
         long before = MapBoundarySurface.ThreadPatchWalks;
+        long compared = MapSeamValidator.ThreadComparedVertices;
+        long projected = MapSeamValidator.ThreadProjectedVertices;
         long chainsBefore = MapBoundaryGeometry.ThreadChainResolutions;
         long segmentsBefore = MapSpaceBoundaryCoverage.ThreadChainSegmentChecks;
         Assert.Empty(MapSpaceCoverageValidator.ValidateFindings(view));
         Assert.Equal(2, MapBoundarySurface.ThreadPatchWalks - before);
+        Assert.Equal(2L * copies * seam.Pairs.Count, MapSeamValidator.ThreadComparedVertices - compared);
+        Assert.Equal(projected, MapSeamValidator.ThreadProjectedVertices);
         Assert.Equal(2, MapBoundaryGeometry.ThreadChainResolutions - chainsBefore);
         Assert.Equal(lower.Vertices.Count - 1, MapSpaceBoundaryCoverage.ThreadChainSegmentChecks - segmentsBefore);
+    }
+
+    [Theory]
+    [InlineData(16)]
+    [InlineData(32)]
+    public void DividedSeamComparesItsPairsWithoutProjectingTheDeclaredLine(int subdivisions)
+    {
+        var (view, seam) = BoundaryFixtures.CoarseFineSeam(subdivisions, true, 0);
+        long compared = MapSeamValidator.ThreadComparedVertices;
+        long projected = MapBoundaryPatchSource.ThreadProjectedLineVertices;
+        Assert.Empty(MapSeamValidator.ValidateFindings(seam, view));
+        Assert.Equal(2L * seam.Pairs.Count, MapSeamValidator.ThreadComparedVertices - compared);
+        Assert.Equal(projected, MapBoundaryPatchSource.ThreadProjectedLineVertices);
     }
 
     [Theory]

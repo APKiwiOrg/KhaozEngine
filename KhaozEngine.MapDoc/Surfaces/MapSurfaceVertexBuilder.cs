@@ -39,10 +39,16 @@ internal readonly struct MapSurfaceVertexBuilder(MapSurfaceRef surface, MapSurfa
         return Exact(address, surface.Frame.Metres(new(height, 1))) with { Offset = offset };
     }
 
-    internal MapSurfaceVertex Insert(int cellX, int cellZ, MapCellEdge edge, int step, int segments,
-        MapSurfaceVertex from, MapSurfaceVertex to, int fromTwice, int toTwice)
+    internal MapLatticeAddress PointAddress(int cellX, int cellZ, MapLatticePoint point)
     {
-        MapLatticeAddress origin = patch.CornerAddress(cellX, cellZ);
+        (int x, int z) = MapSurfaceTopology.LocalTwice(point);
+        return (x | z) % 2 == 0
+            ? patch.CornerAddress(cellX + x / 2, cellZ + z / 2)
+            : Address(patch.CornerAddress(cellX, cellZ), x, z, 2);
+    }
+
+    internal MapLatticeAddress InsertAddress(MapLatticeAddress origin, MapCellEdge edge, int step, int segments)
+    {
         (int x, int z) = edge switch
         {
             MapCellEdge.South => (step, 0),
@@ -50,13 +56,20 @@ internal readonly struct MapSurfaceVertexBuilder(MapSurfaceRef surface, MapSurfa
             MapCellEdge.North => (step, segments),
             _ => (0, step),
         };
+        return MapLatticeAddress.CellOffset(origin, x, z, segments);
+    }
+
+    internal MapSurfaceVertex Insert(int cellX, int cellZ, MapCellEdge edge, int step, int segments,
+        MapSurfaceVertex from, MapSurfaceVertex to, int fromTwice, int toTwice)
+    {
+        MapLatticeAddress origin = patch.CornerAddress(cellX, cellZ);
         var t = new MapExactValue(2L * step - (long)fromTwice * segments,
             (long)(toTwice - fromTwice) * segments);
         MapExactValue y = from.Exact.Y.Add(to.Exact.Y.Subtract(from.Exact.Y).Multiply(t));
         MapExactValue submittedY = surface.PresencePolicy == MapPresencePolicy.LegacyTileWorld
             ? MapExactValue.FromSingle(from.Offset.Y).Add(MapExactValue.FromSingle(to.Offset.Y)
                 .Subtract(MapExactValue.FromSingle(from.Offset.Y)).Multiply(t)) : y;
-        return Exact(Address(origin, x, z, segments), y, submittedY);
+        return Exact(InsertAddress(origin, edge, step, segments), y, submittedY);
     }
 
     internal MapSurfaceVertex Centre(int cellX, int cellZ, MapLatticeTriangle parent,

@@ -290,6 +290,70 @@ TEST_CASE("water queries read transformed cave fragments through point and colum
 TEST_CASE("water samples carry typed membership and body failures" * doctest::test_suite("map_water_query_findings")) {
     const khaoz::fp::FpScope fp;
     membership_cold_scratch scratch;
+    SUBCASE("query failures precede later matching bodies") {
+        static constexpr patch_key_view floor{"floor", 0, 0};
+        static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
+        static constexpr std::array heights{-200, -200, -200, -200};
+        static constexpr std::array cells{surface_cell{1, 0, 0, 0, 0, 0}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
+        static constexpr std::array<std::int32_t, 1> slots{0};
+        static constexpr std::array covers{record_ref{"pond", floor}};
+        static constexpr std::array declarations{
+            topology_record{"footprint", space_footprint{covers.front(),
+                                                         floor,
+                                                         slots,
+                                                         {bound_kind::support_floor, "floor", {}},
+                                                         {bound_kind::open_top, {}, {}}}},
+            topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}}};
+        static constexpr std::array witnesses{space_record_read{{"footprint", floor}, {}},
+                                              space_record_read{{"pond", floor}, {}}};
+        const std::string digest(64, 'a');
+        const auto patch =
+            patch_storage::retain_view({floor, {0, 0, 1, 1}, heights, cells, presence, {}, {}, declarations});
+        const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, digest}};
+        const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, digest}};
+        map_effective_view coverage{};
+        coverage.scope.roles = roles;
+        coverage.scope.maximum = {1.F, 1.F};
+        coverage.lists_every_surface = true;
+        coverage.has_effective_context = true;
+        coverage.surfaces = surfaces;
+        coverage.reads = reads;
+        coverage.records = witnesses;
+        coverage.witness.complete = true;
+        const membership_cold_view view(coverage);
+        static constexpr std::array media{water_medium{"water", 0.75F}};
+        static constexpr std::array good{water_rect{0, 0, 1, 1}}, outside{water_rect{-1, 0, 1, 1}};
+        static constexpr std::array transforms{standalone_transform{"WaterBody", "bad", {0, 0, 0, 0, 1}, {}}};
+        const auto reference = map_session::lines_of("fixtures/map/water-query-order.tsv");
+        REQUIRE(reference.size() == 2);
+        for (std::size_t index = 0; index < reference.size(); ++index) {
+            const auto row = columns<2>(reference[index], '\t');
+            const bool posed = index == 1;
+            std::vector<std::string> names;
+            names.reserve(24);
+            std::vector<water_body> bodies;
+            bodies.reserve(25);
+            bodies.push_back({"bad",
+                              posed ? 1.F : std::numeric_limits<float>::denorm_min(),
+                              "water",
+                              "",
+                              {frame.lattice, posed ? std::span(outside) : std::span(good), {}},
+                              covers,
+                              {}});
+            for (std::size_t rank = 0; rank < 24; ++rank) {
+                names.push_back("ready-" + std::to_string(rank));
+                bodies.push_back({names.back(), 1.F, "water", "", {frame.lattice, good, {}}, covers, {}});
+            }
+            const auto prepared =
+                prepare_water_query(fp, view, {bodies, media, {}, std::span(transforms).first(posed ? 1U : 0U)});
+            REQUIRE(std::holds_alternative<water_query>(prepared));
+            const auto sample =
+                std::get<water_query>(prepared).sample_exact({exact("1/2"), exact("-1"), exact("1/2")}, scratch);
+            CAPTURE(row[0]);
+            CHECK(name(sample.status) == row[1]);
+        }
+    }
     SUBCASE("the earliest kept owner wins when two owners overlap the candidate") {
         const auto part = [](std::string_view owner, std::array<std::int64_t, 2> heights) {
             const auto lower = exact(std::to_string(heights[0]));

@@ -241,6 +241,12 @@ public sealed class TileRebakeParityTests
         TileCollisionMap live = Twin(map), replayed = Twin(map);
         TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane);
         AssertRows(Capture(live), copy.Map);
+        var draft = new TileCollisionDraft(replayed, [(dirty, plane)]);
+        draft.Rebake(document, catalogs);
+        draft.Reserve();
+        draft.Install();
+        AssertRows(Capture(live), Capture(replayed));
+        replayed = Twin(map);
         Apply(replayed, copy.Operations);
         Assert.Equal(live.Regions, replayed.Regions);
     }

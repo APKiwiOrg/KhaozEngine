@@ -58,6 +58,7 @@ public static class TileCollisionBaker
     public static void Rebake(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs, TileRect dirty, int plane)
     {
         ArgumentNullException.ThrowIfNull(map);
+        map.ThrowIfHeld();
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
         if (dirty.IsEmpty) return;

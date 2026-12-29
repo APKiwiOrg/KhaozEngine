@@ -1,5 +1,8 @@
 # KhaozEngine.TileWorld.Editing
 
+`PendingRebuilds` is a read-only view of the pending renderer work. Once the renderer consumes it, use
+`AcknowledgeRebuilds()` to clear it.
+
 The editing kernel over a `KhaozEngine.TileWorld` document: every mutation is a reversible command, so undo
 and redo behave the same way whoever issued the edit. GPU-free and render-free, in the `Foundation` umbrella,
 referencing `KhaozEngine.TileWorld` and `KhaozEngine.Imaging` for PNG heightmap imports. See the

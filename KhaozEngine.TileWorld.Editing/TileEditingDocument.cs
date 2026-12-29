@@ -28,6 +28,8 @@ public sealed class TileEditingDocument
         Document = doc ?? throw new ArgumentNullException(nameof(doc));
         Catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
         Collision = TileCollisionBaker.Bake(doc, catalogs);
+        Collision.BindEditingWorld(doc);
+        PendingRebuilds = _pending.AsReadOnly();
         doc.TrackSavedContent();
     }
 
@@ -53,7 +55,7 @@ public sealed class TileEditingDocument
     /// business). Repeats are kept rather than merged, because a rebuild is idempotent and folding rects from
     /// unrelated edits into one bounding rect would cover the whole world after two edits at opposite corners.
     /// </summary>
-    public IReadOnlyList<TileDirtyRect> PendingRebuilds => _pending;
+    public IReadOnlyList<TileDirtyRect> PendingRebuilds { get; }
 
     /// <summary>Fired after a command applies through <see cref="Execute"/>, carrying that command. Fires on
     /// EVERY execute, including one that coalesced into the current undo step (a merged command still applied

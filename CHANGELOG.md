@@ -12,6 +12,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   compute the same digest on demand.
 
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
+- Native static point lights reuse their shadow signatures when nearby still casters and light inputs stay unchanged.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
@@ -940,6 +941,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
 - Fixed an index buffer that stayed alive when the device refused its upload in `Scene3D.LoadMesh`,
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
+- An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
+  the identity of another file, so a model could draw with the picture of a model loaded before it.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
   now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 

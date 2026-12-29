@@ -81,8 +81,9 @@ These are binding here and in every game repo. The numbered list:
 
 ## Build and test
 
-Run checks that take over three minutes and need no Mac with `python3 -B scripts/linux-check.py`.
-Use this shared check for branches. Metal, macOS, window work and quick focused tests stay on the Mac.
+Run a check that takes over three minutes and needs no Mac with `python3 -B scripts/linux-check.py`, on hosted Linux
+runners. Never write a workflow of your own for a branch. Metal, macOS, window work and quick focused tests stay on
+the Mac. See [Linux check](docs/CONTRIBUTOR-RULES.md#linux-check).
 
 Create the gitignored local source before restore:
 

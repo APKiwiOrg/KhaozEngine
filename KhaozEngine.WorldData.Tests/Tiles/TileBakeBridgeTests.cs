@@ -156,7 +156,8 @@ public sealed class TileBakeBridgeTests
         var before = Stored(map);
 
         List<(TileRect Rect, int Plane)> areas = [(new(18, 28, 6, 6), 0), (new(20, 30, 9, 2), 0), (new(3, 3, 0, 5), 0), (new(-2, 5, 4, 4), 1)];
-        document.SetSettings(19, 29, 0, TileSettings.Blocked);
+        // One changed tile for each of the two areas that share rows, and neither area covers both.
+        document.SetSettings(18, 30, 0, TileSettings.Blocked);
         document.SetSettings(28, 31, 0, TileSettings.Blocked);
         switch (change)
         {

@@ -79,4 +79,21 @@ TEST_CASE("asset, cluster and animated routing agree with the managed partition"
         ++count;
     }
     CHECK(count > 0);
+
+    const std::array<std::string_view, 1> missing{"absent-asset"};
+    const std::array layers{map::placement_layer_routing{"first", missing, 0, true},
+                            map::placement_layer_routing{"later", missing, 0, true}};
+    for (const auto bytes : {0, 4096}) {
+        CAPTURE(bytes);
+        map::scene_acquisition_limits limits;
+        limits.demand.prepared_bytes = bytes;
+        map::scene_acquisition_admission admission(limits);
+        auto memory = admission.begin();
+        const auto result = map::route_placements(*plain.window.scene, {layers, {}}, &memory);
+        const auto* refusal = std::get_if<map::refusal>(&result);
+        REQUIRE(refusal);
+        CHECK(refusal->reason == map::refusal_reason::value_outside_range);
+        CHECK(refusal->layer_id().view() == "later");
+        CHECK(refusal->asset_id().view() == "absent-asset");
+    }
 }

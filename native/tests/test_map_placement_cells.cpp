@@ -87,7 +87,8 @@ struct captured_map {
 
 captured_map capture(std::string_view name) {
     const auto directory = std::filesystem::path("fixtures/map/maps") / name / "tiled";
-    auto opened = map::open_map::from_folder(directory.generic_string());
+    auto opened = name == "chain" ? map::open_map::from_file("fixtures/map/placement-cell-chain.json")
+                                  : map::open_map::from_folder(directory.generic_string());
     REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
     auto document = std::get<std::unique_ptr<map::open_map>>(std::move(opened));
     auto assets = map::verify_assets(trace::source(*document->lease().picture().root, name));
@@ -102,7 +103,9 @@ map::scene_scope scene_window(std::string_view name, bool border) {
     map::scene_scope scope{};
     scope.surfaces.roles = roles;
     scope.channels = map::scene_channels::all;
-    if (!border)
+    if (name == "chain")
+        scope.draw = {0, -64, 0, 1, 32, 1};
+    else if (!border)
         scope.draw = {-8, -64, -8, 16, 32, 12};
     else if (name == "cave")
         scope.draw = {2, -64, 2.5, 6, 32, 3.5};
@@ -175,7 +178,7 @@ TEST_CASE("canonical cell acquisition closes the same roof dependencies as the m
     REQUIRE(std::getline(input, line));
     std::size_t count = 0;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<6>(line, '\t');
+        const auto fields = trace::columns<7>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[4]);
@@ -186,7 +189,11 @@ TEST_CASE("canonical cell acquisition closes the same roof dependencies as the m
         const map::placement_cell_key key{"props", read_number<std::int32_t>(fields[2]),
                                           read_number<std::int32_t>(fields[3]), 0,
                                           read_number<std::int32_t>(fields[4])};
-        const auto cell = map::acquire_placement_cell(*captured.document, *window.scene, key);
+        auto limits = window.scene->limits();
+        if (fields[5] != "-")
+            limits.patch_scopes = read_number<std::int32_t>(fields[5]);
+        map::scene_acquisition_admission shared(limits);
+        const auto cell = map::acquire_placement_cell(*captured.document, *window.scene, key, &shared);
         CHECK(acquisition_row(cell) == fields.back());
         ++count;
     }

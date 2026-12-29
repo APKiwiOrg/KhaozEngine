@@ -144,17 +144,20 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
             CHECK_FALSE(visibility.camera_boom_blocks);
             CHECK(visibility.sky_picking_blocks);
             const auto pose = map::placement_pose(frames, *found);
-            auto row = map::make_placement_row(graph, {*found, pose, {}, slot});
-            const auto alternate = map::make_placement_row(graph, {*found, pose, {}, {}});
+            auto row = map::make_placement_row(graph, {*found, pose, {}, slot, true});
+            const auto alternate = map::make_placement_row(graph, {*found, pose, {}, index + 1, true});
+            const auto ordinary = map::make_placement_row(graph, {*found, pose, {}, slot, false});
             auto translated = pose;
             translated.x += .25;
-            const auto moved = map::make_placement_row(graph, {*found, translated, {}, slot});
+            const auto moved = map::make_placement_row(graph, {*found, translated, {}, slot, true});
             REQUIRE(std::holds_alternative<map::placement_render_row>(row));
             REQUIRE(std::holds_alternative<map::placement_render_row>(alternate));
             REQUIRE(std::holds_alternative<map::placement_render_row>(moved));
             const auto& stamp = std::get<map::placement_render_row>(row).stamp;
             CHECK(stamp == std::get<map::placement_render_row>(alternate).stamp);
             CHECK(stamp != std::get<map::placement_render_row>(moved).stamp);
+            REQUIRE(std::holds_alternative<map::placement_render_row>(ordinary));
+            CHECK(stamp != std::get<map::placement_render_row>(ordinary).stamp);
             rows.push_back(std::get<map::placement_render_row>(std::move(row)));
         }
         REQUIRE_FALSE(rows.empty());

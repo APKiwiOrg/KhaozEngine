@@ -148,7 +148,7 @@ static_assert(!membership_byte_sizes::release_container_layout || sizeof(placeme
 struct scene_context {
     const open_map& document;
     const scene_acquisition_result& initial;
-    placement_routing_policy policy;
+    const checked_placement_policy& policy;
     float tile;
 };
 
@@ -162,7 +162,7 @@ prepared_cell prepare_cell(const scene_context& context, placement_cell_key key,
         cell.roofs = roofs_for(acquired, true, shared);
     const auto& product = cell.scene->product();
     auto routing = shared.begin();
-    const auto routes = demand(route_placements(*cell.scene, context.policy, &routing));
+    const auto routes = demand(route_checked_placements(*cell.scene, context.policy, &routing));
     const auto poses = product.transforms();
     const auto belongs = [&](const routed_placement& row) {
         return row.route == placement_route::cluster && row.layer->id == key.layer &&
@@ -223,10 +223,10 @@ void add_cell_rows(placement_window& product, const prepared_cell& cell,
     const auto& scene = *cell.scene;
     const auto poses = scene.product().transforms();
     for (const auto& member : cell.members) {
-        auto row = demand(make_placement_row(
-            scene.generation().assets().graph(),
-            {*member.placement, placement_pose(poses, *member.placement), cell.key, roof_index(cell.roofs, member)}));
-        row.roof = std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
+        const bool roof = std::ranges::binary_search(window_roofs, member.placement->id, ordinal_less{});
+        auto row = demand(make_placement_row(scene.generation().assets().graph(),
+                                             {*member.placement, placement_pose(poses, *member.placement), cell.key,
+                                              roof_index(cell.roofs, member), roof}));
         product.rows.push_back(row);
     }
 }
@@ -269,20 +269,25 @@ placement_window_result prepare_placement_window(const open_map& document, const
             shared = &isolated.emplace(primary.limits());
         auto admission = shared->begin();
         auto routing = shared->begin();
-        const auto routes = demand(route_placements(primary, policy, &routing));
         const auto poses = product.transforms();
-        const auto cluster_count =
-            static_cast<std::size_t>(std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
         auto cell_storage = shared->begin();
         std::vector<prepared_cell> cells;
-        if (cluster_count != 0) {
-            auto selection = shared->begin();
-            const auto keys = select_cells(tile, poses, routes, selection, cluster_count);
-            const scene_context context{document, window, policy, tile};
-            cell_storage.reserve(keys.size() * prepared_cell_bytes);
-            cells.reserve(keys.size());
-            for (const auto& key : keys)
-                cells.push_back(prepare_cell(context, key.key, *shared));
+        std::vector<routed_placement> routes;
+        {
+            auto policy_memory = shared->begin();
+            const auto checked = demand(check_placement_policy(primary, policy, &policy_memory));
+            routes = demand(route_checked_placements(primary, checked, &routing));
+            const auto cluster_count = static_cast<std::size_t>(
+                std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
+            if (cluster_count != 0) {
+                auto selection = shared->begin();
+                const auto keys = select_cells(tile, poses, routes, selection, cluster_count);
+                const scene_context context{document, window, checked, tile};
+                cell_storage.reserve(keys.size() * prepared_cell_bytes);
+                cells.reserve(keys.size());
+                for (const auto& key : keys)
+                    cells.push_back(prepare_cell(context, key.key, *shared));
+            }
         }
 
         admission.reserve(window_bytes + cells.size() * window_cell_bytes);
@@ -302,10 +307,14 @@ placement_window_result prepare_placement_window(const open_map& document, const
         result->rows.reserve(rows);
         for (const auto& route : routes)
             if (route.route == placement_route::ordinary) {
-                auto row = demand(make_placement_row(
-                    primary.generation().assets().graph(),
-                    {*route.placement, placement_pose(poses, *route.placement), {}, roof_index(result->roofs, route)}));
-                row.roof = row.roof || std::ranges::binary_search(window_roofs, row.id, ordinal_less{});
+                const bool roof =
+                    route.roof || std::ranges::binary_search(window_roofs, route.placement->id, ordinal_less{});
+                auto row = demand(
+                    make_placement_row(primary.generation().assets().graph(), {*route.placement,
+                                                                               placement_pose(poses, *route.placement),
+                                                                               {},
+                                                                               roof_index(result->roofs, route),
+                                                                               roof}));
                 result->rows.push_back(row);
             }
         auto first = result->rows.size();

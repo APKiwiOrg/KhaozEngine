@@ -33,6 +33,7 @@ struct placement_row_input {
     effective_transform pose;
     std::optional<placement_cell_key> cell;
     std::optional<std::size_t> roof_index;
+    bool roof;
 };
 
 [[nodiscard]] effective_transform placement_pose(std::span<const standalone_transform> frames,

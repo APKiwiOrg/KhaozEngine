@@ -17,21 +17,24 @@
 TEST_CASE("interrupted placement row preparation leaves the acquired window reusable" *
           doctest::test_suite("map_placement_window_allocations")) {
     namespace map = khaoz::worlddata::map;
-    const auto source =
-        map_placement_trace::capture("fixtures/map/maps/cave/whole.json", map_placement_trace::full_window(), "cave");
+    const auto source = map_placement_trace::capture_window("shore-two-layers", false, nullptr);
+    const auto policy = map_placement_trace::routing("cluster-two");
     std::optional<map::scene_acquisition_admission> admission;
     admission.emplace(source.window.scene->limits());
-    const auto run = [&] { return map::prepare_placement_window(*source.document, source.window, {}, &*admission); };
+    const auto run = [&] {
+        return map::prepare_placement_window(*source.document, source.window, policy, &*admission);
+    };
     const auto control = run();
     REQUIRE(control.product);
-    REQUIRE(control.product->rows.size() == 1);
-    const auto expected = control.product->rows.front().stamp;
+    REQUIRE(control.product->cells.size() == 2);
+    const std::array expected{control.product->cells[0].stamp, control.product->cells[1].stamp};
     const auto clean = [&] {
         admission.emplace(source.window.scene->limits());
         const auto result = run();
         REQUIRE(result.product);
-        REQUIRE(result.product->rows.size() == 1);
-        CHECK(result.product->rows.front().stamp == expected);
+        REQUIRE(result.product->cells.size() == 2);
+        CHECK(result.product->cells[0].stamp == expected[0]);
+        CHECK(result.product->cells[1].stamp == expected[1]);
     };
     khaoz::test::fail_each_allocation(clean, [&] {
         const auto result = run();
@@ -53,8 +56,6 @@ TEST_CASE("the managed placement windows account for the storage they keep" *
     std::ifstream input("fixtures/map/placement-cell-windows.tsv");
     std::string line;
     REQUIRE(std::getline(input, line));
-    const std::array<std::string_view, 1> tree{"tree"};
-    const std::array clustered{map::placement_layer_routing{"props", tree, 0, true}};
     std::size_t windows = 0;
     while (std::getline(input, line)) {
         const auto fields = map_prefab_inventory_trace::columns<9>(line, '\t');
@@ -71,12 +72,9 @@ TEST_CASE("the managed placement windows account for the storage they keep" *
         auto workspace = admission.begin();
         if (saturate)
             workspace.reserve(peak);
-        const auto layers = fields[2].starts_with("cluster") ? std::span<const map::placement_layer_routing>(clustered)
-                                                             : std::span<const map::placement_layer_routing>{};
-        const auto animated = fields[2] == "cluster-animated-budget" ? std::span<const std::string_view>(tree)
-                                                                     : std::span<const std::string_view>{};
         const auto before = admission.counts();
-        auto result = map::prepare_placement_window(*source.document, source.window, {layers, animated}, &admission);
+        auto result =
+            map::prepare_placement_window(*source.document, source.window, trace::routing(fields[2]), &admission);
         REQUIRE(static_cast<bool>(result.product) == fields[8].starts_with("CompleteForScope\t"));
         const auto held = admission.counts();
         std::uint64_t excluded = 0;
@@ -92,7 +90,7 @@ TEST_CASE("the managed placement windows account for the storage they keep" *
         CHECK(admission.counts().transient_bytes == before.transient_bytes);
         ++windows;
     }
-    CHECK(windows >= 16);
+    CHECK(windows == 19);
 }
 
 TEST_CASE("a roof refusal and two held roof products share their live byte allowance" *

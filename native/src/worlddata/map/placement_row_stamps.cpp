@@ -96,8 +96,9 @@ void write_resource(row_hash_writer& writer, const asset_graph& graph, std::stri
 digest256 placement_row_stamp(const asset_graph& graph, const asset_descriptor& asset,
                               const placement_render_row& row) {
     row_hash_writer writer;
-    writer.text("kemap/placement-row/2");
+    writer.text("kemap/placement-row/3");
     write_placement(writer, row);
+    writer.integer(row.roof);
     writer.integer(row.number.has_value());
     if (row.number)
         writer.integer(*row.number);

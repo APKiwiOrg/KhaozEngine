@@ -120,7 +120,7 @@ std::variant<placement_render_row, refusal> make_placement_row(const asset_graph
                                 input.roof_index,
                                 *std::get_if<placement_render_geometry>(&placed),
                                 {},
-                                input.roof_index.has_value()};
+                                input.roof};
     result.stamp = placement_row_stamp(graph, *asset, result);
     return result;
 } catch (const std::bad_alloc&) {

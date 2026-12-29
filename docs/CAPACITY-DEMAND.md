@@ -73,6 +73,7 @@ before the build you measure. The engine's derived allowances are:
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and
   `MaxDecodedBytes`. Refusals use the selected-set allowance identity.
 - A metadata token window clamped to one array reports `MaxMetadataBytes` and `Int32.MaxValue`.
+- The capture rule index and per-placement tag and match scratch are outside `MaxMetadataBytes`.
 - Instance and chunk retention minima report `MaxSamples` and `MaxQuerySamples` separately.
 
 The support grid's cell ceiling is `4 * MaxFaces + 64`, so a grid of `cells` needs

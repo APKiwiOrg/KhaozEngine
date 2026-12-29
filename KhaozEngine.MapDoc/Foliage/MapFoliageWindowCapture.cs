@@ -210,7 +210,7 @@ internal sealed partial class MapFoliageWindowMetadata
     {
         if (_foliage is null) return;
         if (placement is not null) _captureRules ??= new(_foliage, scan, _ruleLimit);
-        using var matched = placement is not null ? _captureRules!.For(placement) : null;
+        var matched = placement is not null ? _captureRules!.For(placement) : null;
         foreach (var layer in _foliage.Layers)
         {
             Bounds? proxy = null;
@@ -250,7 +250,6 @@ internal sealed partial class MapFoliageWindowMetadata
         // The builder input can own resident density. Finished knowledge retains only its metadata indexes.
         _foliage = null;
         RuleChecks = _captureRules?.Checks ?? 0;
-        _captureRules?.Dispose();
         _captureRules = null;
         _floorIndex = new(_floorBounds);
         _placementKeys = _placementProxies.Keys.ToArray();

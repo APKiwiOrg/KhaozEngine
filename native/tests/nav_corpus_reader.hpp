@@ -1,6 +1,6 @@
 #pragma once
 
-#include "khaoz/khaoz_nav.h"
+#include "worlddata/nav/search.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -14,6 +14,30 @@ struct question {
     uint32_t exclusions;
     khaoz_nav_segment segment;
     bool allowed;
+};
+
+struct path_answer {
+    khaoz::worlddata::nav::search_status status;
+    uint64_t price_bits;
+    uint32_t expanded;
+    bool certified;
+    struct waypoint {
+        uint32_t x_bits, z_bits;
+        int32_t layer;
+        uint8_t kind;
+    };
+    std::vector<waypoint> raw;
+    struct slice {
+        uint32_t quota;
+        khaoz::worlddata::nav::search_work work;
+    };
+    std::vector<slice> slices;
+};
+
+struct path_question {
+    khaoz::worlddata::nav::search_request request;
+    uint32_t exclusions;
+    path_answer answer;
 };
 
 struct layer_rows {
@@ -31,6 +55,7 @@ struct corpus {
     std::vector<layer_rows> cells;
     std::vector<khaoz_nav_link> links;
     std::vector<question> segments;
+    std::vector<path_question> paths;
 
     [[nodiscard]] khaoz_nav_map_desc descriptor();
 };

@@ -2955,6 +2955,18 @@ captured columns supports goal queries. Additional exclusions, segment checks an
 require a capture. The native parity test reads the committed Managed GroundCorpus sets directly.
 Qualified source snapshots include those sets from the same commit.
 
+The internal ground search uses the same cursor for bounded slices and an uninterrupted request.
+It follows directed exits and the stored link order, keeps exact accumulated prices and returns raw
+cell-center routes. It resolves start and point-goal layers in map order, and tests reach membership
+in the goal's bounded window on each layer. Search requires a shared grid frame. Each map builds
+weak components from every admitted exit and link once. Excluding areas leaves those labels valid
+because it only removes edges. Components above 32,768 cells omit the member list.
+
+Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
+the blocks reached by the request. The expansion limit is at most 65,535 cells, so parent indices
+fit in 16 bits. The open queue orders by estimated price and then by insertion. Each search returns
+an answer backed by workspace storage, valid until the next request on that workspace.
+
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path

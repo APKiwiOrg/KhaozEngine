@@ -148,19 +148,57 @@ void read_map(reader input, corpus& result) {
 
 khaoz_nav_vector read_vector(reader& input) { return {input.read<float>(), input.read<float>(), input.read<float>()}; }
 
-void skip_path(reader& input) {
-    static_cast<void>(input.take(72));
-    static_cast<void>(input.take(14));
-    for (int i = 0; i < 2; ++i) {
-        const auto waypoints = input.count(input.remaining() / 13);
-        static_cast<void>(input.take(13 * waypoints));
-    }
-    const auto slices = input.count(input.remaining() / 12);
-    for (std::size_t i = 0; i < slices; ++i) {
-        static_cast<void>(input.take(8));
+path_question read_path(reader& input, const khaoz_nav_body& body, uint32_t areas, khaoz_nav_vector from,
+                        khaoz_nav_vector to) {
+    namespace nav = khaoz::worlddata::nav;
+    path_question path{};
+    path.exclusions = areas;
+    auto& request = path.request;
+    request.start = from;
+    auto& goal = request.goal;
+    goal.kind = input.read<nav::goal_kind>();
+    if (goal.kind > nav::goal_kind::reach_point)
+        throw std::runtime_error("Invalid KENC goal kind");
+    goal.target = to;
+    goal.range = input.read<float>();
+    goal.target_radius = input.read<float>();
+    goal.target_half_height = input.read<float>();
+    goal.half_extents = read_vector(input);
+    static_cast<void>(input.read<float>());
+    goal.anchor = read_vector(input);
+    goal.extent = input.read<float>();
+    goal.yaw_cosine = input.read<double>();
+    goal.yaw_sine = input.read<double>();
+    goal.body_radius = static_cast<float>(body.radius);
+    goal.body_half_height = static_cast<float>(body.height) * 0.5F;
+    request.cell_limit = static_cast<uint32_t>(input.count(nav::no_parent));
+    static_cast<void>(input.read<float>());
+    request.walk_only = input.flag() != 0;
+    static_cast<void>(input.flag());
+    static_cast<void>(input.flag());
+
+    auto& answer = path.answer;
+    answer.status = input.read<nav::search_status>();
+    answer.price_bits = input.read<uint64_t>();
+    answer.expanded = static_cast<uint32_t>(input.count(nav::no_parent));
+    answer.certified = input.flag() != 0;
+    answer.raw.resize(input.count(input.remaining() / 13));
+    for (auto& waypoint : answer.raw)
+        waypoint = {input.read<uint32_t>(), input.read<uint32_t>(), input.read<int32_t>(), input.read<uint8_t>()};
+    const auto final_count = input.count(input.remaining() / 13);
+    static_cast<void>(input.take(13 * final_count));
+    answer.slices.resize(input.count(2));
+    for (auto& slice : answer.slices) {
+        slice.quota = static_cast<uint32_t>(input.count(std::numeric_limits<int32_t>::max()));
+        static_cast<void>(input.read<int32_t>());
         const auto work = input.count(input.remaining() / 8);
-        static_cast<void>(input.take(8 * work));
+        if (work < slice.work.size())
+            throw std::runtime_error("Missing KENC search work");
+        for (auto& units : slice.work)
+            units = input.read<uint64_t>();
+        static_cast<void>(input.take((work - slice.work.size()) * 8));
     }
+    return path;
 }
 
 void read_questions(reader& input, corpus& result) {
@@ -178,7 +216,7 @@ void read_questions(reader& input, corpus& result) {
                 {kind, areas, {from, kind == question_kind::point ? from : to}, input.flag() != 0});
             break;
         case question_kind::path:
-            skip_path(input);
+            result.paths.push_back(read_path(input, result.body, areas, from, to));
             break;
         default:
             throw std::runtime_error("Invalid KENC question kind");

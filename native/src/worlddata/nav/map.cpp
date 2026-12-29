@@ -1,5 +1,6 @@
 #include "map.hpp"
 #include "exclusions.hpp"
+#include "search_topology.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,7 @@ std::optional<int32_t> floor_cell(float value) noexcept {
 }
 } // namespace
 
-map::map() : exclusions(std::make_unique<exclusion_cache>()) {}
+map::map() : exclusions(std::make_unique<exclusion_cache>()), topology(std::make_unique<search_topology>()) {}
 map::~map() = default;
 
 std::span<const khaoz_nav_link> page::links_at(std::size_t offset) const noexcept {
@@ -91,8 +92,8 @@ std::span<const khaoz_nav_link> map::links(node at) const noexcept {
 }
 
 std::size_t map::storage_bytes() const noexcept {
-    std::size_t bytes = sizeof(map) + sizeof(exclusion_cache) + layers.capacity() * sizeof(layer) +
-                        columns.starts.capacity() * sizeof(uint32_t) +
+    std::size_t bytes = sizeof(map) + sizeof(exclusion_cache) + topology->storage_bytes() +
+                        layers.capacity() * sizeof(layer) + columns.starts.capacity() * sizeof(uint32_t) +
                         columns.surfaces.capacity() * sizeof(khaoz_nav_surface);
     for (const auto& grid : layers) {
         bytes += grid.pages.capacity() * sizeof(std::unique_ptr<page>);

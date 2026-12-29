@@ -68,6 +68,7 @@ struct page {
 struct layer {
     khaoz_nav_layer grid{};
     cell_key first_key{};
+    bool has_surfaces{};
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
@@ -92,6 +93,7 @@ struct capture {
 };
 
 class exclusion_cache;
+class search_topology;
 
 struct map {
     map();
@@ -103,6 +105,7 @@ struct map {
     std::size_t page_count{};
     uint32_t known_areas{};
     std::unique_ptr<exclusion_cache> exclusions;
+    std::unique_ptr<search_topology> topology;
     [[nodiscard]] const layer* layer_at(int32_t index) const noexcept;
     [[nodiscard]] cell_state cell(node at) const noexcept;
     [[nodiscard]] std::span<const khaoz_nav_link> links(node at) const noexcept;

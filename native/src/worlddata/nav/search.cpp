@@ -1,0 +1,350 @@
+#include "search.hpp"
+#include "search_topology.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <utility>
+
+namespace khaoz::worlddata::nav {
+namespace {
+
+constexpr std::array<unsigned, static_cast<std::size_t>(search_phase::done)> weights{2, 2, 2, 4, 1, 1, 0, 4, 4,
+                                                                                     1, 6, 3, 1, 1, 2, 2, 1};
+
+double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
+    const double dx = static_cast<double>(a.x) - b.x;
+    const double dy = static_cast<double>(a.y) - b.y;
+    const double dz = static_cast<double>(a.z) - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
+} // namespace
+
+uint64_t ground_search::run(uint64_t quota, search_work* work) {
+    const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
+    uint64_t spent = 0;
+    while (phase_ != search_phase::done) {
+        const auto index = static_cast<std::size_t>(phase_);
+        const auto weight = weights[index];
+        if (spent != 0 && (spent >= limit || weight > limit - spent))
+            break;
+        const bool compares = phase_ == search_phase::certificate_progress || phase_ == search_phase::search_progress;
+        const auto operations = compares ? std::min<uint64_t>(workspace_.members_.size() - progress_index_,
+                                                              std::max<uint64_t>(1, (limit - spent) / weight))
+                                         : 1;
+        switch (phase_) {
+        case search_phase::layer:
+            probe_layer();
+            break;
+        case search_phase::snap:
+            snap();
+            break;
+        case search_phase::member_box:
+            member_box();
+            break;
+        case search_phase::member:
+            member();
+            break;
+        case search_phase::certificate_label:
+            certificate_label();
+            break;
+        case search_phase::certificate_progress:
+        case search_phase::search_progress:
+            compare_progress(static_cast<std::size_t>(operations));
+            break;
+        case search_phase::seed:
+            seed();
+            break;
+        case search_phase::pop:
+            pop();
+            break;
+        case search_phase::neighbor:
+            neighbor();
+            break;
+        case search_phase::link:
+            link();
+            break;
+        case search_phase::parent:
+            route_parent();
+            break;
+        case search_phase::reverse:
+            reverse();
+            break;
+        case search_phase::decode:
+            decode();
+            break;
+        case search_phase::allocate:
+            allocate();
+            break;
+        case search_phase::copy:
+            copy();
+            break;
+        default:
+            std::abort();
+        }
+        const auto units = weight * operations;
+        spent += units;
+        if (work)
+            (*work)[index] += units;
+    }
+    return spent;
+}
+
+search_result ground_search::result() const noexcept {
+    auto result = answer_;
+    if (result.state == search_state::ready)
+        result.route = workspace_.route_;
+    return result;
+}
+
+void ground_search::finish(search_status status) noexcept {
+    answer_.state = search_state::ready;
+    answer_.status = status;
+    workspace_.release_blocks();
+    phase_ = search_phase::done;
+}
+
+void ground_search::begin_certificate() {
+    const auto& topology = *view_.owner->topology;
+    label_ = topology.component(grid(start_), start_);
+    if (label_ != no_component) {
+        component_ = topology.members(label_);
+        if (!component_.empty() && workspace_.members_.size() <= certificate_comparison_limit / component_.size()) {
+            component_index_ = 0;
+            progress_index_ = 0;
+            phase_ = search_phase::certificate_label;
+            return;
+        }
+    }
+    phase_ = search_phase::seed;
+}
+
+void ground_search::certificate_label() {
+    const auto cell = workspace_.members_[progress_index_++].cell;
+    const auto label = view_.owner->topology->component(grid(cell), cell);
+    if (label == no_component || label == label_)
+        phase_ = search_phase::seed;
+    else if (progress_index_ == workspace_.members_.size())
+        begin_progress(start_, progress_use::certificate_start);
+}
+
+void ground_search::begin_progress(node cell, progress_use use) {
+    progress_use_ = use;
+    progress_feet_ = feet(cell);
+    progress_ = std::numeric_limits<double>::infinity();
+    progress_index_ = 0;
+    phase_ = use == progress_use::certificate_start || use == progress_use::certificate_node
+                 ? search_phase::certificate_progress
+                 : search_phase::search_progress;
+}
+
+void ground_search::compare_progress(std::size_t operations) {
+    const auto end = progress_index_ + operations;
+    const auto& members = workspace_.members_;
+    for (; progress_index_ < end; ++progress_index_)
+        progress_ = std::min(progress_, distance_squared(progress_feet_, members[progress_index_].feet));
+    if (end != members.size())
+        return;
+    switch (progress_use_) {
+    case progress_use::certificate_start:
+        start_progress_ = progress_;
+        certificate_progress();
+        break;
+    case progress_use::certificate_node:
+        certificate_progress();
+        break;
+    case progress_use::search_start:
+        closest_progress_ = progress_;
+        next_pop();
+        break;
+    case progress_use::popped_node:
+        finish_pop();
+        break;
+    }
+}
+
+void ground_search::certificate_progress() {
+    if (!std::isfinite(progress_) || progress_ < start_progress_) {
+        phase_ = search_phase::seed;
+        return;
+    }
+    if (component_index_ < component_.size() && component_[component_index_] == start_)
+        ++component_index_;
+    if (component_index_ == component_.size()) {
+        answer_.certified = true;
+        finish();
+        return;
+    }
+    begin_progress(component_[component_index_++], progress_use::certificate_node);
+}
+
+void ground_search::seed() {
+    closest_ = workspace_.locate(view_, start_);
+    auto& block = workspace_.blocks_[closest_.block];
+    block.prices[closest_.offset] = 0.0;
+    block.parents[closest_.offset] = no_parent;
+    block.edges[closest_.offset] = incoming_edge::walk;
+    block.states[closest_.offset] = search_workspace::cell_phase::open;
+    workspace_.push(closest_, priority(start_));
+    begin_progress(start_, progress_use::search_start);
+}
+
+void ground_search::next_pop() {
+    if (!workspace_.queue_.empty() && answer_.expanded < request_.cell_limit)
+        phase_ = search_phase::pop;
+    else
+        begin_route();
+}
+
+void ground_search::pop() {
+    current_ = workspace_.pop();
+    auto& block = workspace_.blocks_[current_.block];
+    auto& state = block.states[current_.offset];
+    if (state == search_workspace::cell_phase::closed) {
+        next_pop();
+        return;
+    }
+    state = search_workspace::cell_phase::closed;
+    current_parent_ = static_cast<parent_index>(answer_.expanded);
+    ++answer_.expanded;
+    workspace_.expanded_.push_back(current_);
+    current_node_ = workspace_.position(current_);
+    begin_progress(current_node_, progress_use::popped_node);
+}
+
+void ground_search::finish_pop() {
+    if (progress_ < closest_progress_) {
+        closest_progress_ = progress_;
+        closest_ = current_;
+    }
+    if (is_goal(current_node_)) {
+        reached_ = true;
+        closest_ = current_;
+        begin_route();
+        return;
+    }
+    const auto& block = workspace_.blocks_[current_.block];
+    const auto offset = page::offset(current_node_.x, current_node_.z);
+    current_price_ = block.prices[current_.offset];
+    exits_ = block.map_page ? block.map_page->cells[offset].exits : 0;
+    if (view_.areas != 0)
+        exits_ &= static_cast<uint8_t>(~block.refusals.at(offset).exits);
+    direction_ = 0;
+    phase_ = search_phase::neighbor;
+}
+
+void ground_search::neighbor() {
+    const auto [dx, dz] = directions[direction_];
+    const auto [layer, x, z] = current_node_;
+    const node target{layer, x + dx, z + dz};
+    const bool diagonal = direction_ >= 4;
+    // An admitted exit already certifies the target on the base map.
+    if ((exits_ & (1u << direction_)) != 0 && (view_.areas == 0 || allowed(target)) &&
+        (!diagonal || (allowed({layer, x + dx, z}) && allowed({layer, x, z + dz}))))
+        relax(target, current_price_ + view_.owner->topology->walk_price(diagonal), incoming_edge::walk);
+
+    if (++direction_ < directions.size())
+        return;
+    const auto* page = workspace_.blocks_[current_.block].map_page;
+    links_ = page ? page->links_at(page::offset(x, z)) : std::span<const khaoz_nav_link>{};
+    if (links_.empty())
+        next_pop();
+    else {
+        phase_ = search_phase::link;
+        link_index_ = 0;
+    }
+}
+
+void ground_search::link() {
+    const auto& source = workspace_.blocks_[current_.block];
+    const auto& link = links_[link_index_++];
+    const node target{link.to_layer, link.to_x, link.to_z};
+    if ((!request_.walk_only || link.kind == KHAOZ_NAV_LINK_STAIR) && allowed(target) &&
+        (view_.areas == 0 ||
+         !source.refusals.refuses_link(static_cast<std::size_t>(&link - source.map_page->links.data()))))
+        relax(target, current_price_ + link.cost, static_cast<incoming_edge>(link.kind + 1));
+    if (link_index_ == links_.size())
+        next_pop();
+}
+
+void ground_search::relax(node target, double price, incoming_edge edge) {
+    if (!std::isfinite(price))
+        return;
+    const auto cell = workspace_.locate(view_, target, current_.block);
+    auto& block = workspace_.blocks_[cell.block];
+    const auto i = cell.offset;
+    const auto state = block.states[i];
+    if (state == search_workspace::cell_phase::closed ||
+        (state == search_workspace::cell_phase::open && !(price < block.prices[i])))
+        return;
+    block.prices[i] = price;
+    block.parents[i] = current_parent_;
+    block.edges[i] = edge;
+    block.states[i] = search_workspace::cell_phase::open;
+    workspace_.push(cell, price + priority(target));
+}
+
+void ground_search::begin_route() {
+    if (!reached_ && workspace_.position(closest_) == start_) {
+        finish();
+        return;
+    }
+    route_cell_ = closest_;
+    answer_.price = workspace_.blocks_[closest_.block].prices[closest_.offset];
+    waypoint_ = 0;
+    phase_ = search_phase::parent;
+}
+
+void ground_search::route_parent() {
+    workspace_.chain_.push_back(route_cell_);
+    const auto parent = workspace_.blocks_[route_cell_.block].parents[route_cell_.offset];
+    if (parent != no_parent)
+        route_cell_ = workspace_.expanded_[parent];
+    else if (workspace_.chain_.size() > 1)
+        phase_ = search_phase::reverse;
+    else
+        begin_decode();
+}
+
+void ground_search::reverse() {
+    auto& chain = workspace_.chain_;
+    std::swap(chain[waypoint_], chain[chain.size() - 1 - waypoint_]);
+    if (++waypoint_ == chain.size() / 2)
+        begin_decode();
+}
+
+void ground_search::begin_decode() {
+    const auto& chain = workspace_.chain_;
+    waypoint_ = 0;
+    if (chain.size() > 1) {
+        const auto first_edge = chain[1];
+        if (workspace_.blocks_[first_edge.block].edges[first_edge.offset] == incoming_edge::walk)
+            waypoint_ = 1;
+    }
+    phase_ = search_phase::decode;
+}
+
+void ground_search::decode() {
+    const auto cell = workspace_.chain_[waypoint_++];
+    const auto position = workspace_.position(cell);
+    const auto center = feet(position);
+    workspace_.decoded_.push_back({position, center.x, center.z, workspace_.blocks_[cell.block].edges[cell.offset]});
+    if (waypoint_ == workspace_.chain_.size())
+        phase_ = search_phase::allocate;
+}
+
+void ground_search::allocate() {
+    workspace_.route_.resize(workspace_.decoded_.size());
+    waypoint_ = 0;
+    phase_ = search_phase::copy;
+}
+
+void ground_search::copy() {
+    workspace_.route_[waypoint_] = workspace_.decoded_[waypoint_];
+    if (++waypoint_ == workspace_.route_.size())
+        finish(reached_ ? search_status::complete : search_status::partial);
+}
+
+} // namespace khaoz::worlddata::nav

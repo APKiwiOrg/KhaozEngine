@@ -1,5 +1,6 @@
 #include "map.hpp"
 #include "map_admission.hpp"
+#include "search_topology.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -89,6 +90,7 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
     dst.grid.accepted = nullptr;
     dst.grid.exits = nullptr;
     dst.first_key = first;
+    dst.has_surfaces = src.surface_heights != nullptr;
     const auto pages = [](int32_t side) { return static_cast<std::size_t>((side - 1) / page_side) + 1; };
     dst.page_width = pages(src.width);
     dst.pages.resize(dst.page_width * pages(src.height));
@@ -207,6 +209,8 @@ khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map
     }
     if (!copy_links(input, *owned))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (!owned->topology->build(*owned))
+        return KHAOZ_ERROR_UNSUPPORTED;
     for (const auto& surface : owned->columns.surfaces)
         owned->known_areas |= surface.areas;
     for (const auto& link : std::span(input.links, input.link_count))

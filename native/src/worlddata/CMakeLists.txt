@@ -7,6 +7,11 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/goal_cells.cpp
     nav/map.cpp
     nav/map_input.cpp
+    nav/search.cpp
+    nav/search_goal.cpp
+    nav/search_prepare.cpp
+    nav/search_topology.cpp
+    nav/search_workspace.cpp
     nav/segment.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -506,6 +511,10 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_queries.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_search.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_search_corpus.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_search_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_search_prices.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
@@ -692,7 +701,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavQueries 9 --test-suite=nav_queries)
-    set_tests_properties(worlddata.NavCorpus PROPERTIES
+    khaoz_add_doctest(worlddata.NavSearch 6 --test-suite=nav_search)
+    khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
+    khaoz_add_doctest(worlddata.NavSearchPrices 2 --test-suite=nav_search_prices)
+    set_tests_properties(worlddata.NavCorpus worlddata.NavSearchCorpus PROPERTIES
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/../KhaozEngine.Movement.Tests/GroundCorpus/Sets")
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
     khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
@@ -915,7 +927,8 @@ if(BUILD_TESTING)
 
     add_executable(khaoz_native_tiles_allocation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_search_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_reader_memory.cpp"
@@ -968,6 +981,8 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 8 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
+    khaoz_add_doctest(worlddata.NavSearchAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=nav_search_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 5 TARGET khaoz_native_tiles_allocation_tests

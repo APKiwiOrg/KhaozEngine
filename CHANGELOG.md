@@ -135,7 +135,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** The engine's own C++ reader loads glTF models. `GltfLoader` keeps its methods and gives the same meshes,
   skins, clips and images, loads faster and allocates less managed memory.
   - Loading a model needs the native library, geometry alone included. It ships for `win-x64`, `linux-x64`,
-    `linux-arm64` and `osx-arm64`. Elsewhere, and with a library of another version, a load throws
+    `linux-arm64` and `osx-arm64`. Intel Macs, Windows on ARM and musl Linux such as Alpine loaded models before and no
+    longer can. There, and with a library of another version, a load throws
     `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable`, and a strict load throws
     `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable`.
   - `KhaozEngine.Render3D` no longer depends on `SharpGLTF.Core`. A project that used it through Render3D adds the
@@ -591,7 +592,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 55 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 57 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

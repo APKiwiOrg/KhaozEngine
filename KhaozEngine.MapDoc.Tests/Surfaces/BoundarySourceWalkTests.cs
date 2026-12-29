@@ -45,14 +45,22 @@ public sealed class BoundarySourceWalkTests
         Assert.Equal(lower.Vertices.Count - 1, MapSpaceBoundaryCoverage.ThreadChainSegmentChecks - segmentsBefore);
     }
 
-    [Fact]
-    public void EachSeamReportsItsOwnUnavailableSource()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EachSeamReportsItsOwnSourceFinding(bool invalid)
     {
         var (source, seam) = BoundaryFixtures.CoarseFineSeam(2, true, 0);
         var set = new MapSurfaceSet();
         set.Refs.AddRange(source.Surfaces);
         var first = source.Patch(seam.First.Patch).Patch!;
         set.Patches.Add(first.Key, first);
+        if (invalid)
+        {
+            var second = source.Patch(seam.Second.Patch).Patch!;
+            second.Cells[0] = second.Cells[0] with { Flags = MapCellFlags.NoDraw };
+            set.Patches.Add(second.Key, second);
+        }
         first.Records.Clear();
         first.Records.AddRange([seam with { Id = "seam-z" }, seam with { Id = "seam-a" }]);
         var view = MapScopedSurfaces.CompleteView(set);
@@ -63,10 +71,47 @@ public sealed class BoundarySourceWalkTests
 
         void AssertSeam(MapDocumentFinding finding, string id)
         {
-            Assert.Equal(MapDocumentRefusal.PatchUnavailable, finding.Reason);
+            Assert.Equal(invalid ? MapDocumentRefusal.SurfaceNativeNoDrawUnsupported : MapDocumentRefusal.PatchUnavailable, finding.Reason);
             Assert.Equal(id, finding.RecordId);
             Assert.Equal(seam.Second.Patch, finding.Patch);
-            Assert.Equal("Second.Patch", finding.FieldPath);
+            Assert.Equal(invalid ? "Cells[0].Flags" : "Second.Patch", finding.FieldPath);
+            if (invalid)
+            {
+                Assert.Equal(seam.Second.Patch.SurfaceId, finding.SurfaceId);
+                var patch = set.Patches[seam.Second.Patch];
+                Assert.Equal(patch.CellMinZ * MapPatchKey.SlotCells + patch.CellMinX, finding.SlotCell);
+            }
         }
+    }
+
+    [Fact]
+    public void SourcesAreReleasedAfterTheirLastPlannedSeam()
+    {
+        var (view, seam) = BoundaryFixtures.CoarseFineSeam(2, true, 0);
+        var sources = new MapBoundarySources(view);
+        var second = seam with { Id = "second" };
+        sources.Plan(seam);
+        sources.Plan(second);
+        var chain = new MapBoundaryChain("kept-chain", MapChainKind.Authored, null,
+            [new(seam.First.From, 0), new(seam.First.To, 0)]);
+        var reference = new MapRecordRef(chain.Id, seam.First.Patch);
+        var strip = new MapWallStrip("strip", reference, reference, MapStripFacing.Front, 1);
+        sources.Plan(strip);
+        Assert.Equal(MapResolveStatus.Resolved, sources.Resolve(reference, chain).Status);
+        long pointBytes = (long)chain.Vertices.Count * System.Runtime.CompilerServices.Unsafe.SizeOf<MapExactPoint>();
+        Assert.Equal(pointBytes, sources.RetainedChainPointBytes);
+        long before = MapBoundarySurface.ThreadPatchWalks;
+
+        Assert.Empty(MapSeamValidator.ValidateFindings(seam, view, sources));
+        sources.Finish(seam);
+        Assert.Empty(MapSeamValidator.ValidateFindings(second, view, sources));
+        Assert.Equal(2, MapBoundarySurface.ThreadPatchWalks - before);
+        sources.Finish(second);
+        Assert.Equal(pointBytes, sources.RetainedChainPointBytes);
+        sources.Finish(strip);
+        Assert.Equal(0, sources.RetainedChainPointBytes);
+
+        Assert.NotNull(sources.Read(seam.First.Patch, out _));
+        Assert.Equal(3, MapBoundarySurface.ThreadPatchWalks - before);
     }
 }

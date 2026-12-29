@@ -111,7 +111,9 @@ TEST_SUITE("GpuMetal") {
         }
 
         ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), initial.size(), nullptr));
+        const auto vertex = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
         ok(khaoz_gpu_commands_begin(owner, commands, nullptr));
+        ok(khaoz_gpu_commands_update_buffer(owner, commands, vertex, 0, initial.data(), initial.size(), nullptr));
         auto data = first;
         ok(khaoz_gpu_commands_update_buffer(owner, commands, uniform, offset, data.data() + offset, length, nullptr));
         ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, 0, first.size(), nullptr));

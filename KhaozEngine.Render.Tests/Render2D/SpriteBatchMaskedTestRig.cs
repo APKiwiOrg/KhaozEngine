@@ -41,14 +41,17 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
     internal static int[] OriginalQuadIndices(VertexUpload upload) => Vertices(upload)
         .Where((_, index) => index % 6 == 0).Select(vertex => (int)vertex.Pos.X).ToArray();
 
-    internal static int[] OriginalQuadIndices(DrawBinding draw, IEnumerable<VertexUpload> uploads)
+    internal static int[] OriginalQuadIndices(DrawBinding draw, IEnumerable<VertexUpload> uploads) =>
+        OriginalQuadIndices(new VertexUpload(draw.VertexBuffer!, 0, DrawBytes(draw, uploads)));
+
+    // The vertex bytes a draw reads out of the write that carried them.
+    internal static byte[] DrawBytes(DrawBinding draw, IEnumerable<VertexUpload> uploads)
     {
-        uint start = draw.VertexBufferOffset + draw.VertexStart * 64;
-        uint end = start + draw.VertexCount * 64;
-        // A grouped draw spans multiple source-run uploads in consecutive buffer ranges.
-        return uploads.Where(upload => ReferenceEquals(upload.Buffer, draw.VertexBuffer) &&
-                upload.Offset >= start && upload.Offset < end)
-            .OrderBy(upload => upload.Offset).SelectMany(OriginalQuadIndices).ToArray();
+        int start = (int)(draw.VertexBufferOffset + draw.VertexStart * 64);
+        int length = (int)draw.VertexCount * 64;
+        VertexUpload write = uploads.Single(upload => ReferenceEquals(upload.Buffer, draw.VertexBuffer) &&
+            upload.Offset <= start && start + length <= upload.Offset + upload.Data.Length);
+        return write.Data.AsSpan(start - (int)write.Offset, length).ToArray();
     }
 
     internal string ShaderName(DrawBinding draw)

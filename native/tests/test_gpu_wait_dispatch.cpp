@@ -38,10 +38,14 @@ class validated_instance {
         debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
         debug.messageType =
             VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
-        debug.pUserData = &errors;
+        debug.pUserData = this;
         debug.pfnUserCallback = [](VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
                                    const VkDebugUtilsMessengerCallbackDataEXT* message, void* context) -> VkBool32 {
-            ++*static_cast<std::atomic_uint32_t*>(context);
+            auto& owner = *static_cast<validated_instance*>(context);
+            ++owner.errors;
+            if (message->pMessageIdName != nullptr &&
+                std::string_view{message->pMessageIdName} == "KE-fixture-held-fence")
+                ++owner.held_fences;
             std::fprintf(stderr, "%s\n", message->pMessage);
             return VK_TRUE;
         };
@@ -93,6 +97,7 @@ class validated_instance {
     }
 
     std::atomic_uint32_t errors{};
+    std::atomic_uint32_t held_fences{};
 
   private:
     PFN_vkGetInstanceProcAddr get_;
@@ -112,7 +117,8 @@ struct device_deleter {
 
 class queue_device {
   public:
-    explicit queue_device(const validated_instance& instance, queue_lookup lookup = queue_lookup::device)
+    explicit queue_device(const validated_instance& instance, queue_lookup lookup = queue_lookup::device,
+                          const char* extension = nullptr)
         : get_(instance.proc<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr")), device_(nullptr, device_deleter{get_}) {
         const auto physical = instance.physical();
         const auto properties =
@@ -134,6 +140,11 @@ class queue_device {
         const bool has_portability = std::ranges::any_of(extensions, [portability](const auto& entry) {
             return std::string_view{entry.extensionName} == portability;
         });
+        std::vector<const char*> enabled;
+        if (has_portability)
+            enabled.push_back(portability);
+        if (extension != nullptr)
+            enabled.push_back(extension);
         const float priority = 1;
         VkDeviceQueueCreateInfo queue{};
         queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -152,8 +163,8 @@ class queue_device {
         desc.pNext = &timeline;
         desc.queueCreateInfoCount = 1;
         desc.pQueueCreateInfos = &queue;
-        desc.enabledExtensionCount = has_portability ? 1u : 0u;
-        desc.ppEnabledExtensionNames = &portability;
+        desc.enabledExtensionCount = static_cast<uint32_t>(enabled.size());
+        desc.ppEnabledExtensionNames = enabled.data();
         VkDevice device{};
         const auto status = instance.proc<PFN_vkCreateDevice>("vkCreateDevice")(physical, &desc, nullptr, &device);
         if (status == VK_SUCCESS)
@@ -172,17 +183,22 @@ class queue_device {
 
     ~queue_device() {
         if (submitted_)
-            proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get());
+            idle();
         if (pool_ != VK_NULL_HANDLE)
             proc<PFN_vkDestroyCommandPool>("vkDestroyCommandPool")(device_.get(), pool_, nullptr);
         if (completion_ != VK_NULL_HANDLE)
             proc<PFN_vkDestroySemaphore>("vkDestroySemaphore")(device_.get(), completion_, nullptr);
+        if (fence_ != VK_NULL_HANDLE)
+            destroy_fence();
     }
 
     queue_device(const queue_device&) = delete;
     queue_device& operator=(const queue_device&) = delete;
 
     void submit() {
+        VkFenceCreateInfo fence{};
+        fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        REQUIRE(proc<PFN_vkCreateFence>("vkCreateFence")(device_.get(), &fence, nullptr, &fence_) == VK_SUCCESS);
         VkSemaphoreTypeCreateInfo type{};
         type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
         type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
@@ -200,7 +216,7 @@ class queue_device {
         work.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
         work.signalSemaphoreInfoCount = 1;
         work.pSignalSemaphoreInfos = &signal;
-        REQUIRE(proc<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue_, 1, &work, VK_NULL_HANDLE) == VK_SUCCESS);
+        REQUIRE(proc<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue_, 1, &work, fence_) == VK_SUCCESS);
         submitted_ = true;
     }
 
@@ -212,7 +228,40 @@ class queue_device {
         wait.pSemaphores = &completion_;
         wait.pValues = &expected;
         REQUIRE(proc<PFN_vkWaitSemaphores>("vkWaitSemaphores")(device_.get(), &wait, forever) == VK_SUCCESS);
-        REQUIRE(proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get()) == VK_SUCCESS);
+        REQUIRE(idle() == VK_SUCCESS);
+        submitted_ = false;
+    }
+
+    VkResult wait_fence(uint64_t timeout) const {
+        return proc<PFN_vkWaitForFences>("vkWaitForFences")(device_.get(), 1, &fence_, VK_TRUE, timeout);
+    }
+
+    VkResult reset_fence() const { return proc<PFN_vkResetFences>("vkResetFences")(device_.get(), 1, &fence_); }
+
+    void destroy_fence() {
+        proc<PFN_vkDestroyFence>("vkDestroyFence")(device_.get(), fence_, nullptr);
+        fence_ = VK_NULL_HANDLE;
+    }
+
+    bool exposes(const char* name) const { return get_(device_.get(), name) != nullptr; }
+
+    VkResult submit_empty(const char* name = "vkQueueSubmit2") const {
+        VkSubmitInfo2 work{};
+        work.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        return proc<PFN_vkQueueSubmit2>(name)(queue_, 1, &work, fence_);
+    }
+
+    VkResult idle() const { return proc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(device_.get()); }
+
+    void lose(const wait_control& fixture) const {
+        uint64_t value{};
+        fixture.invoke(gpu_fixture_command::lose_next_counter_read);
+        REQUIRE(proc<PFN_vkGetSemaphoreCounterValue>("vkGetSemaphoreCounterValue")(device_.get(), completion_,
+                                                                                   &value) == VK_ERROR_DEVICE_LOST);
+    }
+
+    void complete_by_queue() {
+        REQUIRE(proc<PFN_vkQueueWaitIdle>("vkQueueWaitIdle")(queue_) == VK_SUCCESS);
         submitted_ = false;
     }
 
@@ -251,6 +300,7 @@ class queue_device {
     uint32_t family_{};
     VkQueue queue_{};
     VkSemaphore completion_{};
+    VkFence fence_{};
     VkCommandPool pool_{};
     bool submitted_{};
 };
@@ -267,7 +317,12 @@ TEST_SUITE("GpuWait") {
                 queue_device second(instance, queue_lookup::instance);
                 // MoltenVK can share a Metal command queue between logical Vulkan devices.
                 second.submit();
-                second.complete();
+                CHECK(second.wait_fence(0) == VK_TIMEOUT);
+                SUBCASE("fence wait releases the held submission") {
+                    REQUIRE(second.wait_fence(forever) == VK_SUCCESS);
+                }
+                SUBCASE("queue idle releases the held submission") { second.complete_by_queue(); }
+                CHECK(second.completion() == 1);
                 first.submit();
             }
             REQUIRE(instance.errors.load() == 0);
@@ -294,6 +349,62 @@ TEST_SUITE("GpuWait") {
             REQUIRE(end(commands) == VK_SUCCESS);
         }
         CHECK(survivor.errors.load() == 0);
+    }
+
+    TEST_CASE("FenceRemainsInUseWhileItsSubmissionIsHeld") {
+        const wait_control fixture;
+        const validated_instance instance(fixture.instance_resolver());
+        {
+            queue_device device(instance, queue_lookup::device, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+            device.submit();
+            REQUIRE(device.wait_fence(0) == VK_TIMEOUT);
+            REQUIRE(instance.errors.load() == 0);
+            uint32_t reports = 1;
+
+            SUBCASE("reset a held fence") {
+                CHECK(device.reset_fence() == VK_ERROR_VALIDATION_FAILED_EXT);
+                CHECK(instance.errors.load() == 1);
+                device.complete();
+            }
+            SUBCASE("destroy a held fence") {
+                device.destroy_fence();
+                // The unfixed loader would dispatch with the destroyed fence.
+                if (instance.errors.load() == 0)
+                    device.lose(fixture);
+                CHECK(instance.errors.load() == 1);
+                CHECK(device.idle() == VK_ERROR_DEVICE_LOST);
+            }
+            SUBCASE("submit twice with a held fence") {
+                const char* name = "vkQueueSubmit2";
+                SUBCASE("core name") {}
+                SUBCASE("extension name") { name = "vkQueueSubmit2KHR"; }
+                SUBCASE("ahead of an injected failure") {
+                    fixture.invoke(gpu_fixture_command::delay_submission_failure);
+                }
+                const auto result = device.submit_empty(name);
+                if (result == VK_SUCCESS)
+                    device.lose(fixture);
+                CHECK(result == VK_ERROR_VALIDATION_FAILED_EXT);
+                CHECK(instance.errors.load() == 1);
+            }
+            SUBCASE("reset, reuse and destroy after completion") {
+                device.complete();
+                REQUIRE(device.reset_fence() == VK_SUCCESS);
+                CHECK(device.wait_fence(0) == VK_TIMEOUT);
+                REQUIRE(device.submit_empty() == VK_SUCCESS);
+                REQUIRE(device.wait_fence(forever) == VK_SUCCESS);
+                device.destroy_fence();
+                CHECK(instance.errors.load() == 0);
+                reports = 0;
+            }
+            CHECK(instance.held_fences.load() == reports);
+        }
+    }
+
+    TEST_CASE("ExtensionSubmitIsAbsentWhereTheDeviceLacksIt") {
+        const wait_control fixture;
+        const validated_instance instance(fixture.instance_resolver());
+        CHECK_FALSE(queue_device(instance).exposes("vkQueueSubmit2KHR"));
     }
 }
 

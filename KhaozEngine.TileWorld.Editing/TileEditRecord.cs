@@ -13,9 +13,6 @@ sealed record TileEditRecord(ITileCommand Command, TileWorldChange? Change, IRea
     internal bool IsGroup { get; init; }
     internal bool IsGame => Change is null && !IsGroup;
 
-    internal IEnumerable<TileChangedArea> Areas(TileWorldDocument document) =>
-        Change is { } change ? change.Areas(document) : Parts.SelectMany(part => part.Areas(document));
-
     internal static TileEditRecord Capture(TileWorldDocument document, ITileCommand command, TileEditFrame frame)
     {
         TileWorldStep step = document.Step!;

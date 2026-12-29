@@ -33,9 +33,6 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         var markerGroups = _markerGroups?.Finish() ?? [];
         var parts = TileChangeParts.Record(world, start);
         if (start.Header.PlaneCount != world.PlaneCount) TileChangeParts.ValidateRecordedPlanes(world);
-        AddObjectAreas(objects);
-        foreach (var group in objectGroups)
-            _areas.Add(new(RegionArea(group.Region), group.Before[0].Plane, true));
         if (parts is not null) TileChangeParts.AddAreas(world, parts, _areas);
         return new()
         {
@@ -122,23 +119,6 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         var rect = RegionArea(coord);
         int planes = Math.Max(gone?.Content.Planes.Length ?? 0, made?.Planes.Length ?? 0);
         for (int plane = 0; plane < planes; plane++) _areas.Add(new(rect, plane, true));
-    }
-
-    private void AddObjectAreas(TileItemChange<TileObjectValues>[] objects)
-    {
-        if (objects.Length == 0) return;
-        var found = new HashSet<(RegionCoord, int)>();
-        foreach (var row in objects)
-        {
-            Add(row.RegionBefore, row.Before?.Plane);
-            Add(row.RegionAfter, row.After?.Plane);
-        }
-
-        void Add(RegionCoord? region, int? plane)
-        {
-            if (region is RegionCoord coord && plane is int layer && found.Add((coord, layer)))
-                _areas.Add(new(RegionArea(coord), layer, true));
-        }
     }
 
     internal static TileRect RegionArea(RegionCoord coord) =>

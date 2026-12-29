@@ -16329,6 +16329,8 @@ Messages are developer prose, so callers branch on `Reason`.
 | Deleting or replacing a region in a recorded edit requires its original content. | Load an unloaded original region before the edit. |
 | History redo replays a snapshot's recorded edits, including effects outside its declared rect, with the original object ids. A merged game command reruns its snapshots. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
 | Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
+| A surviving object or marker keeps its instance through replay. A removed row that comes back has a new instance. | Look up a restored object by id or a restored marker by name. |
+| A snapshot that adds duplicate ids or names by hand can conflict on redo. | Assign distinct keys to new objects and markers. |
 | The earlier game command's `TryMerge` can absorb a later apply. `TryMerge` must leave the world untouched. | Keep world writes in `Apply` and `Revert`. Revert the absorbed engine commands before the original ones, in reverse apply order. |
 | An engine-only composite has one record, so an individual child's `Revert` throws `InvalidOperationException`. | Revert the whole composite or undo it through history. |
 | Each placement in a loop opens its own step. | Batch many placements in an engine-only composite or use document placement methods inside one snapshot. |

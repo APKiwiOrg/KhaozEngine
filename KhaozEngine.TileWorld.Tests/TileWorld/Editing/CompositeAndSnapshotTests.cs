@@ -505,4 +505,31 @@ public class CompositeAndSnapshotTests
         Assert.Equal(TileSettings.None, doc.GetSettings(20, 20, 0));
         Assert.Equal(TileCollisionFlags.None, ed.Collision.Get(20, 20, 0));
     }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_snapshot_rebuilds_the_placed_objects_footprint_outside_its_declared_rect()
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var editor = new TileEditingDocument(doc, Cat);
+        var footprint = new TileRect(63, 10, 3, 2);
+        var stamp = new SnapshotRectCommand("Place hall", new(4, 4, 1, 1), [0],
+            d => d.AddObject("hall", 63, 10, 0, 1));
+
+        editor.Execute(stamp);
+        Check(TileCollisionFlags.Blocked);
+        editor.AcknowledgeRebuilds();
+        Assert.True(editor.Undo());
+        Check(TileCollisionFlags.None);
+        editor.AcknowledgeRebuilds();
+        Assert.True(editor.Redo());
+        Check(TileCollisionFlags.Blocked);
+
+        void Check(TileCollisionFlags flags)
+        {
+            Assert.Equal(flags, editor.Collision.Get(65, 11, 0));
+            Assert.Contains(new TileDirtyRect(footprint, 0), editor.PendingRebuilds);
+            Assert.DoesNotContain(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(64, 13));
+        }
+    }
 }

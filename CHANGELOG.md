@@ -28,8 +28,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   throws `InvalidOperationException`. Revert the group or undo it through history.
 - **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
   engine-only composite or place the objects through the document inside one snapshot.
+- **Breaking.** A snapshot that inserts duplicate ids or names by hand can conflict on redo. Use distinct
+  keys for new objects and markers.
 - Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
   the command. A listener that throws leaves the committed edit in place.
+- An object or marker that stays in the world through undo or redo keeps its instance, including when it
+  moves. Look up a restored object by id or a restored marker by name to get its new instance.
 - Undo preserves neighbouring paint and restores a following upper floor after it was fixed. A foliage
   value edit replays at the layer's current position, and an order edit checks the recorded relative
   order. A snapshot also undoes its writes beyond the declared rect.

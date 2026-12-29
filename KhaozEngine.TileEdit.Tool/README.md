@@ -353,10 +353,9 @@ draw nothing and block nothing.
 | `prefab_place(prefabPath, x, z, plane, rotation = 0)` | Stamps a prefab with its south-west corner at the tile, turned by the given quarter turns. Everything it carries lands as a SINGLE undo step. |
 | `prefab_list(directory)` | The prefab json files in a directory, by name, each with its full path and size. Fails when the directory does not exist. |
 
-`prefab_save` is the one write verb here that changes NOTHING about the world, so it has no undo step (deleting
-the file is the undo). `prefab_place` has one caveat worth knowing: a REDO re-runs the stamp rather than
-restoring what it made, so the objects come back with FRESH ids and the world hash after a place, undo and redo
-differs from the hash after the place alone. Same world to play, different object ids.
+`prefab_save` writes a file without changing the world or its history. Redoing `prefab_place` restores
+the recorded stamp and its original object ids. With the same surrounding world, the hash matches the first
+placement.
 
 ### Derived collision
 

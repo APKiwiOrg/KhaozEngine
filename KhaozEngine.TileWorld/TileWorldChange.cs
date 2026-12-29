@@ -15,7 +15,7 @@ internal sealed class TileWorldChange
     internal TileItemGroup<TileMarkerValues>[] MarkerGroups { get; init; } = [];
     /// <summary>Null when the step left everything beside the regions alone.</summary>
     internal TilePartsChange? Parts { get; init; }
-    /// <summary>Where collision and drawing can have changed. An object counts with its whole region, because only a catalog knows its size.</summary>
+    /// <summary>The changed areas that can be determined without the editor's catalogs.</summary>
     internal required IReadOnlyList<TileChangedArea> RecordedAreas { get; init; }
     internal bool HasChanges => Regions.Length != 0 || Objects.Length != 0 || Markers.Length != 0 ||
         ObjectGroups.Length != 0 || MarkerGroups.Length != 0 || Parts is not null;
@@ -70,7 +70,7 @@ internal sealed class TileWorldChange
     }
 }
 
-/// <summary>One changed area. With <c>Objects</c> the reader adds the largest footprint of its catalogs on every side.</summary>
+/// <summary>One changed area, with a footprint margin for regions that came or went.</summary>
 internal readonly record struct TileChangedArea(TileRect Rect, int Plane, bool Objects);
 
 /// <summary>One region. One that came or went is held as a whole, one that changed by its tiles.</summary>

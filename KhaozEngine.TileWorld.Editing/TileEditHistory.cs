@@ -77,9 +77,8 @@ public sealed class TileEditHistory
             var frame = new TileEditFrame();
             TileEditRecord record = TileEditRecord.Capture(doc, command, frame);
             TileDirtyRect[] named = command.DirtyRects.ToArray();
-            TileChangedArea[] changed = [.. record.Areas(doc)];
             long catalogWrites = TileCatalogWrites.Count;
-            follower?.Prepare(named, changed);
+            follower?.Prepare(named, record);
 
             var entry = new TileEditEntry(record, named, Position, new());
             _undo.EnsureCapacity(checked(_undo.Count + 1));
@@ -93,7 +92,7 @@ public sealed class TileEditHistory
                     joined = true;
                 }
             }
-            if (catalogWrites != TileCatalogWrites.Count) follower?.Prepare(named, changed);
+            if (catalogWrites != TileCatalogWrites.Count) follower?.Prepare(named, record);
 
             step.Keep();
             if (joined) _undo[^1] = entry;
@@ -189,7 +188,7 @@ public sealed class TileEditHistory
             TileDirtyRect[] named = HasGamePart(record)
                 ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
                 : entry.Areas;
-            follower?.Prepare(named, [.. record.Areas(doc), .. (undo ? [] : entry.Record.Areas(doc))]);
+            follower?.Prepare(named, record, undo ? null : entry.Record);
             if (!undo) entry = entry with { Record = record, Areas = named };
             to.EnsureCapacity(checked(to.Count + 1));
 

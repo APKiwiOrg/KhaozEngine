@@ -91,7 +91,7 @@ public sealed class WorldTools(TileEditSession session, QueryService query, Muta
         => ToolGuard.Guard(() => mutate.Undo(steps));
 
     /// <summary>Steps the history forwards.</summary>
-    [McpServerTool(Name = "redo"), Description("Redoes up to the given number of undone edits, stopping early when the stack runs out. Returns how many steps actually moved, the dirty flag, the undo and redo depths with their labels, and the world hash after the move.")]
+    [McpServerTool(Name = "redo"), Description("Redoes up to the given number of undone edits, stopping early when the stack runs out. Replays the recorded edits with their original object ids. Returns how many steps actually moved, the dirty flag, the undo and redo depths with their labels, and the world hash after the move.")]
     public UndoResult Redo(
         [Description("How many edits to step forward. Defaults to 1.")] int steps = 1)
         => ToolGuard.Guard(() => mutate.Redo(steps));

@@ -11,6 +11,7 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
     readonly List<TileDirtyRect> _pending;
     readonly List<TileDirtyRect> _areas = [];
     TileCollisionDraft? _draft;
+    int _regionMargin;
 
     internal TileEditFollower(TileEditingDocument editing, List<TileDirtyRect> pending)
     {
@@ -19,7 +20,7 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
         TileCollisionMapHold.Hold(editing.Collision, true);
     }
 
-    public void Prepare(IReadOnlyList<TileDirtyRect> named, IReadOnlyList<TileChangedArea> changed)
+    public void Prepare(IReadOnlyList<TileDirtyRect> named, TileEditRecord record, TileEditRecord? previous = null)
     {
         if (_areas.Count == 0)
             foreach (TileDirtyRect area in named)
@@ -28,24 +29,63 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
                 if (!area.Rect.IsEmpty) _areas.Add(area);
             }
 
-        int objectMargin = 0;
-        foreach (TileChangedArea area in changed)
-        {
-            RequirePlane(area.Plane);
-            if (area.Rect.IsEmpty) continue;
-            if (area.Objects && objectMargin == 0)
-                objectMargin = Math.Max(1, _editing.Catalogs.ArchetypeValues
-                    .Select(archetype => Math.Max(archetype.SizeX, archetype.SizeZ)).DefaultIfEmpty(1).Max());
-            TileRect rect = area.Objects ? area.Rect.Expand(objectMargin) : area.Rect;
-            if (!_areas.Any(existing => existing.Plane == area.Plane && Covers(existing.Rect, rect)))
-                _areas.Add(new(rect, area.Plane));
-        }
+        _regionMargin = 0;
+        AddRecord(record);
+        if (previous is not null && !ReferenceEquals(record, previous)) AddRecord(previous);
 
         if (_areas.Count == 0) return;
         _draft = new(_editing.Collision, [.. _areas.Select(area => (area.Rect, area.Plane))]);
         _draft.Rebake(_editing.Document, _editing.Catalogs);
         _draft.Reserve();
         _pending.EnsureCapacity(checked(_pending.Count + _areas.Count));
+    }
+
+    void AddRecord(TileEditRecord record)
+    {
+        if (record.Change is not { } change)
+        {
+            foreach (TileEditRecord part in record.Parts) AddRecord(part);
+            return;
+        }
+
+        foreach (TileChangedArea area in change.Areas(_editing.Document))
+            AddArea(area.Objects ? area.Rect.Expand(RegionMargin()) : area.Rect, area.Plane);
+        foreach (var row in change.Objects)
+        {
+            if (row.Before is { } before && row.RegionBefore is RegionCoord from) AddObject(before, from);
+            if (row.After is { } after && row.RegionAfter is RegionCoord to) AddObject(after, to);
+        }
+        foreach (var group in change.ObjectGroups)
+        {
+            foreach (var row in group.Before) AddObject(row, group.Region);
+            foreach (var row in group.After) AddObject(row, group.Region);
+        }
+    }
+
+    void AddObject(TileObjectValues values, RegionCoord region)
+    {
+        var archetype = _editing.Catalogs.Archetype(values.ArchetypeId);
+        TileRect rect = archetype is null ? TileChangeRecorder.RegionArea(region) :
+            TileFootprint.Of(archetype, values.X, values.Z, values.Rotation);
+        AddArea(rect, values.Plane);
+    }
+
+    void AddArea(TileRect rect, int plane)
+    {
+        RequirePlane(plane);
+        if (rect.IsEmpty) return;
+        foreach (TileDirtyRect existing in _areas)
+            if (existing.Plane == plane && Covers(existing.Rect, rect)) return;
+        _areas.Add(new(rect, plane));
+    }
+
+    int RegionMargin()
+    {
+        if (_regionMargin != 0) return _regionMargin;
+        int margin = 1;
+        foreach (var archetype in _editing.Catalogs.ArchetypeValues)
+            margin = Math.Max(margin, Math.Max(archetype.SizeX, archetype.SizeZ));
+        return _regionMargin = margin;
     }
 
     public void Accept()

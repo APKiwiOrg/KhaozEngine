@@ -260,7 +260,8 @@ public sealed class TileEditNestedReplayTests
     public void Editing_walk_keeps_collision_dirty_state_and_both_stacks_at_each_position()
     {
         var doc = TileWorldTestData.FlatWorld(1);
-        var editor = new TileEditingDocument(doc, TileWorldCatalogs.Greybox());
+        var catalogs = TileWorldCatalogs.Greybox();
+        var editor = new TileEditingDocument(doc, catalogs);
         editor.Execute(new SetTilesCommand(AtHome, 0, 2, null, null, null, TileSettings.Blocked));
         editor.Execute(new Brush(5, true));
         editor.Execute(new Brush(6, true));
@@ -268,6 +269,7 @@ public sealed class TileEditNestedReplayTests
         {
             d.SetUnderlay(7, 4, 0, 3);
             d.SetSettings(7, 4, 0, TileSettings.Blocked);
+            d.AddObject("tree", 10, 10, 0, 0);
         }));
         ushort[][] paints = [[1, 1, 1, 1], [2, 1, 1, 1], [2, 7, 7, 1], [2, 7, 7, 3]];
         int position = paints.Length - 1;
@@ -283,6 +285,7 @@ public sealed class TileEditNestedReplayTests
         Assert.Equal((ushort)4, doc.GetUnderlay(7, 4, 0));
         Assert.Equal(TileCollisionFlags.Blocked, editor.Collision.Get(7, 4, 0));
         Assert.True(editor.IsDirty);
+        CheckCollision();
         doc.SetUnderlay(7, 4, 0, 3);
 
         var choices = new Random(2300);
@@ -310,6 +313,15 @@ public sealed class TileEditNestedReplayTests
                 Assert.Equal(expected == 1 ? TileCollisionFlags.None : TileCollisionFlags.Blocked,
                     editor.Collision.Get(4 + offset, 4, 0));
             }
+            CheckCollision();
+        }
+
+        void CheckCollision()
+        {
+            var fresh = TileCollisionBaker.Bake(doc, catalogs);
+            RegionCoord coord = Assert.Single(fresh.Regions);
+            Assert.Equal(coord, Assert.Single(editor.Collision.Regions));
+            Assert.Equal(fresh.Planes(coord)![0], editor.Collision.Planes(coord)![0]);
         }
     }
 

@@ -698,8 +698,8 @@ describes as `KhaozEngine.TileWorld.Editing`, so `TileWorldCommands` below is no
 `CreateRegionCommand`, `DeleteRegionCommand`, `CompositeCommand` and `SnapshotRectCommand`, driven through
 `TileEditingDocument` (which also owns the history, the saved marker, the derived collision rebake and the
 dirty rects a remesh consumes) with `TileEditOps` as the brush and batch factories. What R5 still owes is the
-frontend: `TileEditorScene`, the tools below, the overlays and the palettes, hosted over those commands. Brush
-moves of one object group into one gesture. A game's own commands can coalesce through `ITileCommand.TryMerge`.
+frontend: `TileEditorScene`, the tools below, the overlays and the palettes, hosted over those commands.
+Successive moves of one object group into one gesture. A game's own commands can coalesce through `ITileCommand.TryMerge`.
 The MCP tool seals the gesture after every verb.
 
 `TileEditorScene : GameScene` + `TileEditorOptions { WorldPath, Catalogs (resolved from the manifest by the

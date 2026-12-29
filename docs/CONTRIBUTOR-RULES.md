@@ -403,8 +403,9 @@ image comparator for ordinary source tests.
 The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
 `KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
 It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
-restores its shard solution and selects and stages the verified `osx-arm64` library. `dotnet test --no-build`
-still checks the output library and required domains before starting VSTest.
+restores its shard solution and selects and stages the verified `osx-arm64` library under the
+[native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
+`dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
 ### Linux check
 

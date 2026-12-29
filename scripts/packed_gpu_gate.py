@@ -7,7 +7,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from packed_gpu_assets import LIBRARIES, read_json, require, sha256
-from packed_gpu_gate_distribution import (cell, feed_proof, minimum, product_identity, showcase,
+from packed_gpu_gate_distribution import (bind_stage, cell, feed_proof, minimum, product_identity, showcase,
                                           stage_proof, vulkan_pair)
 from packed_gpu_gate_host import Archives
 from packed_gpu_gate_physical import COCOA
@@ -68,10 +68,11 @@ class Hosted:
                     if delta is None:
                         proof["gap"] = "No size baseline supplied. Absolute bytes only."
                 elif name == "goldens":
-                    proof = goldens(row, archives, identity, references[route])
-                    require(read_json(archives.get(route, "windows-packed-vulkan-inputs") / "stage.json")
-                            == read_json(archives.get(route, "vulkan-headless-native-win-x64") / "qualification.json"),
+                    stage = read_json(archives.get(route, "windows-packed-vulkan-inputs") / "stage.json")
+                    bind_stage(stage, identity, "win-x64")
+                    require(stage == read_json(archives.get(route, "vulkan-headless-native-win-x64") / "qualification.json"),
                             "GOLDEN_STAGE")
+                    proof = goldens(row, archives, identity, references[route])
                 elif name == "showcase":
                     proof = showcase(archives, identity)
                 elif name.startswith("refusals/"):

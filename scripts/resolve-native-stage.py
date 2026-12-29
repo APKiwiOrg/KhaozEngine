@@ -725,7 +725,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
 
 
 def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None,
-            gpu_run=None):
+            gpu_run=None, allow_reused_objects=False):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
@@ -733,7 +733,8 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
         return hosted_stage(destination, domains, source, gpu_suite=gpu_suite, rid=rid,
-                            gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run)
+                            gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run,
+                            allow_reused_objects=allow_reused_objects)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -758,7 +759,7 @@ def main():
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
     parser.add_argument("--render", action="store_true", help="Require the render domain for host tests")
     parser.add_argument("--allow-reused-objects", action="store_true",
-                        help="Allow host tests to use stages with reused objects or a legacy inventory")
+                        help="Allow host and GPU suite tests to use reused objects or a legacy inventory")
     parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
@@ -776,7 +777,7 @@ def main():
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
-            or args.allow_ci_build or args.allow_reused_objects or args.world_data or args.render or stage) and not args.host:
+            or args.allow_ci_build or args.world_data or args.render or stage) and not args.host:
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")
@@ -785,6 +786,9 @@ def main():
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
     gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
+    if args.allow_reused_objects and not (
+            args.host or (gpu_suite and not args.gpu_suite_package and not args.gpu_suite_product_run)):
+        parser.error("--allow-reused-objects requires a host or a GPU test stage without a packed package or Product CI pin")
     if args.single_rid and gpu_suite is None:
         parser.error("--single-rid requires GPU suite qualification")
     if args.gpu_suite_package and (not args.single_rid or args.gpu_suite_rid != "osx-arm64"):
@@ -820,7 +824,8 @@ def main():
         else:
             stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
                             rid=args.gpu_suite_rid if args.single_rid else None, gpu_package=args.gpu_suite_package,
-                            gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run)
+                            gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run,
+                            allow_reused_objects=args.allow_reused_objects)
             print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)

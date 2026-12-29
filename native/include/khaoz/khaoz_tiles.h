@@ -1100,14 +1100,6 @@ enum khaoz_tiles_write_reason {
     KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6
 };
 
-/* Only a completed region write fills sha256. A manifest or a prefab leaves it zero. A prefab has no lineage. */
-typedef struct khaoz_tiles_file_info {
-    uint64_t lineage;
-    uint32_t written;
-    uint32_t required;
-    khaoz_tiles_digest256 sha256;
-} khaoz_tiles_file_info;
-
 typedef struct khaoz_tiles_catalog_source {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -1517,22 +1509,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_region_buffers* buffers,
                                                           khaoz_tiles_region_counts* counts,
                                                           khaoz_tiles_refusal* refusal);
-
-/* Gives the bytes of a file, for a region also their SHA-256, and opens no file. A short buffer reports the required */
-/* size without writes. A refusal comes before any byte. A region needs a resident body and a header. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
-                                                           uint8_t* dst, uint32_t capacity, khaoz_tiles_file_info* info,
-                                                           khaoz_tiles_refusal* refusal);
-/* The rows hold hashes of regions and the markers of the manifest that the save replaces. Every known region that is */
-/* not resident needs its hash. A resident one without a hash gets that of its own file. A hash of an unknown region */
-/* or a second one is KHAOZ_ERROR_INVALID_ARGUMENT. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_manifest(khaoz_worldstore_token lease,
-                                                             const khaoz_tiles_byte_view* rows, uint8_t* dst,
-                                                             uint32_t capacity, khaoz_tiles_file_info* info,
-                                                             khaoz_tiles_refusal* refusal);
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byte_view* rows, uint8_t* dst,
-                                                           uint32_t capacity, khaoz_tiles_file_info* info,
-                                                           khaoz_tiles_refusal* refusal);
 
 /* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no */
 /* texts. Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never */

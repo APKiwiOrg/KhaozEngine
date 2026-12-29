@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "fp_test_environment.hpp"
 #include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_save_disk_model.hpp"
@@ -8,6 +9,7 @@
 #include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/region_write.hpp"
 #include "worlddata/tiles/world_file.hpp"
+#include "worldstore_checks.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -512,7 +514,7 @@ TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs
     test::file_token_owner foreign_world;
     const auto foreign_revision = foreign.capture(foreign_world);
     test::product_document document;
-    const auto world = document.publish(save_document(true));
+    auto world = document.publish(save_document(true));
     auto input = request(world);
     test::file_token_owner lock;
     target.acquire(lock);
@@ -522,6 +524,10 @@ TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs
     SUBCASE("A lock is not a version lease") {
         input.lease = lock.token;
         expected = KHAOZ_ERROR_WRONG_KIND;
+    }
+    SUBCASE("A released version lease") {
+        REQUIRE(world.lease.release() == KHAOZ_OK);
+        expected = KHAOZ_ERROR_STALE_HANDLE;
     }
     SUBCASE("A lease from the wrong lineage") {
         ++input.expected_lineage;
@@ -543,6 +549,61 @@ TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs
     target.files.capture(captured);
     CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
     CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
+}
+
+TEST_CASE("Save planning clears only disjoint output records" * doctest::test_suite("tiles_save_plan")) {
+    test::product_document document;
+    const auto world = document.publish(save_document(true));
+    destination target;
+    test::file_token_owner lock;
+    target.acquire(lock);
+    const auto input = request(world);
+    constexpr std::size_t request_at = 0, refusal_at = 512;
+    auto prepared_at = request_at;
+    auto error_at = refusal_at;
+    bool clear_prepared = false;
+    bool clear_refusal = false;
+    SUBCASE("Prepared output overlaps the input") { clear_refusal = true; }
+    SUBCASE("Prepared output overlaps the refusal") { prepared_at = refusal_at; }
+    SUBCASE("Prepared output is missing") {
+        prepared_at = test::absent;
+        clear_refusal = true;
+    }
+    SUBCASE("The refusal record is missing") {
+        prepared_at = 256;
+        error_at = test::absent;
+        clear_prepared = true;
+    }
+    test::arena storage(1024);
+    storage.put(request_at, input);
+    auto expected = storage;
+    if (clear_prepared)
+        expected.clear(prepared_at, sizeof(khaoz_tiles_save_prepared));
+    if (clear_refusal)
+        expected.clear(error_at, sizeof(khaoz_tiles_refusal));
+    CHECK(khaoz_tiles_plan_version_save(lock.token, storage.at<khaoz_tiles_save_version_input>(request_at),
+                                        test::place_in<khaoz_tiles_save_prepared>(storage, prepared_at),
+                                        test::place_in<khaoz_tiles_refusal>(storage, error_at)) ==
+          KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(storage.bytes() == expected.bytes());
+    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "world.json"));
+}
+
+TEST_CASE("Planning preserves a subnormal tile size under the caller's floating-point mode" *
+          doctest::test_suite("tiles_save_plan")) {
+    auto authored = save_document(true);
+    authored.header.tile_size = std::numeric_limits<float>::denorm_min();
+    test::product_document document;
+    const auto world = document.publish(authored);
+    destination target;
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output output;
+    REQUIRE(test::with_hostile_fp([&] { return prepare(lock.token, request(world), output); }) == KHAOZ_OK);
+    REQUIRE_FALSE(output.refusal.present);
+    REQUIRE(output.value.next_world);
+    const auto layout = test::file_data(output.value.next_world, KHAOZ_TILES_FILE_MANIFEST_BYTES);
+    CHECK(layout.find("\"tileSize\": 1E-45,") != std::string::npos);
 }
 
 void check_manifest_only(test::save_disk_model& fs) {

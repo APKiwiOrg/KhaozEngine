@@ -1,7 +1,7 @@
 #include "khaoz/khaoz_terrain.h"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_reads.hpp"
-#include "worlddata/tiles/row_codec.hpp"
+#include "worlddata/tiles/manifest_write.hpp"
 #include "worldstore_checks.hpp"
 
 #include <array>
@@ -433,18 +433,11 @@ TEST_SUITE("tiles_publication") {
         CHECK(refusal.reason == KHAOZ_TILES_REASON_MANIFEST_REGION_HASH_MISSING);
         CHECK(test::all_zero(digest));
 
-        row_codec::writer out;
-        out.number(9, std::uint32_t{0});
-        out.number(10, std::uint32_t{0});
-        const auto encoded = out.finish();
-        const khaoz_tiles_byte_view rows{sizeof(rows), KHAOZ_NATIVE_ABI_VERSION, wire_bytes(encoded.data()),
-                                         static_cast<std::uint32_t>(encoded.size()), 0};
-        khaoz_tiles_file_info info{};
-        CHECK(khaoz_tiles_write_manifest(hidden.lease.token, &rows, nullptr, 0, &info, &refusal) == KHAOZ_OK);
-        check_key();
-        CHECK(refusal.family == KHAOZ_TILES_FAMILY_WRITE);
-        CHECK(refusal.reason == KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
-        CHECK(info.required == 0);
+        refusal_detail error;
+        REQUIRE_THROWS_AS(static_cast<void>(write_manifest_file(*hidden.snapshot, {}, error)), write_refused);
+        CHECK(error.write_reason == KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
+        CHECK(error.rx == east.rx);
+        CHECK(error.rz == east.rz);
     }
 
     TEST_CASE("LeasingTheShownVersionAcrossPreparePublishAndAbandonIsAtomic") {

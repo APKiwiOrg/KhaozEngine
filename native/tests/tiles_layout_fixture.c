@@ -197,11 +197,6 @@ CHECK_OFFSET(khaoz_tiles_region_counts, hash_written, 32);
 CHECK_OFFSET(khaoz_tiles_region_counts, hash_required, 36);
 CHECK_OFFSET(khaoz_tiles_region_counts, canonical_valid, 40);
 CHECK_OFFSET(khaoz_tiles_region_counts, verified_original, 44);
-CHECK_LAYOUT(khaoz_tiles_file_info, 48, 8);
-CHECK_OFFSET(khaoz_tiles_file_info, lineage, 0);
-CHECK_OFFSET(khaoz_tiles_file_info, written, 8);
-CHECK_OFFSET(khaoz_tiles_file_info, required, 12);
-CHECK_OFFSET(khaoz_tiles_file_info, sha256, 16);
 
 _Static_assert(KHAOZ_TILES_ORIGINAL == 0 && KHAOZ_TILES_MIGRATED_ORIGINAL == 1, "manifest tags");
 _Static_assert(KHAOZ_TILES_DUPLICATE_ROOT == 1 && KHAOZ_TILES_UNICODE_DECODE == 3 && KHAOZ_TILES_ARGUMENT_NULL == 4 &&

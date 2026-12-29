@@ -289,8 +289,12 @@ bool recovery::preflight() {
             ++reply_.leftover;
         return !unsafe_root;
     });
-    if (const auto* failure = std::get_if<files::error>(&root))
-        return fail(*failure, folder_part::root, name_of(manifest_name), KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+    if (const auto* failure = std::get_if<files::error>(&root)) {
+        refusal_detail detail;
+        const auto status = refuse_file_read(detail, *failure, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED,
+                                             file_source(plan_.directory, {}), false);
+        return reject(detail, status);
+    }
     if (unsafe_root)
         return fail(unsafe, folder_part::root, *unsafe_root, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);
     std::optional<std::pair<entry_name, region_coord>> unsafe_region;

@@ -51,9 +51,6 @@ khaoz_tiles_sample_bilinear
 khaoz_tiles_sample_ground
 khaoz_tiles_sample_walk_surface
 khaoz_tiles_water_mask_rectangles
-khaoz_tiles_write_manifest
-khaoz_tiles_write_prefab
-khaoz_tiles_write_region
 khaoz_tiles_yaw_radians
 khaoz_tiles_capture_world
 khaoz_tiles_open_world

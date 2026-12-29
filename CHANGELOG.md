@@ -166,9 +166,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
-- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
-  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
-  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
 - World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
   JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and

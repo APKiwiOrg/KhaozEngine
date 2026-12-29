@@ -1896,20 +1896,6 @@ internal enum khaoz_tiles_write_reason
     KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6,
 }
 
-internal partial struct khaoz_tiles_file_info
-{
-    [NativeTypeName("uint64_t")]
-    public ulong lineage;
-
-    [NativeTypeName("uint32_t")]
-    public uint written;
-
-    [NativeTypeName("uint32_t")]
-    public uint required;
-
-    public khaoz_tiles_digest256 sha256;
-}
-
 internal unsafe partial struct khaoz_tiles_catalog_source
 {
     [NativeTypeName("uint32_t")]
@@ -2906,18 +2892,6 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_read_region([NativeTypeName("khaoz_worldstore_token")] ulong lease, khaoz_tiles_region_coord key, khaoz_tiles_region_buffers* buffers, khaoz_tiles_region_counts* counts, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_region([NativeTypeName("khaoz_worldstore_token")] ulong lease, khaoz_tiles_region_coord key, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_manifest([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* rows, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_prefab([NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* rows, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

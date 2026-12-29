@@ -136,11 +136,6 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_region_counts.hash_required), 36),
             (nameof(khaoz_tiles_region_counts.canonical_valid), 40),
             (nameof(khaoz_tiles_region_counts.verified_original), 44));
-        CheckLayout<khaoz_tiles_file_info>(48, 8,
-            (nameof(khaoz_tiles_file_info.lineage), 0),
-            (nameof(khaoz_tiles_file_info.written), 8),
-            (nameof(khaoz_tiles_file_info.required), 12),
-            (nameof(khaoz_tiles_file_info.sha256), 16));
         CheckLayout<khaoz_tiles_read_context>(24, 8,
             (nameof(khaoz_tiles_read_context.byte_size), 0),
             (nameof(khaoz_tiles_read_context.abi_version), 4),

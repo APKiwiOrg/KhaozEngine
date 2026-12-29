@@ -54,12 +54,16 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     public void AddRange(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        T[] added = Collect(items);
+        AddItems(Collect(items));
+    }
+
+    internal void AddItems(ReadOnlySpan<T> added)
+    {
         if (added.Length == 0) return;
         ThrowIfCalling();
         MakeRoom(added.Length);
         Keeper?.Take(added);
-        added.CopyTo(_items, _count);
+        added.CopyTo(_items.AsSpan(_count));
         _count += added.Length;
         Commit();
     }

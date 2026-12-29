@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/siphash.hpp"
 #include "tag_run.hpp"
 
 #include <cstddef>
@@ -153,8 +154,13 @@ struct utf8_key {
 
 struct ordinal_hash {
     using is_transparent = void;
+    ordinal_hash() : key_(process_text_key()) {}
+    explicit ordinal_hash(siphash_key key) noexcept : key_(key) {}
     [[nodiscard]] std::size_t operator()(std::u16string_view units) const noexcept;
     [[nodiscard]] std::size_t operator()(utf8_key key) const noexcept;
+
+  private:
+    siphash_key key_;
 };
 
 [[nodiscard]] inline const std::string& file_text(const manifest_text& value) { return std::get<std::string>(value); }

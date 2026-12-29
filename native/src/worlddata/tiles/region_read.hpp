@@ -10,6 +10,7 @@ struct region_input {
     std::string_view bytes;
     std::string_view source_name;
     region_coord requested;
+    bool disk_limits = false;
 };
 
 [[nodiscard]] khaoz_status parse_region(const fp::FpScope& scope, const region_input& input,

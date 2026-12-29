@@ -32,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
     <InternalsVisibleTo Include="VulkanWindowSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />

@@ -21,9 +21,11 @@ namespace KhaozEngine.Render3D
     /// <summary>Loads glTF geometry, materials, skeletal animations and node transforms.</summary>
     public static partial class GltfLoader
     {
-        public static GltfMesh Load(string path)
+        public static GltfMesh Load(string path) => Load(path, allow: null);
+
+        internal static GltfMesh Load(string path, Func<GltfExternalFileRequest, string?>? allow)
         {
-            using var document = NativeGltfDocument.OpenPath(path);
+            using var document = NativeGltfDocument.OpenPath(path, allow: allow);
             return new NativeGltfGeometry(document, KHAOZ_GLTF_SCENE, releaseDocument: true).Rigid(0);
         }
 

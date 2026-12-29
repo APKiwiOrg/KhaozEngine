@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Runtime.ConstrainedExecution;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -40,7 +41,7 @@ internal sealed unsafe class TileNativeBlock
         void* data = null;
         int status;
         fixed (char* text = texts)
-            status = _failOnCreation > 0 && --_failOnCreation == 0 ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
+            status = RefuseCreation() ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
                 : khaoz_tiles_block_create((uint)kind, (uint)count, values, (ushort*)text, (uint)texts.Length, &token, &data);
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);
@@ -51,6 +52,57 @@ internal sealed unsafe class TileNativeBlock
         TextUnits = texts.Length;
         Kind = kind;
     }
+
+    private TileNativeBlock(ulong token, nint address, TileBlockKind kind, int slots, int textUnits)
+    {
+        _share = new(this);
+        Token = token;
+        Data = (void*)address;
+        Slots = slots;
+        TextUnits = textUnits;
+        Kind = kind;
+        Shared = true;
+    }
+
+    /// <summary>Owns the incoming share immediately, including when creating its wrapper fails.</summary>
+    internal static TileNativeBlock Adopt(ulong token, nint address, TileBlockKind kind, int slots, int textUnits)
+    {
+        TileNativeBlock? block = null;
+        try
+        {
+            if (RefuseCreation()) throw new OutOfMemoryException();
+            long bytes = (long)slots * SlotSize(kind) + (long)textUnits * sizeof(char);
+            if (token == 0 || slots < 0 || textUnits < 0 || (bytes != 0 && address == 0))
+                throw new InvalidDataException("Invalid shared tile block.");
+            block = new TileNativeBlock(token, address, kind, slots, textUnits);
+            block._share.Own(token, bytes);
+            return block;
+        }
+        catch
+        {
+            if (block is null) ReleaseToken(token);
+            else block.ReleaseUnpublishedShare();
+            throw;
+        }
+    }
+
+    internal void ReleaseUnpublishedShare() => _share.Release();
+
+    internal static void ReleaseToken(ulong token)
+    {
+        if (token == 0) return;
+        try
+        {
+            if (khaoz_tiles_block_release(token) != (int)khaoz_status_code.KHAOZ_OK) Interlocked.Increment(ref _refusedReleases);
+        }
+        catch (Exception)
+        {
+            // An exception from the finalizer would end the process.
+            Interlocked.Increment(ref _refusedReleases);
+        }
+    }
+
+    private static bool RefuseCreation() => _failOnCreation > 0 && --_failOnCreation == 0;
 
     internal static int SlotSize(TileBlockKind kind) => kind switch
     {
@@ -114,6 +166,16 @@ internal sealed unsafe class TileNativeBlock
             _charge = bytes;
         }
 
+        internal void Release()
+        {
+            ulong token = Token;
+            Token = 0;
+            ReleaseToken(token);
+            if (_charge == 0) return;
+            GC.RemoveMemoryPressure(_charge);
+            _charge = 0;
+        }
+
         ~NativeShare()
         {
             if (_buffer.IsAllocated)
@@ -125,18 +187,7 @@ internal sealed unsafe class TileNativeBlock
                 }
                 _buffer.Free();
             }
-            // A creation that failed left no share.
-            if (Token == 0) return;
-            try
-            {
-                if (khaoz_tiles_block_release(Token) != (int)khaoz_status_code.KHAOZ_OK) Interlocked.Increment(ref _refusedReleases);
-            }
-            catch (Exception)
-            {
-                // An exception here would end the process.
-                Interlocked.Increment(ref _refusedReleases);
-            }
-            if (_charge != 0) GC.RemoveMemoryPressure(_charge);
+            Release();
         }
     }
 }

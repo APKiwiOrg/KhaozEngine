@@ -2945,10 +2945,85 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
+The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path
+or reads an admitted handle. It measures the opened regular file before allocating and probes one
+byte past the measured extent. A changed extent reports the original length and bytes consumed.
+The finished-path entry point follows links with the caller's authority.
+The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens each component
+relative to a held parent. It follows up to 40 links within the caller-selected root, enters at most
+64 folders below the folder it starts in, admits hard links and mounted files, and keeps only path and
+identity between reads. Content references use
+the same walk and return a resolved path within the selected content root. The caller's starting
+directory is located beneath that root by folder identity, even when the caller uses an alias.
+Absolute links compare the drive or share as text and verify alternate component spellings
+against entries under trusted ancestors. Windows verifies the identity of a directory reopened
+from a fallback handle name.
+On Windows, files backed by storage filters retain their file or directory kind. Name-surrogate
+reparse points go through the link policy.
+The separate [folder writer](src/worlddata/files/folder_write.hpp) holds a nonwaiting lock
+on the persistent lock file. It tells the caller when POSIX locking is unavailable and the save
+can proceed without exclusivity. It creates files exclusively, flushes and closes a fresh file
+before it can be renamed, and reports whether a rename took effect. Its visitor classifies one
+entry at a time without following links.
+Linux flushes files and directories with `fsync`, with unsupported directory barriers counted
+as complete when the filesystem reports `EINVAL`. On macOS, use the process-exit flush for
+staged region payloads and the power-loss flush for the manifest and directory barriers.
+These use `fsync` and `F_FULLFSYNC` respectively. An unsupported full flush falls back to
+`fsync`. First-save parent barriers cover the parents on the world's file system. POSIX uses
+a volume barrier through the world handle if a writable parent denies a directory flush.
+Parent folders the caller cannot write into can be skipped when a directory flush is denied.
+Windows reopens a directory relative to its held handle for listing and verifies its identity.
+It flushes file contents and requests handle-relative replacement or removal with POSIX semantics.
+Filesystems that refuse those flags use the classic operation. Windows covers process exit.
+
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
 status codes. Detail reads report the required byte count without copying a prefix into a short buffer.
 The caller releases the detail token after reading or discarding the refusal.
+
+`khaoz_tiles_capture_world` keeps the original `world.json` bytes and their disk revision in
+memory. `khaoz_tiles_open_world` admits that snapshot with the file's BOM and replacement
+decoding, or with the optional UTF-8 output of a migration. The opened token provides the
+manifest rows and the original bytes even after the capture is released. The reader admits
+up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON values and names
+before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
+and the observed value.
+The source in a refusal is display text, and callers can retain the exact path spelling they supplied.
+
+Native tile lookups for marker names, archetype IDs and interned row text use SipHash-1-3 with
+a process key from the operating system. Temporary duplicate checks use ordered containers while
+visiting the original rows in file order.
+
+`khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
+decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The
+decoded file uses the same JSON value limit as a manifest. Each read tries the normal region filename,
+then the lowercase digest-qualified `.new` name, then the normal name again. If none match,
+the refusal describes the first normal attempt. Non-hex digests cannot generate a staged name.
+`khaoz_tiles_share_region` gives the caller independent shares of the decoded layers and row blocks.
+The shares stay valid after the region token is released.
+
+`khaoz_tiles_open_prefab` reads raw UTF-8 JSONC from a caller-supplied path and returns
+`KHAOZ_TILES_FILE_PREFAB_ROWS` in the prefab writer's row format. The token owns the rows
+until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
+placements and dense-layer lengths before handing over any rows.
+
+`khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
+UTF replacement fallback. It validates the schema before binding catalog entries and returns
+`KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
+the caller already owns the source name for the file.
+
+`khaoz_tiles_resolve_content_path` resolves a relative reference with forward slashes against a base
+directory inside a caller-selected content root. It follows safe links and returns an absolute real path in UTF-16
+code units without a terminator. A short buffer gets the required count and no path prefix.
+
+`khaoz_tiles_lock_world` takes the save lock of a world folder without waiting and can create the folder. `exclusive`
+is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`. `khaoz_tiles_finish_save`
+completes a stopped save under that lock. `REPAIR` promotes staged regions whose exact names and bytes match the
+manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
+checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
+files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
+counts promoted, removed and leftover scratch files.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed
@@ -6353,7 +6428,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
-`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites.
+`PosixNativeFactDiscoverer` is the opposite, for a case about POSIX files. An unset
 `KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
 has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking

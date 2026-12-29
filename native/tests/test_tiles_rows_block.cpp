@@ -285,10 +285,9 @@ TEST_SUITE("tiles_rows_block") {
     }
 
     TEST_CASE("TwoTextsWithOneHashStayTwo") {
-        constexpr auto first = u"costarring"sv, second = u"liquid"sv;
-        // Another hash needs another pair, or this case no longer meets two equal ones.
-        REQUIRE(text_hash(first) == text_hash(second));
-        row_builder<khaoz_tiles_marker_slot> builder;
+        constexpr std::u16string_view first = u"East gate";
+        constexpr std::u16string_view second = u"West gate";
+        row_builder<khaoz_tiles_marker_slot> builder([](std::u16string_view) -> std::size_t { return 0; });
         khaoz_tiles_marker_slot row{};
         row.tags = builder.place(std::nullopt);
         for (const auto name : {first, second}) {

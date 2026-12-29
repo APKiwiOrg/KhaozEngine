@@ -25,9 +25,13 @@ public static partial class GltfLoader
     }
 
     /// <summary>Load welded geometry per source material without decoding maps.</summary>
-    internal static IReadOnlyList<GltfMeshPart> LoadMaterialPartGeometry(string path)
+    internal static IReadOnlyList<GltfMeshPart> LoadMaterialPartGeometry(string path) =>
+        LoadMaterialPartGeometry(path, allow: null);
+
+    internal static IReadOnlyList<GltfMeshPart> LoadMaterialPartGeometry(string path,
+        Func<GltfExternalFileRequest, string?>? allow)
     {
-        using var document = NativeGltfDocument.OpenPath(path);
+        using var document = NativeGltfDocument.OpenPath(path, allow: allow);
         var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS, releaseDocument: true);
         var parts = new GltfMeshPart[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++) parts[i] = new(geometry.Rigid(i), default);

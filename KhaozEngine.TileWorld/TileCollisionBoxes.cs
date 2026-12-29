@@ -234,7 +234,7 @@ internal static class TileCollisionBoxes
         ref short lowest, ref long read)
     {
         if (document.GetRegion(RegionCoord.Of(x, z)) is not null) return;
-        seams ??= new HashSet<(int X, int Z)>();
+        seams ??= new HashSet<(int X, int Z)>(TileFileKeyHash.Instance);
         if (!seams.Add((x, z))) return;
         lowest = Math.Min(lowest, document.CornerHeightCm(x, z, plane));
         read++;

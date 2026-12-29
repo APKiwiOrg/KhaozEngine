@@ -136,8 +136,10 @@ that is the transport's and the game's responsibility.
   whole picture. The default file
   resolution follows filesystem links. The internal policy receives the normalized requested path
   with links still in it. A policy for a restricted content root must resolve links before allowing
-  the path it returns. See
-  [Model files (glTF)](../native/README.md#model-files-gltf).
+  the path it returns. When `ke-tileedit` checks clearance or measures heights for a world,
+  it resolves each external buffer and image relative to its model and refuses it if the resolved
+  path leaves the open session's content root. The glTF reader refuses absolute resource references.
+  See [Model files (glTF)](../native/README.md#model-files-gltf).
 
 ### 3. Monetized or leaderboard-scored currency
 

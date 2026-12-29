@@ -98,12 +98,14 @@ internal static class NativeGltfRefusals
                 { Identity = identity, Mesh = (int)refusal.index };
 
             default:
-                throw Malformed(identity, new InvalidDataException(message));
+                throw Malformed(identity, new InvalidDataException(
+                    $"Reader refused {reason} at table {refusal.table}, index {refusal.index}."));
         }
     }
 
     internal static GltfImportDataException Malformed(string identity, Exception diagnostic) =>
-        new(GltfImportRefusal.MalformedModel, $"glTF asset '{identity}' is malformed.", diagnostic) { Identity = identity };
+        new(GltfImportRefusal.MalformedModel, $"glTF asset '{identity}' is malformed. {diagnostic.Message}", diagnostic)
+        { Identity = identity };
 
     internal static GltfImportStateException Limit(string identity, ulong found, ulong bound) =>
         new(GltfImportRefusal.LimitExceeded, $"glTF asset '{identity}' exceeds its reader limit of {bound} with {found}.")

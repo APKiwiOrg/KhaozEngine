@@ -2,57 +2,45 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using KhaozEngine.TileWorld.Render3D;
 
 namespace KhaozEngine.TileEdit;
 
-/// <summary>Holds the one open world. All members lock internally.
-///
-/// <para>The single stateful object behind the ke-tileedit MCP server: the <see cref="TileEditingDocument"/>
-/// being edited, the directory it came from, and the catalog paths it resolved. Every mutation goes through
-/// <see cref="Execute"/>, which builds an <see cref="ITileCommand"/> and hands it to the editing document, so an
-/// MCP edit carries the same undo, the same collision upkeep and the same dirty rects a GUI edit would.</para>
-///
-/// <para>Catalog paths in the manifest resolve RELATIVE TO THE WORLD DIRECTORY, never to the process working
-/// directory: an MCP server is started by a client whose working directory is its own business, so a world that
-/// only loads from one directory would be a world that only loads for one client. Every other path a verb takes
-/// follows the same rule through <see cref="ResolvePath"/>, which needs an open world for it.</para>
-///
-/// <para>ONE VERB IS ONE UNDO STEP. <see cref="Execute"/> seals the gesture after each command, so the drag
-/// coalescing the command layer offers never fires over MCP, where every call is a discrete instruction rather
-/// than one sample of a held mouse button. The GUI editor of a later round drives
-/// <see cref="TileEditingDocument"/> directly and keeps that coalescing for its drag tools.</para></summary>
+/// <summary>Owns the open tile world, its editing history and its resolved content paths.</summary>
 public sealed class TileEditSession
 {
     readonly object _lock = new();
+    readonly string? _defaultContentRoot;
 
     TileEditingDocument? _editing;
     string? _path;
+    string? _contentRoot;
+    Func<GltfExternalFileRequest, string?>? _modelFileRule;
     IReadOnlyList<string> _catalogPaths = Array.Empty<string>();
     // One mesh source per open world and mesh root, because each one parses every glb it is asked for and a kit
     // runs to a hundred or more. Dropped by OpenLocked and rebuilt when the resolved root moves.
-    GltfTileMeshGeometry? _clearanceMeshes;
+    ITileMeshGeometry? _clearanceMeshes;
     string? _clearanceMeshRoot;
 
-    /// <summary>Loads the world directory at <paramref name="path"/>, replacing whatever was open. Every entry
-    /// of the manifest's catalog list is resolved against that directory (an absolute entry is taken as it
-    /// stands) and loaded before the editing document is built, so a world whose catalogs are missing fails here
-    /// rather than half open. There is no dirty guard: the client's git diff is the safety net, and
-    /// <see cref="WorldSummary.Dirty"/> reports unsaved state.</summary>
-    /// <exception cref="TileWorldException">The world or a catalog could not be loaded. Known tile-world refusals
-    /// pass through unchanged. Other world-load failures carry <see cref="TileWorldRefusal.SessionOpenFailed"/>,
-    /// the supplied path in <see cref="TileWorldException.SourceName"/> and the original cause.</exception>
-    public OpenResult Open(string path)
+    /// <summary>Creates a session with an optional default root for world content.</summary>
+    public TileEditSession(string? contentRoot = null) =>
+        _defaultContentRoot = contentRoot is null ? null : Path.GetFullPath(contentRoot);
+
+    /// <summary>Opens a world and resolves its catalogs within the selected content root.</summary>
+    public OpenResult Open(string path, string? contentRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         lock (_lock)
         {
             TileWorldDocument doc;
+            string absolutePath;
             try
             {
-                doc = TileWorldFile.Load(path);
+                absolutePath = Path.GetFullPath(path);
+                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath);
             }
             catch (Exception ex) when (ex is not TileWorldException)
             {
@@ -60,33 +48,32 @@ public sealed class TileEditSession
                     $"{path}: cannot open world. {ex.Message}", ex)
                 { SourceName = path };
             }
-            IReadOnlyList<string> resolved = ResolveCatalogPaths(path, doc.CatalogPaths);
-            OpenLocked(doc, TileWorldCatalogs.Load(resolved), path, resolved);
-            return new OpenResult(_path!, doc.Id, doc.DisplayName, BuildSummaryLocked());
+            string root = ContentRoot(absolutePath, contentRoot);
+            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(absolutePath, root, doc.CatalogPaths);
+            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, root, resolved);
+            if (doc.Source?.UsedStagedRegion == true)
+                Warn($"{path}: loaded staged region data. Run world_finish_save before copying or committing the world.");
+            return opened;
         }
     }
 
-    /// <summary>Creates an empty world at <paramref name="path"/> with one region at (0, 0), saves it, and keeps
-    /// it open. The catalog paths are stored in the manifest EXACTLY as given, so a relative entry stays
-    /// relative and the world stays portable, and they are resolved the same way <see cref="Open"/> resolves
-    /// them to load the catalogs now. Refuses a directory that already holds a world: this writes a manifest,
-    /// and overwriting one would discard whatever regions it named.</summary>
-    /// <exception cref="TileWorldException">A world already exists at <paramref name="path"/>, or one of the
-    /// catalogs could not be loaded. An existing world carries <see cref="TileWorldRefusal.SessionWorldExists"/>,
-    /// the supplied <see cref="TileWorldException.WorldDirectory"/> and the manifest path in
-    /// <see cref="TileWorldException.SourceName"/>.</exception>
+    /// <summary>Creates and opens a new world with one empty region, holding the save lock through the existence check and write.</summary>
     public OpenResult Create(string path, string id, string displayName, int planeCount, float tileSize,
-        IReadOnlyList<string> catalogPaths)
+        IReadOnlyList<string> catalogPaths, string? contentRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(catalogPaths);
         ArgumentOutOfRangeException.ThrowIfLessThan(planeCount, 1);
-        if (!(tileSize > 0f))
-            throw new ArgumentOutOfRangeException(nameof(tileSize), tileSize, "tileSize must be positive.");
+        if (planeCount > TileWriteBudget.Planes)
+            throw TileWriteBudget.Limit(TileWorldFile.ManifestPath(path), "planeCount", planeCount, TileWriteBudget.Planes);
+        if (!(float.IsFinite(tileSize) && tileSize > 0f))
+            throw new ArgumentOutOfRangeException(nameof(tileSize), tileSize, "tileSize must be finite and positive.");
         lock (_lock)
         {
-            if (TileWorldFile.Exists(path))
+            using var lease = TileSaveLock.Acquire(path, create: true);
+            WarnIfUnlocked(path, lease.Exclusive);
+            if (ManifestEntryExists(lease.AbsoluteDirectory))
                 throw new TileWorldException(TileWorldRefusal.SessionWorldExists,
                     $"{path}: a world already exists there ({TileWorldFile.ManifestPath(path)}). Open it, or " +
                     "choose a different directory.")
@@ -102,15 +89,15 @@ public sealed class TileEditSession
             foreach (string entry in catalogPaths) doc.CatalogPaths.Add(entry);
             doc.GetOrCreateRegion(new RegionCoord(0, 0));
 
-            IReadOnlyList<string> resolved = ResolveCatalogPaths(path, catalogPaths);
+            string root = ContentRoot(lease.AbsoluteDirectory, contentRoot);
+            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(lease.AbsoluteDirectory, root, catalogPaths);
             TileWorldCatalogs catalogs = TileWorldCatalogs.Load(resolved);
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
-            TileWorldFile.Save(doc, path, force: true);
+            TileWorldFile.SaveLocked(doc, lease, force: true);
 
-            OpenLocked(doc, catalogs, path, resolved);
-            return new OpenResult(_path!, doc.Id, doc.DisplayName, BuildSummaryLocked());
+            return OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
         }
     }
 
@@ -119,7 +106,10 @@ public sealed class TileEditSession
     /// written, so the directory never holds a world this engine would refuse to load. A clearance failure throws
     /// with <see cref="TileWorldRefusal.SessionClearanceFailed"/>, the world id, total issue count, all issues,
     /// both mesh-root forms and an owned read-only overlap snapshot. The message lists every issue, one per line.</summary>
-    public SaveResult Save()
+    public SaveResult Save() =>
+        Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
+
+    internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
     {
         lock (_lock)
         {
@@ -138,10 +128,34 @@ public sealed class TileEditSession
                     ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, e.Document.Clearance),
                     Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
                 };
-            TileWorldFile.Save(e.Document, _path!);
+            bool exclusive = write(e.Document, _path!);
             e.MarkSaved();
+            WarnIfUnlocked(_path!, exclusive);
             return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
         }
+    }
+
+    /// <summary>Verifies and finishes a save without opening an editing session.</summary>
+    public TileWorldFinishSaveResult FinishSave(string path) => FinishSave(path, TileWorldFiles.FinishSaveWithLock);
+
+    internal TileWorldFinishSaveResult FinishSave(string path,
+        Func<string, (TileWorldFinishSaveResult Result, bool Exclusive)> finish)
+    {
+        var (result, exclusive) = finish(path);
+        WarnIfUnlocked(path, exclusive);
+        return result;
+    }
+
+    static void WarnIfUnlocked(string path, bool exclusive)
+    {
+        if (!exclusive)
+            Warn($"{path}: this drive does not support save locks. Save with one writer at a time.");
+    }
+
+    static void Warn(string message)
+    {
+        try { Console.Error.WriteLine(message); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
 
     /// <summary>A flat summary of the open world: identity, geometry, counts, hash and editing state.</summary>
@@ -150,7 +164,7 @@ public sealed class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return BuildSummaryLocked();
+            return BuildSummary(_editing!, _path!);
         }
     }
 
@@ -185,12 +199,22 @@ public sealed class TileEditSession
 
     /// <summary>The mesh source the last clearance check used, or null before one has run on this open world.
     /// Exposed for the tests that pin its reuse.</summary>
-    internal GltfTileMeshGeometry? ClearanceMeshes { get { lock (_lock) return _clearanceMeshes; } }
+    internal ITileMeshGeometry? ClearanceMeshes { get { lock (_lock) return _clearanceMeshes; } }
 
     IReadOnlyList<TileWorldIssue> ClearanceIssuesLocked(TileEditingDocument e)
     {
         if (e.Document.Clearance is not { Rules.Count: > 0 } settings) return Array.Empty<TileWorldIssue>();
-        string root = TileWorldClearance.ResolveMeshRoot(_path!, settings);
+        string root;
+        try { root = TileEditContentPaths.Resolve(_contentRoot!, _path!, settings.MeshRoot); }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
+        {
+            return [new TileWorldIssue(TileWorldClearance.MeshCode, ex.Message, null, null)];
+        }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.CatalogReadFailed)
+        {
+            string message = TileEditContentPaths.MeshReadError(settings.MeshRoot, ex);
+            return [new TileWorldIssue(TileWorldClearance.MeshCode, message, null, null)];
+        }
         if (!Directory.Exists(root))
             return new[]
             {
@@ -199,7 +223,7 @@ public sealed class TileEditSession
             };
         if (_clearanceMeshes is null || !string.Equals(_clearanceMeshRoot, root, StringComparison.Ordinal))
         {
-            _clearanceMeshes = new GltfTileMeshGeometry(root);
+            _clearanceMeshes = new TileEditClearanceMesh(_contentRoot!, root, _modelFileRule!);
             _clearanceMeshRoot = root;
         }
         return TileWorldClearance.Check(e.Document, e.Catalogs, _clearanceMeshes);
@@ -214,6 +238,11 @@ public sealed class TileEditSession
         {
             return fn(RequireOpenLocked());
         }
+    }
+
+    internal Func<GltfExternalFileRequest, string?> ModelFileRule
+    {
+        get { lock (_lock) { RequireOpenLocked(); return _modelFileRule!; } }
     }
 
     /// <summary>Runs <paramref name="edit"/> against the open catalogs under the session lock, for a caller that
@@ -405,22 +434,29 @@ public sealed class TileEditSession
     /// that need the document's own types: everything that MUTATES still goes through <see cref="Execute"/>.</summary>
     public TileEditingDocument? Editing { get { lock (_lock) return _editing; } }
 
-    // Every catalog entry as an absolute path. A relative one is taken against the WORLD DIRECTORY, so the same
-    // manifest loads from any working directory, and Path.GetFullPath then normalises the "../shared/x.json"
-    // form a world beside its catalogs naturally uses.
-    static IReadOnlyList<string> ResolveCatalogPaths(string worldDirectory, IEnumerable<string> entries) =>
-        entries.Select(e => Path.IsPathRooted(e) ? e : Path.GetFullPath(Path.Combine(worldDirectory, e))).ToArray();
+    string ContentRoot(string absoluteWorldDirectory, string? supplied) =>
+        supplied is null ? _defaultContentRoot ?? absoluteWorldDirectory : Path.GetFullPath(supplied);
 
-    // The world directory is stored NORMALISED, so OpenResult.Path, SaveResult.Path and WorldSummary.Path echo
-    // the same absolute form every other path this tool hands back goes through ResolvePath to get. A client
-    // that opened "worlds/../worlds/grimhollow" gets told where the world actually is.
-    void OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string path, IReadOnlyList<string> resolved)
+    static bool ManifestEntryExists(string path)
     {
-        _editing = new TileEditingDocument(doc, catalogs);
-        _path = Path.GetFullPath(path);
+        try { _ = File.GetAttributes(TileWorldFile.ManifestPath(path)); }
+        catch (FileNotFoundException) { return false; }
+        return true;
+    }
+
+    OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
+        string contentRoot, IReadOnlyList<string> resolved)
+    {
+        var editing = new TileEditingDocument(doc, catalogs);
+        var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
+        _editing = editing;
+        _path = absolutePath;
+        _contentRoot = contentRoot;
+        _modelFileRule = TileEditContentPaths.ModelFileRule(contentRoot);
         _catalogPaths = resolved;
         _clearanceMeshes = null;
         _clearanceMeshRoot = null;
+        return opened;
     }
 
     // The rects accumulated since the last acknowledgement, handed to the caller and cleared. Every mutation
@@ -440,11 +476,10 @@ public sealed class TileEditSession
             e.History.UndoLabel, e.History.RedoLabel, TileWorldHash.OfWorld(e.Document));
     }
 
-    WorldSummary BuildSummaryLocked()
+    static WorldSummary BuildSummary(TileEditingDocument e, string path)
     {
-        TileEditingDocument e = _editing!;
         TileWorldDocument d = e.Document;
-        return new WorldSummary(d.Id, d.DisplayName, _path!,
+        return new WorldSummary(d.Id, d.DisplayName, path,
             d.PlaneCount, d.TileSize, d.Regions.Count, d.AllObjects().Count(), d.AllMarkers().Count(),
             TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
             e.History.UndoLabel, e.History.RedoLabel, d.CatalogPaths.ToArray());

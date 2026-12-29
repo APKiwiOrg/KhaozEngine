@@ -10,7 +10,7 @@ using KhaozEngine.TileEdit.Tools;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
-builder.Services.AddTileEditServices();
+builder.Services.AddTileEditServices(builder.Configuration["content-root"]);
 builder.Services.AddMcpServer()
     .WithStdioServerTransport()
     .WithArrivalOrderedToolCalls()

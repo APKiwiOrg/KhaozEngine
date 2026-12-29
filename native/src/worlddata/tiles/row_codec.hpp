@@ -114,14 +114,16 @@ class writer {
             append(std::bit_cast<bits<T>>(value));
     }
 
-    void density(const std::vector<std::byte>& bytes) {
-        header(34, scalar::bytes, true, narrow(bytes.size()));
-        if (!bytes.empty()) {
+    void raw_layer(u32 id, const std::optional<std::span<const std::byte>>& values) {
+        header(id, scalar::bytes, values.has_value(), values ? narrow(values->size()) : 0);
+        if (values && !values->empty()) {
             const auto offset = bytes_.size();
-            bytes_.resize(offset + bytes.size());
-            std::memcpy(bytes_.data() + offset, bytes.data(), bytes.size());
+            bytes_.resize(offset + values->size());
+            std::memcpy(bytes_.data() + offset, values->data(), values->size());
         }
     }
+
+    void density(const std::vector<std::byte>& bytes) { raw_layer(34, std::span(bytes)); }
 
     void tags(u32 id, const std::optional<manifest_text_rows>& values) {
         if (!values) {

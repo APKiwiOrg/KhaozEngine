@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Text;
+using System.Text.Json;
 
 namespace KhaozEngine.Tests.TileEdit;
 
@@ -29,7 +30,7 @@ internal static class ClearanceGlbFixtures
     /// triangles with an index accessor when <paramref name="indexed"/>, else the 36 triangle corners written out
     /// with none. The node carries <paramref name="translation"/> and <paramref name="scale"/> when given.</summary>
     public static void WriteBox(string path, Vector3 min, Vector3 max, bool indexed = true,
-        Vector3? translation = null, Vector3? scale = null)
+        Vector3? translation = null, Vector3? scale = null, (string Uri, string Path)? externalBuffer = null)
     {
         var corners = new Vector3[8];
         for (int i = 0; i < 8; i++)
@@ -37,17 +38,17 @@ internal static class ClearanceGlbFixtures
 
         if (indexed)
         {
-            WriteGlb(path, corners, BoxIndices, TrianglesMode, translation, scale);
+            WriteModel(path, corners, BoxIndices, TrianglesMode, translation, scale, externalBuffer);
             return;
         }
 
         var soup = new Vector3[BoxIndices.Length];
         for (int i = 0; i < soup.Length; i++) soup[i] = corners[BoxIndices[i]];
-        WriteGlb(path, soup, indices: null, TrianglesMode, translation, scale);
+        WriteModel(path, soup, indices: null, TrianglesMode, translation, scale, externalBuffer);
     }
 
-    static void WriteGlb(string path, IReadOnlyList<Vector3> positions, IReadOnlyList<int>? indices, int mode,
-        Vector3? translation, Vector3? scale)
+    static void WriteModel(string path, IReadOnlyList<Vector3> positions, IReadOnlyList<int>? indices, int mode,
+        Vector3? translation, Vector3? scale, (string Uri, string Path)? externalBuffer)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         int positionBytes = positions.Count * 3 * sizeof(float);
@@ -91,9 +92,17 @@ internal static class ClearanceGlbFixtures
             accessors += $",{{\"bufferView\":1,\"componentType\":5125,\"count\":{indices.Count},\"type\":\"SCALAR\"}}";
         }
 
+        string uri = externalBuffer is { } resource ? ",\"uri\":" + JsonSerializer.Serialize(resource.Uri) : "";
         string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}]," +
             $"\"nodes\":[{node}],\"meshes\":[{{\"primitives\":[{primitive}]}}]," +
-            $"\"buffers\":[{{\"byteLength\":{bin.Length}}}],\"bufferViews\":[{bufferViews}],\"accessors\":[{accessors}]}}";
+            $"\"buffers\":[{{\"byteLength\":{bin.Length}{uri}}}],\"bufferViews\":[{bufferViews}],\"accessors\":[{accessors}]}}";
+        if (externalBuffer is { } file)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
+            File.WriteAllBytes(file.Path, bin);
+            File.WriteAllText(path, json);
+            return;
+        }
         byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
         int jsonLength = (jsonBytes.Length + 3) & ~3;
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace KhaozEngine.TileWorld;
 
@@ -9,6 +10,7 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileWorldSource
 {
     readonly Dictionary<RegionCoord, string> _known;
+    readonly string _absoluteDirectory;
     // The manifest's marker index, read once at Open. Keyed by name, which is document-unique, and holding the
     // manifest's own copy rather than a region's, because none of the regions is materialised yet.
     readonly Dictionary<string, TileMarker> _markers;
@@ -19,15 +21,17 @@ public sealed class TileWorldSource
     public TileWorldDocument Document { get; }
     /// <summary>Every region the manifest lists, loaded or not.</summary>
     public IReadOnlyCollection<RegionCoord> KnownRegions { get; }
+    /// <summary>True once a region for this source was loaded from a staging file.</summary>
+    public bool UsedStagedRegion { get; private set; }
 
     /// <summary>Every marker the manifest indexes, in name order, without a region read. Empty for a world saved
     /// by an engine older than the index.</summary>
     public IReadOnlyCollection<string> Markers { get; }
 
-    TileWorldSource(string directory, TileWorldDocument document, Dictionary<RegionCoord, string> known,
+    TileWorldSource(string directory, string absoluteDirectory, TileWorldDocument document, Dictionary<RegionCoord, string> known,
         Dictionary<string, TileMarker> markers)
     {
-        Directory = directory; Document = document; _known = known; _markers = markers;
+        Directory = directory; _absoluteDirectory = absoluteDirectory; Document = document; _known = known; _markers = markers;
         KnownRegions = known.Keys;
         Markers = markers.Keys;
         // The back link the document needs to see the regions it does not hold, for the marker-name check in
@@ -57,26 +61,13 @@ public sealed class TileWorldSource
     public static TileWorldSource Open(string directory, TileWorldLoadOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        options ??= new TileWorldLoadOptions();
-        TileWorldManifest m = TileWorldFile.ReadManifest(directory, options);
-        var doc = CreateDocument(m);
-        foreach (TileFoliageLayerDto layer in m.FoliageLayers ?? new List<TileFoliageLayerDto>())
-            doc.SetFoliageLayer(TileWorldFile.FoliageFromDto(layer));
-        if (m.Clearance is not null) doc.SetClearance(TileWorldFile.ClearanceFromDto(m.Clearance));
-        var known = new Dictionary<RegionCoord, string>();
-        foreach (TileWorldManifestRegion r in m.Regions)
-        {
-            var c = new RegionCoord(r.Rx, r.Rz);
-            if (!known.TryAdd(c, r.Hash))
-                throw new TileWorldException(TileWorldRefusal.ManifestRegionDuplicate,
-                    $"{TileWorldFile.ManifestPath(directory)}: region {c} is listed twice")
-                { SourceName = TileWorldFile.ManifestPath(directory), Region = c };
-            doc.UnloadedRegionHashes[c] = r.Hash;
-        }
-        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+        string absoluteDirectory = Path.GetFullPath(directory);
+        using var capture = TileManifestCapture.Read(directory, absoluteDirectory);
+        return FromRows(directory, capture.Open(options).Rows, [], absoluteDirectory);
     }
 
-    internal static TileWorldSource FromRows(string directory, TileManifestRows header, IReadOnlyList<TileRegionRows> loaded)
+    internal static TileWorldSource FromRows(string directory, TileManifestRows header, IReadOnlyList<TileRegionRows> loaded,
+        string? absoluteDirectory = null)
     {
         var m = header.Manifest;
         var doc = CreateDocument(m);
@@ -90,7 +81,7 @@ public sealed class TileWorldSource
             known.Add(key, row.Hash);
             if (doc.GetRegion(key) is null) doc.UnloadedRegionHashes.Add(key, row.Hash);
         }
-        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+        return new TileWorldSource(directory, absoluteDirectory ?? Path.GetFullPath(directory), doc, known, MarkerIndex(m.Markers));
     }
 
     static TileWorldDocument CreateDocument(TileWorldManifest m)
@@ -127,19 +118,15 @@ public sealed class TileWorldSource
 
     /// <summary>Materialises the region, checking its bytes against the manifest hash. Null when the manifest
     /// does not list it.</summary>
-    public TileRegion? EnsureLoaded(RegionCoord c)
+    public TileRegion? EnsureLoaded(RegionCoord c) => EnsureLoaded(c, TileRegionDiskReader.Load);
+
+    internal TileRegion? EnsureLoaded(RegionCoord c, TileRegionReader read)
     {
         if (Document.GetRegion(c) is TileRegion loaded) return loaded;
         if (!_known.TryGetValue(c, out string? expectedHash)) return null;
-        string path = TileWorldFile.RegionPath(Directory, c);
-        byte[] bytes = TileWorldFile.ReadRegionBytes(Directory, c);
-        string actual = TileWorldHash.OfRegionBytes(bytes);
-        if (!string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase))
-            throw new TileWorldException(TileWorldRefusal.RegionHashMismatch,
-                $"{path}: region {c} hash {actual} does not match the manifest's {expectedHash} (torn write, or a hand edit that skipped the manifest)")
-            { SourceName = path, Region = c, ActualHash = actual, ExpectedHash = expectedHash };
-        TileRegion region = TileRegionFile.Parse(bytes, c, Document.PlaneCount, path);
+        var (region, usedStaged) = read(Directory, _absoluteDirectory, c, expectedHash, Document.PlaneCount);
         Document.AttachRegion(region);
+        UsedStagedRegion |= usedStaged;
         return region;
     }
 

@@ -768,7 +768,8 @@ Movement and Render3D use the internal Primitives fraction for exact binary64 te
 geometry. Primitives grants both assemblies friend access and has no dependencies. Movement stays free
 of backend, input, rendering, ECS, NetWorld and TileWorld dependencies. The caller composes the physics
 world. The nonpackable Movement test project references Movement, the Jolt adapter and TestSupport.Native
-to run headless against the native library.
+to run headless against the native library. The isolated floating-point tests also reference Movement to
+exercise its internal cell clipping under changed arithmetic controls.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and

@@ -942,8 +942,10 @@ No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
 synchronized certificate cache without physics and is safe for concurrent callers. First use can exceed a frame
-or tick budget. During preparation, links reuse clipped column geometry and exact floor heights. Each link
-checks its own height band and body clearance. Links with the same steep faces also share an immutable
+or tick budget. During preparation, links reuse clipped column geometry and exact floor heights.
+The column proof compares binary64 coordinates against axis-aligned borders, computes crossings with exact
+fractions and uses one exact height plane per clipped floor face. Each link checks its own height band and
+body clearance. Links with the same steep faces also share an immutable
 fringe index. The temporary lookup tables are released after the call. The persistent certificate cache
 holds immutable topology. The live preview and actual Hold still run.
 An `ExcludingAreas` view prepares that same source cache. Terrain ownership is read through the source rather

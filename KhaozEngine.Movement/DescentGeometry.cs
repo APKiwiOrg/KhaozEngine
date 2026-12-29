@@ -43,14 +43,17 @@ internal static class DescentGeometry
         }
         return output;
     }
-    internal static List<DescentPoint> Cell(ReadOnlySpan<PhysicsEvidencePoint> points, double x, double z, double size)
+    internal static List<DescentPoint> Cell(ReadOnlySpan<PhysicsEvidencePoint> points, double x, double z, double size) =>
+        DescentCellClipper.Clip(points, x, z, x + size, z + size, allowContained: false, out _);
+
+    internal static List<DescentPoint> Cell(ReadOnlySpan<PhysicsEvidencePoint> points, double x, double z, double size,
+        out DescentNumber area)
     {
-        var polygon = Project(points);
-        polygon = Clip(polygon, new(x, z), new(x + size, z));
-        polygon = Clip(polygon, new(x + size, z), new(x + size, z + size));
-        polygon = Clip(polygon, new(x + size, z + size), new(x, z + size));
-        return Clip(polygon, new(x, z + size), new(x, z));
+        var polygon = DescentCellClipper.Clip(points, x, z, x + size, z + size, allowContained: true, out var fullArea);
+        area = fullArea ?? Area2(polygon);
+        return polygon;
     }
+
     internal static List<DescentPoint> Overlap(List<DescentPoint> first, List<DescentPoint> second)
     {
         if (second.Count < 3) return [];
@@ -81,14 +84,6 @@ internal static class DescentGeometry
         { int sign = Cross(polygon[i], polygon[(i + 1) % polygon.Count], point).Sign; if (sign == 0) continue; if (side != 0 && side != sign) return false; side = sign; }
         return side != 0;
     }
-    internal static DescentNumber Height(ReadOnlySpan<PhysicsEvidencePoint> points, DescentPoint p)
-    {
-        var a = points[0]; var b = points[1]; var c = points[2];
-        var x = new DescentNumber(a.X); var z = new DescentNumber(a.Z); var y = new DescentNumber(a.Y);
-        var ux = new DescentNumber(b.X) - x; var uz = new DescentNumber(b.Z) - z; var uy = new DescentNumber(b.Y) - y;
-        var vx = new DescentNumber(c.X) - x; var vz = new DescentNumber(c.Z) - z; var vy = new DescentNumber(c.Y) - y;
-        var determinant = ux * vz - uz * vx;
-        return y + ((p.X - x) * vz - (p.Z - z) * vx) / determinant * uy +
-            (ux * (p.Z - z) - uz * (p.X - x)) / determinant * vy;
-    }
+    internal static DescentNumber Height(ReadOnlySpan<PhysicsEvidencePoint> points, DescentPoint p) =>
+        new DescentHeightPlane(points).At(p);
 }

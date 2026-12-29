@@ -40,8 +40,7 @@ internal sealed class ContactTerrainColumn(List<ContactTerrainColumn.Floor> floo
             if (!areas.Allows(entry.Areas)) return false;
             if (source is not null && source != face.Key.Source) return false;
             source = face.Key.Source;
-            var clipped = DescentGeometry.Cell(face.Points, left, bottom, o.CellSize);
-            var area = DescentGeometry.Area2(clipped);
+            var clipped = DescentGeometry.Cell(face.Points, left, bottom, o.CellSize, out var area);
             if (area.Sign == 0) continue;
             var floor = MeasureFloor(face.Points, entry.Face, clipped);
             if (!floor.Allows(new(lower), new(upper), band)) return false;
@@ -62,12 +61,13 @@ internal sealed class ContactTerrainColumn(List<ContactTerrainColumn.Floor> floo
 
     static Floor MeasureFloor(ReadOnlySpan<PhysicsEvidencePoint> points, int face, List<DescentPoint> polygon)
     {
+        var plane = new DescentHeightPlane(points);
         var heights = new DescentNumber[polygon.Count];
-        var minimum = heights[0] = DescentGeometry.Height(points, polygon[0]);
+        var minimum = heights[0] = plane.At(polygon[0]);
         var maximum = minimum;
         for (int i = 1; i < polygon.Count; i++)
         {
-            var height = heights[i] = DescentGeometry.Height(points, polygon[i]);
+            var height = heights[i] = plane.At(polygon[i]);
             if (height < minimum) minimum = height;
             if (height > maximum) maximum = height;
         }

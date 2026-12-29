@@ -72,15 +72,17 @@ public sealed partial class MapStoredSurfaceSource : IMapSurfaceAcquisitionSourc
     internal MapPatchStatus Directory(MapDirectoryPageRef dir, MapPageBudget budget)
     {
         if (budget.Work is { } work) work.DirectoryCallbacks++;
-        if (Index.DirectoryPages.ContainsKey(dir.Sha256)) return MapPatchStatus.Present;
+        MapPatchStatus cached = Index.DirectoryCacheStatus(dir);
+        if (cached != MapPatchStatus.Unloaded) return cached;
         return ReadPage(dir.Sha256, budget, () => Index.AddDirectory(dir,
             MapSurfacePages.DecodeDirectory(MapSurfaceStorageLayout.Read(_directory, 'd', dir.Sha256), dir)));
     }
     internal MapPatchStatus Page(MapDirectoryPageRef dir, MapIndexPageRef page, MapPageBudget budget)
     {
         if (budget.Work is { } work) work.IndexCallbacks++;
-        if (Index.IndexPages.ContainsKey(page.Sha256)) return MapPatchStatus.Present;
-        return ReadPage(page.Sha256, budget, () => Index.AddIndex(page,
+        MapPatchStatus cached = Index.IndexCacheStatus(dir.SurfaceId, page);
+        if (cached != MapPatchStatus.Unloaded) return cached;
+        return ReadPage(page.Sha256, budget, () => Index.AddIndex(dir.SurfaceId, page,
             MapSurfacePages.DecodeIndex(MapSurfaceStorageLayout.Read(_directory, 'i', page.Sha256), dir.SurfaceId, page)));
     }
     MapPatchStatus ReadPage(string digest, MapPageBudget budget, Action read)

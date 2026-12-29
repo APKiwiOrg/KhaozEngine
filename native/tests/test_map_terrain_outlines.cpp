@@ -352,6 +352,46 @@ TEST_CASE("additional seams reuse their checked source patches" * doctest::test_
         CHECK(sheets.representative({"a", west_key}) == sheets.representative({"b", east_key}));
         CHECK(terrain_boundary_walks() - before == 2);
     }
+
+    const auto at = [](std::int64_t x, std::int64_t z) -> exact_point {
+        return {exact(x), exact(125, 100), exact(z, 8)};
+    };
+    const std::array long_piece{at(64, -8), at(64, 0), at(63, -4)};
+    const std::array middle_piece{at(64, -6), at(64, -5), at(62, -6)};
+    const std::array late_piece{at(64, -3), at(64, -1), at(65, -2)};
+    const patch_key_view mid_key{"a", 2, 0}, last_key{"a", 3, 0};
+    const std::array same_owner{terrain_coverage_view{{"a", west_key, 0, 0, 0, boundary_side::front}, {}, long_piece},
+                                terrain_coverage_view{{"a", mid_key, 0, 0, 0, boundary_side::front}, {}, middle_piece},
+                                terrain_coverage_view{{"a", last_key, 0, 0, 0, boundary_side::front}, {}, late_piece}};
+    const auto other_scene = map_terrain_trace::admission();
+    auto shared = other_scene.begin();
+    auto& memory = *std::pmr::get_default_resource();
+    const auto owner_sheets = connect_terrain_sheets(scope, {}, same_owner, shared, memory);
+    CHECK(owner_sheets.representative({"a", west_key}) == owner_sheets.representative({"a", last_key}));
+
+    auto same_sheet = same_owner;
+    same_sheet[1].face.patch = west_key;
+    same_sheet[2].face.owner = "b";
+    same_sheet[2].face.patch = east_key;
+    map_effective_view joined_view{};
+    joined_view.surfaces = surfaces;
+    joined_view.reads = reads;
+    joined_view.records = std::span(witnesses).first(1);
+    joined_view.record_index = std::span(index).first(1);
+    const auto seam_sheets = connect_terrain_sheets(scope, joined_view, same_sheet, shared, memory);
+    CHECK(seam_sheets.representative({"a", west_key}) == seam_sheets.representative({"b", east_key}));
+
+    auto different_roles = surfaces;
+    different_roles.back().ground.role = static_cast<std::uint8_t>(surface_role::ceiling);
+    map_effective_view view{};
+    view.surfaces = different_roles;
+    view.reads = reads;
+    view.records = std::span(witnesses).first(1);
+    view.record_index = std::span(index).first(1);
+    const auto scene = map_terrain_trace::admission();
+    auto admission = scene.begin();
+    const auto separate = connect_terrain_sheets(scope, view, cover, admission, *std::pmr::get_default_resource());
+    CHECK(separate.representative({"a", west_key}) != separate.representative({"b", east_key}));
 }
 
 TEST_CASE("overlapping seam source lifetimes keep metadata for one checked patch each" *
@@ -395,6 +435,22 @@ TEST_CASE("overlapping seam source lifetimes keep metadata for one checked patch
         CHECK(terrain_boundary_walks() - before == 3);
         constexpr std::size_t metadata_bound = 3U * 4U * 64U * 64U + 4096U;
         CHECK(memory.live_bytes() <= metadata_bound);
+
+        auto plain = west.data();
+        plain.edge_subdivisions = {};
+        const auto plain_west = patch_storage::retain_view(plain);
+        auto different = reads;
+        different.front().payload = &plain_west;
+        view.reads = different;
+        terrain_seam_sources check(view, memory);
+        const std::array endpoints{pairs.front(), pairs.back()};
+        const surface_seam incomplete{seam.first, seam.second, endpoints};
+        std::pmr::vector<refusal> findings(&memory);
+        CHECK_FALSE(validate_terrain_seam(scope, check, "incomplete", incomplete, memory, &findings));
+        REQUIRE(findings.size() == 1);
+        CHECK(findings.front().reason == refusal_reason::geometry_vertex_sequence_invalid);
+        CHECK(findings.front().surface_id().view() == "b");
+        CHECK(findings.front().expected_count() == 3);
     }
     CHECK(memory.live_bytes() == 0);
 }

@@ -1,5 +1,6 @@
 #include "prism_coverage_domain.hpp"
 
+#include "map_text.hpp"
 #include "membership_prism.hpp"
 #include "membership_prism_piece.hpp"
 #include "membership_ring.hpp"
@@ -19,15 +20,23 @@ bool is_convex(arithmetic& math, polygon_view ring) {
     return true;
 }
 
+refusal ring_refusal(refusal_reason reason, std::size_t index, bool rect) {
+    const auto rank = static_cast<std::int32_t>(index);
+    return refusal(reason)
+        .index(rank)
+        .subject_kind(rect ? "rect" : "ring")
+        .field_path(indexed_path(rect ? "Rects" : "Rings", rank, ""));
+}
+
 void check_ring_shape(const fp::FpScope& fp, std::span<const exact_xz> points, ring_pair_budget& pairs,
                       std::size_t rank) {
     switch (check_ring(fp, points, pairs, *std::pmr::new_delete_resource())) {
     case ring_fault::none:
         return;
     case ring_fault::zero_area:
-        reject(refusal(refusal_reason::water_domain_zero_area).index(static_cast<std::int32_t>(rank)));
+        reject(ring_refusal(refusal_reason::water_domain_zero_area, rank, false));
     case ring_fault::self_intersects:
-        reject(refusal(refusal_reason::water_domain_self_intersects).index(static_cast<std::int32_t>(rank)));
+        reject(ring_refusal(refusal_reason::water_domain_self_intersects, rank, false));
     case ring_fault::pair_capacity:
         reject(refusal(refusal_reason::work_capacity_exceeded)
                    .budget("WaterDomainPairChecks")
@@ -91,18 +100,27 @@ void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_
         polygon ring(&storage);
         for (const auto point : vertices)
             ring.push_back(wide_xz::from(point));
-        const bool reverse = paint::area_sign(math, ring) < 0;
-        if (reverse)
-            std::ranges::reverse(vertices);
-        if (pose) {
-            for (auto& point : vertices)
-                point = paint::take(pose->xz(fp, point));
-            check_ring_shape(fp, vertices, world_checks, i);
-        }
-        for (std::size_t j = 0; j < vertices.size(); ++j)
-            ring[j] = wide_xz::from(vertices[j]);
         if (paint::area_sign(math, ring) < 0)
             std::ranges::reverse(ring);
+        room.rings.push_back(std::move(ring));
+    }
+    room.world_rings = pose.has_value();
+    for (std::size_t i = 0; i < parts; ++i) {
+        auto& ring = room.rings[i];
+        vertices.resize(ring.size());
+        for (std::size_t j = 0; j < ring.size(); ++j) {
+            exact_xz point{};
+            if (ring[j].try_narrow(point) != exact_status::ok)
+                throw paint::precision_error{};
+            vertices[j] = pose ? paint::take(pose->xz(fp, point)) : point;
+        }
+        if (pose) {
+            check_ring_shape(fp, vertices, world_checks, i);
+            for (std::size_t j = 0; j < vertices.size(); ++j)
+                ring[j] = wide_xz::from(vertices[j]);
+            if (paint::area_sign(math, ring) < 0)
+                std::ranges::reverse(ring);
+        }
         const auto extent = extent_of(vertices);
         if (i == 0)
             room.extent = extent;
@@ -113,12 +131,11 @@ void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_
                                    std::max(room.extent.maximum.z, extent.maximum.z)};
         }
         room.extents.push_back(paint::polygon_bounds(math, ring));
-        room.rings.push_back(std::move(ring));
     }
 }
 
-std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair_budget& work,
-                                       workspace::charge& bytes) {
+std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair_budget& work, workspace::charge& bytes,
+                                       const room_domain& room, std::size_t piece) {
     constexpr std::size_t piece_bytes = 512;
     static_assert(sizeof(convex_piece) <= piece_bytes);
     const bool convex = is_convex(math, ring);
@@ -154,8 +171,12 @@ std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair
             remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(cursor));
             since_clip = 0;
         } else {
-            if (++since_clip > size)
-                reject(refusal(refusal_reason::water_domain_triangulation_failed));
+            if (++since_clip > size) {
+                const auto rects = room.world_rings ? std::size_t{0} : room.prism->footprint.rects.size();
+                const bool rect = piece < rects;
+                reject(ring_refusal(refusal_reason::water_domain_triangulation_failed, rect ? piece : piece - rects,
+                                    rect));
+            }
             ++cursor;
         }
     }

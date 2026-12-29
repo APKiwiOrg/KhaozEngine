@@ -263,7 +263,7 @@ khaoz_status KHAOZ_CALL khaoz_map_read_facts(khaoz_map_token token, khaoz_map_fa
     return with_lease(token, [&](const std::shared_ptr<const map::map_lease>& lease) -> khaoz_status {
         const auto& picture = lease->picture();
         const auto& root = *picture.root;
-        // The reader takes no file above 256 MiB, so every count of its rows fits.
+        // The reader takes no file above 128 MiB, so every count of its rows fits.
         khaoz_map_facts read{};
         read.generation = lease->generation();
         read.snapshot = digest_of(std::string_view(picture.snapshot_id).substr(picture.snapshot_id.find(':') + 1));

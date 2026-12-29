@@ -114,9 +114,22 @@ std::vector<map_surface> surfaces_of(const map_root& root) {
     return rows;
 }
 
-[[noreturn]] void reject_unread(const surface_storage_failure& failure, reason otherwise) {
-    const bool named = failure.detail && failure.detail->reason != reason::storage_read_changed;
-    reject(named ? *failure.detail : refusal(otherwise));
+[[noreturn]] void reject_unread(const surface_storage_failure& failure, reason otherwise, std::string_view path) {
+    auto detail =
+        failure.detail && failure.detail->reason != reason::storage_read_changed ? *failure.detail : refusal(otherwise);
+    if (detail.reason != reason::out_of_memory)
+        detail.source_name(path).path(path);
+    reject(detail);
+}
+
+bool manifest_exists(const std::filesystem::path& path) {
+    std::error_code error;
+    const auto status = std::filesystem::status(path, error);
+    if (std::filesystem::exists(status))
+        return !std::filesystem::is_directory(status);
+    // File.Exists also recognizes a link whose target is missing.
+    return status.type() == std::filesystem::file_type::not_found &&
+           std::filesystem::is_symlink(std::filesystem::symlink_status(path, error));
 }
 
 } // namespace
@@ -170,49 +183,43 @@ bool open_map::page_less::operator()(const directory_page_ref& a, const director
     return place(a) < place(b);
 }
 
-open_map::file_facts open_map::read_bytes(std::string_view bytes, root_form form, std::string_view directory) {
-    root_options options;
-    options.form = form;
-    options.source_directory = directory;
-    auto read = read_map_root(bytes, options);
+open_map::file_facts open_map::read_bytes(std::string_view bytes, const root_options& options,
+                                          std::string_view source_path) {
+    auto read = read_map_root(bytes, options, source_path);
     if (const auto* refused = std::get_if<refusal>(&read))
         reject(*refused);
-    return {*std::get_if<std::shared_ptr<const map_root>>(&read), form, hex_of(bytes)};
+    return {*std::get_if<std::shared_ptr<const map_root>>(&read), options.form, hex_of(bytes)};
 }
 
 template <typename Use> auto open_map::with_file(Use use) const {
     const bool folder = origin_ == origin::folder;
     const auto file = folder ? path_of(path_) / "map.json" : path_of(path_);
     const auto name = text_of(file);
-    try {
-        const auto read = read_root_snapshot(file, max_map_root_bytes);
-        if (const auto* failure = std::get_if<surface_storage_failure>(&read)) {
-            if (folder && failure->status == surface_patch_status::missing)
-                reject(refusal(reason::document_manifest_missing)
-                           .source_name(std::string_view(path_))
-                           .file_name("map.json"));
-            reject_unread(*failure, folder ? reason::document_manifest_read_failed : reason::document_read_failed);
-        }
-        const auto& content = *std::get_if<std::vector<std::byte>>(&read);
-        const void* data = content.data();
-        return use(std::string_view(static_cast<const char*>(data), content.size()));
-    } catch (refusal_error& error) {
-        if (!error.detail.has(refusal_field::source_name))
-            error.detail.source_name(std::string_view(name));
-        if (!error.detail.has(refusal_field::path))
-            error.detail.path(std::string_view(name));
-        throw;
-    }
+    if (folder && !manifest_exists(file))
+        reject(refusal(reason::document_manifest_missing)
+                   .source_name(std::string_view(path_))
+                   .path(std::string_view(name))
+                   .file_name("map.json"));
+    const auto read = read_root_snapshot(file, max_map_root_bytes);
+    if (const auto* failure = std::get_if<surface_storage_failure>(&read))
+        reject_unread(*failure, folder ? reason::document_manifest_read_failed : reason::document_read_failed, name);
+    const auto& content = *std::get_if<std::vector<std::byte>>(&read);
+    const void* data = content.data();
+    return use(std::string_view(static_cast<const char*>(data), content.size()), name);
 }
 
 open_map::file_facts open_map::read_file(std::string_view known) const {
-    return with_file([&](std::string_view bytes) -> file_facts {
+    return with_file([&](std::string_view bytes, std::string_view path) -> file_facts {
         const bool folder = origin_ == origin::folder;
         const auto form = folder ? root_form::manifest : root_form::document;
         if (!known.empty())
             if (auto now = hex_of(bytes); now == known)
                 return {nullptr, form, std::move(now)};
-        return read_bytes(bytes, form, folder ? normalized(path_) : "");
+        const auto directory = folder ? normalized(path_) : "";
+        root_options options;
+        options.form = form;
+        options.source_directory = directory;
+        return read_bytes(bytes, options, path);
     });
 }
 
@@ -315,7 +322,7 @@ template <typename Result, typename Ask> Result open_map::guarded(origin from, A
 
 std::unique_ptr<open_map> open_map::first_shown(origin from, std::string_view location) {
     std::unique_ptr<open_map> opened(new open_map(from, from == origin::memory ? std::string_view() : location));
-    (void)opened->show(from == origin::memory ? read_bytes(location, root_form::document, {}) : opened->read_file({}));
+    (void)opened->show(from == origin::memory ? read_bytes(location, {}) : opened->read_file({}));
     return opened;
 }
 
@@ -346,7 +353,8 @@ std::variant<bool, refusal> open_map::changed(const map_lease& since) const noex
     return guarded<std::variant<bool, refusal>>(origin_, [&]() -> std::variant<bool, refusal> {
         if (origin_ == origin::memory)
             return false;
-        return with_file([&](std::string_view bytes) { return hex_of(bytes) != since.picture().file_sha256; });
+        return with_file(
+            [&](std::string_view bytes, std::string_view) { return hex_of(bytes) != since.picture().file_sha256; });
     });
 }
 

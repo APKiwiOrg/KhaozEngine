@@ -726,7 +726,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapRoomDoors 4 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 10 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapRoofs 12 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
@@ -1160,7 +1160,7 @@ if(BUILD_TESTING)
         --test-suite=json_allocations)
     khaoz_add_doctest(worlddata.MapRootAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)
-    khaoz_add_doctest(worlddata.MapTileAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapTileAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_tile_allocations)
     khaoz_add_doctest(worlddata.MapSessionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_session_allocations)
@@ -1555,7 +1555,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_window.cpp" APPEND PROPERTY
         COMPILE_OPTIONS ${worlddata_fp_environment_options})
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_window_memory.cpp")
-    khaoz_add_doctest(worlddata.MapTerrainWindow 6 --test-suite=map_terrain_window)
+    khaoz_add_doctest(worlddata.MapTerrainWindow 7 --test-suite=map_terrain_window)
     khaoz_add_doctest(worlddata.MapTerrainWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_terrain_window_allocations)
     set_tests_properties(worlddata.MapTerrainWindow PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

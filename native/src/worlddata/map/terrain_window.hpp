@@ -52,6 +52,14 @@ struct terrain_window_mesh {
 using terrain_window_input_result = std::variant<terrain_window_input, refusal>;
 using terrain_window_result = std::variant<terrain_window_mesh, refusal>;
 
+[[nodiscard]] digest256 terrain_part_content_stamp(const terrain_mesh_rows& rows, submission_anchor anchor);
+[[nodiscard]] std::pmr::vector<digest256> terrain_outline_stamps(const terrain_outlines& outlines,
+                                                                 std::pmr::memory_resource& memory);
+[[nodiscard]] digest256 terrain_part_dependency_stamp(const terrain_window_input& window, terrain_mesh_view inputs,
+                                                      std::span<const terrain_drawable_row> order,
+                                                      const terrain_outlines& outlines,
+                                                      std::span<const digest256> outline_hashes);
+
 /// Prepares canonical geometry and borrows published paint identities through material preflight.
 [[nodiscard]] terrain_window_input_result
 prepare_terrain_window(const map_effective_view& view, std::span<const paint_region_set> paint,

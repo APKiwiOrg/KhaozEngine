@@ -19,7 +19,7 @@ internal static unsafe class MapReaderRefusal
     {
         Check(status);
         if (refusal.present == 0) return;
-        using var detail = new MapRefusalHandle(refusal.detail);
+        using var detail = MapRefusalHandle.Adopt(refusal.detail);
         var first = ReadRecord(detail, 0);
         // Empty for a check that stops at its first refusal, because the factory makes a finding of a missing list.
         var findings = new MapDocumentFinding[refusal.records - 1];

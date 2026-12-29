@@ -2005,7 +2005,9 @@ and `FindPatches` reports `MapFindStatus` as `Complete`, `Incomplete` or `Capaci
 `KnownEmpty` are facts. The other read outcomes are never treated as empty.
 `MapDocumentSurfaceSource.Capture` detaches resident patches and storage knowledge. `MapStoredSurfaceSource.Open`
 pins one manifest generation and verifies named bytes and patch semantics without asset reads or directory
-enumeration. Files swept by a newer save return `Missing`. `FindPatches` bounds local candidate and page
+enumeration. It reports a page reused at the wrong surface or range as `Corrupt` on read. The
+resident storage index treats that location as `Unloaded`. Files swept by a newer save return `Missing`.
+`FindPatches` bounds local candidate and page
 work through `MapQueryLimits`, and capacity refusal returns no partial patches. Returned patches are clones.
 Index `SpaceIds` summarizes payload records and incidence only. Queries also consider the current surface's
 `IndoorSpan.ParentSpace`, so metadata-only edits cannot leave space filtering tied to an older page generation.

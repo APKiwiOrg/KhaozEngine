@@ -23,6 +23,6 @@ using pinned_entries = std::map<patch_key_view, pinned_entry, surface_detail::ke
 /// MapAuthoredIdentityV2.Compute without its checks of the whole document. It reads every page, patch and tile of the
 /// generation, one after the other, and holds each against the hashes that name it.
 [[nodiscard]] pinned_authored_identity_result hash_generation_identity(map_lease lease, std::string_view closure,
-                                                                       const authored_options& options) noexcept;
+                                                                       const authored_options& options);
 
 } // namespace khaoz::worlddata::map

@@ -25,6 +25,16 @@ std::optional<T> read_optional(dto_reading& reading, const object_fields<overrid
     return std::nullopt;
 }
 
+std::optional<std::vector<std::string_view>> read_tags(dto_reading& reading, const json_value& value) {
+    if (value.kind() == json_kind::null)
+        return std::nullopt;
+    return list(value, "$", [&](const json_value& tag, std::string_view path) {
+        if (tag.kind() == json_kind::null)
+            reject(refusal(refusal_reason::schema_value_required).field_path(path));
+        return text(reading.strings, tag, path);
+    });
+}
+
 prefab_override_value read_payload(dto_reading& reading, const object_fields<override_fields.size()>& fields,
                                    override_kind kind, std::string_view type, const prefab_child_key& child) {
     switch (kind) {
@@ -44,7 +54,7 @@ prefab_override_value read_payload(dto_reading& reading, const object_fields<ove
     case override_kind::placement:
         return prefab_placement_override{read_optional<prefab_transform>(reading, fields, 4),
                                          read_optional<std::string_view>(reading, fields, 5),
-                                         read_optional<std::vector<std::string_view>>(reading, fields, 6)};
+                                         fields.has(6) ? read_tags(reading, fields[6]) : std::nullopt};
     case override_kind::unknown:
         refuse_operation(type, child);
     }

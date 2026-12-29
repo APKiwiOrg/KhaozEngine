@@ -8,6 +8,7 @@
 
 #include <map>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -127,10 +128,12 @@ pinned_authored_identity_result whole_identity(map_lease lease, std::string_view
 } // namespace
 
 pinned_authored_identity_result hash_generation_identity(map_lease lease, std::string_view closure,
-                                                         const authored_options& options) noexcept {
+                                                         const authored_options& options) {
     try {
         return whole_identity(std::move(lease), closure, options);
-    } catch (...) {
+    } catch (const std::bad_alloc&) {
+        return map_tile_failure{refusal(reason::out_of_memory), {}};
+    } catch (const std::length_error&) {
         return map_tile_failure{refusal(reason::out_of_memory), {}};
     }
 }

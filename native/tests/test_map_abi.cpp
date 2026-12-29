@@ -8,16 +8,24 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <latch>
 #include <limits>
+#include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
 
 using namespace khaoz::worlddata::map;
 using namespace map_trace;
+
+template <typename T> std::uint8_t* byte_view(T& value) {
+    void* bytes = std::as_writable_bytes(std::span<T, 1>(&value, 1)).data();
+    return static_cast<std::uint8_t*>(bytes);
+}
 
 khaoz_map_text text_view(std::string_view text) {
     const void* bytes = text.data();
@@ -192,11 +200,22 @@ TEST_CASE("a reload keeps the generation of the same bytes, and a refused one ke
     CHECK(refusal.reason == static_cast<std::uint32_t>(refusal_reason::schema_malformed));
     CHECK(khaoz_map_release_refusal(refusal.detail) == KHAOZ_OK);
     write_bytes(place, bytes + " ");
-    REQUIRE(khaoz_map_reload(answer.document, &info, &refusal) == KHAOZ_OK);
-    CHECK(refusal.present == 0);
-    CHECK(info.generation > first.generation);
     khaoz_map_lease_info again{};
-    REQUIRE(khaoz_map_reload(answer.document, &again, &refusal) == KHAOZ_OK);
+    khaoz_map_refusal other_refusal{};
+    khaoz_status first_status = KHAOZ_ERROR_INTERNAL;
+    std::latch start(2);
+    std::thread peer([&] {
+        start.arrive_and_wait();
+        first_status = khaoz_map_reload(answer.document, &info, &refusal);
+    });
+    start.arrive_and_wait();
+    const auto second_status = khaoz_map_reload(answer.document, &again, &other_refusal);
+    peer.join();
+    REQUIRE(first_status == KHAOZ_OK);
+    REQUIRE(second_status == KHAOZ_OK);
+    CHECK(refusal.present == 0);
+    CHECK(other_refusal.present == 0);
+    CHECK(info.generation == first.generation + 1);
     CHECK(again.generation == info.generation);
     CHECK(again.lease != info.lease);
     for (const auto lease : {first.lease, info.lease, again.lease})
@@ -213,6 +232,13 @@ TEST_CASE("a call that is made wrongly opens nothing and leaves its answers alon
         CHECK(answer.refusal.present == 0);
         return answer.status;
     };
+    auto alias = good;
+    khaoz_map_token overlapping = 7;
+    khaoz_map_refusal separate{};
+    alias.content = {byte_view(overlapping), 1};
+    CHECK(khaoz_map_open(&alias, &overlapping, &separate) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(overlapping == 7);
+
     auto desc = good;
     desc.abi_version = KHAOZ_NATIVE_ABI_VERSION + 1;
     CHECK(refused_call(desc) == KHAOZ_ERROR_UNSUPPORTED);
@@ -270,6 +296,11 @@ TEST_CASE("the tiles come whole or not at all") {
         at += row.hash_bytes;
     }
     CHECK(at == counts.text);
+    buffers.text = byte_view(rows.front());
+    buffers.text_capacity = 1;
+    CHECK(khaoz_map_read_tiles(lease, &buffers, &counts) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    buffers.text = byte_view(buffers);
+    CHECK(khaoz_map_read_tiles(lease, &buffers, &counts) == KHAOZ_ERROR_INVALID_ARGUMENT);
     buffers.text = nullptr;
     CHECK(khaoz_map_read_tiles(lease, &buffers, &counts) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(khaoz_map_release_lease(lease) == KHAOZ_OK);
@@ -289,6 +320,12 @@ TEST_CASE("a digest is asked for by a known kind, and its text is read as given"
     CHECK(digest.present == 0);
     desc = digest_desc(KHAOZ_MAP_DIGEST_IDENTITY);
     desc.closure = text_view("\xff");
+    CHECK(khaoz_map_read_digest(lease, &desc, &digest, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    desc = digest_desc(KHAOZ_MAP_DIGEST_IDENTITY);
+    desc.builder_id = text_view("\xff");
+    CHECK(khaoz_map_read_digest(lease, &desc, &digest, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    desc.builder_id = text_view("test");
+    desc.options_hash = text_view("\xff");
     CHECK(khaoz_map_read_digest(lease, &desc, &digest, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     desc = digest_desc(KHAOZ_MAP_DIGEST_IDENTITY);
     desc.reserved = 1;

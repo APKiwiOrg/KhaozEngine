@@ -326,6 +326,13 @@ TEST_CASE("a map that cannot be opened names its file") {
     const auto name = text_of(file);
     const auto place = text_of(folder.path);
 
+    fs::create_directory(file);
+    const auto directory = refused(open_map::from_folder(place));
+    CHECK(directory.reason == refusal_reason::document_manifest_missing);
+    CHECK(directory.source_name().view() == place);
+    CHECK(directory.path().view() == name);
+    fs::remove(file);
+
     const auto missing = refused(open_map::from_folder(place));
     CHECK(missing.reason == refusal_reason::document_manifest_missing);
     CHECK(missing.source_name().view() == place);
@@ -344,6 +351,12 @@ TEST_CASE("a map that cannot be opened names its file") {
         CHECK(large.limit() == static_cast<std::int64_t>(max_map_root_bytes));
         CHECK(large.path().view() == name);
     }
+
+    write_bytes(file, "[]");
+    const auto non_object = refused(open_map::from_folder(place));
+    CHECK(non_object.reason == refusal_reason::schema_object_required);
+    CHECK(non_object.source_name().view() == name);
+    CHECK_FALSE(non_object.has(refusal_field::path));
 
     for (const std::string_view infinite :
          {R"("terrain":{"waterLevel":1e999})", R"("terrain":{},"tileSize":1e999)",

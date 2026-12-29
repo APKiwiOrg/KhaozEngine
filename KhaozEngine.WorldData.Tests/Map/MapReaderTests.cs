@@ -38,6 +38,10 @@ public sealed class MapReaderTests
             using MapReaderLease lease = reader.Lease();
             var facts = lease.Facts();
             Assert.Equal(lease.Generation, facts.generation);
+            Assert.Equal(managed.FormatVersion, (int)facts.version);
+            Assert.Equal(managed.Tiles?.SchemeVersion ?? 1, (int)facts.scheme_version);
+            Assert.Equal(managed.TerrainOverrides?.CellSize ?? MapTerrainOverrides.DefaultCellSize, facts.sculpt_cell_size);
+            Assert.Equal(managed.Tiles?.Surfaces?.Directory.Count ?? 0, (int)facts.directory_pages);
             Assert.Equal(snapshot, (facts.one_file == 1 ? "doc:" : "manifest:") + Convert.ToHexStringLower(facts.snapshot.bytes));
             Assert.Equal((managed.Surfaces.Refs.Count, managed.TileSize), ((int)facts.surfaces, facts.tile_size));
             Assert.Equal(facts.one_file == 1 ? managed.Surfaces.Patches.Count : 0, (int)facts.patches);
@@ -47,6 +51,31 @@ public sealed class MapReaderTests
             Assert.Equal(MapDocumentHash.OfWorld(managed), lease.Digest(KHAOZ_MAP_DIGEST_WORLD));
             Assert.Equal(identity, lease.Identity(assets.Hash, MapScenesBuilder.Options));
         }
+    }
+
+    [NativeFact]
+    public void ManifestFactsUseTheStoredVersionAndSculptCellSize()
+    {
+        string folder = Directory.CreateTempSubdirectory("map-reader-facts-").FullName;
+        try
+        {
+            string source = MapPageTrace.Fixture("maps/shore/tiled");
+            MapSurfaceSessionFolder.Restore(folder, MapSurfaceSessionFolder.Snapshot(source));
+            string manifestPath = Path.Combine(folder, "map.json");
+            JsonObject manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+            manifest["schemeVersion"] = 7;
+            manifest["sculptCellSize"] = 0.25;
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            MapDocument managed = MapTiledFile.ReadManifest(folder, new(), out var index);
+            using var reader = MapReader.OpenFolder(folder);
+            using var lease = reader.Lease();
+            var facts = lease.Facts();
+            Assert.Equal(managed.FormatVersion, (int)facts.version);
+            Assert.Equal(index.SchemeVersion, (int)facts.scheme_version);
+            Assert.Equal(managed.TerrainOverrides!.CellSize, facts.sculpt_cell_size);
+            Assert.Equal(index.Surfaces!.Directory.Count, (int)facts.directory_pages);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     [NativeFact]
@@ -82,6 +111,38 @@ public sealed class MapReaderTests
                 return native;
             }
 
+            string manifestPath = Path.Combine(folder, "map.json");
+            string manifest = File.ReadAllText(manifestPath);
+            foreach (string damaged in new[]
+            {
+                "[]",
+                Changed("surfaceStorage", null),
+                Changed("tiles", new JsonArray((JsonNode?)null)),
+                Changed("sculptCellSize", JsonValue.Create(-1)),
+            })
+            {
+                File.WriteAllText(manifestPath, damaged);
+                SameManifestRefusal(folder);
+            }
+            File.Delete(manifestPath);
+            Directory.CreateDirectory(manifestPath);
+            SameManifestRefusal(folder);
+            Directory.Delete(manifestPath);
+            SameManifestRefusal(folder + "\0");
+            Assert.Throws<ArgumentException>(() => MapReader.OpenFolder(" "));
+            Assert.Throws<ArgumentException>(() => MapReader.OpenFile(" "));
+
+            string Changed(string field, JsonNode? value)
+            {
+                JsonObject root = JsonNode.Parse(manifest)!.AsObject();
+                root[field] = value;
+                return root.ToJsonString();
+            }
+
+            static void SameManifestRefusal(string directory) =>
+                Same(Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(directory)),
+                    Assert.Throws<MapDocumentException>(() => MapReader.OpenFolder(directory)));
+
             string missing = Path.Combine(work, "not-there");
             Same(Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(missing)),
                 Assert.Throws<MapDocumentException>(() => MapReader.OpenFolder(missing)));
@@ -93,6 +154,28 @@ public sealed class MapReaderTests
             Assert.Equal(MapRefusalRow.Of(managed), MapRefusalRow.Of(native));
             Assert.Equal(managed.Findings?.Select(MapRefusalRow.Of) ?? [], native.Findings?.Select(MapRefusalRow.Of) ?? []);
         }
+    }
+
+    [NativeTheory]
+    [InlineData("foliage", "shore")]
+    [InlineData("prefabs", "rooms")]
+    public void SectionRefusalsKeepTheSourceContextTheirReaderProvides(string member, string map)
+    {
+        string folder = Directory.CreateTempSubdirectory("map-section-refusal-").FullName;
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(MapPageTrace.Fixture($"maps/{map}/tiled/map.json")))!.AsObject();
+            if (member == "foliage") root["foliage"]!["unexpected"] = true;
+            else root["prefabs"]!["instances"]![0]!["transform"]!["position"]!["x"] = new JsonArray((JsonNode?)null);
+            File.WriteAllText(Path.Combine(folder, "map.json"), root.ToJsonString());
+
+            var managed = Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(folder));
+            var native = Assert.Throws<MapDocumentException>(() => MapReader.OpenFolder(folder));
+            Assert.Null(managed.SourceName);
+            Assert.Null(managed.Path);
+            Assert.Equal(MapRefusalRow.Of(managed), MapRefusalRow.Of(native));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     // Three placements with one id, in a file that has the hash of its content, so only the check of its rows refuses it.

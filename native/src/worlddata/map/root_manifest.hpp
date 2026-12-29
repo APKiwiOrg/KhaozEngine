@@ -19,9 +19,10 @@ struct manifest_index {
     std::vector<directory_page_ref> directory;
 };
 
-[[nodiscard]] manifest_index read_manifest_index(const json_value& root, const fp::FpScope& document_fp);
+[[nodiscard]] manifest_index read_manifest_index(const json_value& root, const fp::FpScope& document_fp,
+                                                 std::string_view source_path = {});
 /// The refusals of the sculpt header, the surface index and the tile index, which follow the values.
 void check_manifest_index(manifest_index& index, std::span<const surface_row> surfaces,
-                          std::string_view source_directory);
+                          std::string_view source_directory, std::string_view source_path = {});
 
 } // namespace khaoz::worlddata::map

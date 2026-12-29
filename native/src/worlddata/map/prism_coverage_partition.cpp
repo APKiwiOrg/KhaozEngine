@@ -1,5 +1,6 @@
 #include "prism_coverage_partition.hpp"
 
+#include "answer_errors.hpp"
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_byte_sizes.hpp"
@@ -16,8 +17,12 @@ namespace {
 constexpr std::size_t raw_bytes(std::size_t corners) { return 1024 + 256 * corners; }
 
 void require_bound(const bound_plan& bound) {
-    if (bound.refusal)
-        throw membership_cold_failure{membership_status::invalid, bound.refusal};
+    if (bound.refusal) {
+        const auto status = bound.refusal->detail.reason == refusal_reason::work_capacity_exceeded
+                                ? membership_status::capacity_exceeded
+                                : membership_status::invalid;
+        throw membership_cold_failure{status, bound.refusal};
+    }
 }
 
 std::vector<std::int32_t> ordered_slots(const topology_record& row) {
@@ -27,26 +32,61 @@ std::vector<std::int32_t> ordered_slots(const topology_record& row) {
     return result;
 }
 
+struct planned_bounds {
+    bound_plan lower;
+    bound_plan upper;
+};
+
+std::optional<planned_bounds> plan_cell(const fp::FpScope& fp, const map_effective_view& view,
+                                        const topology_record& row, std::int32_t slot, membership_rect room_extent,
+                                        footprint_context& context, workspace::charge& temporary) {
+    const auto& footprint = std::get<space_footprint>(row.value);
+    context.validate_cell(row, slot, temporary);
+    const auto extent = extent_of(corners(fp, view, {row, slot}));
+    auto lower = context.plan({row, footprint, footprint.lower, extent, true}, temporary);
+    if (lower.refusal)
+        return std::nullopt;
+    auto upper = footprint.upper.kind == bound_kind::open_top
+                     ? bound_plan{}
+                     : context.plan({row, footprint, footprint.upper, extent, false}, temporary);
+    if (upper.refusal || !overlaps_open(extent, room_extent))
+        return std::nullopt;
+    return planned_bounds{std::move(lower), std::move(upper)};
+}
+
+std::optional<planned_bounds> plan_admissible_cell(const fp::FpScope& fp, const map_effective_view& view,
+                                                   const topology_record& row, std::int32_t slot,
+                                                   membership_rect room_extent, footprint_context& context,
+                                                   workspace::charge& temporary) {
+    // The emission pass evaluates a refused cell in footprint order before using its geometry.
+    try {
+        return plan_cell(fp, view, row, slot, room_extent, context, temporary);
+    } catch (const membership_cold_failure& failure) {
+        if (failure.status() == membership_status::capacity_exceeded)
+            throw;
+    } catch (const refusal_error& failure) {
+        if (failure.detail.reason == refusal_reason::work_capacity_exceeded ||
+            failure.detail.reason == refusal_reason::out_of_memory)
+            throw;
+    } catch (const paint::precision_error&) {
+        return std::nullopt;
+    } catch (const not_exact&) {
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 void plan_footprints(const fp::FpScope& fp, const map_effective_view& view, const source_rooms& input,
                      footprint_context& context, workspace& bytes) {
     auto order = std::vector(input.footprints.begin(), input.footprints.end());
     std::ranges::sort(order, [](const auto* a, const auto* b) { return ordinal_less{}(a->id, b->id); });
     for (const auto* row : order) {
-        const auto& footprint = std::get<space_footprint>(row->value);
         for (const auto slot : ordered_slots(*row)) {
             workspace::charge temporary(bytes);
-            context.validate_cell(*row, slot, temporary);
-            const auto extent = extent_of(corners(fp, view, {*row, slot}));
-            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true}, temporary);
-            if (lower.refusal)
-                continue;
-            const auto upper = footprint.upper.kind == bound_kind::open_top
-                                   ? bound_plan{}
-                                   : context.plan({*row, footprint, footprint.upper, extent, false}, temporary);
-            if (upper.refusal || !overlaps_open(extent, input.extent))
-                continue;
-            context.admit(lower.requests);
-            context.admit(upper.requests);
+            if (const auto bounds = plan_admissible_cell(fp, view, *row, slot, input.extent, context, temporary)) {
+                context.admit(bounds->lower.requests);
+                context.admit(bounds->upper.requests);
+            }
         }
     }
     context.compile();
@@ -169,7 +209,10 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
     std::pmr::monotonic_buffer_resource room_memory;
     arithmetic room_math(room_memory);
     auto& parents = owners_[room.parent];
-    prepare_index(room_math, parents, bytes_);
+    if (!parents.bytes) {
+        parents.bytes = std::make_unique<workspace::charge>(bytes_);
+        parents.bytes->reserve(512 + 512 * parents.rows.size());
+    }
     workspace::charge domains(bytes_);
     std::vector<std::vector<convex_piece>> parts;
     if (!parents.rows.empty()) {
@@ -178,10 +221,11 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
                       sizeof(std::vector<convex_piece>) <= vector_bytes);
         domains.reserve(room.rings.size(), vector_bytes);
         parts.reserve(room.rings.size());
-        for (const auto& ring : room.rings) {
+        for (std::size_t piece = 0; piece < room.rings.size(); ++piece) {
+            const auto& ring = room.rings[piece];
             workspace::charge triangulation(bytes_);
             triangulation.kernel(ring.size());
-            parts.push_back(convex_parts(room_math, ring, work, domains));
+            parts.push_back(convex_parts(room_math, ring, work, domains, room, piece));
         }
     }
     workspace::charge candidates_index(bytes_);

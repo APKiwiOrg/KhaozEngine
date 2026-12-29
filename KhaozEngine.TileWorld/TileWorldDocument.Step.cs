@@ -18,6 +18,7 @@ public sealed partial class TileWorldDocument
 
     internal void BeginRegionChangeNotes()
     {
+        _regions.Begin();
         _regionChanges.Begin();
         UnloadedRegionHashes.Begin();
     }
@@ -26,6 +27,7 @@ public sealed partial class TileWorldDocument
     {
         UnloadedRegionHashes.End();
         _regionChanges.End();
+        _regions.End();
     }
 
     internal void NoteDirtyWrite() => DirtyWrites++;
@@ -91,6 +93,6 @@ public sealed partial class TileWorldDocument
 
 internal sealed record TileWorldStart(
     ulong At, ulong AuthoredAt, ulong DirtyWrites, ulong RegionMembership, long NextObjectId,
-    int RegionChanges, TileRegionTable.Mark Table, TileKnownMark Known, TileSourceIndex? Source,
+    int RegionChanges, int Table, TileKnownMark Known, TileSourceIndex? Source,
     ulong[] Parts, TileHeaderValues Header, TileFoliageLayer[] Foliage, TileClearanceSettings? Clearance, TileWorldMemory.Mark Memory,
     bool UnindexedObjects);

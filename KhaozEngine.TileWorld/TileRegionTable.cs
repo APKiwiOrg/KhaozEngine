@@ -11,35 +11,38 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
     [ThreadStatic]
     private static bool _failNextReserve;
 
+    internal sealed class Entry
+    {
+        internal TileRegion Region = null!;
+        internal Entry? Previous, Next;
+        internal bool Loaded;
+    }
+
+    private readonly record struct Note(Entry Entry, Entry? Previous, bool Loaded);
+
+    private readonly TileEditNotes<Note> _notes = new();
     private TileRegion?[] _table = new TileRegion?[8];
-    private TileRegion?[] _order = [];
-    private int _used, _version;
-    private bool _shared;
+    private Entry? _first, _last, _spare;
+    private int _version;
 
-    internal readonly record struct Mark(TileRegion?[] Table, TileRegion?[] Order, int Used, int Version, int Count);
+    internal int Capture() => _notes.Count;
+    internal void Begin() => _notes.Begin();
+    internal void End() => _notes.End();
 
-    internal Mark Capture()
+    internal void PutBack(int mark)
     {
-        _shared = true;
-        return new(_table, _order, _used, _version, Count);
-    }
-
-    internal void PutBack(Mark mark)
-    {
-        if (ReferenceEquals(mark.Order, _order)) return;
-        (_table, _order, _used, _version, Count) = (mark.Table, mark.Order, mark.Used, mark.Version, mark.Count);
-        _shared = true;
-        for (int i = 0; i < _used; i++)
-            if (_order[i] is { } region) region.Slot = i;
-    }
-
-    private void MakeWritable()
-    {
-        if (!_shared) return;
-        var table = (TileRegion?[])_table.Clone();
-        _order = (TileRegion?[])_order.Clone();
-        _table = table;
-        _shared = false;
+        var notes = _notes.Since(mark);
+        for (int i = notes.Length - 1; i >= 0; i--)
+        {
+            var (entry, previous, loaded) = notes[i];
+            if (loaded) Insert(entry, previous);
+            else
+            {
+                Erase(entry, FindSlot(_table, entry.Region.Coord));
+                _version--;
+            }
+        }
+        _notes.Discard(mark);
     }
 
     internal TileRegionTable() => Values = InOrder;
@@ -62,16 +65,12 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
             _failNextReserve = false;
             throw new OutOfMemoryException();
         }
-        MakeWritable();
-        if (Count == _table.Length / 2)
-        {
-            var expanded = new TileRegion?[checked(_table.Length * 2)];
-            foreach (var region in InOrder)
-                expanded[FindSlot(expanded, region.Coord)] = region;
-            _table = expanded;
-        }
-        if (Count == _order.Length)
-            Array.Resize(ref _order, _order.Length == 0 ? 4 : checked(_order.Length * 2));
+        _notes.Reserve();
+        _spare ??= new();
+        if (Count != _table.Length / 2) return;
+        var expanded = new TileRegion?[checked(_table.Length * 2)];
+        foreach (var region in InOrder) expanded[FindSlot(expanded, region.Coord)] = region;
+        _table = expanded;
     }
 
     internal static void FailNextReserveForTests(bool fail = true) => _failNextReserve = fail;
@@ -85,49 +84,63 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
 
     internal void AddReserved(TileRegion region)
     {
-        if (Count < _used) CompactOrder();
-        _table[FindSlot(_table, region.Coord)] = region;
-        region.Slot = _used;
-        _order[_used++] = region;
-        Count++;
+        var entry = _spare!;
+        _spare = null;
+        entry.Region = region;
+        _notes.Add(new(entry, null, false));
+        Insert(entry, _last);
         _version++;
+    }
+
+    private void Insert(Entry entry, Entry? previous)
+    {
+        var next = previous is null ? _first : previous.Next;
+        if (previous is null) _first = entry;
+        else previous.Next = entry;
+        if (next is null) _last = entry;
+        else next.Previous = entry;
+
+        (entry.Previous, entry.Next, entry.Loaded) = (previous, next, true);
+        var region = entry.Region;
+        region.OrderEntry = entry;
+        _table[FindSlot(_table, region.Coord)] = region;
+        Count++;
     }
 
     internal bool Remove(RegionCoord key, [MaybeNullWhen(false)] out TileRegion region)
     {
-        int hole = FindSlot(_table, key);
-        region = _table[hole];
+        int slot = FindSlot(_table, key);
+        region = _table[slot];
         if (region is null) return false;
-        MakeWritable();
+        var entry = region.OrderEntry!;
+        _notes.Reserve();
+        _notes.Add(new(entry, entry.Previous, true));
+        Erase(entry, slot);
+        return true;
+    }
 
-        _order[region.Slot] = null;
-        region.Slot = -1;
+    private void Erase(Entry entry, int hole)
+    {
+        var (previous, next) = (entry.Previous, entry.Next);
+        if (previous is null) _first = next;
+        else previous.Next = next;
+        if (next is null) _last = previous;
+        else next.Previous = previous;
+
+        entry.Loaded = false;
+        if (ReferenceEquals(entry.Region.OrderEntry, entry)) entry.Region.OrderEntry = null;
         Count--;
 
         // A probe may cross the hole. Shift its entry back before ending the chain.
         int mask = _table.Length - 1;
-        for (int next = (hole + 1) & mask; _table[next] is { } candidate; next = (next + 1) & mask)
+        for (int following = (hole + 1) & mask; _table[following] is { } candidate; following = (following + 1) & mask)
         {
             int home = Hash(candidate.Coord) & mask;
-            if (((next - home) & mask) <= ((hole - home) & mask)) continue;
+            if (((following - home) & mask) <= ((hole - home) & mask)) continue;
             _table[hole] = candidate;
-            hole = next;
+            hole = following;
         }
         _table[hole] = null;
-        return true;
-    }
-
-    private void CompactOrder()
-    {
-        int next = 0;
-        for (int i = 0; i < _used; i++)
-        {
-            if (_order[i] is not { } region) continue;
-            region.Slot = next;
-            _order[next++] = region;
-        }
-        Array.Clear(_order, next, _used - next);
-        _used = next;
     }
 
     private static int FindSlot(TileRegion?[] table, RegionCoord key)
@@ -174,18 +187,23 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
     {
         private readonly TileRegionTable _table;
         private readonly int _version;
-        private int _next;
+        private Entry? _next;
         private TileRegion? _current;
 
-        internal Enumerator(TileRegionTable table) => (_table, _version) = (table, table._version);
+        internal Enumerator(TileRegionTable table) => (_table, _version, _next) = (table, table._version, table._first);
         public readonly TileRegion Current => _current ?? throw new InvalidOperationException();
         readonly object IEnumerator.Current => Current;
 
         public bool MoveNext()
         {
             ThrowIfAdded();
-            while (_next < _table._used)
-                if ((_current = _table._order[_next++]) is not null) return true;
+            while (_next is { } entry)
+            {
+                _next = entry.Next;
+                if (!entry.Loaded) continue;
+                _current = entry.Region;
+                return true;
+            }
             _current = null;
             return false;
         }
@@ -193,7 +211,7 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
         void IEnumerator.Reset()
         {
             ThrowIfAdded();
-            _next = 0;
+            _next = _table._first;
             _current = null;
         }
 

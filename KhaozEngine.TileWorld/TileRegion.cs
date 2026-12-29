@@ -37,7 +37,7 @@ public sealed partial class TileRegion
     /// <summary>The world that holds the region, or null outside of one.</summary>
     internal TileWorldDocument? World { get; private set; }
     internal LinkedListNode<TileRegion>? ChangeNode { get; set; }
-    internal int Slot { get; set; } = -1;
+    internal TileRegionTable.Entry? OrderEntry { get; set; }
     /// <summary>The time at which the region joined <see cref="World"/>.</summary>
     internal ulong JoinedAt { get; private set; }
     /// <summary>The time of the last change that C++ has to hear about.</summary>

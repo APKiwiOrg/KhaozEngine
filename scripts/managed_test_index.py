@@ -32,22 +32,21 @@ class TestIndex:
                 key = (project, declaration.name)
                 if previous := types.get(key):
                     declaration = replace(declaration, bases=previous.bases + declaration.bases,
-                                          abstract=declaration.abstract or previous.abstract)
+                                          abstract=declaration.abstract or previous.abstract,
+                                          conditional=declaration.conditional and previous.conditional)
                 types[key] = declaration
                 names[short_name(declaration.name)].add(key)
 
         attributes = test_attributes(types.values())
         for project, path, text, masked, declared in code:
-            hidden = conditional_spans(text)
             for declaration in declared:
                 if declaration.kind != "test":
                     continue
                 owner, _, member = declaration.name.rpartition(".")
-                conditional = any(start < declaration.position < end for start, end in hidden)
                 for attribute, spans in declaration.attributes:
                     if attribute in attributes:
                         methods[project, owner].append((member, Method(
-                            attributes[attribute], declaration.parameters, display_name(text, masked, spans), conditional)))
+                            attributes[attribute], declaration.parameters, display_name(text, masked, spans), declaration.conditional)))
 
         self.methods = defaultdict(list)
         self.results = defaultdict(list)
@@ -56,13 +55,14 @@ class TestIndex:
                 continue
             for member, method in inherited_methods((project, owner), types, names, methods):
                 full_name = f"{owner}.{member}"
+                method = replace(method, conditional=method.conditional or declaration.conditional)
                 self.methods[full_name].append((project, method))
                 self.results[method.display if method.display is not None else full_name].append((project, method))
 
     def problem(self, name, project=None, mode="result"):
         if mode in ("fragment", "selector"):
             if any((name in method if mode == "fragment" else f".{name.rstrip('.')}." in f".{method}.")
-                   and candidates(self.methods, method, project) for method in self.methods):
+                   and not all(found.conditional for found in candidates(self.methods, method, project)) for method in self.methods):
                 return None
             return "no test method or class matches this selector"
 
@@ -105,9 +105,12 @@ class TestIndex:
 
 
 def entries(path, text):
+    """The masked text and its declarations. One that touches an #if may not reach the Release build."""
     code = mask(text)
     try:
-        return code, list(declarations(code, lambda _: True))
+        hidden = conditional_spans(text)
+        return code, [replace(each, conditional=any(start < each.position and each.begin < end for start, end in hidden))
+                      for each in declarations(code, lambda _: True)]
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
 
@@ -118,8 +121,8 @@ def short_name(name):
 
 def test_attributes(types):
     attributes = dict(XUNIT)
-    parents = [(short_name(declaration.name).removesuffix("Attribute"), short_name(declaration.bases[0]).removesuffix("Attribute"))
-               for declaration in types if declaration.name.endswith("Attribute") and declaration.bases]
+    parents = [(short_name(declaration.name).removesuffix("Attribute"), short_name(base).removesuffix("Attribute"))
+               for declaration in types if declaration.name.endswith("Attribute") for base in declaration.bases]
     while derived := {name: attributes[base] for name, base in parents if name not in attributes and base in attributes}:
         attributes.update(derived)
     return attributes
@@ -150,7 +153,7 @@ def argument_names(suffix):
 
 
 def display_name(text, code, spans):
-    """The name a test sets for itself. One that is no plain literal stays as written, so that no listed name matches it."""
+    """The name a test sets for itself. One that is no plain literal comes back as its source, which no listed name matches."""
     for first, last in spans:
         if match := re.match(r"\s*DisplayName\s*=\s*", code[first:last]):
             literal = text[first + match.end():last].strip()
@@ -163,7 +166,7 @@ def display_name(text, code, spans):
             except json.JSONDecodeError:
                 if literal.startswith('@"') and literal.endswith('"'):
                     return literal[2:-1].replace('""', '"')
-            return literal
+            return f"DisplayName = {literal}"
     return None
 
 

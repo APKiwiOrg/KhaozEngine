@@ -30,7 +30,7 @@ def native_attributes(sources):
                    for name, spans in entry.attributes):
                 native.add(short(entry.name))
             conditions = CONDITION.findall(code, entry.position, closing(code, entry.position))
-            if any(SYSTEM.search(condition) and "&&" not in condition for condition in conditions):
+            if any(all(map(SYSTEM.search, condition.split("&&"))) for condition in conditions):
                 skipping.add(short(entry.name))
     return native, skipping
 

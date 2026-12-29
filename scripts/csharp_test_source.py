@@ -129,8 +129,10 @@ class Declaration:
     attributes: list
     parameters: tuple
     position: int
+    begin: int
     bases: tuple = ()
     abstract: bool = False
+    conditional: bool = False
 
 
 def base_types(header, start):
@@ -166,17 +168,19 @@ def parameters_of(code, opening):
 
 def declarations(code, is_test_attribute):
     """Yield types and attributed test methods using reflection names."""
-    namespace, owners, scopes, pending, start, position = "", [], [], [], 0, 0
+    namespace, owners, scopes, pending, start, begin, position = "", [], [], [], 0, 0, 0
     find = re.compile(r"[{};\[]").search
     while match := find(code, position):
         position, token, header = match.end(), match.group(), code[start:match.start()]
         if token == "[":
             end = closing(code, match.start())
             if not header.strip():
+                begin = begin if pending else match.start()
                 pending += attributes(code, match.start(), end)
                 start = end
             position = end
             continue
+        begin = begin if pending else match.start()
         if token == "}":
             if not scopes:
                 raise ValueError("a bracket has no partner")
@@ -189,7 +193,7 @@ def declarations(code, is_test_attribute):
         elif declared := TYPE.match(header):
             name = declared[1] + (f"`{declared[2].count(',') + 1}" if declared[2] else "")
             full_name = ".".join(filter(None, (namespace, "+".join([*owners, name]))))
-            yield Declaration("type", full_name, pending, (), match.start(), base_types(header, declared.end()),
+            yield Declaration("type", full_name, pending, (), match.start(), begin, base_types(header, declared.end()),
                               bool(re.search(r"\babstract\b", header[:declared.start(1)])))
             if token == "{":
                 scopes.append((namespace, len(owners)))
@@ -201,9 +205,9 @@ def declarations(code, is_test_attribute):
                 declared = METHOD.search(signature)
                 if declared and "=" not in signature[:declared.start()]:
                     opening = start + declared.end() - 1
-                    yield Declaration("test", f"{owner}.{declared[1]}", pending, parameters_of(code, opening), match.start())
+                    yield Declaration("test", f"{owner}.{declared[1]}", pending, parameters_of(code, opening), match.start(), begin)
                 else:
-                    yield Declaration("unread", " ".join(header.split()), pending, (), match.start())
+                    yield Declaration("unread", " ".join(header.split()), pending, (), match.start(), begin)
             if token == "{":
                 position = closing(code, match.start())
         pending, start = [], position

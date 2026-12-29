@@ -113,15 +113,26 @@ class RequiredNamesTests(unittest.TestCase):
         for order in (parts, parts[::-1]):
             self.assertEqual([], self.check(order, name)[1])
 
+    def test_an_attribute_counts_in_whichever_part_its_base_class_stands(self):
+        parts = [THEORY.replace("[Theory,", "[Rows,"), "partial class RowsAttribute : TheoryAttribute { }", "partial class RowsAttribute : ITraitAttribute { }"]
+        for order in (parts, parts[::-1]):
+            self.assertEqual([], self.check(order, ROW)[1])
+
     def test_a_required_test_does_not_stand_behind_a_preprocessor_condition(self):
         for source, listed in (
             (THEORY.replace("    [Theory", "#if DEBUG\n    [Theory").replace("{ }\n", "{ }\n#endif\n"), False),
             ("#if DEBUG" + THEORY + "#else" + THEORY.replace("first", "renamed") + "#endif\n", False),
             ("#if DEBUG" + THEORY + "#if TRACE\n#endif\n#endif\n", False),
+            ("#if DEBUG\n#if TRACE\n#endif" + THEORY + "#endif\n", False),
+            (THEORY.replace("    [Theory, MemberData(nameof(Rows))]\n", "#if DEBUG\n    [Theory, MemberData(nameof(Rows))]\n#endif\n"), False),
+            (THEORY.replace("class CacheTests", "abstract class Base") + "#if DEBUG\npublic class CacheTests : Base { }\n#endif\n", False),
             ("#if DEBUG\nusing System;\n#endif" + THEORY, True),
         ):
             with self.subTest(source=source):
                 self.assertEqual([] if listed else [ROW], [name for _, name, _ in self.check([source], ROW)[1]])
+                for mode in ("selector", "fragment"):
+                    problems = CHECK([(PROJECT, "Fixture.cs", source)], [Entry("fixture roster", METHOD, PROJECT, mode)])[1]
+                    self.assertEqual(listed, not problems)
 
     def test_display_name_is_the_result_base_and_keeps_the_argument_names(self):
         display = "Read (with cache)"
@@ -129,7 +140,8 @@ class RequiredNamesTests(unittest.TestCase):
         self.assertEqual([], self.check([source], ROW.replace(METHOD, display))[1])
         self.assertEqual([ROW], [name for _, name, _ in self.check([source], ROW)[1]])
         other = "namespace Engine; class OtherTests { [Fact(DisplayName = nameof(Other))] public void Other() { } }"
-        self.assertEqual(["Engine.OtherTests.Other"], [name for _, name, _ in self.check([THEORY, other], ROW, "Engine.OtherTests.Other")[1]])
+        unread = ["Engine.OtherTests.Other", "nameof(Other)"]
+        self.assertEqual(unread, [name for _, name, _ in self.check([THEORY, other], ROW, *unread)[1]])
 
     def test_a_roster_names_the_method_of_a_theory_without_rows(self):
         lists = dict.fromkeys(("required", "candidate_required", "stock_hosts", "control_required", "timestamp_cases", "device_free_cases",
@@ -191,6 +203,7 @@ class RequiredNamesTests(unittest.TestCase):
             ("the class has the category", ordinary, test.replace("public class", trait + "public class"), True),
             ("its rows skip", ordinary.replace(": FactAttribute", ": DataAttribute"), test.replace("[PosixFact]", trait + "[Theory, PosixFact]"), True),
             ("the method has the physics category", ordinary, test.replace("[PosixFact]", trait.replace("Native", "NativePhysics") + "[PosixFact]"), True),
+            ("it runs on two systems only", attribute.replace("OperatingSystem.IsWindows()", "!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()"), test, True),
             ("another category", ordinary, test, False),
             ("the skip needs a missing right as well", attribute.replace("IsWindows()", "IsWindows() && !Environment.IsPrivilegedProcess"), test, False),
             ("the missing right comes first", attribute.replace("OperatingSystem", "!Environment.IsPrivilegedProcess && OperatingSystem"), test, False),

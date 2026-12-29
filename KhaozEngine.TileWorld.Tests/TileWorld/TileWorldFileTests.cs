@@ -253,7 +253,7 @@ public class TileWorldFileTests
         JsonNode item = json[isObject ? "objects" : "markers"]![0]!;
         item[outsideBounds ? "x" : "plane"] = outsideBounds ? 200 : 9;
         byte[] bytes = Encoding.UTF8.GetBytes(json.ToJsonString());
-        var ex = Assert.Throws<TileWorldException>(() => TileRegionFile.Parse(bytes, coord, 4, "crafted.json"));
+        var ex = Assert.Throws<TileWorldException>(() => TileRegionFileOracle.Parse(bytes, coord, 4, "crafted.json"));
         Assert.Equal(reason, ex.Reason);
         Assert.Equal("crafted.json", ex.SourceName);
         Assert.Equal(coord, ex.Region);
@@ -271,7 +271,7 @@ public class TileWorldFileTests
         }
 
         item[outsideBounds ? "x" : "plane"] = outsideBounds ? (isObject ? 3 : 8) : 0;
-        TileRegion back = TileRegionFile.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), coord, 4, "crafted.json");
+        TileRegion back = TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), coord, 4, "crafted.json");
         Assert.Equal(isObject ? new TileCoord(3, 4, 0) : new TileCoord(8, 8, 0),
             isObject ? back.Objects.Single(o => o.Id == 1).Coord : Assert.Single(back.Markers).Coord);
     }
@@ -286,7 +286,7 @@ public class TileWorldFileTests
     {
         var coord = new RegionCoord(0, 0);
         var ex = Assert.Throws<TileWorldException>(() =>
-            TileRegionFile.Parse(Encoding.UTF8.GetBytes(json), coord, 4, "header.json"));
+            TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json), coord, 4, "header.json"));
 
         Assert.Equal(reason, ex.Reason);
         Assert.Equal("header.json", ex.SourceName);
@@ -307,7 +307,7 @@ public class TileWorldFileTests
             Assert.Equal(4, ex.ExpectedPlaneCount);
         }
 
-        TileRegion back = TileRegionFile.Parse(
+        TileRegion back = TileRegionFileOracle.Parse(
             "{\"rx\":0,\"rz\":0,\"planes\":[null,null,null,null]}"u8, coord, 4, "header.json");
         Assert.Equal(coord, back.Coord);
         Assert.Equal(4, back.Planes.Length);
@@ -478,7 +478,7 @@ public class TileWorldFileTests
                 File.WriteAllText(source, json.ToJsonString());
                 TilePrefabFile.Load(source);
             }
-            else TileRegionFile.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), new RegionCoord(0, 0), 2, source);
+            else TileRegionFileOracle.Parse(Encoding.UTF8.GetBytes(json.ToJsonString()), new RegionCoord(0, 0), 2, source);
         }
 
         TileWorldException length = Assert.Throws<TileWorldException>(Load);

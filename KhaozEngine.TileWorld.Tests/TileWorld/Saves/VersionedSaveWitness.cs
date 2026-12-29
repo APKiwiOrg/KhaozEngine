@@ -103,7 +103,7 @@ internal sealed class VersionedSaveWitness(IReadOnlyDictionary<string, string> l
 
     private static bool SameCanonical(byte[] before, RegionCoord key, int planes, string path, byte[] after)
     {
-        try { return after.AsSpan().SequenceEqual(TileRegionFile.PreviewCanonical(TileRegionFile.Parse(before, key, planes, path))); }
+        try { return after.AsSpan().SequenceEqual(TileRegionFile.PreviewCanonical(TileRegionFileOracle.Parse(before, key, planes, path))); }
         catch (Exception error) when (error is TileWorldException or ArgumentException or InvalidOperationException) { return false; }
     }
 

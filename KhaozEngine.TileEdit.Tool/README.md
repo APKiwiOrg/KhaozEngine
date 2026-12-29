@@ -263,8 +263,12 @@ block, the solid model and its limit are in the [`KhaozEngine.TileWorld` README]
 
 A changed world on disk reports `WorldChangedOnDisk` with the changed regions when available. Reopen it,
 save a copy, or use `world_save(replace: true)` to overwrite it with a fully loaded document. A refused or
-uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination. A save with
-leftovers has committed. Run `world_finish_save` to finish promotion and cleanup.
+uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination.
+`SavedWithLeftovers` has committed and clears covered dirty marks at home. Run `world_finish_save` to recover
+staged files and clean up writer scratch files. A blocked deletion reports `WorldSaveIoFailed` with
+`SavedWithLeftovers`, `Region` and `SourceName`. The world loads without that region, and the unlisted
+normal file stays through later saves and recovery. Remove the obsolete file named in the error by hand.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator
 passes. In-process callers inspect `SessionClearanceFailed` through `McpException.InnerException`.

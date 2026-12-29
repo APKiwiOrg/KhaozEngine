@@ -421,7 +421,8 @@ the nonwaiting native lock in `.tileworld-save.lock`. It checks the destination 
 before staging changes. The writer publishes the manifest after the changed regions are durable under
 hash-qualified `.new` names. It then promotes those files and removes regions the previous manifest named
 and the new revision omits. A load reads the payload selected by each manifest hash, including staged
-payloads after an interrupted save. Leave the empty lock file in place and out of version control.
+payloads after an interrupted save. Leave the empty lock file in place and out of version control. Close older
+writers before saving because they do not take this lock.
 
 The first committed save establishes home. Later copies maintain their own destination baselines. A save
 that encounters a changed tracked destination reports `WorldChangedOnDisk` with the manifest hashes and
@@ -439,7 +440,10 @@ A failed save reports `TileWorldException.SaveOutcome`. `Refused` leaves the pre
 `Uncertain` leaves the document dirty and keeps both candidate revisions. Retry the same save to settle
 the destination. `SavedWithLeftovers` means the revision committed and promotion or cleanup could not
 finish. A committed home save clears the dirty marks covered by that revision, including on
-`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` before copying a folder with staged data.
+`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` to recover staged and writer scratch files
+before copying the folder. A blocked deletion reports `WorldSaveIoFailed` and `SavedWithLeftovers` with
+the obsolete file in `SourceName` and its coordinate in `Region`. The world loads without that region.
+Save and `FinishSave` preserve the unlisted normal file, so remove it by hand.
 
 Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
 captures and admits the manifest once. Registered migrations run on that capture in version order, and an
@@ -479,8 +483,8 @@ and `MigrationTo`. `ManifestMigrationReturnedNull` carries the step's `Migration
 `ManifestNotObject` distinguishes a non-object JSON root from `ManifestEmpty`, a null deserialization result.
 `ManifestReadFailed` and `RegionReadFailed` carry a projected file-read cause in `InnerException`, such as
 `FileNotFoundException`, `DirectoryNotFoundException`, `UnauthorizedAccessException`, `EndOfStreamException`
-or `IOException`. `WorldStaleRegionDeleteFailed` carries the original delete exception. The region read and
-stale-delete failures also carry the file path and region coordinate.
+or `IOException`. Region read failures carry the file path and region coordinate.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 The [refusal table](#refusals) lists each reason and identifier.
 
 Foliage layers are an optional manifest block. Their density bytes use base64 and retain the row convention
@@ -504,19 +508,19 @@ is described under [Clearance](#clearance).
 
 `TileWorldSource` is the streaming entry point over the same document: `Open(directory)` reads the manifest
 only, `EnsureLoaded(coord)`/`EnsureLoaded(rect)` materialise regions on demand hash-checked, `IsKnown`,
-`IsLoaded`, `KnownRegions` and `Document` expose the state, and `Unload(coord)` drops a CLEAN region while
-refreshing its known-hash table from that region's current bytes, so a region that was edited and saved is not
-later mistaken for a torn write, and refreshing its marker rows the same way and for the same reason.
-Unloading prepares the hash and marker rows before detaching. It remembers the region's last edit through
-unload and reload. A delete records an edit even when the region was only known by its hash.
-Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`.
+`IsLoaded`, `KnownRegions` and `Document` expose the state. `Unload(coord)` detaches a clean resident,
+keeps its acknowledged file hash and refreshes marker rows from the live region. It remembers the region's
+last edit through unload and reload. A delete records an edit even when the region was only known by its hash.
+Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`, even
+when `Dirty` is clear. Save at home before unloading. A copy keeps existing `Dirty` marks and the source reading from home.
 `Document.RemoveRegion(coord)` takes that same safe unload path on a source-backed document. Use
 `Document.DeleteRegion(coord)` for permanent deletion: it accepts dirty or unloaded regions and clears the
-source's known hash, unloaded hash and marker rows so the next save removes the file and manifest entry.
+source's known hash, unloaded hash and marker rows. The next save omits the region from the manifest and
+attempts to delete its old file.
 `FindMarker(name)` and `Markers` answer off the manifest's marker index with no
 region read at all, which is how a client finds the spawn before it streams anything. The index is DERIVED from
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
-from the previous manifest, so a partial save keeps the markers of regions it never materialised. It rides
+from the document's source, so a partial save keeps the markers of regions it never materialised. It rides
 outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
 saved by an older engine carries no index and answers null.
 
@@ -579,7 +583,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestRegionDuplicate` | A repeated region coordinate in `Open` or `OfManifestRegions` | `Region`, plus `SourceName` for `Open` |
 | `ManifestRegionHashMissing` | A null region hash passed to `OfManifestRegions` | `Region` |
 | `RegionHashMismatch` | Region bytes that disagree with the manifest's hash | `Region`, `SourceName`, `ExpectedHash`, `ActualHash` |
-| `WorldStaleRegionDeleteFailed` | A save whose stale region file cannot be deleted | `SourceName`, `Region`, original `InnerException` |
+| `WorldStaleRegionDeleteFailed` | Legacy reason. A blocked deletion now uses `WorldSaveIoFailed` with `SavedWithLeftovers` | |
 | `ManifestReadFailed` | A world manifest that cannot be read | `SourceName`, projected file-read cause in `InnerException` |
 | `ManifestNotObject` | A manifest whose JSON root is not an object | `SourceName` |
 | `ManifestJsonMalformed` | Invalid manifest JSON, including duplicate root keys, invalid root encoding and null rows or marker names | `SourceName`, nullable parser path or refused parameter in `Field`, projected cause in `InnerException` |
@@ -596,8 +600,12 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
 | `WorldSaveLockBusy` | Another writer is holding the world's save lock | `SourceName` |
 | `WorldSaveLockUnavailable` | The save lock could not be opened, for example on a read-only drive | `SourceName`, original I/O cause |
-| `WorldSaveRegionUnavailable` | FinishSave could not verify the region named by the manifest | `SourceName`, `Region`, hashes when available |
-| `WorldSaveIoFailed` | I/O prevented recovery from completing | `SourceName`, `Region` for a region operation, original I/O cause |
+| `WorldChangedOnDisk` | The tracked save destination changed on disk | `WorldDirectory`, `DiskChange`, expected and actual hashes when available, and `Region` for a changed retained payload |
+| `WorldSaveRequiresLoadedRegions` | Replacement requires all regions loaded, or the destination cannot carry an unloaded region with its recorded hash | `WorldDirectory`, plus `SourceName`, `Region` and available hashes for a carried-region refusal |
+| `WorldSaveReadBackMismatch` | The encoded world or region did not preserve the prepared content when read back | `SourceName`, plus `Region` for a region file |
+| `WorldSaveCopyIsHome` | The copy destination resolves to the world's home directory | `WorldDirectory` |
+| `WorldSaveRegionUnavailable` | Save planning or recovery could not verify a required region payload | `SourceName`, `Region`, hashes when available |
+| `WorldSaveIoFailed` | A file operation failed during save or recovery | `SourceName`, `Region` for a region operation, original I/O cause and `SaveOutcome` for a save |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, projected file-read cause in `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |

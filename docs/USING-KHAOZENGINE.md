@@ -15123,9 +15123,11 @@ and `Reason` is null only for such an externally constructed instance.
 
 World-file I/O and manifest admission also retain `TileWorldException`. `ManifestReadFailed` and
 `RegionReadFailed` carry the refused file path in `SourceName` and a projected file-read cause in `InnerException`.
-`RegionReadFailed` also carries `Region`. A save that cannot delete a stale region uses
-`WorldStaleRegionDeleteFailed` with `SourceName`, `Region` and the original cause. It still leaves dirty
-regions dirty until the new manifest lands.
+`RegionReadFailed` also carries `Region`. When a committed save cannot delete a departed region's file, it
+reports `WorldSaveIoFailed` with `SaveOutcome = SavedWithLeftovers`, `Region` and `SourceName`. A home save
+clears the covered dirty marks, and the new manifest loads without the deleted region. Save and
+`TileWorldFiles.FinishSave` leave the unlisted normal file in place. Remove the obsolete file named in the error
+by hand. Use `FinishSave` for staged and writer scratch files. `WorldStaleRegionDeleteFailed` is no longer raised.
 
 Manifest parsing uses `ManifestNotObject` for a non-object JSON root and `ManifestJsonMalformed` for parse
 or deserialization errors, with `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
@@ -15192,7 +15194,7 @@ snapshot retains every finding. `Validate` still returns findings without throwi
 needs before it has streamed anything: `TileWorldDocument.FindMarker` walks LOADED regions only, so asking it
 first means materialising regions one at a time until one carries the marker and unloading the ones that did not.
 The index is derived from the regions, like the collision map, and a save rebuilds it for the regions it holds
-while carrying the rest forward from the previous manifest, so a partial save never drops the markers of regions
+while carrying the rest forward from the document's source, so a partial save keeps the markers of regions
 it never read. It hands back a COPY, and `source.Markers` is every indexed name. A world saved by an older engine
 carries no index and answers null, so fall back to the document lookup once regions are in.
 
@@ -15491,11 +15493,14 @@ before load with the same values, and code that opens its own worlds with its ow
 | An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
 | Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
 | Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
-| Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again |
+| Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again. Close older writers before saving because they do not take the lock |
 | The tracked destination changed | Save refuses with `WorldChangedOnDisk`. Reopen, save a copy, or load every region and pass `replace: true` to overwrite the destination |
 | Saving a copy or replacing a world | Load every region for a new copy or a replacement. An existing copy can carry through a region whose matching file is already there |
+| Saving to another folder | The copy keeps existing `Dirty` marks and the source still reads from home. Save at home before unloading an edited region |
+| Unloading an unmarked edit | `Unload` reports `RegionDirty` even when `Dirty` is clear. Save at home first, or reopen the world to discard the edit |
+| Catching `IOException` or `UnauthorizedAccessException` around a save | Catch `TileWorldException`, read `SaveOutcome` and inspect `InnerException` for the I/O cause |
 | Direct edits and live layers | Changes count even when `Dirty` is clear. Saving and unloading keep layers on a held region. Call `TileRegion.Trim()` to drop default layers in memory. The hash APIs also trim their inputs |
-| A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision and can be finished with `TileWorldFiles.FinishSave` |
+| A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision. Use `TileWorldFiles.FinishSave` for staged and scratch files. Remove a blocked obsolete normal region file by hand |
 | `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
 | A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
 | Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |

@@ -66,7 +66,7 @@ public enum TileWorldRefusal
     WorldValidationFailed,
 
     // World files and manifest admission.
-    /// <summary>Refuses a save when a stale region file cannot be deleted.</summary>
+    /// <summary>Legacy reason for blocked region deletion, now reported as WorldSaveIoFailed with SavedWithLeftovers.</summary>
     WorldStaleRegionDeleteFailed,
     /// <summary>Refuses loading a world manifest that cannot be read.</summary>
     ManifestReadFailed,
@@ -366,9 +366,9 @@ public enum TileWorldRefusal
     WorldSaveLockBusy,
     /// <summary>Refuses a save whose lock file cannot be opened, as in a folder without write permission.</summary>
     WorldSaveLockUnavailable,
-    /// <summary>Refuses to finish a save when a region the manifest names is missing or damaged. Carries Region.</summary>
+    /// <summary>Reports a required region payload that save planning or recovery cannot verify.</summary>
     WorldSaveRegionUnavailable,
-    /// <summary>Refuses a save after a file operation failed. Carries the original InnerException.</summary>
+    /// <summary>Reports a file operation failure during save or recovery, with its cause when available.</summary>
     WorldSaveIoFailed,
     /// <summary>Refuses to overwrite a destination whose manifest changed on disk.</summary>
     WorldChangedOnDisk,

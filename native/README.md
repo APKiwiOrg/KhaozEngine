@@ -2819,7 +2819,8 @@ promoting any new region or deleting a departed region. Windows uses the handle-
 as the process-exit boundary. Cleanup flushes the directories it changed. A normal region file
 can be removed only when a manifest known to this save named it. Exact obsolete stage and scratch
 names can be cleaned once the new manifest barrier has completed.
-A blocked deletion can leave an unlisted normal file until an editor removes it or a later addition replaces it.
+A blocked deletion leaves an unlisted normal region file. Later saves and recovery preserve it. Remove the
+obsolete file by hand. A later addition at the same coordinate can replace it.
 
 `Refused` leaves the prior revision selected and removes this attempt's scratch files and
 unselected stages where the filesystem permits. When the revision changed, it removes only
@@ -3910,7 +3911,7 @@ independently of the JSON writer.
 
 World saves encode canonical region and manifest JSON from a leased version. Manifest region rows
 go by Z and then X. A verified retained region keeps the selected manifest's hash. A rewritten
-region gets the SHA-256 of its canonical bytes. A marker in the selected manifest carries forward
+region gets the SHA-256 of its canonical bytes. A marker from the document's source carries forward
 only for an unloaded region. Loaded markers take precedence by name. Among loaded regions the
 last one by Z and then X wins, and names are ordered by their UTF-16 units.
 

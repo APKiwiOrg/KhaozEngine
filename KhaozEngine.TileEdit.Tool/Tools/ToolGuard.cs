@@ -52,7 +52,8 @@ internal sealed class TileSaveToolException(TileWorldSaveOutcome outcome, bool c
     private static string Describe(TileWorldSaveOutcome outcome, bool create, Exception error) => outcome switch
     {
         TileWorldSaveOutcome.SavedWithLeftovers =>
-            "The world is saved with leftovers. Save again or run world_finish_save to clean them up. Do not create the world again. " + error.Message,
+            "The world is saved with leftovers. Run world_finish_save for staged files and writer scratch files. " +
+            "If an obsolete region file could not be deleted, remove the file named in the error by hand. " + error.Message,
         TileWorldSaveOutcome.Uncertain when create => error.Message,
         TileWorldSaveOutcome.Uncertain => Uncertain(error),
         _ => "Save refused. No new world revision was published. Address the error before retrying. " + error.Message,

@@ -197,8 +197,7 @@ public sealed class TileWorldSource
         return result;
     }
 
-    /// <summary>Drops a clean region from memory, keeping its hash so a later save carries it through untouched.
-    /// Refuses a dirty region: save first, or the edit is lost.</summary>
+    /// <summary>Unloads a region with an acknowledged home revision and keeps its saved file hash.</summary>
     public bool Unload(RegionCoord c)
     {
         TileRegion? r = Document.GetRegion(c);
@@ -210,7 +209,6 @@ public sealed class TileWorldSource
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
-        // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
         var stale = IndexedMarkerNames(c);
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();

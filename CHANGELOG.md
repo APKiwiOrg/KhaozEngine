@@ -15,9 +15,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Unloading also preserves
   layers on a held region. Call `TileRegion.Trim()` where you want to drop all-default layers. The files still
   omit them.
-- **Breaking.** Inspect `TileWorldException.SaveOutcome` when a save fails. `Refused` and `Uncertain` keep pending
-  edits dirty. Retry an uncertain save at the same destination. `SavedWithLeftovers` has committed and can be
-  cleaned up by `TileWorldFiles.FinishSave`.
+- **Breaking.** A save to another folder keeps existing `Dirty` marks and the source still reads from home. Save at home
+  before unloading an edited region.
+- **Breaking.** Unloading a region with unsaved changes reports `RegionDirty` even when `Dirty` is clear.
+  Save at home first, or reopen the world to discard the edit.
+- **Breaking.** Catch `TileWorldException` for save I/O failures previously caught as `IOException` or
+  `UnauthorizedAccessException`. Read `SaveOutcome` and inspect `InnerException` for the cause.
+  `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save at the same destination.
+- **Breaking.** A blocked region-file deletion after a committed save reports `WorldSaveIoFailed` with
+  `SavedWithLeftovers`, `Region` and `SourceName`. `WorldStaleRegionDeleteFailed` is no longer raised.
+  A home save clears covered dirty marks and the world loads without the deleted region. Remove the obsolete
+  normal file named by the error by hand. Use `TileWorldFiles.FinishSave` to recover staged and scratch files.
 - **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
   should stay out of the saved world.
 

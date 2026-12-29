@@ -189,7 +189,7 @@ public sealed class TileOracleGeneration
                     canonical = "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
                     migrated = "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
                     normalized = "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
-                    streaming = "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+                    streaming = "TileFormatParityTests.ComparisonReadsPreserveAuthoredSavesAndRollback",
                     productHold = "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
                     rawHandover = "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
                     productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",

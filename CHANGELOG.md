@@ -13,6 +13,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 
+- Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
+  bound and refusal order.
+
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
   once.

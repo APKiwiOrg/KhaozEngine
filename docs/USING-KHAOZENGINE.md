@@ -6502,7 +6502,8 @@ the native renderer, which allocates while it records. GPU allocation failures a
     - *Triangle field*, `WaterOpticsTriangleField(size, binColumns, binRows, triangles, certifiedRectangles)`: the
       actual rendered surface as `WaterOpticsTriangle` vertices in local metres, components X, signed rest depth,
       Z, plus the `WaterOpticsRectangle` certificates the water may sample. Construction proves exact coverage of
-      every certificate, with bin axes 1 through 1024, an atlas of at most 1024 by 1024 scalars and at most 32
+      every certificate. Exact edge and containment checks avoid clipping when they can prove the result directly.
+      The field supports bin axes 1 through 1024, an atlas of at most 1024 by 1024 scalars and at most 32
       candidates per bin. A refusal is a `WaterOpticsSurfaceException` with a typed `Reason`
       (`IncompleteCoverage`, `AmbiguousSurface`, `CapacityExceeded`, `UnrepresentableSurface`), never a partial
       field. Scene upload also refuses nonzero subnormal atlas scalars and non-normal inverse extents as

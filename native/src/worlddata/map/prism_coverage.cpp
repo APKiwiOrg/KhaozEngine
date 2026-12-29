@@ -374,7 +374,8 @@ void coverage_checks::peers(const membership_space_index& spaces) {
 
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,
-                                                     membership_byte_refusal& bytes) {
+                                                     membership_byte_refusal& bytes,
+                                                     scene_acquisition_admission* shared) {
     using namespace prism_coverage;
     workspace admitted(available, bytes);
     struct observe {
@@ -394,7 +395,7 @@ std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, cons
         membership_rect extent;
         if (auto failure = build_domains(fp, view, preparation.spaces(), input, admitted, retained, storage, extent))
             return failure;
-        partition geometry(fp, view, preparation.spaces(), admitted, counts);
+        partition geometry(fp, view, preparation.spaces(), admitted, counts, shared);
         geometry.build({input.footprints, input.rooms, extent});
         retained.reserve(512 + 256 * geometry.pieces().size());
         findings checked;

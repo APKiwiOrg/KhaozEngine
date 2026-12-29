@@ -2,8 +2,10 @@
 
 #include "filled.hpp"
 #include "map_text.hpp"
+#include "refusal_error.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <new>
 #include <numeric>
 #include <stdexcept>
@@ -18,17 +20,41 @@ std::optional<std::size_t> placement_roof_product::index(std::string_view placem
     return *found;
 }
 
-std::variant<placement_roof_product, roof_prepare_result> prepare_placement_roofs(const scene_acquisition_result& scene,
-                                                                                  roof_scene_limits limits,
-                                                                                  bool complete_policy) noexcept try {
+std::variant<placement_roof_product, roof_prepare_result>
+prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits limits, bool complete_policy,
+                        scene_acquisition_admission* shared) noexcept try {
     if (!scene.scene)
         return roof_prepare_result{{roof_prepare_status::invalid}, {}, {}, {}};
+    std::optional<scene_acquisition_admission::workspace> workspace;
+    std::uint64_t occupied = 0;
+    if (shared) {
+        workspace.emplace(shared->begin());
+        workspace->reserve(sizeof(map_effective_view));
+        const auto usage = shared->counts();
+        occupied = usage.retained_bytes + usage.transient_bytes;
+        limits.prepared_bytes = static_cast<std::uint64_t>(shared->limits().demand.prepared_bytes) - occupied;
+    }
     auto view = std::make_unique<const map_effective_view>(scene.scene->surface_view());
     const auto intent = scene.scene->product().roofs().intent;
     auto answer = roof_evaluation_buffer::prepare(
-        {*view, intent, limits, scene.witness.complete_for_scope, scene.witness.whole_world_complete}, complete_policy);
-    if (!answer.buffer)
+        {*view, intent, limits, scene.witness.complete_for_scope, scene.witness.whole_world_complete, shared},
+        complete_policy);
+    if (!answer.buffer) {
+        if (workspace && answer.capacity && answer.capacity->limit == roof_capacity_limit::prepared_bytes) {
+            auto& capacity = *answer.capacity;
+            workspace->reserve(capacity.used);
+            capacity.allowance += occupied;
+            capacity.used += occupied;
+            capacity.demand += std::min(occupied, std::numeric_limits<std::uint64_t>::max() - capacity.demand);
+        }
         return answer;
+    }
+    const auto& counts = filled(answer.counts);
+    if (workspace) {
+        workspace->reserve(counts.peak_bytes);
+        workspace->keep(sizeof(map_effective_view) + counts.retained_bytes);
+        workspace->reserve(intent.roofs.size() * (sizeof(std::string_view) + sizeof(std::size_t)));
+    }
     std::vector<std::string_view> ids;
     ids.reserve(intent.roofs.size());
     for (const auto& roof : intent.roofs)
@@ -36,13 +62,21 @@ std::variant<placement_roof_product, roof_prepare_result> prepare_placement_roof
     std::vector<std::size_t> ordered(ids.size());
     std::iota(ordered.begin(), ordered.end(), std::size_t{0});
     std::ranges::sort(ordered, ordinal_less{}, [&](std::size_t rank) { return ids[rank]; });
-    return placement_roof_product{scene.scene,    std::move(view),    std::move(*answer.buffer),
-                                  std::move(ids), std::move(ordered), filled(answer.counts)};
+    auto ownership = workspace ? workspace->publish(workspace->bytes()) : nullptr;
+    return placement_roof_product{std::move(ownership), scene.scene,        std::move(view), std::move(*answer.buffer),
+                                  std::move(ids),       std::move(ordered), counts};
 } catch (const std::bad_alloc&) {
     return roof_prepare_result{
         {roof_prepare_status::capacity_exceeded, space_refusal{refusal_reason::out_of_memory}}, {}, {}, {}};
 } catch (const std::length_error&) {
     return roof_prepare_result{{roof_prepare_status::capacity_exceeded}, {}, {}, {}};
+} catch (const refusal_error& error) {
+    return roof_prepare_result{{roof_prepare_status::capacity_exceeded},
+                               {},
+                               {},
+                               roof_capacity{roof_capacity_limit::prepared_bytes,
+                                             static_cast<std::uint64_t>(error.detail.actual_count()),
+                                             static_cast<std::uint64_t>(error.detail.limit())}};
 }
 
 } // namespace khaoz::worlddata::map

@@ -62,8 +62,8 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes) {
 }
 
 partition::partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-                     workspace& bytes, roof_preparation_counts& counts)
-    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts),
+                     workspace& bytes, roof_preparation_counts& counts, scene_acquisition_admission* shared)
+    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts), shared_(shared),
       limits_(view.scope.limits.refinement.value_or(space_refinement_limits{})), retained_(bytes),
       owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
 
@@ -88,7 +88,7 @@ void partition::build(const source_rooms& input) {
 }
 
 void partition::build_footprints(const source_rooms& input) {
-    footprint_context context(fp_, view_, limits_, bytes_);
+    footprint_context context(fp_, view_, limits_, bytes_, shared_);
     plan_footprints(fp_, view_, input, context, bytes_);
     for (const auto* row : input.footprints) {
         const auto& footprint = std::get<space_footprint>(row->value);

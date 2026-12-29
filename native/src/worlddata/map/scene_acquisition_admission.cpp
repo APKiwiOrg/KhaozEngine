@@ -82,6 +82,8 @@ void scene_acquisition_admission::before_patch(patch_key_view key) { before_reso
 
 scene_acquisition_admission::workspace scene_acquisition_admission::begin() const { return workspace(control_); }
 
+const scene_acquisition_limits& scene_acquisition_admission::limits() const noexcept { return control_->limits; }
+
 scene_admission_counts scene_acquisition_admission::counts() const {
     const auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);

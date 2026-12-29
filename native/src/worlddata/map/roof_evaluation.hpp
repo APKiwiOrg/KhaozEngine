@@ -24,6 +24,7 @@ struct roof_scene {
     roof_scene_limits limits;
     bool complete_for_scope;
     bool whole_world_complete;
+    scene_acquisition_admission* shared = nullptr;
 };
 
 struct roof_scene_header {
@@ -45,6 +46,8 @@ struct roof_preparation_counts : membership_geometry_counts {
     std::size_t peak_validation_candidates = 0;
     std::size_t peak_validation_uncovered = 0;
     std::size_t validation_fragment_steps = 0;
+    std::size_t retained_bytes = 0;
+    std::size_t peak_bytes = 0;
 };
 
 enum class roof_prepare_status : std::uint8_t {

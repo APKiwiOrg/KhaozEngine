@@ -28,7 +28,7 @@ class scenes {
         auto found = maps_.find(name);
         if (found == maps_.end()) {
             const auto path = std::string("fixtures/map/maps/").append(name).append("/whole.json");
-            auto captured = map_placement_trace::capture(path, name, map_placement_trace::full_window());
+            auto captured = map_placement_trace::capture(path, map_placement_trace::full_window(), name);
             found = maps_.emplace(name, std::move(captured)).first;
         }
         return found->second.window;
@@ -135,9 +135,9 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
             const auto found = std::ranges::find(placements, id, &map::effective_resolved_placement::id);
             REQUIRE(found != placements.end());
             const auto slot = roof.index(id);
-            REQUIRE(slot);
-            REQUIRE(*slot < evaluated.rows.size());
-            const auto& visibility = evaluated.rows[*slot];
+            const auto index = slot.value_or(evaluated.rows.size());
+            REQUIRE(index < evaluated.rows.size());
+            const auto& visibility = evaluated.rows[index];
             CHECK(visibility.roof == id);
             CHECK_FALSE(visibility.colour_visible);
             CHECK(visibility.cast_shadows);

@@ -4723,9 +4723,13 @@ ordinary rows first, then cells in layer and grid order with members in placemen
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
 contains that placement. `worlddata.MapPlacementWindowSeeds` compares
-14 window and routing combinations, including stable cell stamps across overlapping
+15 window and routing combinations, including stable cell stamps across overlapping
 windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
 after allocation failure while preparing window rows.
+
+The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
+and selected resources accumulate across acquisitions. Prepared bytes follow the window,
+cell scenes and roof evaluators that own them.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

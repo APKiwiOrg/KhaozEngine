@@ -66,8 +66,8 @@ std::string routed(const map::scoped_scene& roofs, const map::scoped_scene& plai
 TEST_CASE("asset, cluster and animated routing agree with the managed partition" *
           doctest::test_suite("map_placement_routing")) {
     const auto scope = map_placement_trace::full_window();
-    const auto roofs = map_placement_trace::capture("fixtures/map/maps/shore/whole.json", "shore", scope);
-    const auto plain = map_placement_trace::capture("fixtures/map/placement-cell-routing-open.json", "shore", scope);
+    const auto roofs = map_placement_trace::capture("fixtures/map/maps/shore/whole.json", scope, "shore");
+    const auto plain = map_placement_trace::capture("fixtures/map/placement-cell-routing-open.json", scope, "shore");
     std::ifstream input("fixtures/map/placement-cell-routing.tsv");
     std::string line;
     REQUIRE(std::getline(input, line));

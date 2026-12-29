@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <optional>
@@ -18,7 +19,8 @@ namespace {
 namespace map = khaoz::worlddata::map;
 namespace trace = map_prefab_inventory_trace;
 
-map_placement_trace::captured_scene window(std::string_view name, bool border) {
+map_placement_trace::captured_scene window(std::string_view name, bool border,
+                                           map::scene_acquisition_admission* shared) {
     const bool roof_union = name == "shore-union";
     auto opened = roof_union
                       ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
@@ -37,9 +39,17 @@ map_placement_trace::captured_scene window(std::string_view name, bool border) {
         scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
     }
     auto selected = map::acquire_scene(
-        *document, std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope);
+        *document, std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope, {}, {}, shared);
     REQUIRE(selected.scene);
     return {std::move(document), std::move(selected)};
+}
+
+std::uint64_t number(std::string_view field) {
+    std::uint64_t value{};
+    const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
+    REQUIRE(result.ec == std::errc{});
+    REQUIRE(result.ptr == field.data() + field.size());
+    return value;
 }
 
 std::string serialized(const map::placement_window_result& result) {
@@ -114,28 +124,33 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     std::optional<std::array<std::string, 2>> cell_stamps;
     const std::array<std::string_view, 1> tree{"tree"};
     const std::array clustered{map::placement_layer_routing{"props", tree, 0, true}};
-    map_placement_trace::captured_scene captured;
-    std::string captured_name;
-    bool captured_border = false;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<4>(line, '\t');
+        const auto fields = trace::columns<9>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const bool border = fields[1] == "border";
-        if (captured_name != fields[0] || captured_border != border) {
-            captured = window(fields[0], border);
-            captured_name = fields[0];
-            captured_border = border;
-        }
+        const auto managed_peak = number(fields[4]);
+        const bool saturate = fields[2] == "cluster-budget";
+        map::scene_acquisition_limits limits;
+        limits.prepared_faces = static_cast<std::int32_t>(number(fields[3]));
+        limits.demand.prepared_bytes = static_cast<std::int64_t>(managed_peak);
+        map::scene_acquisition_admission admission(limits);
+        auto captured = window(fields[0], fields[1] == "border", saturate ? nullptr : &admission);
+        auto workspace = admission.begin();
+        if (saturate)
+            workspace.reserve(managed_peak);
         const bool cluster = fields[2].starts_with("cluster");
         const auto layers = cluster ? std::span<const map::placement_layer_routing>(clustered)
                                     : std::span<const map::placement_layer_routing>{};
-        map::placement_scene_usage usage{};
-        if (fields[2] == "cluster-budget")
-            usage.retained_bytes = static_cast<std::uint64_t>(captured.window.scene->limits().demand.prepared_bytes);
-        const auto result = map::prepare_placement_window(*captured.document, captured.window, {layers, {}}, usage);
-        CHECK(serialized(result) == fields[3]);
+        const auto result =
+            map::prepare_placement_window(*captured.document, captured.window, {layers, {}}, &admission);
+        CHECK(serialized(result) == fields[8]);
+        const auto counts = admission.counts();
+        CHECK(counts.peak_bytes <= managed_peak);
+        CHECK(counts.patch_scopes == static_cast<std::int32_t>(number(fields[5])));
+        CHECK(counts.prepared_faces == number(fields[6]));
+        CHECK(counts.selected_resources == number(fields[7]));
+        CHECK(counts.transient_bytes == (saturate ? managed_peak : 0));
         if (fields[0] == "shore" && fields[2] == "cluster") {
             REQUIRE(result.product);
             REQUIRE(result.product->cells.size() == 2);

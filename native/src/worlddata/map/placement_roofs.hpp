@@ -12,6 +12,7 @@
 namespace khaoz::worlddata::map {
 
 struct placement_roof_product {
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::shared_ptr<const scoped_scene> scene;
     std::unique_ptr<const map_effective_view> view;
     roof_evaluation_buffer evaluation;
@@ -23,6 +24,7 @@ struct placement_roof_product {
 };
 
 [[nodiscard]] std::variant<placement_roof_product, roof_prepare_result>
-prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits limits, bool complete_policy) noexcept;
+prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits limits, bool complete_policy,
+                        scene_acquisition_admission* shared = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -243,6 +243,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan loads bundled SPIR-V and Metal compiles bundled MSL.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
+- Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
+  footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
+  by up to 57/255. Near and middle water keep the same appearance.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

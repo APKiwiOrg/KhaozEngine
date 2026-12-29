@@ -4,8 +4,8 @@
 #include "plant_normals.hpp"
 #include "plant_paint.hpp"
 #include "plant_pose_geometry.hpp"
-#include "plant_space.hpp"
 #include "plant_slot_index.hpp"
+#include "plant_space.hpp"
 
 #include <optional>
 #include <utility>

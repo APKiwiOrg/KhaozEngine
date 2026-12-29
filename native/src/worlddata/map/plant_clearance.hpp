@@ -47,10 +47,10 @@ class plant_clearance {
 
     explicit plant_clearance(const plant_ground& ground) noexcept : chunk_(ground.chunk_), ground_(&ground) {}
     [[nodiscard]] tile tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x, float z,
-                                  std::optional<std::int32_t>* accepted_ordinal = nullptr) const;
+                                   std::optional<std::int32_t>* accepted_ordinal = nullptr) const;
     [[nodiscard]] std::variant<bool, plant_status> applies(const fp::FpScope& scope, const entry& of,
-                                                           const plant_surface_point& point, std::optional<std::int32_t> sample,
-                                                           float x, float z) const;
+                                                           const plant_surface_point& point,
+                                                           std::optional<std::int32_t> sample, float x, float z) const;
     [[nodiscard]] std::variant<float, plant_status> edge(const fp::FpScope& scope, const plant_surface_point& point,
                                                          float x, float z, plant_worker& worker) const;
 

@@ -87,8 +87,8 @@ void plant_lattice::prepare_patch(std::span<const std::uint64_t> vertices, latti
 }
 
 std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64_t x, std::int64_t z) {
-    const auto slot = static_cast<std::size_t>((z - vertex_origin_.z) * (slot_cells_per_side + 1) +
-                                               (x - vertex_origin_.x));
+    const auto slot =
+        static_cast<std::size_t>((z - vertex_origin_.z) * (slot_cells_per_side + 1) + (x - vertex_origin_.x));
     const auto vertex = vertices_.find(slot);
     if (!vertex) {
         error_ = plant_status::not_representable;

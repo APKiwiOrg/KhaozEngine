@@ -37,8 +37,8 @@ class plant_materials {
     explicit plant_materials(const plant_chunk_view& chunk);
 
     [[nodiscard]] paint_coverage coverage(const fp::FpScope& scope, const plant_face& face,
-                                           const paint_coverage& painted, exact_xz point,
-                                           plant_material_work* work) const noexcept;
+                                          const paint_coverage& painted, exact_xz point,
+                                          plant_material_work* work) const noexcept;
     [[nodiscard]] plant_reason reason(const paint_coverage& coverage, std::uint8_t flags, std::uint16_t& visible,
                                       plant_material_work* work) const noexcept;
 

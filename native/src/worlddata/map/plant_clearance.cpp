@@ -121,9 +121,9 @@ bool enabled(const foliage::layer& layer, clearance_kind kind) noexcept {
 }
 
 std::optional<std::int32_t> ordinal_of(std::span<const foliage::compatibility_ordinal* const> ordered,
-                                        std::string_view surface) noexcept {
-    const auto found = std::ranges::lower_bound(
-        ordered, surface, ordinal_less{}, [](const auto* row) { return row->surface_id; });
+                                       std::string_view surface) noexcept {
+    const auto found =
+        std::ranges::lower_bound(ordered, surface, ordinal_less{}, [](const auto* row) { return row->surface_id; });
     return found == ordered.end() || (*found)->surface_id != surface ? std::nullopt : std::optional{(*found)->ordinal};
 }
 
@@ -182,8 +182,8 @@ struct plant_clearance::builder {
         });
         std::int64_t candidates = 0;
         for (const auto& blocker : chunk.blockers) {
-            const auto matching = std::ranges::equal_range(
-                ordered, blocker.asset_id, ordinal_less{}, [](const auto* rule) { return rule->asset_id; });
+            const auto matching = std::ranges::equal_range(ordered, blocker.asset_id, ordinal_less{},
+                                                           [](const auto* rule) { return rule->asset_id; });
             for (const auto* rule : matching) {
                 if (++candidates > chunk.limits.rule_candidates)
                     return plant_status::capacity_exceeded;
@@ -291,8 +291,8 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
-            made.cardinals_.push_back(grid.rows.empty() ? nullptr
-                                                       : std::make_unique<std::atomic<std::uint32_t>[]>(grid.rows.size()));
+            made.cardinals_.push_back(
+                grid.rows.empty() ? nullptr : std::make_unique<std::atomic<std::uint32_t>[]>(grid.rows.size()));
     }
     return made;
 } catch (const std::bad_alloc&) {

@@ -90,7 +90,8 @@ struct plant_ground::builder {
             for (auto slot_x = floor_slot(range.min_x); slot_x <= floor_slot(range.max_x - 1); ++slot_x) {
                 const patch_key_view key{surface.ground.id, slot_x, slot_z};
                 const auto found = view.patch(key);
-                if (found.status != surface_patch_status::present && found.status != surface_patch_status::known_empty) {
+                if (found.status != surface_patch_status::present &&
+                    found.status != surface_patch_status::known_empty) {
                     if (view.read(key) != nullptr)
                         return plant_status::unavailable;
                     continue;
@@ -133,9 +134,8 @@ struct plant_ground::builder {
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
         const auto number = static_cast<std::uint32_t>(into.patches.size());
-        auto& compiled_patch =
-            into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {},
-                                           plant_slot_index(mask.rows, into.rows.size())});
+        auto& compiled_patch = into.patches.emplace_back(patch{
+            std::move(*std::get_if<ground_shape>(&compiled)), {}, {}, plant_slot_index(mask.rows, into.rows.size())});
         if (const auto status = paint(paints, compiled_patch); status != plant_status::complete)
             return status;
         auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());
@@ -156,8 +156,8 @@ struct plant_ground::builder {
             for (const auto corner : {first, first + 1, first + vertex_side, first + vertex_side + 1})
                 vertices[corner / 64] |= std::uint64_t{1} << (corner % 64);
         }
-        lattice.prepare_patch(vertices, {cells.front().slot_x * slot_cells_per_side,
-                                         cells.front().slot_z * slot_cells_per_side});
+        lattice.prepare_patch(vertices,
+                              {cells.front().slot_x * slot_cells_per_side, cells.front().slot_z * slot_cells_per_side});
         for (const auto& at : cells) {
             const auto x = static_cast<std::int32_t>(at.x - at.slot_x * slot_cells_per_side - data.rectangle.min_x);
             const auto z = static_cast<std::int32_t>(at.z - at.slot_z * slot_cells_per_side - data.rectangle.min_z);

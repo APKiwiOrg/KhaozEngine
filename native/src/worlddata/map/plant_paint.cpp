@@ -272,8 +272,8 @@ plant_materials::plant_materials(const plant_chunk_view& chunk)
           return static_cast<int>(a.id) - static_cast<int>(b.id);
       })) {
     for (const auto& region : chunk.paint_regions)
-        if (region.side == front_side && region.owner_id == region.patch.surface_id &&
-            region.primitive >= 0 && region.primitive < slot_cells_per_side * slot_cells_per_side)
+        if (region.side == front_side && region.owner_id == region.patch.surface_id && region.primitive >= 0 &&
+            region.primitive < slot_cells_per_side * slot_cells_per_side)
             regions_.push_back(&region);
     std::ranges::sort(regions_, [](const plant_paint_region* a, const plant_paint_region* b) {
         const auto left = face_of(a), right = face_of(b);
@@ -281,13 +281,17 @@ plant_materials::plant_materials(const plant_chunk_view& chunk)
     });
 }
 
-paint_coverage plant_materials::coverage(const fp::FpScope& scope, const plant_face& face, const paint_coverage& painted,
-                                         exact_xz point, plant_material_work* work) const noexcept {
-    const auto matching = std::ranges::equal_range(regions_, face, [&](const plant_face& a, const plant_face& b) {
-        if (work != nullptr)
-            ++work->regions;
-        return face_less(a, b);
-    }, face_of);
+paint_coverage plant_materials::coverage(const fp::FpScope& scope, const plant_face& face,
+                                         const paint_coverage& painted, exact_xz point,
+                                         plant_material_work* work) const noexcept {
+    const auto matching = std::ranges::equal_range(
+        regions_, face,
+        [&](const plant_face& a, const plant_face& b) {
+            if (work != nullptr)
+                ++work->regions;
+            return face_less(a, b);
+        },
+        face_of);
     for (const auto* row : matching) {
         if (work != nullptr)
             ++work->regions;
@@ -310,8 +314,8 @@ paint_coverage plant_materials::coverage(const fp::FpScope& scope, const plant_f
     return painted;
 }
 
-plant_reason plant_materials::reason(const paint_coverage& coverage, std::uint8_t flags,
-                                      std::uint16_t& visible, plant_material_work* work) const noexcept {
+plant_reason plant_materials::reason(const paint_coverage& coverage, std::uint8_t flags, std::uint16_t& visible,
+                                     plant_material_work* work) const noexcept {
     visible = coverage.overlay_covers && coverage.overlay != 0 ? coverage.overlay : coverage.underlay;
     if (coverage.underlay == 0)
         return plant_reason::missing_underlay;
@@ -322,12 +326,16 @@ plant_reason plant_materials::reason(const paint_coverage& coverage, std::uint8_
             return a < b;
         }))
         return plant_reason::material_not_allowed;
-    const auto material = std::ranges::lower_bound(materials_, visible, [&](std::uint16_t a, std::uint16_t b) {
-        if (work != nullptr)
-            ++work->kinds;
-        return a < b;
-    }, [](const auto* row) { return row->id; });
-    if (material != materials_.end() && (*material)->id == visible && (*material)->kind == foliage::material_kind::water)
+    const auto material = std::ranges::lower_bound(
+        materials_, visible,
+        [&](std::uint16_t a, std::uint16_t b) {
+            if (work != nullptr)
+                ++work->kinds;
+            return a < b;
+        },
+        [](const auto* row) { return row->id; });
+    if (material != materials_.end() && (*material)->id == visible &&
+        (*material)->kind == foliage::material_kind::water)
         return plant_reason::water_material;
     if (layer_->exclude_indoors && (flags & indoor_flag) != 0)
         return plant_reason::indoor;

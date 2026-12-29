@@ -69,7 +69,8 @@ public sealed partial class TileWorldDocument
 
     private void RequireFreeObjectId(long id, bool allocated)
     {
-        if (ReadObjectIndex(id, resolve: true, out _, out _) is null) return;
+        _ = ReadObjectIndex(id, resolve: false, out var indexedRegion, out _);
+        if (indexedRegion is null) return;
         var refusal = new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
         // A file can carry an allocator that stands behind its ids. It has to move on, or it refuses for ever.
         if (allocated && (Step is null || id < long.MaxValue)) NextObjectId = IdAfter(id);
@@ -96,12 +97,15 @@ public sealed partial class TileWorldDocument
     /// <summary>Deletes the object. False when no such object is indexed.</summary>
     public bool RemoveObject(long id)
     {
-        if (ReadObjectIndex(id, resolve: true, out _, out _) is not { } entry) return false;
-        var r = entry.Region;
+        _ = ReadObjectIndex(id, resolve: false, out var region, out _);
+        if (region is null) return false;
         _objectIndex.ReserveNotes(1);
-        using (IndexingObjects()) r.Objects.RemoveAll(o => o.Id == id);
+        if (region.World == this)
+        {
+            using (IndexingObjects()) region.Objects.RemoveAll(o => o.Id == id);
+            region.Dirty = true;
+        }
         _objectIndex.Remove(id);
-        r.Dirty = true;
         return true;
     }
 
@@ -109,7 +113,7 @@ public sealed partial class TileWorldDocument
     /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.ObjectMissing"/> carries
     /// <see cref="TileWorldException.ObjectId"/> for an absent id. After checking the destination region,
     /// <see cref="TileWorldRefusal.ObjectIndexStale"/> carries that id and the indexed
-    /// <see cref="TileWorldException.Region"/> when no loaded region holds the indexed object.</exception>
+    /// <see cref="TileWorldException.Region"/> when the region no longer holds the object.</exception>
     public void MoveObject(long id, int x, int z, int plane)
     {
         RequirePlane(plane);
@@ -119,7 +123,7 @@ public sealed partial class TileWorldDocument
         TileRegion to = RequireRegion(x, z);
         TileObject o = entry?.Item
             ?? throw new TileWorldException(TileWorldRefusal.ObjectIndexStale,
-                $"object {id} is still indexed to region {indexedRegion.Coord} but no loaded region holds it.")
+                $"object {id} is indexed to region {indexedRegion.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
             { ObjectId = id, Region = indexedRegion.Coord };
         TileRegion from = entry!.Value.Region;
         bool movedRegion = !ReferenceEquals(from, to);
@@ -254,22 +258,9 @@ public sealed partial class TileWorldDocument
         if (complete || (!resolve && valid)) return entry;
         if (!resolve) return null;
 
-        if (entry.Region.World == this && FindIn(entry.Region, id) is { } local)
-            return Rebind(entry.Region, local);
-        foreach (var region in LoadedRegions)
-            if (region != entry.Region && FindIn(region, id) is { } item)
-                return Rebind(region, item);
-        return null;
-
-        TileObjectIndex.Entry Rebind(TileRegion region, TileObject item)
-        {
-            if (entry.Region != region || !ReferenceEquals(entry.Item, item))
-            {
-                _objectIndex.ReserveNotes(1);
-                _objectIndex.Set(item, region, added: false);
-            }
-            return new(region, item);
-        }
+        return entry.Region.World == this && FindIn(entry.Region, id) is { } local
+            ? new(entry.Region, local)
+            : null;
     }
 
     private static TileObject? FindIn(TileRegion region, long id)

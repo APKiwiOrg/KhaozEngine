@@ -70,14 +70,14 @@ std::variant<placement_cell_key, refusal> placement_cell_for(std::string_view la
     const auto grid = placement_cell_grid(tile_size);
     if (const auto* error = std::get_if<refusal>(&grid))
         return *error;
-    const auto& grid_value = std::get<placement_grid>(grid);
+    const auto& grid_value = *std::get_if<placement_grid>(&grid);
     const auto x = grid_value.cell(position.x), z = grid_value.cell(position.z);
     if (!x || !z)
         return refusal(refusal_reason::geometry_not_representable);
     return placement_cell_key{layer, *x, *z, 0, roof ? 1 : 0};
 }
 
-std::variant<placement_domain, refusal> placement_cell_domain(const placement_cell_key& key, float tile_size,
+std::variant<placement_domain, refusal> placement_cell_domain(float tile_size, const placement_cell_key& key,
                                                               std::int64_t anchor_y) noexcept {
     const fp::FpScope fp;
     if (key.plane != 0 || (key.cohort != 0 && key.cohort != 1))
@@ -88,7 +88,7 @@ std::variant<placement_domain, refusal> placement_cell_domain(const placement_ce
     const auto grid = placement_cell_grid(tile_size);
     if (const auto* error = std::get_if<refusal>(&grid))
         return *error;
-    const auto box = coverage(key, std::get<placement_grid>(grid));
+    const auto box = coverage(key, *std::get_if<placement_grid>(&grid));
     const auto x = placement_anchor_metres(box.min_x), z = placement_anchor_metres(box.min_z);
     if (!x || !z)
         return refusal(refusal_reason::geometry_not_representable);
@@ -103,7 +103,7 @@ std::variant<scene_box, refusal> placement_cell_coverage(const placement_cell_ke
     const auto grid = placement_cell_grid(tile_size);
     if (const auto* error = std::get_if<refusal>(&grid))
         return *error;
-    return coverage(key, std::get<placement_grid>(grid));
+    return coverage(key, *std::get_if<placement_grid>(&grid));
 }
 
 } // namespace khaoz::worlddata::map

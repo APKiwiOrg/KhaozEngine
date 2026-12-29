@@ -38,7 +38,7 @@ struct placement_domain {
 placement_cell_for(std::string_view layer, placement_xz position, float tile_size, bool roof) noexcept;
 
 [[nodiscard]] std::variant<placement_domain, refusal>
-placement_cell_domain(const placement_cell_key& key, float tile_size, std::int64_t anchor_y) noexcept;
+placement_cell_domain(float tile_size, const placement_cell_key& key, std::int64_t anchor_y) noexcept;
 
 [[nodiscard]] std::variant<scene_box, refusal> placement_cell_coverage(const placement_cell_key& key,
                                                                        float tile_size) noexcept;

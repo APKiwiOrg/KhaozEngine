@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Tests.WorldData.MapScenes;
+using Xunit;
+
+namespace KhaozEngine.Tests.MapDoc;
+
+public sealed partial class MapPlacementCellTraceTests
+{
+    [Fact]
+    public void PlacementWindowInventoryMatchesManagedCellsAndMemberOrder()
+    {
+        var rows = new List<string> { "map\twindow\tpolicy\tstatus\tcapacity\tcells\tplacements" };
+        foreach (string name in new[] { "cave", "rooms", "shore" })
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
+            var doc = MapDocumentFile.Load(Path.Combine(folder, "whole.json"));
+            var assets = MapAssetClosure.Load(doc.NativeAssets, new MapDirectoryAssetSource(folder));
+            using var documents = MapDocumentSource.OpenTiled(Path.Combine(folder, "tiled"), new() { VerifyTileHashes = true });
+            var source = MapScenesWindow.Open(documents, assets);
+            foreach (bool border in new[] { false, true })
+            {
+                var window = MapScenesWindow.Require(name, source.Acquire(border ? MapScenesWindow.Border(name) : MapScenesWindow.Full));
+                using var release = window.PreparationOwnership;
+                Add(name, border, "cluster", window, Policy("tree", 30, []));
+                Add(name, border, "ordinary", window, new([], 256));
+                if (name == "shore" && !border)
+                    Add(name, border, "cluster-budget", window, Policy("tree", 30, []), saturate: true);
+            }
+        }
+        Compare("placement-cell-windows.tsv", rows);
+
+        void Add(string name, bool border, string label, MapScopedScene window, MapPlacementPolicy policy, bool saturate = false)
+        {
+            var routingResult = MapPlacementRouting.Create(window, policy, new HashSet<string>());
+            var routing = Assert.IsType<MapPlacementRouting>(routingResult.Routing);
+            var limits = window.Source.Data.Limits;
+            var admission = saturate ? new MapSceneAdmission(limits) : null;
+            using var active = admission?.Enter();
+            using var workspace = admission?.Workspace();
+            workspace?.Reserve(limits.MaxPreparedBytes);
+            string prefix = FormattableString.Invariant($"{name}\t{(border ? "border" : "full")}\t{label}\t");
+            try
+            {
+                using var cells = MapPlacementCellInventory.Capture(window, routing);
+                var ordinary = window.Placements.Where(p => routing.Entries[p.PlacementId] == MapPlacementRoute.Ordinary);
+                var members = cells.Cells.SelectMany(c => c.Members);
+                string placements = string.Join(',', ordinary.Concat(members).Select(p => p.PlacementId).DefaultIfEmpty("-"));
+                string summaries = string.Join(';', cells.Cells.Select(c => FormattableString.Invariant(
+                    $"{c.Key.LayerId}/{c.Key.X}/{c.Key.Z}/{c.Key.Plane}/{c.Key.Cohort}:{string.Join(',', c.Members.Select(p => p.PlacementId))}"))
+                    .DefaultIfEmpty("-"));
+                rows.Add(prefix + FormattableString.Invariant($"CompleteForScope\t-\t{summaries}\t{placements}"));
+            }
+            catch (MapSceneSourceException error)
+            {
+                rows.Add(prefix + FormattableString.Invariant($"{error.Status}\t{WindowCapacity(error.Capacity)}\t-\t-"));
+            }
+            catch (MapSceneCapacityException error)
+            {
+                rows.Add(prefix + FormattableString.Invariant($"CapacityExceeded\t{WindowCapacity(error.Capacity)}\t-\t-"));
+            }
+        }
+    }
+
+    static string WindowCapacity(MapSceneCapacity? capacity) => capacity is null
+        ? "-"
+        : FormattableString.Invariant($"{capacity.LimitName},{capacity.Requested},{capacity.Allowance}");
+}

@@ -2,6 +2,7 @@
 
 #include "effective_seats.hpp"
 
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -11,7 +12,7 @@ namespace khaoz::worlddata::map {
 
 class scoped_scene;
 
-enum class placement_route { ordinary, cluster, animated };
+enum class placement_route : std::uint8_t { ordinary, cluster, animated };
 
 struct placement_layer_routing {
     std::string_view id;

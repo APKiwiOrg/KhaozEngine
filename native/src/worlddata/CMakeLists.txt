@@ -113,6 +113,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/placement_render_rows.cpp
     map/placement_roofs.cpp
     map/placement_row_stamps.cpp
+    map/placement_window.cpp
     map/roof_intent.cpp
     map/roof_intent_index.cpp
     map/membership_prism.cpp
@@ -319,7 +320,7 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/paint_regions.cpp map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp map/membership_prepared_view.cpp
     map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/placement_cells.cpp map/support_selection.cpp
-    map/placement_render_rows.cpp map/placement_row_stamps.cpp
+    map/placement_render_rows.cpp map/placement_row_stamps.cpp map/placement_window.cpp
     map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp" map/membership_demands.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
@@ -566,6 +567,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_cells.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_routing.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_rows.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_placement_window.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_proof.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_edges.cpp"
@@ -674,7 +676,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 8 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
-    khaoz_add_doctest(worlddata.MapPlacementCells 2 --test-suite=map_placement_cells)
+    khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
     khaoz_add_doctest(worlddata.MapPlants 9 --test-suite=map_plants)
@@ -727,10 +729,15 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpacesSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_spaces_seeds)
     khaoz_add_doctest(worlddata.MapSupportSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_support_seeds)
     khaoz_add_doctest(worlddata.MapRoofSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_roof_seeds)
+    khaoz_add_doctest(worlddata.MapPlacementCellSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_placement_cells_seeds)
+    khaoz_add_doctest(worlddata.MapPlacementWindowSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_placement_window_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen
         worlddata.MapAbi worlddata.MapPrefabBlocks worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces
-        worlddata.MapRoofs worlddata.MapPlacementCells worlddata.MapPlacementRouting worlddata.MapPlacementRows worlddata.MapPlants
+        worlddata.MapRoofs worlddata.MapPlacementCells worlddata.MapPlacementRouting worlddata.MapPlacementRows
+        worlddata.MapPlacementCellSeeds worlddata.MapPlacementWindowSeeds worlddata.MapPlants
         worlddata.MapPayloads worlddata.MapPayloadSeeds
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds worlddata.MapPrefabSeeds
         worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds
@@ -753,7 +760,7 @@ if(BUILD_TESTING)
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
-            placement-cell-transforms.tsv placement-cell-stamps.tsv
+            placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
@@ -958,6 +965,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_interruptions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roof_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_placement_window_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
@@ -1012,6 +1020,9 @@ if(BUILD_TESTING)
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
+    khaoz_add_doctest(worlddata.MapPlacementWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_placement_window_allocations)
+    set_tests_properties(worlddata.MapPlacementWindowAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_foliage_allocations)

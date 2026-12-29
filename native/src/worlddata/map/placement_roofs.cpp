@@ -36,7 +36,7 @@ std::variant<placement_roof_product, roof_prepare_result> prepare_placement_roof
     std::vector<std::size_t> ordered(ids.size());
     std::iota(ordered.begin(), ordered.end(), std::size_t{0});
     std::ranges::sort(ordered, ordinal_less{}, [&](std::size_t rank) { return ids[rank]; });
-    return placement_roof_product{scene.scene,    std::move(view),    std::move(filled(answer.buffer)),
+    return placement_roof_product{scene.scene,    std::move(view),    std::move(*answer.buffer),
                                   std::move(ids), std::move(ordered), filled(answer.counts)};
 } catch (const std::bad_alloc&) {
     return roof_prepare_result{

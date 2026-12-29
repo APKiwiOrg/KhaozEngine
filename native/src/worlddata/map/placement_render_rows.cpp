@@ -121,14 +121,14 @@ std::variant<placement_render_row, refusal> make_placement_row(const asset_graph
                                 input.placement.number,
                                 input.cell,
                                 input.roof_index,
-                                std::get<placement_render_geometry>(placed),
+                                *std::get_if<placement_render_geometry>(&placed),
                                 {}};
     result.stamp = placement_row_stamp(graph, *asset, result);
     return result;
-} catch (const refusal_error& error) {
-    return error.detail;
 } catch (const std::bad_alloc&) {
     return refusal(refusal_reason::out_of_memory);
+} catch (const refusal_error& error) {
+    return error.detail;
 } catch (const std::length_error&) {
     return refusal(refusal_reason::out_of_memory);
 }

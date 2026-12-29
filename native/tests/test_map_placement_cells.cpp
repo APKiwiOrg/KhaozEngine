@@ -9,8 +9,8 @@
 #include <charconv>
 #include <chrono>
 #include <cinttypes>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -52,7 +52,7 @@ std::string row(const std::array<std::string, 6>& field) {
     if (const auto* error = std::get_if<map::refusal>(&key))
         return refused(*error);
     const auto& cell = std::get<map::placement_cell_key>(key);
-    const auto domain = map::placement_cell_domain(cell, tile, y);
+    const auto domain = map::placement_cell_domain(tile, cell, y);
     if (const auto* error = std::get_if<map::refusal>(&domain))
         return refused(*error);
     const auto& d = std::get<map::placement_domain>(domain);
@@ -169,7 +169,7 @@ TEST_CASE("canonical placement cells retain the managed half-open boundaries" *
 }
 
 TEST_CASE("canonical cell acquisition closes the same roof dependencies as the managed reader" *
-          doctest::test_suite("map_placement_cells")) {
+          doctest::test_suite("map_placement_cells_seeds")) {
     std::ifstream input("fixtures/map/placement-cell-scenes.tsv");
     std::string line;
     REQUIRE(std::getline(input, line));

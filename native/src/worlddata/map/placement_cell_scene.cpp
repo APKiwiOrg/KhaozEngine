@@ -125,7 +125,7 @@ void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result&
         fail(acquired, status::capacity_exceeded, refusal(reason::work_capacity_exceeded).budget("MaxPreparedBytes"));
         return;
     }
-    const auto records = std::get<membership_record_index>(std::move(measured));
+    const auto& records = *std::get_if<membership_record_index>(&measured);
     const auto ordered = records.witness_order();
     for (std::size_t i = 0; i < ordered.size(); ++i) {
         const auto* record = ordered[i];
@@ -215,12 +215,12 @@ placement_cell_scene_result acquire_placement_cell(const open_map& map, const sc
             }
         }
         acquired.work.patch_scopes = scopes;
+    } catch (const std::bad_alloc&) {
+        fail(acquired, status::out_of_memory, refusal(reason::out_of_memory));
     } catch (const refusal_error& error) {
         fail(acquired, status::invalid, error.detail);
     } catch (const paint::precision_error&) {
         fail(acquired, status::not_representable, refusal(reason::geometry_not_representable));
-    } catch (const std::bad_alloc&) {
-        fail(acquired, status::out_of_memory, refusal(reason::out_of_memory));
     } catch (const std::length_error&) {
         fail(acquired, status::out_of_memory, refusal(reason::out_of_memory));
     }

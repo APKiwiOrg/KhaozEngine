@@ -3091,8 +3091,9 @@ the same ordering with no power-loss guarantee.
 visible and durable state distinct. It checks region selection after each stop, each modeled
 power cut and a second interrupted save. It also checks what each omitted barrier can lose.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
-with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. The native build jobs of Product CI, one
-for each of the four shipping RIDs, set it and refuse a skip through `check-required-tests.py --require-save-kills`.
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
+`Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
+`check-required-tests.py --require-save-kills`.
 `KE_SAVE_STRACE=1` also checks the order of the flushes in a real system call trace. It needs `strace` on
 Linux, which the offline build image does not have, so it runs by hand.
 
@@ -6833,6 +6834,13 @@ A host-only stage supports development builds and tests.
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 build jobs builds once and runs CTest. Splitting the jobs by RID lets a stage consumer start when its
 own build passes. The shipping package still waits for every stage.
+
+The world data tests are about a third of the native compile time. On Linux and Windows
+`Test: native-worlddata-<rid>` builds and runs them beside the build job, so nothing that waits for a stage waits for
+them. It compiles the world data sources a second time with the same flags and makes no stage. The build job leaves the
+tests out with `build-qualified.py --without-tests worlddata`, and its flag, floating-point and required result checks
+take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
+the build job, because hosted Macs are scarce. A release needs the world data job of each platform like the build itself.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -6851,7 +6859,8 @@ Its 294 tests take 11.5 seconds with page heap and 9.4 without
 times as long with it. So the comparisons over the generated map files run in `khaoz_native_map_seed_tests`, from the
 same objects. AddressSanitizer covers them on Linux.
 
-A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
+A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact, or in
+`native-worlddata-crash-report-win-x64` when it is the world data job. The other
 native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its
 case. The dump never leaves the runner, because a dump holds the memory and the environment of the process and both the
 log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
@@ -6871,7 +6880,7 @@ point, so the fault then lies in the crash report and not in the product. A new 
 records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
 When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
-takes the call with `-Check` out of the step `Build and test Windows` in
+takes the call with `-Check` out of the steps `Build and test Windows` and `Test: native world data on Windows` in
 [`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
 a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
 report can be wrong or missing until the repair puts the call back.

@@ -47,10 +47,9 @@ bool normalize(xyz value, xyz& unit) noexcept {
 
 bool addressable(const void* data, std::uint64_t bytes, std::size_t alignment) noexcept {
     const auto address = std::bit_cast<std::uintptr_t>(data);
-    return bytes == 0 ||
-           (data != nullptr && address % alignment == 0 &&
-            bytes <= static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()) &&
-            bytes <= std::numeric_limits<std::uintptr_t>::max() - address);
+    return bytes == 0 || (data != nullptr && address % alignment == 0 &&
+                          bytes <= static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()) &&
+                          bytes <= std::numeric_limits<std::uintptr_t>::max() - address);
 }
 
 bool valid(const khaoz_assets_outline_part& part) noexcept {

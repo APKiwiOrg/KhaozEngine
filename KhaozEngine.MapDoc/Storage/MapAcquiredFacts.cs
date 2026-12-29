@@ -12,16 +12,16 @@ namespace KhaozEngine.MapDoc.Storage;
 /// <summary>Detached facts built before publication. Consumer access never returns owned mutable lists.</summary>
 internal sealed class MapAcquiredFacts
 {
-    // A value-key dictionary avoids the sorted collection's boxed-key comparisons during refusal preflight.
-    // Canonical enumeration still follows key order at each enumerable boundary.
-    readonly Dictionary<MapPatchKey, MapPatchRead> _reads = new();
+    // A value-key dictionary avoids the sorted collection's boxed-key comparisons during refusal preflight,
+    // and the place it keeps for each read lets a record row name its patch in four bytes.
+    readonly OrderedDictionary<MapPatchKey, MapPatchRead> _reads = new();
     readonly SortedDictionary<string, MapSurfaceRef> _surfaces = new(StringComparer.Ordinal);
     readonly Dictionary<string, RecordRow> _recordIds = new(StringComparer.Ordinal);
     readonly HashSet<MapCoveredRange> _empty = new();
     readonly HashSet<MapUnavailable> _unavailable = new();
     internal (int Reads, int RecordIds, int Empty, int Unavailable) CapacitiesForTests =>
         (_reads.EnsureCapacity(0), _recordIds.EnsureCapacity(0), _empty.EnsureCapacity(0), _unavailable.EnsureCapacity(0));
-    readonly record struct RecordRow(MapRecordRef Reference, int Index);
+    readonly record struct RecordRow(int Read, int Index);
     [ThreadStatic] static long t_recordSteps;
     internal static long ThreadRecordSteps => t_recordSteps;
     long _readBytes, _recordBytes, _emptyBytes, _unavailableBytes;
@@ -36,7 +36,9 @@ internal sealed class MapAcquiredFacts
     internal IEnumerable<MapCoveredRange> KnownEmpty => _empty.OrderBy(r => r.SurfaceId, StringComparer.Ordinal)
         .ThenBy(r => r.Slots.MinZ).ThenBy(r => r.Slots.MinX).ThenBy(r => r.Slots.MaxZExclusive).ThenBy(r => r.Slots.MaxXExclusive);
     internal IEnumerable<MapUnavailable> Unavailable => _unavailable.OrderBy(r => r.Key).ThenBy(r => r.What, StringComparer.Ordinal).ThenBy(r => r.Status);
-    internal IEnumerable<MapRecordRef> Records => _recordIds.Values.Select(row => row.Reference).OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal);
+    internal int RecordCount => _recordIds.Count;
+    internal IEnumerable<MapRecordRef> Records => _recordIds.Select(row => new MapRecordRef(row.Key, _reads.GetAt(row.Value.Read).Key))
+        .OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal);
     internal bool Complete => _unavailable.Count == 0;
     internal bool IsKnownEmpty(MapPatchKey key) => _empty.Any(r => r.SurfaceId == key.SurfaceId && r.Slots.Contains(key.SlotX, key.SlotZ));
     internal bool HasRead(MapPatchKey key) => _reads.ContainsKey(key);
@@ -82,7 +84,7 @@ internal sealed class MapAcquiredFacts
                 MinimumInteger = Enum.IsDefined(read.Status) && read.PagesRead < 0 ? 0 : null,
             };
         var workspace = MapSceneAdmission.Current?.PreparationScope?.WorkspaceOwner;
-        if (workspace is not null) MapPreparationCollections.Dictionary(_reads, workspace, ref _readBytes);
+        if (workspace is not null) MapPreparationCollections.Ordered(_reads, workspace, ref _readBytes);
         MapSceneAdmission.Current?.ReserveBytes(64);
         if (read.Status == MapPatchStatus.Present)
         {
@@ -106,7 +108,7 @@ internal sealed class MapAcquiredFacts
             {
                 MapTopologyRecord record = read.Patch.Records[i];
                 if (workspace is not null) MapPreparationCollections.Dictionary(_recordIds, workspace, ref _recordBytes);
-                if (!_recordIds.TryAdd(record.Id, new(new(record.Id, read.Key), i)))
+                if (!_recordIds.TryAdd(record.Id, new(_reads.Count, i)))
                     throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate acquired record id")
                     { RecordId = record.Id, Patch = read.Key, FieldPath = nameof(record.Id) };
             }
@@ -176,7 +178,7 @@ internal sealed class MapAcquiredFacts
         if (read?.Patch is { } patch && reference.Id is { } id)
         {
             t_recordSteps++;
-            if (_recordIds.TryGetValue(id, out var row) && row.Reference.Anchor == reference.Anchor)
+            if (_recordIds.TryGetValue(id, out var row) && ReferenceEquals(_reads.GetAt(row.Read).Value, read))
             {
                 record = patch.Records[row.Index];
                 return true;
@@ -189,7 +191,7 @@ internal sealed class MapAcquiredFacts
     {
         t_recordSteps++;
         return id is not null && _recordIds.TryGetValue(id, out var row)
-            ? OwnedPatch(row.Reference.Anchor)!.Records[row.Index] : null;
+            ? _reads.GetAt(row.Read).Value.Patch!.Records[row.Index] : null;
     }
     internal IEnumerable<MapTopologyRecord> CopyRecords(MapPatchKey key) => OwnedPatch(key) is { } patch
         ? Array.AsReadOnly(patch.Clone().Records.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray())

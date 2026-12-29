@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -210,18 +209,15 @@ public sealed class SharedStageCacheTests : IDisposable
     }
 
     [Fact]
-    public void The_tool_identity_holds_no_checkout_path()
+    public void The_tool_identity_is_the_content_of_every_tool_source_and_nothing_else()
     {
-        using var assembly = new PEReader(File.OpenRead(typeof(SlangStageCache).Assembly.Location));
-        Assert.True(assembly.TryOpenAssociatedPortablePdb(typeof(SlangStageCache).Assembly.Location, File.OpenRead, out var symbols, out _));
-        using var provider = symbols;
-        var reader = provider!.GetMetadataReader();
-        var codeView = assembly.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.CodeView);
-        var paths = reader.Documents.Select(document => reader.GetString(reader.GetDocument(document).Name))
-            .Append(assembly.ReadCodeViewDebugDirectoryData(codeView).Path).ToArray();
+        var sources = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "ToolSources"), "*.cs");
 
-        Assert.True(paths.Length > 1);
-        Assert.All(paths, path => Assert.StartsWith("/_/", path));
+        Assert.NotEmpty(sources);
+        Assert.Equal(
+            sources.Select(path => $"{Path.GetFileNameWithoutExtension(path)}={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}")
+                .Order(StringComparer.Ordinal),
+            SlangStageCache.ToolSources, StringComparer.OrdinalIgnoreCase);
     }
 
     private string Checkout(string name, Action<string>? edit = null)

@@ -22,7 +22,7 @@ on:
       - '.github/actions/shader-stage-cache/**'
       - '.github/actions/slangc-cache/**'
       - .github/workflows/shader-stage-cache.yml
-  # A .NET SDK update changes the shader tool's module version ID without a push, so a daily run reseeds.
+  # GitHub can evict the cache between two pushes that change a shader, so a daily run fills it again.
   schedule:
     - cron: '41 5 * * *'
   workflow_dispatch:

@@ -694,7 +694,7 @@ The tool reads the project cache first, then the shared one, and runs slangc whe
 copied into the project cache, and a fresh compile goes into both. The tool reports how many stages it compiled
 and how many each cache answered, which a build shows at detailed verbosity.
 
-The key includes the cache format, the shader tool assembly identity, the pinned slangc version and verified
+The key includes the cache format, the SHA-256 of each shader tool source, the pinned slangc version and verified
 archive SHA-256, the host, the staged source paths relative to the manifest folder, the compiler arguments and
 whether the SPIR-V output was validated. The archive digest covers the executable and its bundled libraries.
 Temporary output paths are excluded and the temporary include root is represented by its fixed role as the
@@ -703,9 +703,9 @@ resolves an import.
 
 No part of the key depends on where the checkout is. slangc only sees the temporary staged copy, so its code and
 reflection never name the checkout. Diagnostics are stored with paths relative to the manifest folder, and a hit
-reports them at the source files of the checkout being built. The tool assembly identity is its module version
-ID, which covers the paths in its debug information, so the tool project maps its folder to a fixed path with
-`PathMap`. Debug and Release builds of the tool, and builds by different SDK versions, still key apart.
+reports them at the source files of the checkout being built. The build of the tool records the hashes of its
+sources in the assembly. Its module version ID would also change with the SDK that compiled it, and hosted runner
+images ship different SDKs, so a cache filled on one image would answer nothing on the other.
 
 slangc emits each compile's dependencies through `-depfile`.
 A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry
@@ -873,8 +873,8 @@ The [Shader stage cache workflow](../.github/workflows/shader-stage-cache.yml) b
 every shader project and publishes the cache on main when shader build inputs change. A manual
 dispatch on main can seed the cache. Queue landings reuse the merge group's verdict and skip the
 shader build on main. GitHub scopes caches saved on pull request and merge-queue refs to those
-refs, so the dedicated workflow supplies the cache other jobs can restore. It also runs daily,
-because a .NET SDK update changes the shader tool's module version ID with no push. On Linux x64
+refs, so the dedicated workflow supplies the cache other jobs can restore. It also runs daily, which
+fills the cache again after GitHub evicted it. On Linux x64
 it publishes SPIR-V stages both with and without `spirv-val`, since Product CI's Linux job
 validates and the other Linux jobs do not. A build prunes the entries it did not use, so the
 writer sets the unvalidated entries aside during the validated build and merges them back. Jobs
@@ -883,10 +883,8 @@ compile their SPIR-V stages.
 
 The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores the
 newest `khaoz.shader-stages` directories for the same runner OS, architecture and shader tool
-inputs. Each stage still checks its cache context and dependency contents. The shader tool omits
-the checkout revision and Source Link so an unrelated commit preserves the tool's module version
-ID, locally and in CI. Stages compiled with a different validation mode miss. The workspace path does
-not matter.
+inputs. Each stage still checks its cache context and dependency contents. Stages compiled with a
+different validation mode miss. The commit, the SDK and the workspace path do not matter.
 
 ## Loading a program
 

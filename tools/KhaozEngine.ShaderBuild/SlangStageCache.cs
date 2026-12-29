@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -33,9 +34,14 @@ internal sealed class SlangStageCache : IDisposable
         _sources = sources;
         _canonicalSourceRoot = StagedSlangSources.CanonicalDirectory(new DirectoryInfo(sources.Root));
         _context = Hash(new CacheContext(
-            FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, archiveSha256,
+            FormatVersion, ToolSources, slangcVersion, archiveSha256,
             RuntimeInformation.RuntimeIdentifier, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray()));
     }
+
+    /// <summary>Name and SHA-256 of each source file of this tool, recorded by its build.</summary>
+    public static string[] ToolSources { get; } = [.. typeof(SlangStageCache).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().Single(entry => entry.Key == "KhaozToolSources")
+        .Value!.Split(' ').Order(StringComparer.Ordinal)];
 
     public int ProjectHits => _projectHits;
     public int SharedHits => _sharedHits;
@@ -124,6 +130,6 @@ internal sealed class SlangStageCache : IDisposable
     private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 
     private sealed record CacheContext(
-        int Format, Guid Tool, string SlangVersion, string ArchiveSha256, string Host, string[] Sources);
+        int Format, string[] Tool, string SlangVersion, string ArchiveSha256, string Host, string[] Sources);
     private sealed record StageKey(string Context, bool Validated, string[] Arguments);
 }

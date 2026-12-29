@@ -129,6 +129,21 @@ internal static class MapWaterReferenceCases
         return new(world, .25f, 40.25f, 3.75f, 45.75f);
     }
 
+    internal static WaterCase SharedCornerOrHole(bool hole)
+    {
+        var world = Coast(Metre, 0, 2, 2);
+        var bodies = world.Document.Water!.Bodies;
+        var body = bodies[0];
+        MapWaterRect[] rectangles = hole
+            ? [new(0, 0, 4, 1), new(0, 1, 1, 3), new(3, 1, 4, 3), new(0, 3, 4, 4)]
+            : [new(0, 0, 2, 2), new(2, 2, 4, 4)];
+        var rings = rectangles.Select(r => new MapWaterRing(
+            [MapLatticeAddress.Corner(r.MinX, r.MinZ), MapLatticeAddress.Corner(r.MaxX, r.MinZ),
+             MapLatticeAddress.Corner(r.MaxX, r.MaxZ), MapLatticeAddress.Corner(r.MinX, r.MaxZ)])).ToArray();
+        bodies[0] = body with { Domain = new(Metre with { CellUnitMetres = new(1, 2) }, [], rings) };
+        return new(world, 0, 0, 2, 2);
+    }
+
     static NativeSceneFixture World(MapDocument document) => new(document, WaterFixtures.Assets());
     static NativeSceneFixture World(PrefabFixture fixture) => new(fixture.Document, fixture.Assets);
 

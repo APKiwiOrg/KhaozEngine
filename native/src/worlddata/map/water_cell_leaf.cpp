@@ -1,6 +1,7 @@
 #include "water_cell_leaf.hpp"
 
 #include "paint_clip.hpp"
+#include "refusal_error.hpp"
 #include "scene_dependency_store.hpp"
 
 #include "common/fp_scope.hpp"
@@ -120,9 +121,13 @@ water_cell_leaf prepare_water_cell(const fp::FpScope& fp, const open_map& map, c
         auto body = source.body;
         body.scene = &*result.workspace;
         body.limbs = result.limbs.get();
-        result.compiled.emplace(compile_water_body(
-            fp, result.dependency.scene->surface_view(), body, limits,
-            water_effective_domain{source.level, std::move(domain), std::string(source.transform_digest)}));
+        try {
+            result.compiled.emplace(compile_water_body(
+                fp, result.dependency.scene->surface_view(), body, limits,
+                water_effective_domain{source.level, std::move(domain), std::string(source.transform_digest)}));
+        } catch (const refusal_error& failed) {
+            result.compiled.emplace(failed.detail);
+        }
     }
     return result;
 }

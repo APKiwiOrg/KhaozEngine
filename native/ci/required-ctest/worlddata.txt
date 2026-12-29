@@ -38,6 +38,8 @@ worlddata.MapWaterBoundSource
 worlddata.MapWaterOccupied
 worlddata.MapWaterBody
 worlddata.MapWaterCellLeaves
+worlddata.MapWaterCellUnion
+worlddata.MapWaterScopedSeeds
 worlddata.MapWaterDependencies
 worlddata.MapWaterDependencySeeds
 worlddata.MapPayloads

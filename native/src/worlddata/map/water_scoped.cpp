@@ -1,0 +1,307 @@
+#include "water_scoped.hpp"
+
+#include "paint_clip.hpp"
+#include "refusal_error.hpp"
+#include "scene_capture_checks.hpp"
+#include "water_cell_publish.hpp"
+#include "water_cell_schedule.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using reason = refusal_reason;
+using status = scoped_scene_status;
+
+status body_status(water_body_status state) noexcept {
+    switch (state) {
+    case water_body_status::complete:
+        return status::complete_for_scope;
+    case water_body_status::incomplete:
+        return status::incomplete;
+    case water_body_status::capacity_exceeded:
+        return status::capacity_exceeded;
+    case water_body_status::not_representable:
+        return status::not_representable;
+    case water_body_status::invalid:
+        return status::invalid;
+    }
+    return status::invalid;
+}
+
+std::string_view count_detail(water_cell_capacity capacity) noexcept {
+    switch (capacity) {
+    case water_cell_capacity::candidates:
+        return "water candidate cells";
+    case water_cell_capacity::storage_owners:
+        return "water storage cells";
+    case water_cell_capacity::vertices:
+        return "water emitted vertices";
+    }
+    return "";
+}
+
+status project_scope_refusal(const refusal& detail) noexcept {
+    switch (detail.reason) {
+    case reason::out_of_memory:
+        return status::out_of_memory;
+    case reason::work_capacity_exceeded:
+        return status::capacity_exceeded;
+    case reason::geometry_not_representable:
+        return status::not_representable;
+    default:
+        return status::invalid;
+    }
+}
+
+class scoped_compiler {
+  public:
+    scoped_compiler(const open_map& map, const scoped_scene& scene, const scene_witness& witness,
+                    const water_scoped_request& request, scene_acquisition_admission& admission, const fp::FpScope& fp)
+        : map_(map), scene_(scene), parent_witness_(witness), request_(request), admission_(admission),
+          preparation_(admission.begin()), witness_work_(admission.begin()),
+          dependencies_(scene.generation(), admission), fp_(fp),
+          pairs_(request.limits.pair_checks, water_budget_mode::compile),
+          grid_{request.cell_size, scene.generation().lease().picture().root->tile_size()},
+          policy_(water_cell_geometry_policy(grid_)) {}
+
+    water_scoped_result run() {
+        result_.status = status::complete_for_scope;
+        try {
+            preparation_.reserve(512);
+            result_.storage = std::make_unique<water_cell_storage>();
+            if (parent_witness_.complete_for_scope)
+                process();
+            else
+                result_.status = status::incomplete;
+            return finish();
+        } catch (const water_work_refusal& failure) {
+            refuse(status::capacity_exceeded, failure.finding);
+        } catch (const scene_refused& failure) {
+            refuse(status::invalid, failure.detail);
+        } catch (const refusal_error& failure) {
+            refuse(project_scope_refusal(failure.detail), failure.detail);
+        } catch (const water_cell_capacity& capacity) {
+            result_.detail = count_detail(capacity);
+            result_.status = status::capacity_exceeded;
+        } catch (const paint::precision_error&) {
+            refuse(status::not_representable, refusal(reason::geometry_not_representable));
+        } catch (const std::bad_alloc&) {
+            refuse(status::out_of_memory, refusal(reason::out_of_memory));
+        }
+        return finish();
+    }
+
+  private:
+    void refuse(status value, std::optional<refusal> detail) {
+        result_.status = value;
+        result_.finding = detail;
+        if (value == status::capacity_exceeded)
+            result_.capacity = detail;
+    }
+
+    void process() {
+        const auto& source = scene_.product();
+        const auto& water = source.annotations().water;
+        if (!water ||
+            (static_cast<unsigned>(request_.scope.channels) & static_cast<unsigned>(scene_channels::water)) == 0)
+            return;
+        auto ranks = preparation_.subscope();
+        std::map<std::string_view, const water_body*, ordinal_less> local;
+        std::map<std::string_view, const effective_transform*, ordinal_less> poses;
+        std::map<std::string_view, const water_body*, ordinal_less> ordered;
+        const auto index = [&](auto& rows, std::string_view id, const auto* value) {
+            const auto position = rows.lower_bound(id);
+            if (position == rows.end() || position->first != id) {
+                ranks.reserve(64);
+                rows.emplace_hint(position, id, value);
+            }
+        };
+        for (const auto* body : source.context().water_sources())
+            index(local, body->id, body);
+        for (const auto& row : source.transforms())
+            if (row.kind == "WaterBody")
+                index(poses, row.owner_id, &row.pose);
+        for (const auto& body : water->bodies)
+            index(ordered, body.id, &body);
+        for (const auto& [id, published] : ordered) {
+            const auto authored = local.find(id);
+            const auto frame = poses.find(id);
+            std::optional<resource_pose> pose;
+            if (frame != poses.end())
+                pose.emplace(*frame->second);
+            const water_body_input input{authored == local.end() ? *published : *authored->second, water->media,
+                                         pose ? &*pose : nullptr};
+            if (!body(input))
+                return;
+        }
+    }
+
+    bool body(const water_body_input& input) {
+        auto work = preparation_.subscope();
+        water_cell_schedule schedule(fp_, input, pairs_, request_.limits, &work);
+        select_water_cell_schedule(schedule, request_.scope, grid_, pairs_, result_.candidates, &work);
+        work.reserve(sizeof(water_cell_address) * schedule.cells.size());
+        const std::vector addresses(schedule.cells.begin(), schedule.cells.end());
+        const auto dispatch = [&](water_cell_address address, water_cell_leaf leaf) {
+            return observe(schedule, address, std::move(leaf));
+        };
+        const std::span remaining(addresses);
+        for (std::size_t start = 0; start < remaining.size();) {
+            const auto size = std::min(request_.slice_size, remaining.size() - start);
+            if (!run_water_cell_leaves(fp_, map_, scene_, schedule, grid_, remaining.subspan(start, size),
+                                       request_.limits, pairs_, admission_, dispatch, &dependencies_))
+                return false;
+            start += size;
+        }
+        return true;
+    }
+
+    bool observe(const water_cell_schedule& schedule, water_cell_address address, water_cell_leaf leaf) {
+        auto& dependency = leaf.dependency;
+        witnesses_.record(std::move(dependency.witness), witness_work_);
+        if (!dependency.scene || !leaf.compiled) {
+            const auto state = dependency.status == status::missing ? status::incomplete : dependency.status;
+            refuse(state, dependency.detail);
+            result_.capacity = dependency.capacity;
+            return false;
+        }
+        if (const auto* error = std::get_if<refusal>(&*leaf.compiled)) {
+            refuse(project_scope_refusal(*error), *error);
+            return false;
+        }
+        const auto& compiled = std::get<water_body_geometry>(*leaf.compiled);
+        if (compiled.status != water_body_status::complete) {
+            result_.detail = compiled.detail;
+            if (compiled.finding)
+                refuse(body_status(compiled.status), compiled.finding->detail);
+            else
+                refuse(body_status(compiled.status), {});
+            return false;
+        }
+        result_.peak_leaf_limb_bytes = std::max(result_.peak_leaf_limb_bytes, leaf.limbs->peak());
+        water_exact_storage geometry(*std::pmr::new_delete_resource());
+        const auto extent = water_cell_extent(geometry, grid_, address);
+        const auto view = scene_discovery_bounds(request_.scope);
+        const water_geometry::bounds draw{{geometry.from_double(view.min_x), geometry.from_double(view.min_z)},
+                                          {geometry.from_double(view.max_x), geometry.from_double(view.max_z)}};
+        const bool drawn = std::ranges::binary_search(schedule.draw_cells, address);
+        auto receive = [&](water_resource_cell&& cell) {
+            auto id = water_resource_identity(fp_, cell.key);
+            admission_.before_resource("WaterCell", id);
+            witnesses_.cell(std::move(id), witness_work_);
+            cell.digest = water_resource_digest(fp_, cell);
+            if (drawn && water_cell_draws(cell, draw, pairs_, *leaf.workspace)) {
+                reserve_row(result_.visible);
+                result_.visible.push_back(result_.acquired.size());
+            }
+            reserve_row(result_.acquired);
+            leaf.workspace->transfer_to(preparation_, water_cell_inventory(cell) - water_cell_storage::cell_bytes);
+            result_.acquired.push_back(std::move(cell));
+        };
+        using receiver = decltype(receive);
+        const water_cell_sink sink{&receive, [](void* owner, water_resource_cell&& cell) {
+                                       (*static_cast<receiver*>(owner))(std::move(cell));
+                                   }};
+        publish_water_cell(fp_, compiled, {address, extent, policy_, *result_.storage, preparation_}, pairs_, vertices_,
+                           *leaf.workspace, sink);
+        return true;
+    }
+
+    template <typename Row> void reserve_row(std::vector<Row>& rows) {
+        const auto old = rows.capacity();
+        if (rows.size() < old)
+            return;
+        const auto next = old + std::max<std::size_t>(1, old / 2);
+        preparation_.reserve(sizeof(Row) * next);
+        rows.reserve(next);
+        preparation_.release(sizeof(Row) * old);
+    }
+
+    water_scoped_result finish() {
+        const bool complete = result_.status == status::complete_for_scope;
+        result_.pair_checks = pairs_.charged();
+        auto finish_work = admission_.begin();
+        result_.witness = witnesses_.finish(fp_, parent_witness_, policy_, complete, complete ? &finish_work : nullptr);
+        if (complete) {
+            finish_work.transfer_to(preparation_, water_scope_witness_bytes(result_.witness.requested) +
+                                                      water_scope_witness_bytes(result_.witness.acquired));
+            result_.preparation = preparation_.publish(preparation_.bytes());
+        } else {
+            std::vector<water_resource_cell>().swap(result_.acquired);
+            std::vector<std::size_t>().swap(result_.visible);
+            result_.storage.reset();
+        }
+        return std::move(result_);
+    }
+
+    const open_map& map_;
+    const scoped_scene& scene_;
+    const scene_witness& parent_witness_;
+    const water_scoped_request& request_;
+    scene_acquisition_admission& admission_;
+    scene_acquisition_admission::workspace preparation_;
+    scene_acquisition_admission::workspace witness_work_;
+    scene_dependency_store dependencies_;
+    const fp::FpScope& fp_;
+    water_pair_budget pairs_;
+    water_cell_grid grid_;
+    std::string policy_;
+    water_scope_witness_inventory witnesses_;
+    std::uint32_t vertices_ = 0;
+    water_scoped_result result_;
+};
+
+} // namespace
+
+std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept {
+    auto bytes = 512U + water_scope_witness_bytes(result.witness.requested) +
+                 water_scope_witness_bytes(result.witness.acquired) + sizeof(std::size_t) * result.visible.capacity() +
+                 sizeof(water_resource_cell) * result.acquired.capacity();
+    if (result.storage)
+        bytes += result.storage->inventory();
+    for (const auto& cell : result.acquired)
+        bytes += water_cell_inventory(cell) - water_cell_storage::cell_bytes;
+    return bytes;
+}
+
+water_scoped_result compile_water_scoped(const open_map& map, const scene_acquisition_result& acquired,
+                                         const water_scoped_request& request) try {
+    const fp::FpScope fp;
+    const auto invalid = invalid_water_work_limit(request.limits);
+    if (!invalid.empty() || !std::isfinite(request.cell_size) || request.cell_size <= 0 || request.cell_size > 2 ||
+        request.slice_size == 0) {
+        water_scoped_result result;
+        result.finding = refusal(reason::value_outside_range)
+                             .field_path(!invalid.empty()          ? invalid
+                                         : request.slice_size == 0 ? "sliceSize"
+                                                                   : "cellMetres");
+        return result;
+    }
+    if (!acquired.scene) {
+        water_scoped_result result;
+        result.status = acquired.status;
+        result.finding = acquired.detail;
+        result.capacity = acquired.capacity;
+        result.witness.requested = acquired.witness;
+        return result;
+    }
+    const auto& scene = *acquired.scene;
+    if (request.admission)
+        return scoped_compiler(map, scene, acquired.witness, request, *request.admission, fp).run();
+    scene_acquisition_admission admission(scene.limits());
+    return scoped_compiler(map, scene, acquired.witness, request, admission, fp).run();
+} catch (const std::bad_alloc&) {
+    water_scoped_result result;
+    result.status = scoped_scene_status::out_of_memory;
+    result.finding = refusal(refusal_reason::out_of_memory);
+    return result;
+}
+
+} // namespace khaoz::worlddata::map

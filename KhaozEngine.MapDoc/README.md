@@ -354,6 +354,11 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+The native scoped compiler works from a pinned scene acquisition and its witness. It acquires complete
+canonical cells in body and storage order, then selects visible cells against the draw window. A caller
+may split the leaf sequence while preserving its dependency store, cumulative limits and witness order.
+A complete result owns its cell payloads and their preparation receipt. A refusal carries the witness
+for the work already admitted.
 During one compile, neighboring cells can reuse complete native patch queries against the same captured
 scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
 write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets

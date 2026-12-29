@@ -53,6 +53,7 @@ class scene_acquisition_admission {
         retention(const retention&) = delete;
         retention& operator=(const retention&) = delete;
         ~retention();
+        [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
 
       private:
         friend class workspace;

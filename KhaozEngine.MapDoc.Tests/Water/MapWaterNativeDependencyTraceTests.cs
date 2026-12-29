@@ -53,17 +53,8 @@ public sealed class MapWaterNativeDependencyTraceTests
             }
 
             var caseName = "packed-" + label;
-            var bundle = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            foreach (var resource in fixture.World.Assets.CapturedResources)
-                bundle[resource.Reference.Path] = Convert.ToHexString(
-                    fixture.World.Assets.BorrowVerifiedResourceBytes(resource.Reference.Id).Span).ToLowerInvariant();
-            foreach (var root in fixture.World.Assets.Roots)
-                bundle[root.Path] = Convert.ToHexString(
-                    fixture.World.Assets.BorrowVerifiedResourceBytes(root.Id).Span).ToLowerInvariant();
-            payloads.Add(caseName, bundle);
-
-            using var document = JsonDocument.Parse(MapDocumentFile.SaveText(fixture.World.Document));
-            var rootText = JsonSerializer.Serialize(document.RootElement);
+            payloads.Add(caseName, AssetBytes(fixture));
+            string rootText = DocumentText(fixture);
             var result = Assert.IsType<KhaozEngine.MapDoc.Water.MapScopedWaterResult>(actual.Water);
             Row(caseName, fixture.MinX, fixture.MinZ, fixture.MaxX, fixture.MaxZ, fixture.CellMetres,
                 limits.MaxPatchScopes, rootText, actual.Status, unshared.Status, result.CandidateCells,
@@ -74,6 +65,24 @@ public sealed class MapWaterNativeDependencyTraceTests
 
         void Row(params object[] values) => rows.AppendJoin('\t',
             Array.ConvertAll(values, value => Convert.ToString(value, CultureInfo.InvariantCulture))).Append('\n');
+    }
+
+    internal static SortedDictionary<string, string> AssetBytes(WaterCase fixture)
+    {
+        var bundle = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var resource in fixture.World.Assets.CapturedResources)
+            bundle[resource.Reference.Path] = Convert.ToHexString(
+                fixture.World.Assets.BorrowVerifiedResourceBytes(resource.Reference.Id).Span).ToLowerInvariant();
+        foreach (var root in fixture.World.Assets.Roots)
+            bundle[root.Path] = Convert.ToHexString(
+                fixture.World.Assets.BorrowVerifiedResourceBytes(root.Id).Span).ToLowerInvariant();
+        return bundle;
+    }
+
+    internal static string DocumentText(WaterCase fixture)
+    {
+        using var document = JsonDocument.Parse(MapDocumentFile.SaveText(fixture.World.Document));
+        return JsonSerializer.Serialize(document.RootElement);
     }
 
     static void Check(string name, string text)

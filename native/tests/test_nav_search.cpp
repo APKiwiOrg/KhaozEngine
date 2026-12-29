@@ -97,6 +97,23 @@ TEST_SUITE("nav_search") {
         CHECK(result.route.front().cell == node{0, 1, 0});
     }
 
+    TEST_CASE("a goal that rounds to a negative cell is priced from there") {
+        search_map input(3, 7);
+        input.exits[0][input.index(2, 4)] = 6;
+        auto& layer = input.layers[0];
+        layer.origin_x = 16'777'216.0F;
+        layer.cell_yaw_cosine = layer.cell_yaw_sine = 0.70710677F;
+        layer.box_yaw_cosine = layer.box_yaw_sine = 0.7071067811865476;
+        const auto map = input.make();
+        search_workspace workspace;
+        ground_search search(workspace);
+        auto request = nav_test::question(map, {0, 2, 4}, {0, 0, 0}, 2);
+        request.goal.anchor = {16'777'212.0F, 0.0F, 4.5F};
+        const auto result = nav_test::run(search, map, request);
+        CHECK(result.expanded == 2);
+        CHECK(result.status == search_status::unreachable);
+    }
+
     TEST_CASE("a running search holds its map and a finished or refused one lets it go") {
         search_map input(3, 1);
         input.exits[0][0] = 1;

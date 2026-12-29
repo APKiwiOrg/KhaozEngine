@@ -702,7 +702,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavQueries 11 --test-suite=nav_queries)
-    khaoz_add_doctest(worlddata.NavSearch 9 --test-suite=nav_search)
+    khaoz_add_doctest(worlddata.NavSearch 10 --test-suite=nav_search)
     khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
     khaoz_add_doctest(worlddata.NavSearchPrices 2 --test-suite=nav_search_prices)
     set_tests_properties(worlddata.NavCorpus worlddata.NavSearchCorpus PROPERTIES

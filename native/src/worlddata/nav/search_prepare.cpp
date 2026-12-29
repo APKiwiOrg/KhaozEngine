@@ -41,7 +41,9 @@ void ground_search::begin(const view& selected, const search_request& request) {
     }
 
     member_index_ = 0;
-    member_bounds_ = {std::numeric_limits<int>::max(), 0, std::numeric_limits<int>::max(), 0};
+    constexpr auto lowest = std::numeric_limits<int>::lowest();
+    constexpr auto highest = std::numeric_limits<int>::max();
+    member_bounds_ = {highest, lowest, highest, lowest};
     reached_ = false;
     answer_.state = search_state::work_limit;
     if (request.goal.kind == goal_kind::cells) {

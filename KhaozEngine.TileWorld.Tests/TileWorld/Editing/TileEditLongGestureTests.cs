@@ -27,7 +27,7 @@ public sealed class TileEditLongGestureTests
         {
             ITileCommand next = gesture == "drag that rests"
                 ? new MoveObjectCommand(catalogs, tree, 21 + i / 2 % 2, 62, 0)
-                : new Stroke(i % 64, i / 64 % 60, applies);
+                : new Stroke(i % 64, i / 64 % 60, capacity: i == 0 ? applies : 1);
             long start = GC.GetAllocatedBytesForCurrentThread();
             history.Execute(doc, next);
             long used = GC.GetAllocatedBytesForCurrentThread() - start;

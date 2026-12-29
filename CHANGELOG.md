@@ -9,8 +9,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-10
 
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
-  stamp and moves the allocator past that id, so a retry gets on. A free `long.MaxValue` refuses with
-  `OverflowException` before a stamp can wrap it.
+  stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
+  refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
 - **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
   reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
 - **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw

@@ -11,7 +11,7 @@ sealed class TileEditFrame
     readonly TileEditReplay _replay;
     readonly List<TileEditRecord> _made = [];
     readonly List<TileEditApply> _applies = [];
-    Dictionary<ITileCommand, List<TileEditRecord>>? _left;
+    Dictionary<ITileCommand, List<TileEditRecord>>? _byCommand;
     HashSet<TileEditRecord>? _taken;
 
     internal TileEditFrame(IReadOnlyList<TileEditRecord>? toRevert = null, IReadOnlyList<TileGivenIds>? before = null)
@@ -29,7 +29,7 @@ sealed class TileEditFrame
     internal IReadOnlyList<TileGivenIds> Given => _applies.Count == 0 ? [] :
         [.. _applies.Where(apply => apply.Ids is not null).Select(apply => new TileGivenIds(apply.Command, apply.Ids!))];
     internal IReadOnlyList<TileEditApply> Applies => _applies;
-    internal IReadOnlyList<TileEditRecord> Made => _made;
+    internal IReadOnlyList<TileEditRecord> Made => _taken is null ? _made : [.. _made.Where(record => !_taken.Contains(record))];
     internal TileEditFrame Child() => new([], _replay);
     internal static TileEditFrame Replay(TileEditRecord record, bool replayChanges) =>
         new([], new TileEditReplay(record.Applies, replayChanges));
@@ -50,43 +50,43 @@ sealed class TileEditFrame
         _made.EnsureCapacity(checked(_made.Count + 1));
         IReadOnlyList<TileEditApply> applies = record.Applies;
         _applies.EnsureCapacity(checked(_applies.Count + applies.Count));
+        if (_byCommand is not null) Index(_byCommand, record);
         _made.Add(record);
         for (int i = 0; i < applies.Count; i++) _applies.Add(applies[i]);
     }
 
-    internal TileEditRecord? Newest(ITileCommand command)
+    /// <summary>The record that a finished engine command left for itself, or null for a game command.</summary>
+    internal TileEditRecord? Own(ITileCommand command)
     {
         for (int i = _made.Count - 1; i >= 0; i--)
-            if (ReferenceEquals(_made[i].Command, command)) return _made[i];
-        if (_toRevert.Count == 0) return null;
-        _left ??= GroupByCommand();
-        if (!_left.TryGetValue(command, out List<TileEditRecord>? left)) return null;
-        while (left.Count != 0 && _taken?.Contains(left[^1]) == true) left.RemoveAt(left.Count - 1);
-        return left.Count == 0 ? null : left[^1];
+            if (ReferenceEquals(_made[i].Command, command) && _taken?.Contains(_made[i]) != true) return _made[i];
+        return null;
+    }
+
+    /// <summary>The newest standing apply of a command, with the applies of this frame before the earlier ones.</summary>
+    internal TileEditRecord? Newest(ITileCommand command)
+    {
+        _byCommand ??= GroupByCommand();
+        if (!_byCommand.TryGetValue(command, out List<TileEditRecord>? records)) return null;
+        while (records.Count != 0 && _taken?.Contains(records[^1]) == true) records.RemoveAt(records.Count - 1);
+        return records.Count == 0 ? null : records[^1];
     }
 
     Dictionary<ITileCommand, List<TileEditRecord>> GroupByCommand()
     {
         var byCommand = new Dictionary<ITileCommand, List<TileEditRecord>>(ReferenceEqualityComparer.Instance);
-        for (int i = 0; i < _toRevert.Count; i++)
-        {
-            TileEditRecord record = _toRevert[i];
-            if (byCommand.TryGetValue(record.Command, out List<TileEditRecord>? records)) records.Add(record);
-            else byCommand.Add(record.Command, [record]);
-        }
+        foreach (TileEditRecord record in _toRevert) Index(byCommand, record);
+        foreach (TileEditRecord record in _made) Index(byCommand, record);
         return byCommand;
     }
 
-    internal void Take(TileEditRecord record)
+    static void Index(Dictionary<ITileCommand, List<TileEditRecord>> byCommand, TileEditRecord record)
     {
-        for (int i = _made.Count - 1; i >= 0; i--)
-        {
-            if (!ReferenceEquals(_made[i], record)) continue;
-            _made.RemoveAt(i);
-            return;
-        }
-        (_taken ??= new(ReferenceEqualityComparer.Instance)).Add(record);
+        if (byCommand.TryGetValue(record.Command, out List<TileEditRecord>? records)) records.Add(record);
+        else byCommand.Add(record.Command, [record]);
     }
+
+    internal void Take(TileEditRecord record) => (_taken ??= new(ReferenceEqualityComparer.Instance)).Add(record);
 
     internal void CheckAbsorbed(TileWorldDocument document, int from)
     {

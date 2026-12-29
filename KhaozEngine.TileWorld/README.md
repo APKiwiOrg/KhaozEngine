@@ -1250,7 +1250,8 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   the world's content. Missing regions at the far corner edges are skipped because the document
   extends the corresponding heights from the tile rect. The prefab's SW corner lands at the destination height.
   Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and moves the allocator
-  past it, as `AddObject` does, so a retry gets on. Using a free `long.MaxValue` gives `OverflowException`.
+  past it, as `AddObject` does, so a retry gets on. An occupied `long.MaxValue` leaves the allocator where it is,
+  and a retry meets the same refusal. Using a free `long.MaxValue` gives `OverflowException`.
   Markers replace loaded markers with the same name. The result is the touched area for a collision rebake.
   After these checks only a resource of the process can still fail, such as memory. A direct stamp then keeps
   the part that it has written, so load the world again or stamp through the editor. There a stamp is part of

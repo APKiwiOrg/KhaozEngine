@@ -21,7 +21,7 @@ sealed record TileEditRecord(ITileCommand Command, TileWorldChange? Change, IRea
         try
         {
             command.Apply(document);
-            return frame.Newest(command) ?? new(command, null, frame.Made)
+            return frame.Own(command) ?? new(command, null, frame.Made)
             {
                 Given = frame.Given,
                 Applies = frame.Applies,

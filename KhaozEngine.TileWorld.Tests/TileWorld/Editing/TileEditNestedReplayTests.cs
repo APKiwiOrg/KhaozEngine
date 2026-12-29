@@ -227,6 +227,29 @@ public sealed class TileEditNestedReplayTests
 
     [Fact]
     [Trait("Issue", "2300")]
+    public void A_revert_that_applies_a_command_again_takes_that_apply_back_first()
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        var history = new TileEditHistory();
+        var place = new PlaceObjectCommand(TileWorldCatalogs.Greybox(), "tree", 4, 4, 0, 0);
+        long[] left = [];
+        history.Execute(doc, new GameCommand(place.Apply, d =>
+        {
+            place.Apply(d);
+            place.Revert(d);
+            left = [.. d.AllObjects().Select(o => o.Id)];
+            place.Revert(d);
+        }));
+        long placed = Assert.Single(doc.AllObjects()).Id;
+
+        Assert.True(history.Undo(doc));
+
+        Assert.Equal(new[] { placed }, left);
+        Assert.Empty(doc.AllObjects());
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
     public void A_merged_undo_requires_its_absorbed_regions_and_can_be_retried_after_loading()
     {
         using var temp = new TempDir();

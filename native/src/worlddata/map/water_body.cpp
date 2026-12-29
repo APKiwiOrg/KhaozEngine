@@ -2,6 +2,7 @@
 
 #include "paint_clip.hpp"
 #include "refusal_error.hpp"
+#include "water_diagnostics.hpp"
 #include "water_occupied_rooms.hpp"
 
 #include <algorithm>
@@ -38,6 +39,8 @@ std::string_view capacity_detail(std::string_view budget) {
 }
 
 std::string domain_detail(const refusal& problem) {
+    if (auto text = water_prism_refusal_text(problem))
+        return std::move(*text);
     const auto kind = problem.subject_kind().view();
     const auto piece = std::string(kind) + " " + std::to_string(problem.index());
     switch (problem.reason) {

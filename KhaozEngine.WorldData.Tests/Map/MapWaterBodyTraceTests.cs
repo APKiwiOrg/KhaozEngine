@@ -27,6 +27,11 @@ public sealed class MapWaterBodyTraceTests
         Ordinary, ReadGap, Ancestor, Disjoint, Unproven, ContourRefusal, AboveRoof, BelowFloor, ChildFootprint, PosedOpening
     }
 
+    enum RoomFault
+    {
+        None, EqualHeights, TurnedReversedHeights, MissingStorey, ForeignStorey, WrongKind, MissingParent, MissingSpace
+    }
+
     [Fact]
     public void Water_bodies_publish_ordered_regions_and_the_reference_digest()
     {
@@ -66,6 +71,13 @@ public sealed class MapWaterBodyTraceTests
         AppendCase(text, "room-below-floor", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.BelowFloor);
         AppendCase(text, "child-footprint-first", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.ChildFootprint);
         AppendCase(text, "posed-opening-crosses-cell", "water", false, new(), occupied: true, seed: 0, fixture: Fixture.PosedOpening);
+        AppendCase(text, "room-equal-heights", "water", false, new(MaxFootprintCells: 0), occupied: true, fault: RoomFault.EqualHeights);
+        AppendCase(text, "room-turned-reversed-heights", "water", false, new(), occupied: true, fault: RoomFault.TurnedReversedHeights);
+        AppendCase(text, "room-missing-storey", "water", false, new(), occupied: true, fault: RoomFault.MissingStorey);
+        AppendCase(text, "room-foreign-storey", "water", false, new(), occupied: true, fault: RoomFault.ForeignStorey);
+        AppendCase(text, "room-wrong-kind", "water", false, new(), occupied: true, fault: RoomFault.WrongKind);
+        AppendCase(text, "room-missing-parent", "water", false, new(), occupied: true, fault: RoomFault.MissingParent);
+        AppendCase(text, "room-missing-space", "water", false, new(), occupied: true, fault: RoomFault.MissingSpace);
         Match(FileName, text);
     }
 
@@ -88,7 +100,8 @@ public sealed class MapWaterBodyTraceTests
 
     static void AppendCase(StringBuilder text, string name, string medium, bool empty, MapWaterCompileLimits limits, bool occupied = false,
         MapBoundKind upper = MapBoundKind.OpenTop, bool missingLattice = false, bool connected = false,
-        bool overRoomLimit = false, bool roomTouches = true, int seed = -1, bool cycle = false, Fixture fixture = Fixture.Ordinary, bool longCuts = false)
+        bool overRoomLimit = false, bool roomTouches = true, int seed = -1, bool cycle = false, Fixture fixture = Fixture.Ordinary, bool longCuts = false,
+        RoomFault fault = RoomFault.None)
     {
         var key = new MapPatchKey("floor", 0, 0);
         var frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
@@ -192,6 +205,20 @@ public sealed class MapWaterBodyTraceTests
                 var range = fixture == Fixture.AboveRoof ? (2.25f, 2.75f) : (-1.5f, 0.5f);
                 Room(room, space, "volume", new(frame, [new(0, 0, 1, 1)], []), range.Item1, range.Item2);
             }
+            else if (fault != RoomFault.None)
+            {
+                var parent = fault is RoomFault.MissingParent or RoomFault.MissingSpace ? new("absent-parent", key) : space;
+                if (fault != RoomFault.MissingSpace)
+                    patch.Records.Add(new MapSpaceDoc(room.Id, fault == RoomFault.WrongKind ? MapSpaceKind.Cave : MapSpaceKind.Room,
+                        parent, null, [], [], [], []));
+                float lower = fault == RoomFault.TurnedReversedHeights ? 1f : -0.5f;
+                float upperY = fault == RoomFault.EqualHeights ? lower : 0.5f;
+                patch.Records.Add(new MapPrismDomain("volume", 1, room, parent, "", "storey", new(frame, [new(0, 0, 1, 1)], []), lower, upperY));
+                if (fault == RoomFault.TurnedReversedHeights)
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Record, "volume"), new(0.0625, 0.25, 0.0625, 0.03125, 1));
+                if (fault is RoomFault.MissingStorey or RoomFault.ForeignStorey or RoomFault.WrongKind or RoomFault.MissingParent)
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.WaterBody, "pool"), new(0, 0, 0, 0, 1));
+            }
             else if (longCuts)
             {
                 var fine = frame with { CellUnitMetres = new(1, 1 << 22) };
@@ -246,7 +273,8 @@ public sealed class MapWaterBodyTraceTests
         var view = source is not null ? MapScopedSurfaces.Acquire(source,
             new(WorldFrame.Origin, new(0, 0), new(1, 1), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()), [])
             : occupied ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(set,
-                poses, new string('c', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]),
+                poses, new string('c', 64), fault == RoomFault.MissingStorey ? [] :
+                    [new MapStoreyDoc(1, "storey", "Storey", fault == RoomFault.ForeignStorey ? "foreign" : null)]),
                 new MapQueryLimits(MaxRecordDepth: seed % 4 == 3 ? 0 : 8))
             : MapScopedSurfaces.CompleteView(set);
         var water = new MapWaterSet();
@@ -296,6 +324,12 @@ public sealed class MapWaterBodyTraceTests
                 limits.Reads ?? new(), new(limits));
             var fragments = string.Join('|', parts.Select(part => part.FragmentId));
             text.Append('\t').Append(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fragments))));
+        }
+        if (fault is RoomFault.EqualHeights or RoomFault.TurnedReversedHeights)
+        {
+            Assert.NotNull(finding);
+            text.Append('\t').Append(FormattableString.Invariant(
+                $"{finding.RecordId},{finding.SpaceId},{finding.FieldPath},{(int?)finding.ResolutionStatus},{finding.ActualNumber},{finding.MinimumNumber},{finding.MaximumNumber}"));
         }
         if (longCuts)
         {

@@ -4400,6 +4400,8 @@ trace rows check the chunked reads and the retained counts on a refusal.
 Occupied water skips refused cell plans while gathering bound contexts across the acquired
 footprints. It reads both bounds for an included cell before reporting a bound refusal. The
 region phase retries an unavailable occupied partition with the same meter and evidence.
+Water and strict room coverage reject non-finite or unordered authored prism heights before compiling
+the outline. The refusal names the prism, its space and the offending height.
 Room pieces preserve the parent path and canonical boundary at equal heights. Wet polygons
 are split into free, closed and unresolved regions. Closed contours retain ceiling contact
 along exact fragment edges, including boundaries around holes.

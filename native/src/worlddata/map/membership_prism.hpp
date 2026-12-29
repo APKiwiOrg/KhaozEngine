@@ -16,6 +16,7 @@ namespace khaoz::worlddata::map {
 inline constexpr std::size_t max_prism_pieces = 65'536;
 inline constexpr std::size_t max_prism_vertices = 262'144;
 
+[[nodiscard]] std::optional<refusal> prism_payload_refusal(std::string_view id, const prism_domain& prism) noexcept;
 [[nodiscard]] std::size_t prism_vertex_count(const water_domain& domain) noexcept;
 /// The released preflight of a prism's domain. It takes no memory, so no byte allowance can come before its answer.
 [[nodiscard]] std::optional<membership_prepare_failure>

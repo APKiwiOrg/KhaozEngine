@@ -90,6 +90,8 @@ std::string cell_refusal_text(const space_refusal& finding) {
 }
 
 std::string partition_refusal_text(const refusal& failure) {
+    if (auto text = water_prism_refusal_text(failure))
+        return std::move(*text);
     const auto budget = failure.budget().view();
     if (budget == "MaxRefinementVertices" || budget == "MaxRefinementFaces")
         return "capacity exceeded: occupied pieces";
@@ -101,8 +103,6 @@ std::string partition_refusal_text(const refusal& failure) {
         return "invalid prism parent cycle";
     if (failure.reason == reason::space_prism_separation_invalid)
         return "invalid prism separation";
-    if (failure.reason == reason::space_prism_parent_mismatch)
-        return "missing geometry: prism parent mismatch";
     if (failure.reason == reason::space_prism_parent_footprint_missing)
         return "missing geometry: prism parent footprint";
     if (failure.reason == reason::space_parent_cycle)

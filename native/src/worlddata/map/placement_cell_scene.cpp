@@ -116,10 +116,15 @@ void fail(scene_acquisition_result& result, status state, std::optional<refusal>
     result.detail = std::move(detail);
 }
 
-void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result& acquired) {
+void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result& acquired,
+             scene_acquisition_admission& shared) {
     const auto view = acquired.scene->surface_view();
-    auto measured =
-        membership_record_index::build(view, static_cast<std::size_t>(acquired.scene->limits().demand.prepared_bytes));
+    const auto size = membership_record_index::measure(view, std::numeric_limits<std::size_t>::max());
+    if (!size)
+        throw std::bad_alloc{};
+    auto scratch = shared.begin();
+    scratch.reserve(size->bytes);
+    const auto measured = membership_record_index::build(view, size->bytes);
     if (const auto* error = std::get_if<membership_prepare_failure>(&measured)) {
         require_memory(*error);
         fail(acquired, status::capacity_exceeded, refusal(reason::work_capacity_exceeded).budget("MaxPreparedBytes"));
@@ -143,43 +148,11 @@ void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result&
     }
 }
 
-void cumulative_capacity(std::optional<refusal>& detail, placement_scene_usage held) {
-    if (!detail || !detail->has(refusal_field::budget))
-        return;
-    std::int64_t prior = 0;
-    if (detail->budget().view() == "MaxPatchScopes")
-        prior = held.patch_scopes;
-    else if (detail->budget().view() == "MaxPreparedBytes")
-        prior = static_cast<std::int64_t>(held.retained_bytes);
-    if (prior == 0)
-        return;
-    if (detail->has(refusal_field::limit))
-        detail->limit(detail->limit() + prior);
-    if (detail->has(refusal_field::actual_count)) {
-        const auto asked = detail->actual_count();
-        const auto room = std::numeric_limits<std::int64_t>::max() - asked;
-        detail->actual_count(asked + std::min(room, prior));
-    }
-}
-
-scene_acquisition_result take_scene(const open_map& map, const scoped_scene& window, const scene_scope& scope,
-                                    placement_scene_usage used) {
-    auto limits = window.limits();
-    const auto retained = static_cast<std::uint64_t>(limits.demand.prepared_bytes);
-    used.retained_bytes = std::min(retained, used.retained_bytes);
-    limits.demand.prepared_bytes -= static_cast<std::int64_t>(used.retained_bytes);
-    limits.patch_scopes = std::max(0, limits.patch_scopes - used.patch_scopes);
-    auto result = acquire_scene(map, window.generation_owner(), scope, limits);
-    cumulative_capacity(result.detail, used);
-    cumulative_capacity(result.capacity, used);
-    return result;
-}
-
 } // namespace
 
 placement_cell_scene_result acquire_placement_cell(const open_map& map, const scoped_scene& window,
                                                    const placement_cell_key& key,
-                                                   placement_scene_usage usage) noexcept {
+                                                   scene_acquisition_admission* shared) noexcept {
     placement_cell_scene_result answer;
     auto& acquired = answer.acquired;
     try {
@@ -189,36 +162,35 @@ placement_cell_scene_result acquire_placement_cell(const open_map& map, const sc
         const bool roof = key.cohort == 1;
         const auto base = window.acquisition().view().scope;
         scene_scope scope{roof ? roof_scope(bounds, base.limits) : base, bounds, placement_channels(roof)};
-        acquired = take_scene(map, window, scope, usage);
-        auto scopes = acquired.work.patch_scopes;
+        std::optional<scene_acquisition_admission> isolated;
+        if (!shared)
+            shared = &isolated.emplace(window.limits());
+        acquired = acquire_scene_dependencies(map, window, scope, shared);
         if (roof && acquired.scene) {
             const auto initial = acquired.scene;
-            const auto initial_bytes = acquired.work.retained_bytes;
             bounds = required_geometry(bounds, acquired.witness, window.generation());
             for (;;) {
                 auto expanded = bounds;
-                enlarge(fp, expanded, acquired);
-                if (!acquired.scene || (same_xz(expanded, bounds) && answer.reacquisitions != 0))
+                enlarge(fp, expanded, acquired, *shared);
+                if (!acquired.scene || (same_xz(expanded, bounds) && acquired.scene != initial))
                     break;
                 bounds = expanded;
                 scope.surfaces = roof_scope(bounds, base.limits);
-                auto held = usage;
-                held.retained_bytes += initial_bytes;
-                if (initial != acquired.scene)
-                    held.retained_bytes += acquired.work.retained_bytes;
-                held.patch_scopes += scopes;
                 ++answer.reacquisitions;
-                acquired = take_scene(map, window, scope, held);
-                scopes += acquired.work.patch_scopes;
+                acquired = acquire_scene_dependencies(map, *acquired.scene, scope, shared);
                 if (!acquired.scene)
                     break;
             }
         }
-        acquired.work.patch_scopes = scopes;
     } catch (const std::bad_alloc&) {
         fail(acquired, status::out_of_memory, refusal(reason::out_of_memory));
     } catch (const refusal_error& error) {
-        fail(acquired, status::invalid, error.detail);
+        if (error.detail.reason == reason::work_capacity_exceeded) {
+            fail(acquired, status::capacity_exceeded, error.detail);
+            acquired.capacity = error.detail;
+        } else {
+            fail(acquired, status::invalid, error.detail);
+        }
     } catch (const paint::precision_error&) {
         fail(acquired, status::not_representable, refusal(reason::geometry_not_representable));
     } catch (const std::length_error&) {

@@ -22,8 +22,7 @@ namespace {
 struct resource_less {
     using is_transparent = void;
 
-    template <typename First, typename Second>
-    bool operator()(const First& a, const Second& b) const noexcept {
+    template <typename First, typename Second> bool operator()(const First& a, const Second& b) const noexcept {
         const auto kinds = ordinal_compare(a.first, b.first);
         return kinds == 0 ? ordinal_compare(a.second, b.second) < 0 : kinds < 0;
     }
@@ -63,7 +62,8 @@ void scene_acquisition_admission::before_scope() {
     auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
     if (ledger.scopes >= ledger.limits.patch_scopes)
-        exhausted("MaxPatchScopes", uint128::from(static_cast<std::uint64_t>(ledger.scopes) + 1), ledger.limits.patch_scopes);
+        exhausted("MaxPatchScopes", uint128::from(static_cast<std::uint64_t>(ledger.scopes) + 1),
+                  ledger.limits.patch_scopes);
     ++ledger.scopes;
 }
 
@@ -78,13 +78,11 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
     ledger.resources.emplace(kind, id);
 }
 
-void scene_acquisition_admission::before_patch(patch_key_view key) {
-    before_resource("Patch", scene_patch_id(key));
-}
+void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
 
-scene_acquisition_admission::workspace scene_acquisition_admission::begin() const {
-    return workspace(control_);
-}
+scene_acquisition_admission::workspace scene_acquisition_admission::begin() const { return workspace(control_); }
+
+const scene_acquisition_limits& scene_acquisition_admission::limits() const noexcept { return control_->limits; }
 
 scene_admission_counts scene_acquisition_admission::counts() const {
     const auto& ledger = *control_;

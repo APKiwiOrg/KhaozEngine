@@ -33,7 +33,7 @@ inline map::scene_scope full_window() {
     return scope;
 }
 
-inline captured_scene capture(std::string_view path, std::string_view assets_name, const map::scene_scope& scope) {
+inline captured_scene capture(std::string_view path, const map::scene_scope& scope, std::string_view assets_name) {
     auto opened = map::open_map::from_file(path);
     REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
     auto document = std::get<std::unique_ptr<map::open_map>>(std::move(opened));

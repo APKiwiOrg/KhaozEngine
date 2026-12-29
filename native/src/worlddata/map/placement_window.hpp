@@ -14,6 +14,7 @@
 namespace khaoz::worlddata::map {
 
 struct placement_window_cell {
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     placement_cell_key key;
     placement_domain domain;
     std::size_t first;
@@ -24,6 +25,7 @@ struct placement_window_cell {
 };
 
 struct placement_window {
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::shared_ptr<const scoped_scene> scene;
     std::set<std::string, ordinal_less> layer_ids;
     std::optional<placement_roof_product> roofs;
@@ -36,12 +38,11 @@ struct placement_window_result {
     std::unique_ptr<const placement_window> product;
     std::optional<refusal> detail;
     std::optional<refusal> capacity;
-    placement_scene_usage usage;
 };
 
 [[nodiscard]] placement_window_result prepare_placement_window(const open_map& document,
                                                                const scene_acquisition_result& window,
                                                                placement_routing_policy policy,
-                                                               placement_scene_usage usage = {}) noexcept;
+                                                               scene_acquisition_admission* shared = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

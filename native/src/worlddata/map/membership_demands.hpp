@@ -36,21 +36,19 @@ struct membership_prepare_failure : refused_status<membership_prepare_status> {
     std::optional<membership_face_capacity> faces;
 };
 
+class scene_acquisition_admission;
+
 class membership_face_allowance {
   public:
-    explicit membership_face_allowance(std::uint64_t limit) noexcept : limit_(limit) {}
+    explicit membership_face_allowance(std::uint64_t limit, scene_acquisition_admission* shared = nullptr) noexcept
+        : limit_(limit), shared_(shared) {}
 
-    [[nodiscard]] std::optional<membership_prepare_failure> reserve(std::uint64_t asked) noexcept {
-        if (asked > limit_ - used_)
-            return membership_prepare_failure{
-                membership_prepare_status::capacity_exceeded, {}, membership_face_capacity{asked, used_, limit_}};
-        used_ += asked;
-        return std::nullopt;
-    }
+    [[nodiscard]] std::optional<membership_prepare_failure> reserve(std::uint64_t asked);
 
   private:
     std::uint64_t limit_;
     std::uint64_t used_ = 0;
+    scene_acquisition_admission* shared_;
 };
 
 struct membership_cell_demand {

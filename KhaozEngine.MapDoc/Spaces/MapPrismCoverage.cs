@@ -29,7 +29,7 @@ public static class MapPrismCoverage
     }
 
     internal static IReadOnlyList<string> Validate(MapScopedSurfaces view, MapRefinementLimits limits,
-        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null, bool throwOnClippingBudget = false)
+        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null, bool throwOnValidationBudget = false)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(limits);
@@ -144,7 +144,7 @@ public static class MapPrismCoverage
             parentIndexes.Dispose();
             MapPrismCoveragePeers.Validate(view, raw, bounds, work, clips, Add);
         }
-        catch (MapDocumentException error) when (throwOnClippingBudget && error.Budget is MapPrismFragmentWork.Budget or MapOccupiedClipWork.Budget)
+        catch (MapDocumentException error) when (throwOnValidationBudget && error.Budget is MapPrismFragmentWork.Budget or MapOccupiedClipWork.Budget or MapPrismPeerWork.Budget)
         {
             throw;
         }

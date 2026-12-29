@@ -140,8 +140,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Strict room coverage and occupied water preparation cap long polygon cuts at
   262,144 corner checks under `MaxOccupiedClipWork`. A capacity refusal reports the limit and
   requested count. Simplify the outlines or prepare a smaller window.
-- **Breaking.** Strict room coverage charges overlapping pairs to its existing refinement pair
-  allowance even when the owners are the same or one owner is an ancestor of the other.
+- **Breaking.** Strict room coverage caps distinct overlapping peer candidates at 262,144 under
+  `MaxPrismPeerChecks`. The existing refinement pair allowance still counts only peers that
+  reach an exact comparison.
 - Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
   rooms that cover an entire flat floor piece.
 - Room point and column queries are faster when many spaces overlap or share ancestors.

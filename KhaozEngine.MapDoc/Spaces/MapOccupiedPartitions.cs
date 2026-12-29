@@ -167,12 +167,12 @@ internal static class MapOccupiedPartitions
         string Owner(MapSpaceDoc space) => query?.Owner(space) ?? MapSpaceGeometry.Owner(view, space);
     }
 
-    internal static bool Ancestor(MapScopedSurfaces view, string ancestor, string child)
-    {
-        var space = view.BorrowRecordById(child) as MapSpaceDoc
-            ?? throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "missing geometry: occupied space") { SpaceId = child };
-        return MapSpaceGeometry.Ancestors(view, space).Skip(1).Any(s => MapSpaceGeometry.Owner(view, s) == ancestor);
-    }
+    internal static bool Ancestor(MapScopedSurfaces view, string ancestor, string child) =>
+        MapSpaceGeometry.Ancestors(view, OccupiedSpace(view, child)).Skip(1).Any(s => MapSpaceGeometry.Owner(view, s) == ancestor);
+
+    internal static MapSpaceDoc OccupiedSpace(MapScopedSurfaces view, string owner) =>
+        view.BorrowRecordById(owner) as MapSpaceDoc
+            ?? throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "missing geometry: occupied space") { SpaceId = owner };
 
     static IReadOnlyList<string> Extend(IReadOnlyList<string> path, string space, MapOccupiedBoundary lower, MapOccupiedBoundary upper) =>
         Array.AsReadOnly(path.Concat(new[] { space, lower.OwnerId, lower.Role, upper.OwnerId, upper.Role }).ToArray());

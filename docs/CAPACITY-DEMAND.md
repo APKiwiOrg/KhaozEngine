@@ -103,9 +103,10 @@ no cell index is available. The counter spans all parts in the terrain preparati
 Water footprint containment charges a visit before each indexed piece-bounds node. The remaining
 candidate sweep and exact intersections use the same cumulative `MaxPairChecks` allowance.
 
-Strict room coverage charges each distinct overlapping peer pair before checking whether the
-owners are the same or one is an ancestor. These candidates share the refinement `MaxPairChecks`
-allowance with the existing parent coverage checks.
+`MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
+the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
+only when the pair reaches an exact comparison. The peer pass admits the ancestry table
+as workspace and resolves each owner chain on first use.
 
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
@@ -181,6 +182,7 @@ has its own `MaxPrismFragmentWork` charge.
 | `MaxPreparedFaces` | `MapBoundFaceContext (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedSides` | `MapFoliageDependents` |
 | `MaxPrismFragmentWork` | `MapPrismFragmentWork` |
+| `MaxPrismPeerChecks` | `MapPrismPeerWork` |
 | `MaxOccupiedClipWork` | `MapOccupiedClipWork` |
 | `MaxProofBytes` | `MapRenderExtentValidator` |
 | `MaxQueryChunks` | `MapFoliageDistribution` |

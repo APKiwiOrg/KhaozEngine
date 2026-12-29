@@ -8,12 +8,14 @@ namespace KhaozEngine.MapDoc.Spaces;
 internal static class MapPrismCoveragePeers
 {
     internal static void Validate(MapScopedSurfaces view, IReadOnlyList<MapOccupiedPiece> raw,
-        MapWaterPolygons.Bounds[] bounds, MapWaterWorkBudget work, MapOccupiedClipWork clips, System.Action<MapDocumentFinding> add)
+        MapWaterPolygons.Bounds[] bounds, MapWaterWorkBudget work, MapOccupiedClipWork clips, System.Action<MapDocumentFinding> add, MapPrismPeerWork? peerWork = null)
     {
         var admission = MapPrismValidationWorkspace.Admission;
         using var indexWorkspace = admission?.BeginPreparation();
         admission?.ReserveBytes(checked(512L + 512L * raw.Count));
         var index = new MapBoundsIndex(bounds);
+        using var ancestors = new MapPrismPeerAncestors(view, admission);
+        peerWork ??= new();
         for (int i = 0; i < raw.Count; i++)
         {
             using var row = admission?.BeginPreparation();
@@ -22,9 +24,10 @@ internal static class MapPrismCoveragePeers
             foreach (int j in candidates)
             {
                 if (j <= i) continue;
-                work.Charge(1);
+                peerWork.Charge();
                 var a = raw[i]; var b = raw[j];
-                if (a.SpaceId == b.SpaceId || MapOccupiedPartitions.Ancestor(view, a.SpaceId, b.SpaceId) || MapOccupiedPartitions.Ancestor(view, b.SpaceId, a.SpaceId)) continue;
+                if (ancestors.Related(a.SpaceId, b.SpaceId)) continue;
+                work.Charge(1);
                 using var clipping = MapPrismValidationWorkspace.Kernel(a.Polygon.Count + b.Polygon.Count);
                 var polygon = MapOccupiedPartitions.Intersect(a.Polygon, b.Polygon, clips);
                 if (!MapOccupiedPartitions.Positive(polygon)) continue;

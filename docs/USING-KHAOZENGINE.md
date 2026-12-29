@@ -13786,7 +13786,8 @@ Window acquisition and room queries use the following inclusive work budgets.
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 | `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
 | `MaxOccupiedClipWork` | 262,144 | Corner checks in long polygon intersections and differences during strict room coverage or occupied water preparation |
-| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including overlapping peers skipped by the owner or ancestor rule |
+| `MaxPrismPeerChecks` | 262,144 | Distinct overlapping peer candidates during strict room coverage |
+| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including peers that reach exact comparison |
 | `MaxTerrainFeatherEdgeChecks` | 2,097,152 | Candidate edges tested across all samples and mesh parts in one terrain preparation |
 
 A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
@@ -13798,6 +13799,10 @@ not count toward this ceiling.
 The fixed `MaxOccupiedClipWork` budget applies when either input polygon starts with more than eight
 corners. It counts the current polygon's corners plus the initial closing corner for each clipping
 half-plane. Strict coverage and occupied water report `CapacityExceeded` on an overrun.
+
+Strict room coverage reports `CapacityExceeded` when it exceeds the fixed `MaxPrismPeerChecks`
+budget. It charges candidates before filtering by owner and ancestry. The scope can still set
+`MaxPairChecks` for exact comparisons.
 
 Water containment shares one piece index across the footprint rectangles of each body. Index-node
 visits and overlap checks use the existing water pair allowance.

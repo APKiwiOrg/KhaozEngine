@@ -30,6 +30,8 @@ class writer {
     writer(const writer&) = delete;
     writer& operator=(const writer&) = delete;
 
+    /// The bytes written so far.
+    [[nodiscard]] std::size_t bytes_written() const noexcept { return text_.size(); }
     void begin_object();
     void end_object();
     void begin_array();

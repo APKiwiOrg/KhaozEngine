@@ -1,8 +1,10 @@
 #include "pathfinder.hpp"
 
-#include "movement.hpp"
+#include "live_flags.hpp"
+#include "movement_rules.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -61,82 +63,126 @@ std::int32_t winning_goal(const path_workspace& scratch) noexcept {
     return best;
 }
 
+class flag_plane_memo {
+    struct entry {
+        region_coord key;
+        const std::uint16_t* rows;
+    };
+
+  public:
+    explicit flag_plane_memo(const live_flag_plane& plane) noexcept : plane_(plane) {}
+
+    std::uint16_t operator()(std::int32_t x, std::int32_t z) noexcept {
+        const auto key = flag_region(x, z);
+        const auto rx = static_cast<std::uint32_t>(key.rx), rz = static_cast<std::uint32_t>(key.rz);
+        const auto slot = ((rz & 3U) << 2U) | (rx & 3U);
+        const auto bit = 1U << slot;
+        auto& entry_at = slots_[slot];
+        if ((known_ & bit) == 0 || entry_at.key != key) {
+            entry_at = {key, plane_.region(key)};
+            known_ |= bit;
+        }
+        return live_flag_plane::at(entry_at.rows, flag_index(x, z));
+    }
+
+  private:
+    const live_flag_plane& plane_;
+    std::array<entry, 16> slots_;
+    std::uint32_t known_ = 0;
+};
+
+constexpr std::int32_t coord_bits = 14, coord_mask = (1 << coord_bits) - 1;
+static_assert(max_search_radius * 2 <= coord_mask);
+
+std::int32_t pack_local(std::int32_t x, std::int32_t z) noexcept { return (z << coord_bits) | x; }
+std::int32_t packed_cell(std::int32_t packed, std::int32_t side) noexcept {
+    return (packed >> coord_bits) * side + (packed & coord_mask);
+}
+
 struct flood_end {
     std::int32_t cell = outside, goal = -1;
     std::int64_t expanded = 0;
+    std::size_t visited = 1;
 };
 
-/// Expands breadth first from the start. A single goal stops it inside a level, an ordered list only between levels.
-flood_end flood(const collision_map_view& map, const path_request& request, const path_record& window,
-                const path_workspace& scratch) {
+/// A single goal stops at discovery, while ordered goals compete at the end of each level.
+template <bool Packed>
+flood_end flood(auto& flags, const path_request& request, const path_record& window, const path_workspace& scratch) {
     const bool ordered = request.mode == path_mode::ordered;
     const auto single = ordered ? outside : cell_of(window, without_plane(request.goal));
-    const auto start = cell_of(window, window.start);
-    scratch.distances[at(start)] = 0;
-    scratch.queue.front() = start;
-    std::size_t head = 0, tail = 1;
+    const auto side = window.side;
+    const auto centre = side / 2;
+    scratch.distances[at(cell_of(window, window.start))] = 0;
+    scratch.queue.front() = Packed ? pack_local(centre, centre) : cell_of(window, window.start);
+    std::size_t head = 0;
     flood_end end;
-    while (head < tail) {
+    while (head < end.visited) {
         if (ordered)
             end.goal = winning_goal(scratch);
         if (end.goal >= 0) {
             end.cell = scratch.goal_cells[at(end.goal)];
-            return end;
+            break;
         }
-        for (const auto level = tail; head < level;) {
-            const auto cell = scratch.queue[head++];
-            const auto tile = tile_of(window, cell);
+        for (const auto level = end.visited; head < level;) {
+            const auto packed = scratch.queue[head++];
+            const auto local_x = Packed ? packed & coord_mask : packed % side;
+            const auto local_z = Packed ? packed >> coord_bits : packed / side;
+            const auto x = window.origin.x + local_x, z = window.origin.z + local_z;
+            const auto distance = scratch.distances[at(local_z * side + local_x)] + 1;
             ++end.expanded;
             for (std::uint8_t direction = 0; direction < direction_count; ++direction) {
-                const auto [dx, dz] = direction_offset(direction);
-                const auto next = cell_of(window, {wrap_add(tile.x, dx), wrap_add(tile.z, dz)});
-                if (next == outside || scratch.distances[at(next)] != unvisited ||
-                    !can_step(map, {tile.x, tile.z, window.plane}, direction, request.agent_size))
+                const auto& way = crossings[direction];
+                const auto nx = local_x + way.dx, nz = local_z + way.dz;
+                if (static_cast<std::uint32_t>(nx) >= static_cast<std::uint32_t>(side) ||
+                    static_cast<std::uint32_t>(nz) >= static_cast<std::uint32_t>(side))
                     continue;
-                scratch.distances[at(next)] = scratch.distances[at(cell)] + 1;
+                const auto next = nz * side + nx;
+                if (scratch.distances[at(next)] != unvisited || !step_with(flags, x, z, way, request.agent_size))
+                    continue;
+                scratch.distances[at(next)] = distance;
                 scratch.parents[at(next)] = direction;
                 if (next == single) {
+                    if constexpr (Packed)
+                        scratch.queue[end.visited++] = pack_local(nx, nz);
                     end.cell = next;
                     end.goal = 0;
                     return end;
                 }
-                scratch.queue[tail++] = next;
+                scratch.queue[end.visited++] = Packed ? pack_local(nx, nz) : next;
             }
         }
     }
     return end;
 }
 
-/// The reached cell with the least squared distance to the goal, then the shortest walk, then the lowest Z and X.
-std::int32_t nearest_reached(const path_record& window, std::span<const std::int32_t> distances,
+/// Breaks ties on walk length and then on the row-major index (lowest Z, then X).
+template <bool Packed>
+std::int32_t nearest_reached(const path_record& window, const path_workspace& scratch, std::size_t visited,
                              const tile_coord& goal) noexcept {
-    std::int32_t best = outside, cell = 0;
+    std::int32_t best = outside;
     wide65 least;
-    for (const auto distance : distances) {
-        if (distance != unvisited) {
-            const auto [x, z] = tile_of(window, cell);
-            const auto square = square_sum(std::int64_t{x} - goal.x, std::int64_t{z} - goal.z);
-            if (best == outside || square < least || (square == least && distance < distances[at(best)])) {
-                best = cell;
-                least = square;
-            }
+    for (const auto packed : scratch.queue.first(visited)) {
+        const auto cell = Packed ? packed_cell(packed, window.side) : packed;
+        const auto [x, z] =
+            Packed ? plane_tile{window.origin.x + (packed & coord_mask), window.origin.z + (packed >> coord_bits)}
+                   : tile_of(window, cell);
+        const auto square = square_sum(std::int64_t{x} - goal.x, std::int64_t{z} - goal.z);
+        const auto distance = scratch.distances[at(cell)];
+        if (best == outside || square < least ||
+            (square == least &&
+             (distance < scratch.distances[at(best)] || (distance == scratch.distances[at(best)] && cell < best)))) {
+            best = cell;
+            least = square;
         }
-        ++cell;
     }
     return best;
 }
 
-/// Resets the scratch, floods the window that `found` describes and records where the walk ends.
-void search_window(const collision_map_view& map, const path_request& request, const path_workspace& scratch,
-                   path_result& found) {
-    std::ranges::fill(scratch.distances, unvisited);
-    std::ranges::fill(scratch.parents, std::uint8_t{0});
-    for (std::size_t i = 0; i < scratch.goal_cells.size(); ++i)
-        scratch.goal_cells[i] = cell_of(found.path, without_plane(request.goals[i]));
-
-    const auto end = flood(map, request, found.path, scratch);
+template <bool Packed>
+std::size_t search_window(auto& flags, const path_request& request, const path_workspace& scratch, path_result& found) {
+    const auto end = flood<Packed>(flags, request, found.path, scratch);
     const bool partial = end.cell == outside && request.mode == path_mode::single;
-    const auto cell = partial ? nearest_reached(found.path, scratch.distances, request.goal) : end.cell;
+    const auto cell = partial ? nearest_reached<Packed>(found.path, scratch, end.visited, request.goal) : end.cell;
     if (cell != outside) {
         found.path.endpoint = tile_of(found.path, cell);
         found.path.length = static_cast<std::uint32_t>(scratch.distances[at(cell)]);
@@ -145,6 +191,7 @@ void search_window(const collision_map_view& map, const path_request& request, c
     found.goal_index = end.goal;
     found.expanded_cells = end.expanded;
     found.searches = 1;
+    return end.visited;
 }
 
 /// Whether the active record, the elements in use and the storage behind them describe one window.
@@ -253,15 +300,99 @@ khaoz_status find_path(const fp::FpScope&, const collision_map_view& map, const 
     if (opens_window) {
         // An exception below leaves no active search, since the scratch no longer holds the last one.
         workspace.active = {};
-        search_window(map, request,
-                      {workspace.distances.first(sizes.distances), workspace.parents.first(sizes.parents),
-                       workspace.queue.first(sizes.queue), workspace.goal_cells.first(sizes.goals)},
-                      found);
+        const path_workspace scratch{workspace.distances.first(sizes.distances), workspace.parents.first(sizes.parents),
+                                     workspace.queue.first(sizes.queue), workspace.goal_cells.first(sizes.goals)};
+        std::ranges::fill(scratch.distances, unvisited);
+        std::ranges::fill(scratch.parents, std::uint8_t{0});
+        for (std::size_t i = 0; i < scratch.goal_cells.size(); ++i)
+            scratch.goal_cells[i] = cell_of(found.path, without_plane(request.goals[i]));
+        auto flags = [&](auto x, auto z) { return flags_at(map, {x, z, request.plane}); };
+        search_window<false>(flags, request, scratch, found);
     }
     workspace.active = found.path;
     workspace.used = required = sizes;
     result = found;
     return KHAOZ_OK;
+}
+
+live_path_plan plan_live_path(const khaoz_tiles_path_question& question,
+                              std::span<const khaoz_tiles_tile_coord> batch_goals) noexcept {
+    live_path_plan plan;
+    const bool ordered = question.mode == KHAOZ_TILES_PATH_ORDERED;
+    const auto& start = question.start;
+    auto& request = plan.request;
+    request = {question.plane,
+               {start.x, start.z, start.plane},
+               ordered ? path_mode::ordered : path_mode::single,
+               {},
+               {},
+               question.agent_size,
+               question.radius};
+    if (!check_window(request, plan.outcome))
+        return plan;
+    if (question.mode > KHAOZ_TILES_PATH_ORDERED || (!ordered && question.goal_count != 1) ||
+        question.first_goal > batch_goals.size() || question.goal_count > batch_goals.size() - question.first_goal ||
+        question.goal_count > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
+        std::ranges::any_of(question.reserved, [](auto byte) { return byte != 0; })) {
+        fail_argument(plan.outcome, KHAOZ_TILES_PARAMETER_NONE);
+        return plan;
+    }
+    plan.goals = batch_goals.subspan(question.first_goal, question.goal_count);
+    if (!ordered) {
+        const auto& goal = plan.goals.front();
+        request.goal = {goal.x, goal.z, goal.plane};
+    }
+    const bool arrived =
+        std::ranges::any_of(plan.goals, [&](const auto& goal) { return goal.x == start.x && goal.z == start.z; });
+    const bool opens_window = ordered ? !plan.goals.empty() : !arrived;
+    plan.immediate = !opens_window && arrived;
+    if (opens_window && (arrived || check_size(request.agent_size, plan.outcome)))
+        plan.sizes = *path_sizes(request.radius, ordered ? question.goal_count : 0);
+    return plan;
+}
+
+path_result find_live_path(const live_map::reading& map, const live_path_plan& plan, khaoz_tiles_path_scratch& scratch,
+                           std::span<khaoz_tiles_tile_coord> steps) {
+    path_result found;
+    found.reached = plan.immediate;
+    found.goal_index = plan.immediate ? 0 : -1;
+    if (plan.sizes.distances == 0)
+        return found;
+
+    const auto& request = plan.request;
+    const auto start = without_plane(request.start);
+    auto& path = found.path;
+    path.plane = request.plane;
+    path.start = path.endpoint = start;
+    path.origin = {start.x - request.radius, start.z - request.radius};
+    path.side = 2 * request.radius + 1;
+
+    const path_workspace work{{scratch.distances, plan.sizes.distances},
+                              {scratch.parents, plan.sizes.parents},
+                              {scratch.queue, plan.sizes.queue},
+                              {scratch.goal_cells, plan.sizes.goals}};
+    if (scratch.clean_cells < plan.sizes.distances) {
+        std::ranges::fill(work.distances.subspan(scratch.clean_cells), unvisited);
+        scratch.clean_cells = plan.sizes.distances;
+    }
+    for (std::size_t i = 0; i < work.goal_cells.size(); ++i)
+        work.goal_cells[i] = cell_of(path, {plan.goals[i].x, plan.goals[i].z});
+
+    const live_flag_plane plane(map, request.plane);
+    flag_plane_memo flags(plane);
+    const auto visited = search_window<true>(flags, request, work, found);
+    if (path.length != 0 && path.length <= steps.size()) {
+        auto cell = cell_of(path, path.endpoint);
+        for (auto left = path.length; left != 0; --left) {
+            const auto [x, z] = tile_of(path, cell);
+            steps[left - 1] = {x, z, path.plane};
+            const auto& way = crossings[work.parents[at(cell)]];
+            cell -= way.dz * path.side + way.dx;
+        }
+    }
+    for (const auto packed : work.queue.first(visited))
+        work.distances[at(packed_cell(packed, path.side))] = unvisited;
+    return found;
 }
 
 khaoz_status read_path(const path_workspace& workspace, const path_result& result, std::span<tile_coord> steps) {

@@ -5159,6 +5159,19 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 Only comparison tests call the two exports, directly and through the internal
 [path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
 
+`khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
+4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
+holder can read its flags after a region is removed or the map is released. A search holds the table and its block
+owners once, while the writer can still update individual flags atomically. Start no new reads when releasing the
+map and keep its owner alive until a call has acquired its hold.
+
+`khaoz_tiles_map_can_move` answers a span of stand and step questions under one hold. The whole span must be valid
+before it writes an answer. `khaoz_tiles_find_paths` runs a span of searches, with per-search argument outcomes
+and one step array in walk order. The caller keeps the scratch arrays separate and can reuse them across batches.
+The first `clean_cells` distances are -1, and a search restores them after reading out its walk. When scratch
+is too short, the batch reports its largest cell and goal requirements. When scratch fits, it also reports the
+total step count. A capacity failure clears the answers and the caller can retry with the same scratch.
+
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:
 

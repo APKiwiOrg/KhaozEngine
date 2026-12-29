@@ -1,0 +1,208 @@
+#include "khaoz/khaoz_tiles.h"
+#include "worlddata/tiles/live_flags.hpp"
+#include "worlddata/tiles/movement.hpp"
+#include "worlddata/tiles/pathfinder.hpp"
+
+#include <array>
+#include <cstdint>
+#include <latch>
+#include <memory>
+#include <span>
+#include <thread>
+
+#include <doctest/doctest.h>
+
+namespace {
+
+using namespace khaoz::worlddata::tiles;
+
+class map_owner {
+  public:
+    map_owner() { REQUIRE(khaoz_tiles_map_create(1, &token, &view) == KHAOZ_OK); }
+    ~map_owner() {
+        if (token)
+            khaoz_tiles_map_release(token);
+    }
+    map_owner(const map_owner&) = delete;
+    map_owner& operator=(const map_owner&) = delete;
+
+    khaoz_worldstore_token token = 0;
+    const void* view = nullptr;
+};
+
+class region_owner {
+  public:
+    explicit region_owner(std::uint32_t cells = plane_tiles) {
+        REQUIRE(khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_SHORTS, cells, nullptr, nullptr, 0, &token, &data) ==
+                KHAOZ_OK);
+    }
+    ~region_owner() { khaoz_tiles_block_release(token); }
+    region_owner(const region_owner&) = delete;
+    region_owner& operator=(const region_owner&) = delete;
+
+    khaoz_worldstore_token token = 0;
+    void* data = nullptr;
+};
+
+constexpr khaoz_tiles_tile_coord origin{0, 0, 0};
+
+std::uint8_t can_stand(const map_owner& map, khaoz_tiles_tile_coord tile) {
+    const khaoz_tiles_move_question query{tile, 1, KHAOZ_TILES_MOVE_STAND, 0, {}};
+    std::uint8_t allowed = 255;
+    REQUIRE(khaoz_tiles_map_can_move(map.view, &query, 1, &allowed) == KHAOZ_OK);
+    return allowed;
+}
+
+constexpr std::uint32_t window_cells = 25;
+
+struct window_memory {
+    std::array<std::int32_t, window_cells> distance{}, queue{};
+    std::array<std::uint8_t, window_cells> parent{};
+
+    [[nodiscard]] khaoz_tiles_path_scratch scratch() noexcept {
+        return {distance.data(), parent.data(), queue.data(), nullptr, window_cells, 0, 0, 0};
+    }
+};
+
+} // namespace
+
+TEST_SUITE("tiles_live_map") {
+
+    TEST_CASE("A held region owns its flags after removal and release of the map") {
+        map_owner map;
+        region_owner region;
+        const khaoz_tiles_map_region_block add{{0, 0}, region.token}, remove{{0, 0}, 0};
+        std::shared_ptr<const native_block> shared;
+        REQUIRE(acquire_block(region.token, shared) == KHAOZ_OK);
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, &add, 1) == KHAOZ_OK);
+        auto* bits = static_cast<std::uint16_t*>(region.data);
+        write_live_flag(bits[0], collision_flag::wall_w);
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, &remove, 1) == KHAOZ_OK);
+        CHECK(can_stand(map, origin) == 0);
+        const auto* held = static_cast<const std::uint16_t*>(shared->data());
+        CHECK(read_live_flag(held[0]) == collision_flag::wall_w);
+        REQUIRE(khaoz_tiles_map_release(map.token) == KHAOZ_OK);
+        map.token = 0;
+        CHECK(read_live_flag(held[0]) == collision_flag::wall_w);
+    }
+
+    TEST_CASE("A bad region leaves every row in a live map as it was") {
+        map_owner map;
+        region_owner region;
+        const khaoz_tiles_map_region_block add{{0, 0}, region.token};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, &add, 1) == KHAOZ_OK);
+
+        region_owner bad(plane_tiles - 1);
+        const std::array changes{khaoz_tiles_map_region_block{{0, 0}, 0},
+                                 khaoz_tiles_map_region_block{{1, 0}, bad.token}};
+        CHECK(khaoz_tiles_map_set_regions(map.token, changes.data(), static_cast<std::uint32_t>(changes.size())) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(can_stand(map, origin) == 1);
+        CHECK(can_stand(map, {64, 0, 0}) == 0);
+    }
+
+    TEST_CASE("All move questions are admitted before writing any answers") {
+        map_owner map;
+        const std::array queries{khaoz_tiles_move_question{origin, 1, KHAOZ_TILES_MOVE_STAND, 0, {}},
+                                 khaoz_tiles_move_question{origin, 1, KHAOZ_TILES_MOVE_STEP, 255, {}}};
+        std::array<std::uint8_t, 2> answers{81, 12};
+        const auto before = answers;
+        CHECK(khaoz_tiles_map_can_move(map.view, queries.data(), static_cast<std::uint32_t>(queries.size()),
+                                       answers.data()) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(answers == before);
+    }
+
+    TEST_CASE("A refused search leaves its neighbours running and a short step buffer can be retried") {
+        map_owner map;
+        region_owner region;
+        const khaoz_tiles_map_region_block add{{0, 0}, region.token};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, &add, 1) == KHAOZ_OK);
+        const std::array goals{khaoz_tiles_tile_coord{1, 0, 2}, khaoz_tiles_tile_coord{2, 0, 3}};
+        const std::array questions{khaoz_tiles_path_question{origin, 0, 0, 1, 1, 2, KHAOZ_TILES_PATH_SINGLE, {}},
+                                   khaoz_tiles_path_question{origin, 0, 0, 1, 1, -1, KHAOZ_TILES_PATH_SINGLE, {}},
+                                   khaoz_tiles_path_question{origin, 0, 1, 1, 1, 2, KHAOZ_TILES_PATH_SINGLE, {}}};
+        std::array<khaoz_tiles_path_answer, 3> answers{};
+        std::array<khaoz_tiles_tile_coord, 3> steps{};
+        window_memory memory;
+        khaoz_tiles_path_batch batch{sizeof(batch),
+                                     KHAOZ_NATIVE_ABI_VERSION,
+                                     questions.data(),
+                                     goals.data(),
+                                     answers.data(),
+                                     steps.data(),
+                                     memory.scratch(),
+                                     3,
+                                     2,
+                                     2,
+                                     0};
+        khaoz_tiles_path_needs needs{};
+        REQUIRE(khaoz_tiles_find_paths(map.view, &batch, &needs) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(needs.steps == steps.size());
+        for (const auto& answer : answers)
+            CHECK(answer.step_count == 0);
+
+        batch.step_capacity = static_cast<std::uint32_t>(steps.size());
+        REQUIRE(khaoz_tiles_find_paths(map.view, &batch, &needs) == KHAOZ_OK);
+        CHECK(answers[0].reached == 1);
+        CHECK(answers[0].step_count == 1);
+        CHECK(answers[1].outcome.parameter == static_cast<std::uint8_t>(KHAOZ_TILES_PARAMETER_MAX_RADIUS));
+        CHECK(answers[2].first_step == 1);
+        CHECK(answers[2].step_count == 2);
+        CHECK(steps[2].x == 2);
+        CHECK(steps[2].plane == 0);
+
+        window_memory fresh;
+        auto clean_batch = batch;
+        std::array<khaoz_tiles_path_answer, 3> clean_answers{};
+        std::array<khaoz_tiles_tile_coord, 3> clean_steps{};
+        clean_batch.scratch = fresh.scratch();
+        clean_batch.answers = clean_answers.data();
+        clean_batch.steps = clean_steps.data();
+        REQUIRE(khaoz_tiles_find_paths(map.view, &clean_batch, &needs) == KHAOZ_OK);
+        for (std::size_t i = 0; i < answers.size(); ++i) {
+            CHECK(answers[i].expanded_cells == clean_answers[i].expanded_cells);
+            CHECK(answers[i].step_count == clean_answers[i].step_count);
+            CHECK(answers[i].goal_index == clean_answers[i].goal_index);
+            CHECK(answers[i].reached == clean_answers[i].reached);
+            CHECK(steps[i].x == clean_steps[i].x);
+            CHECK(steps[i].z == clean_steps[i].z);
+        }
+    }
+
+    TEST_CASE("A held search reads one region table across removal and replacement") {
+        live_map map(1);
+        const auto region = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
+        const auto blocked = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
+        write_live_flag(static_cast<std::uint16_t*>(blocked->data())[1], blocked_flags);
+        const live_map_change add{{0, 0}, region}, remove{{0, 0}, {}}, replace{{0, 0}, blocked};
+        map.set_regions(std::span(&add, 1));
+
+        std::latch reading(1), editing(1), edited(1);
+        const khaoz_tiles_tile_coord goal{1, 0, 0};
+        const khaoz_tiles_path_question question{origin, 0, 0, 1, 1, 2, KHAOZ_TILES_PATH_SINGLE, {}};
+        const auto plan = plan_live_path(question, std::span(&goal, 1));
+        bool old_reached = false, new_reached = true;
+        std::jthread reader([&] {
+            window_memory memory;
+            auto scratch = memory.scratch();
+            {
+                const live_map::reading hold(map);
+                reading.count_down();
+                editing.wait();
+                old_reached = find_live_path(hold, plan, scratch, {}).reached;
+            }
+            edited.wait();
+            const live_map::reading hold(map);
+            new_reached = find_live_path(hold, plan, scratch, {}).reached;
+        });
+        reading.wait();
+        editing.count_down();
+        map.set_regions(std::span(&remove, 1));
+        map.set_regions(std::span(&replace, 1));
+        edited.count_down();
+        reader.join();
+
+        CHECK(old_reached);
+        CHECK_FALSE(new_reached);
+    }
+}

@@ -111,6 +111,7 @@ worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap
 worlddata.TilesMapAbi
+worlddata.TilesLiveMap
 worlddata.TilesMovement
 worlddata.TilesBake
 worlddata.TilesRebake

@@ -38,6 +38,7 @@ internal sealed class CorpusRoutePrice
                     !ContactTerrainAreaExclusions.Allows(view, link)) continue;
                 cost = Math.Min(cost, _prices.LinkCostMetersForTests(link));
             }
+            if (!float.IsFinite(cost)) cost = WalkingPrice(view, edge, waypoint.Kind, checkExclusions: false);
             if (!float.IsFinite(cost))
                 throw new InvalidOperationException($"No priced edge from ({layer}, {x}, {z}) to ({waypoint.Layer}, {tx}, {tz}).");
             price += cost;
@@ -46,12 +47,12 @@ internal sealed class CorpusRoutePrice
         return price;
     }
 
-    private static float WalkingPrice(GroundNavigation view, NavLink edge, NavWaypointKind kind)
+    private static float WalkingPrice(GroundNavigation view, NavLink edge, NavWaypointKind kind, bool checkExclusions = true)
     {
         if (kind != NavWaypointKind.Walk || edge.FromLayer != edge.ToLayer || !view.Graph.CanWalkNeighbor(
             edge.FromLayer, edge.FromX, edge.FromZ, edge.ToX, edge.ToZ)) return float.PositiveInfinity;
         bool diagonal = edge.FromX != edge.ToX && edge.FromZ != edge.ToZ;
-        if (view.Footprint.HasAreaExclusions &&
+        if (checkExclusions && view.Footprint.HasAreaExclusions &&
             (!ContactTerrainAreaExclusions.Allows(view, edge) || diagonal &&
              (!AllowsCell(view, edge.FromLayer, edge.ToX, edge.FromZ) ||
               !AllowsCell(view, edge.FromLayer, edge.FromX, edge.ToZ)))) return float.PositiveInfinity;

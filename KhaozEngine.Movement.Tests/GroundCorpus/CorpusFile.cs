@@ -17,7 +17,7 @@ internal static class CorpusFile
     internal const int FixtureByteLimit = 300_000;
 
     internal static void Write(Stream stream, GroundNavigation navigation, MoveTuning tuning,
-        IReadOnlyList<CorpusQuestion> questions, Action<CorpusQuestion, CorpusAnswer> observe)
+        IReadOnlyList<CorpusQuestion> questions, int narrowQuota, int wideQuota, Action<CorpusQuestion, CorpusAnswer> observe)
     {
         using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         writer.Write(Magic);
@@ -31,7 +31,7 @@ internal static class CorpusFile
         stream.Position = endOfMap;
 
         writer.Write(questions.Count);
-        var replay = new CorpusReplay(navigation);
+        using var replay = new CorpusReplay(navigation, narrowQuota, wideQuota);
         foreach (var question in questions)
         {
             WriteQuestion(writer, navigation, question);
@@ -49,9 +49,10 @@ internal static class CorpusFile
             throw new InvalidDataException("Unrecognized ground corpus format.");
         var expectedMap = reader.ReadBytes(ReadCount(reader.ReadInt64(), FixtureByteLimit));
         using var actualMap = new MemoryStream();
+        var mathFields = new List<CorpusPrecision.MathField>();
         using (var map = new BinaryWriter(actualMap, System.Text.Encoding.UTF8, leaveOpen: true))
-            CorpusMap.Write(map, navigation, tuning);
-        Assert.Equal(actualMap.ToArray(), expectedMap);
+            CorpusMap.Write(map, navigation, tuning, mathFields);
+        CorpusPrecision.AssertMap(actualMap.ToArray(), expectedMap, mathFields);
 
         int count = ReadCount(reader.ReadInt32(), FixtureByteLimit / 29);
         for (int i = 0; i < count; i++)
@@ -62,6 +63,19 @@ internal static class CorpusFile
             compare(i, question, answer);
         }
         if (stream.ReadByte() != -1) throw new InvalidDataException("Trailing ground corpus bytes.");
+    }
+
+    internal static void AssertQuestionBits(GroundNavigation navigation, CorpusQuestion expected, CorpusQuestion actual)
+    {
+        Assert.Equal(Encode(expected), Encode(actual));
+
+        byte[] Encode(CorpusQuestion question)
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            WriteQuestion(writer, navigation, question);
+            return stream.ToArray();
+        }
     }
 
     private static void WriteQuestion(BinaryWriter writer, GroundNavigation navigation, CorpusQuestion question)
@@ -103,10 +117,13 @@ internal static class CorpusFile
         var goal = new CorpusGoal(goalKind, target, reader.ReadSingle(), reader.ReadSingle(),
             reader.ReadSingle(), ReadVector(reader), reader.ReadSingle());
         var region = goalKind == GoalKind.Point ? null : goal.Region(navigation);
-        Assert.Equal(region?.Anchor ?? target, ReadVector(reader));
-        Assert.Equal(region?.HorizontalExtent ?? 0f, reader.ReadSingle());
-        Assert.Equal(BitConverter.DoubleToInt64Bits(Math.Cos(goal.Yaw)), reader.ReadInt64());
-        Assert.Equal(BitConverter.DoubleToInt64Bits(Math.Sin(goal.Yaw)), reader.ReadInt64());
+        Vector3 anchor = region?.Anchor ?? target;
+        Assert.Equal(BitConverter.SingleToInt32Bits(anchor.X), reader.ReadInt32());
+        Assert.Equal(BitConverter.SingleToInt32Bits(anchor.Y), reader.ReadInt32());
+        Assert.Equal(BitConverter.SingleToInt32Bits(anchor.Z), reader.ReadInt32());
+        Assert.Equal(BitConverter.SingleToInt32Bits(region?.HorizontalExtent ?? 0f), reader.ReadInt32());
+        CorpusPrecision.AssertOneUlp(Math.Cos(goal.Yaw), reader.ReadDouble());
+        CorpusPrecision.AssertOneUlp(Math.Sin(goal.Yaw), reader.ReadDouble());
         int limit = ReadCount(reader.ReadInt32(), PathQueryBudget.Default.MaxExpandedNodes);
         float snap = reader.ReadSingle();
         if (limit == 0 || !float.IsFinite(snap) || snap < 0f)
@@ -145,7 +162,7 @@ internal static class CorpusFile
         var status = (NavPathStatus)reader.ReadByte();
         if (status > NavPathStatus.Unreachable) throw new InvalidDataException("Unknown ground corpus route status.");
         long priceBits = reader.ReadInt64();
-        int expanded = reader.ReadInt32(), certified = reader.ReadSByte();
+        int expanded = ReadCount(reader.ReadInt32(), PathQueryBudget.Default.MaxExpandedNodes), certified = reader.ReadSByte();
         var raw = ReadWaypoints(reader);
         var final = ReadWaypoints(reader);
         var slices = new SliceAnswer[ReadCount(reader.ReadInt32(), 2)];

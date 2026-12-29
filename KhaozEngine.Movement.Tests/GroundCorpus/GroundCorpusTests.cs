@@ -31,12 +31,12 @@ public sealed class GroundCorpusTests(ITestOutputHelper output)
 
         var fixture = CorpusFixtures.Create(name);
         using var stream = assembly.GetManifestResourceStream(ResourceName(name))!;
-        var replay = new CorpusReplay(fixture.Map);
+        using var replay = new CorpusReplay(fixture.Map);
         var expectedQuestions = FixtureQuestions.Create(name, fixture.Map);
         int count = 0;
         CorpusFile.ReplayFixture(stream, fixture.Map, fixture.Tuning, (index, question, expected) =>
         {
-            Assert.Equal(expectedQuestions[index], question);
+            CorpusFile.AssertQuestionBits(fixture.Map, expectedQuestions[index], question);
             Compare(question, index, expected, replay.Answer(question));
             count++;
         });
@@ -69,25 +69,27 @@ public sealed class GroundCorpusTests(ITestOutputHelper output)
         Directory.CreateDirectory(directory);
         var stopwatch = Stopwatch.StartNew();
         var map = RealCorpus.Load(bake);
-        Write(Path.Combine(directory, "player" + Extension), new(map, map.Identity.Tuning), RealCorpus.Questions(map));
+        Write(Path.Combine(directory, "player" + Extension),
+            new(map, map.Identity.Tuning), RealCorpus.Questions(map), narrowQuota: 4096, wideQuota: 24_576);
         output.WriteLine($"Loaded and recorded player in {stopwatch.Elapsed.TotalSeconds:F2} s.");
     }
 
-    private void Write(string path, CorpusFixture fixture, CorpusQuestion[] questions)
+    private void Write(string path, CorpusFixture fixture, CorpusQuestion[] questions, int narrowQuota = 31, int wideQuota = 193)
     {
         var results = new int[3];
-        int unknownExpansions = 0, certified = 0;
+        int certified = 0, observed = 0;
+        using var stability = new CorpusReachStability(fixture.Map, narrowQuota, wideQuota);
         long bytes;
         string temporary = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024))
             {
-                CorpusFile.Write(stream, fixture.Map, fixture.Tuning, questions, (_, answer) =>
+                CorpusFile.Write(stream, fixture.Map, fixture.Tuning, questions, narrowQuota, wideQuota, (question, answer) =>
                 {
+                    stability.Check(question, observed++, answer);
                     if (answer is not RouteAnswer route) return;
                     results[(int)route.Status]++;
-                    if (route.Expanded < 0) unknownExpansions++;
                     if (route.Certificate == 1) certified++;
                 });
                 bytes = stream.Length;
@@ -101,12 +103,12 @@ public sealed class GroundCorpusTests(ITestOutputHelper output)
         string counts = string.Join(", ", questions.GroupBy(q => q.Kind == QuestionKind.Path ? q.Goal.Kind.ToString()
             : q.Kind.ToString()).Select(group => $"{group.Key}={group.Count()}"));
         output.WriteLine($"{Path.GetFileName(path)} {bytes} bytes. {counts}. Complete/partial/unreachable " +
-            $"{string.Join('/', results)}, certified={certified}, unknown expansions={unknownExpansions}.");
+            $"{string.Join('/', results)}, certified={certified}, sliced={questions.Count(q => q.Slice)}.");
     }
 
     private static string ResourceName(string name) => ResourcePrefix + name + Extension;
 
-    private static void Compare(CorpusQuestion question, int index, CorpusAnswer expected, CorpusAnswer actual)
+    internal static void Compare(CorpusQuestion question, int index, CorpusAnswer expected, CorpusAnswer actual)
     {
         string label = $"Question {index}: {question.Kind} {question.Goal.Kind} {question.From} to {question.To}";
         if (expected is SegmentAnswer segment)

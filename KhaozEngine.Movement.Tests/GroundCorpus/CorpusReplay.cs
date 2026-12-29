@@ -7,10 +7,13 @@ using GridSearchRequest = KhaozEngine.Navigation.GridPathPlanner.GridSearchReque
 
 namespace KhaozEngine.Tests.Movement.GroundCorpus;
 
-internal sealed class CorpusReplay(GroundNavigation navigation)
+internal sealed class CorpusReplay(GroundNavigation navigation, int narrowQuota = 31, int wideQuota = 193) : IDisposable
 {
     private readonly Dictionary<uint, GroundNavigation> _views = new() { [0] = navigation };
     private readonly CorpusRoutePrice _prices = new(navigation);
+
+    private PathPlanWorkspaces? _pool;
+    private IIncrementalRegionPathPlanner? _straightener;
 
     internal CorpusAnswer Answer(CorpusQuestion question)
     {
@@ -29,84 +32,47 @@ internal sealed class CorpusReplay(GroundNavigation navigation)
     private RouteAnswer FindPath(GroundNavigation view, CorpusQuestion question)
     {
         NavGoalRegion? region = question.Goal.Kind == GoalKind.Point ? null : question.Goal.Region(view);
-        GridPathPlanner? grid = view.SupportsPlanningRequests ? view.RequestGrid : null;
-        var before = grid?.WorkForTests;
-        NavPath raw = Search(view, question, region, question.Budget.MaxExpandedNodes);
-        var after = grid?.WorkForTests;
-        int certificate = before is null ? -1 : after!.Value.Certificates - before.Value.Certificates;
+        var before = view.SynchronousWorkForTests;
+        NavPath raw = region is null
+            ? view.Planner.FindPath(question.From, question.To, view.AgentRadius, question.Budget)
+            : view.Planner.FindPath(question.From, region, view.AgentRadius, question.Budget);
+        var after = view.SynchronousWorkForTests;
+        int expanded = checked((int)(after.Expanded - before.Expanded));
+        int certificate = after.Certificates - before.Certificates;
         NavPath final = question.Straighten
             ? new RouteStraightener(new SegmentAdmissionFixture.FixedPath(raw), view.Space, view.AllowsSegment)
                 .FindPath(question.From, question.To, view.AgentRadius, question.Budget)
             : raw;
 
         WaypointBits[] rawBits = WaypointBits.Copy(raw), finalBits = WaypointBits.Copy(final);
-        int expanded = -1;
-        if (before is not null && after == before || certificate == 1) expanded = 0;
-
         SliceAnswer[] slices = [];
         if (question.Slice)
         {
-            if (region is null || grid is null)
+            if (region is null || !ReferenceEquals(navigation, view) || !view.SupportsPlanningRequests)
                 throw new InvalidOperationException("This question has no incremental C# entry point.");
-            slices = [Slice(view, question, region, finalBits, raw.Status, 31, out expanded),
-                Slice(view, question, region, finalBits, raw.Status, 193, out int wideExpanded)];
-            Assert.Equal(expanded, wideExpanded);
-        }
-        else if (raw.Status == NavPathStatus.Complete)
-        {
-            expanded = MinimumCompleteLimit(view, question, region, raw.Waypoints.Count);
+            slices = [Slice(view, question, region, finalBits, raw.Status, narrowQuota, expanded),
+                Slice(view, question, region, finalBits, raw.Status, wideQuota, expanded)];
         }
 
         double price = _prices.Sum(view, question, raw);
         return new(raw.Status, BitConverter.DoubleToInt64Bits(price), expanded, certificate, rawBits, finalBits, slices);
     }
 
-    private static NavPath Search(GroundNavigation view, CorpusQuestion question, NavGoalRegion? region, int limit)
-    {
-        var budget = new PathQueryBudget
-        {
-            MaxExpandedNodes = limit,
-            SnapRadius = question.Budget.SnapRadius,
-            WalkOnly = question.Budget.WalkOnly,
-        };
-        return region is null ? view.Planner.FindPath(question.From, question.To, view.AgentRadius, budget)
-            : view.Planner.FindPath(question.From, region, view.AgentRadius, budget);
-    }
-
-    // The synchronous cap is checked before each pop. The first cap that completes is the goal's expansion ordinal.
-    private static int MinimumCompleteLimit(GroundNavigation view, CorpusQuestion question, NavGoalRegion? region,
-        int waypoints)
-    {
-        int low = Math.Max(1, waypoints), cap = question.Budget.MaxExpandedNodes;
-        int high = low;
-        while (high < cap && Search(view, question, region, high).Status != NavPathStatus.Complete)
-        {
-            low = high + 1;
-            high = Math.Min(cap, high * 2);
-        }
-        while (low < high)
-        {
-            int limit = low + (high - low) / 2;
-            if (Search(view, question, region, limit).Status == NavPathStatus.Complete) high = limit;
-            else low = limit + 1;
-        }
-        return low;
-    }
-
-    private static SliceAnswer Slice(GroundNavigation view, CorpusQuestion question, NavGoalRegion region,
-        WaypointBits[] expected, NavPathStatus status, int quota, out int expanded)
+    private SliceAnswer Slice(GroundNavigation view, CorpusQuestion question, NavGoalRegion region,
+        WaypointBits[] expected, NavPathStatus status, int quota, int expanded)
     {
         IIncrementalRegionPathPlanner planner = question.Straighten
-            ? new RouteStraightener(view) : (IIncrementalRegionPathPlanner)view.Planner;
-        using var pool = planner.CreateWorkspaces(1, question.Budget);
-        using var request = (GridSearchRequest)planner.BeginPath(question.From, region, view.AgentRadius, question.Budget, pool);
+            ? _straightener ??= new RouteStraightener(view) : (IIncrementalRegionPathPlanner)view.Planner;
+        _pool ??= view.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        using var request = (GridSearchRequest)planner.BeginPath(question.From, region, view.AgentRadius, question.Budget, _pool);
         var work = new PathWorkByKind();
         int calls = 0;
         while (request.State == PathPlanState.Pending)
         {
             long before = request.WorkSpent;
             request.AdvanceForTests(new(quota), work);
-            Assert.True(++calls <= 100_000 && request.WorkSpent > before, "The sliced request stopped making progress.");
+            Assert.True(++calls <= 100_000 && (request.State == PathPlanState.Ready || request.WorkSpent > before),
+                "The sliced request stopped making progress.");
         }
         Assert.Equal(PathPlanState.Ready, request.State);
         var route = Assert.IsType<NavPath>(request.Result);
@@ -117,9 +83,12 @@ internal sealed class CorpusReplay(GroundNavigation navigation)
         // Every expanded node examines eight neighbours, except the terminal goal, which examines none.
         long visit = 8L * PathWorkWeights.For(GridPathPlanner.SearchPhase.Neighbor);
         Assert.Equal(0L, work[PathWorkKind.Neighbor] % visit);
-        expanded = checked((int)(work[PathWorkKind.Neighbor] / visit)) + (status == NavPathStatus.Complete ? 1 : 0);
+        int slicedExpanded = checked((int)(work[PathWorkKind.Neighbor] / visit)) + (status == NavPathStatus.Complete ? 1 : 0);
+        Assert.Equal(expanded, slicedExpanded);
         var totals = new long[(int)PathWorkKind.Count];
         for (int i = 0; i < totals.Length; i++) totals[i] = work[(PathWorkKind)i];
         return new(quota, calls, totals);
     }
+
+    public void Dispose() => _pool?.Dispose();
 }

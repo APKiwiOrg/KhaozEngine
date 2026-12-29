@@ -61,8 +61,13 @@ public sealed partial class GroundNavigation
     /// <summary>Gets the grid behind this profile's request adapters.</summary>
     internal GridPathPlanner RequestGrid => ((IGridRequestAdapter)Planner).RequestGrid;
 
+    internal (long Expanded, int Certificates) SynchronousWorkForTests
+        => ((ProfilePlanner)Planner).SynchronousWorkForTests;
+
     private sealed partial class ProfilePlanner : IGridRequestAdapter
     {
+        internal (long Expanded, int Certificates) SynchronousWorkForTests => planner.SynchronousWorkForTests;
+
         internal bool SupportsRequests => !navigation._footprint.HasAreaExclusions && planner.SupportsRegionRequests;
 
         GridPathPlanner IGridRequestAdapter.RequestGrid

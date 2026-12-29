@@ -42,7 +42,7 @@ internal static class RealCorpus
     internal static CorpusQuestion[] Questions(GroundNavigation map)
     {
         var random = new Random(0x504C4159);
-        var questions = new List<CorpusQuestion>(2400);
+        var questions = new List<CorpusQuestion>(2500);
         var grid = map.Space.Layers[0];
         var dry = map.Footprint.ExcludingAreas(CorpusFixtures.Area);
         foreach (float distance in new[] { 5f, 12f, 30f, 100f })
@@ -55,15 +55,28 @@ internal static class RealCorpus
             }
             for (int i = 0; i < 500; i++)
             {
-                uint excluded = i % 4 == 3 ? CorpusFixtures.Area : 0;
+                uint excluded = i / 2 % 4 == 3 ? CorpusFixtures.Area : 0;
                 var (from, to) = Pair(distance, map.Footprint);
                 var kind = i % 2 == 0 ? QuestionKind.FootprintSegment : QuestionKind.WalkSegment;
                 questions.Add(Check(kind, from, to, excluded));
             }
         }
+        for (int i = 0; i < 100; i++)
+        {
+            var (from, target) = Pair(random.Next(5, 31), map.Footprint, melee: true);
+            float range = 0.45f + 1.55f * random.NextSingle();
+            target.Y += 0.75f;
+            var goal = (i % 3) switch
+            {
+                0 => new CorpusGoal(GoalKind.Capsule, target, range, 0.30f, 0.75f),
+                1 => new CorpusGoal(GoalKind.Box, target, range, HalfExtents: new(0.7f, 0.5f, 0.3f), Yaw: 0.7f),
+                _ => new CorpusGoal(GoalKind.ReachPoint, target, range),
+            };
+            questions.Add(Path(from, goal, straighten: true, slice: i % 2 == 0));
+        }
         return [.. questions];
 
-        (Vector3 From, Vector3 To) Pair(float distance, NavAreaFootprint footprint)
+        (Vector3 From, Vector3 To) Pair(float distance, NavAreaFootprint footprint, bool melee = false)
         {
             for (int attempt = 0; attempt < 20_000; attempt++)
             {
@@ -73,6 +86,12 @@ internal static class RealCorpus
                 int dz = (int)Math.Round(Math.Sin(angle) * distance / grid.CellSize);
                 if (!map.Graph.IsNodePassable(0, x, z) || !map.Graph.IsNodePassable(0, x + dx, z + dz)) continue;
                 Vector3 from = CorpusFixtures.Feet(map, 0, x, z), to = CorpusFixtures.Feet(map, 0, x + dx, z + dz);
+                if (melee)
+                {
+                    double worldX = (double)to.X - from.X, worldZ = (double)to.Z - from.Z;
+                    double squared = worldX * worldX + worldZ * worldZ;
+                    if (squared is < 25d or > 900d) continue;
+                }
                 if (footprint.Accepts(from) && footprint.Accepts(to)) return (from, to);
             }
             throw new InvalidOperationException($"No admitted layer-zero endpoints at {distance} m.");

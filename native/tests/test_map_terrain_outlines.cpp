@@ -227,10 +227,10 @@ void compare(std::span<const std::string_view, 8> row) {
     const std::array pairs{vertex_pair{a, c}, vertex_pair{kind == 3 ? a : kind == 8 ? wrong : b, d}};
     const lattice_vertex middle{"a", {128, 1, 2}}, paired_middle{other, middle.address};
     const std::array split_pairs{pairs.front(), vertex_pair{middle, paired_middle}, pairs.back()};
-    const surface_seam seam{{first, a, b},
+    const surface_seam seam{{first, kind == 11 ? middle : a, b},
                             {second, c, d},
-                            kind == 9 ? std::span<const vertex_pair>(split_pairs)
-                                      : std::span<const vertex_pair>(pairs)};
+                            kind == 9 || kind == 11 || kind == 12 ? std::span<const vertex_pair>(split_pairs)
+                                                                  : std::span<const vertex_pair>(pairs)};
     const topology_record record{"join", seam};
     const std::array records{space_record_read{{record.id, first}, {}}};
     const std::array index{space_indexed_record{first, &record}};
@@ -307,7 +307,7 @@ TEST_CASE("terrain sheets and outlines match managed seam findings, order and li
         else
             compare(row);
     }
-    CHECK(count == 43);
+    CHECK(count == 45);
 }
 
 TEST_CASE("additional seams reuse their checked source patches" * doctest::test_suite("map_terrain_outlines")) {

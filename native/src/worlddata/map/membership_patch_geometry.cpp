@@ -38,18 +38,25 @@ bool membership_patch_geometry::point(patch_cell cell, lattice_point point, grou
            corner({cell.x + second.x / 2, cell.z + second.z / 2}, to) && builder_.midpoint(cell, point, from, to, into);
 }
 
-bool membership_patch_geometry::parents(patch_cell cell, std::span<membership_parent_vertices, max_cell_triangles> into,
-                                        std::size_t& count) const noexcept {
+bool membership_patch_geometry::topology(patch_cell cell, cell_triangles& triangles,
+                                         std::size_t& count) const noexcept {
     const auto& row = patch().cells[patch_index(patch(), cell)];
     const auto split = split_sw_ne(heights_of(patch(), cell.x, cell.z), {row.cut, row.rotation, row.topology});
     const auto* diagonal = std::get_if<bool>(&split);
     if (diagonal == nullptr)
         return false;
-    cell_triangles topology;
-    count = triangulate(row.overlay == 0 ? std::uint8_t{0} : row.cut, row.rotation, *diagonal, topology);
+    count = triangulate(row.overlay == 0 ? std::uint8_t{0} : row.cut, row.rotation, *diagonal, triangles);
+    return true;
+}
+
+bool membership_patch_geometry::parents(patch_cell cell, std::span<membership_parent_vertices, max_cell_triangles> into,
+                                        std::size_t& count) const noexcept {
+    cell_triangles triangles;
+    if (!topology(cell, triangles, count))
+        return false;
     for (std::size_t i = 0; i < count; ++i) {
         auto& parent = into[i];
-        parent.topology = topology[i];
+        parent.topology = triangles[i];
         if (!point(cell, parent.topology.a, parent.corners[0]) || !point(cell, parent.topology.b, parent.corners[1]) ||
             !point(cell, parent.topology.c, parent.corners[2]))
             return false;
@@ -57,14 +64,16 @@ bool membership_patch_geometry::parents(patch_cell cell, std::span<membership_pa
     return true;
 }
 
+std::int32_t membership_patch_geometry::segments(patch_cell cell, cell_edge edge) const noexcept {
+    const auto offset = 4 * patch_index(patch(), cell) + static_cast<std::size_t>(edge);
+    if (!borrowed_subdivisions_)
+        return subdivisions_[offset];
+    return borrowed_subdivisions_->empty() ? 0 : (*borrowed_subdivisions_)[offset];
+}
+
 bool membership_patch_geometry::boundary(patch_cell cell, const membership_parent_vertices& parent,
                                          std::span<ground_vertex, max_parent_children> into,
                                          std::size_t& count) const noexcept {
-    constexpr std::array<std::uint8_t, 4> no_subdivisions{};
-    const auto offset = 4 * patch_index(patch(), cell);
-    const auto* segments = subdivisions_.data() + offset;
-    if (borrowed_subdivisions_)
-        segments = borrowed_subdivisions_->empty() ? no_subdivisions.data() : borrowed_subdivisions_->data() + offset;
     const std::array points{parent.topology.a, parent.topology.b, parent.topology.c};
     count = 0;
     for (std::size_t i = 0; i < points.size(); ++i) {
@@ -75,7 +84,7 @@ bool membership_patch_geometry::boundary(patch_cell cell, const membership_paren
         const auto run = edge_of(points[i], points[j]);
         if (!run)
             continue;
-        const auto divisions = static_cast<std::int32_t>(segments[static_cast<std::size_t>(run->edge)]);
+        const auto divisions = segments(cell, run->edge);
         for (std::int32_t i_step = 1; i_step < divisions; ++i_step) {
             const auto step = run->start < run->end ? i_step : divisions - i_step;
             if (between(step, divisions, *run) &&
@@ -90,6 +99,61 @@ bool membership_patch_geometry::centre(patch_cell cell, const membership_parent_
                                        ground_vertex& into) const noexcept {
     const auto& p = parent.corners;
     return builder_.centre(cell, parent.topology, {&p[0], &p[1], &p[2]}, into);
+}
+
+bool membership_patch_geometry::visit_addresses(
+    patch_cell cell, const std::function<bool(const membership_lattice_vertex&)>& visit) const {
+    const auto stored = [&](lattice_point point) -> std::optional<bool> {
+        membership_lattice_vertex row{{}, point, point, {}};
+        if (!builder_.point_address(cell, point, row.address))
+            return std::nullopt;
+        return visit(row);
+    };
+    for (const auto corner : {lattice_point::sw, lattice_point::se, lattice_point::nw, lattice_point::ne}) {
+        const auto keep_going = stored(corner);
+        if (!keep_going || !*keep_going)
+            return keep_going.has_value();
+    }
+    if (!patch_present(patch(), cell))
+        return true;
+
+    cell_triangles triangles;
+    std::size_t count = 0;
+    if (!topology(cell, triangles, count))
+        return false;
+    for (const auto& parent : std::span(triangles).first(count)) {
+        const std::array points{parent.a, parent.b, parent.c};
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const auto from = points[i];
+            const auto to = points[(i + 1) % points.size()];
+            const auto keep_going = stored(from);
+            if (!keep_going || !*keep_going)
+                return keep_going.has_value();
+            const auto run = edge_of(from, to);
+            if (!run)
+                continue;
+            const auto divisions = segments(cell, run->edge);
+            for (std::int32_t step = 1; step < divisions; ++step) {
+                if (!between(step, divisions, *run))
+                    continue;
+                membership_lattice_vertex row{{}, from, to, {cell, *run, step, divisions}};
+                if (!builder_.insert_address(row.insertion, row.address))
+                    return false;
+                if (!visit(row))
+                    return true;
+            }
+        }
+    }
+    return true;
+}
+
+bool membership_patch_geometry::lift(patch_cell cell, const membership_lattice_vertex& vertex,
+                                     ground_vertex& into) const noexcept {
+    if (vertex.insertion.segments == 0)
+        return point(cell, vertex.from, into);
+    ground_vertex from{}, to{};
+    return point(cell, vertex.from, from) && point(cell, vertex.to, to) &&
+           builder_.insert(vertex.insertion, from, to, into);
 }
 
 bool patch_has_cell(const surface_patch_view& patch, patch_cell cell) noexcept {

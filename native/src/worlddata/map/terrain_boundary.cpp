@@ -281,27 +281,91 @@ void check_terrain_boundary(const membership_patch_geometry& geometry, std::pmr:
         });
 }
 
+namespace {
+
+struct terrain_lattice_range {
+    std::pair<exact_value, exact_value> x;
+    std::pair<exact_value, exact_value> z;
+};
+
+exact_xz lattice_coordinates(lattice_address address) {
+    exact_xz result;
+    require(exact_value::make(address.x, address.denominator, result.x));
+    require(exact_value::make(address.z, address.denominator, result.z));
+    return result;
+}
+
+terrain_lattice_range lattice_range(lattice_address first, lattice_address last) {
+    const auto from = lattice_coordinates(first), to = lattice_coordinates(last);
+    return {{from.x, to.x}, {from.z, to.z}};
+}
+
+patch_rectangle cells_for(const surface_patch_view& patch, const terrain_lattice_range& range) {
+    const auto& rect = patch.rectangle;
+    const auto origin_x = signed_product(patch.key.slot_x, slot_cells_per_side) + int128{rect.min_x};
+    const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side) + int128{rect.min_z};
+    const auto [x0, x1] = touching_cells(range.x, origin_x, rect.width);
+    const auto [z0, z1] = touching_cells(range.z, origin_z, rect.depth);
+    return {x0, z0, x1 - x0 + 1, z1 - z0 + 1};
+}
+
+bool contains_address(std::pair<exact_value, exact_value> ends, exact_value value) noexcept {
+    return std::min(ends.first, ends.second) <= value && value <= std::max(ends.first, ends.second);
+}
+
+} // namespace
+
+terrain_boundary_addresses terrain_edge_addresses(const membership_patch_geometry& geometry, lattice_address first,
+                                                  lattice_address last, std::pmr::memory_resource& memory) {
+    terrain_boundary_addresses result(&memory);
+    const auto range = lattice_range(first, last);
+    const auto cells = cells_for(geometry.patch(), range);
+    const auto add = [&](const membership_lattice_vertex& vertex) {
+        const auto point = lattice_coordinates(vertex.address);
+        if (contains_address(range.x, point.x) && contains_address(range.z, point.z))
+            result.insert(vertex.address);
+        return true;
+    };
+    for (auto z = cells.min_z; z < cells.min_z + cells.depth; ++z)
+        for (auto x = cells.min_x; x < cells.min_x + cells.width; ++x)
+            if (!geometry.visit_addresses({x, z}, add))
+                throw not_exact(exact_status::overflow);
+    return result;
+}
+
+std::optional<exact_point> terrain_boundary_point(const membership_patch_geometry& geometry, lattice_address address) {
+    const auto cells = cells_for(geometry.patch(), lattice_range(address, address));
+    std::optional<exact_point> point;
+    for (auto z = cells.min_z; z < cells.min_z + cells.depth; ++z)
+        for (auto x = cells.min_x; x < cells.min_x + cells.width; ++x) {
+            const auto lift = [&](const membership_lattice_vertex& vertex) {
+                if (vertex.address != address)
+                    return true;
+                ground_vertex projected{};
+                if (!geometry.lift({x, z}, vertex, projected))
+                    throw not_exact(exact_status::overflow);
+                point = projected.exact;
+                return false;
+            };
+            if (!geometry.visit_addresses({x, z}, lift))
+                throw not_exact(exact_status::overflow);
+            if (point)
+                return point;
+        }
+    return std::nullopt;
+}
+
 terrain_boundary_vertices terrain_boundary_range(const membership_patch_geometry& geometry, lattice_address first,
                                                  lattice_address last, exact_xz from, exact_xz to,
                                                  std::pmr::memory_resource& memory) {
     terrain_boundary_vertices vertices(&memory);
-    const auto& patch = geometry.patch();
-    const auto& rect = patch.rectangle;
-    const auto origin_x = signed_product(patch.key.slot_x, slot_cells_per_side) + int128{rect.min_x};
-    const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side) + int128{rect.min_z};
-    std::pair<exact_value, exact_value> across, along;
-    require(exact_value::make(first.x, first.denominator, across.first));
-    require(exact_value::make(last.x, last.denominator, across.second));
-    require(exact_value::make(first.z, first.denominator, along.first));
-    require(exact_value::make(last.z, last.denominator, along.second));
-    const auto [x0, x1] = touching_cells(across, origin_x, rect.width);
-    const auto [z0, z1] = touching_cells(along, origin_z, rect.depth);
+    const auto cells = cells_for(geometry.patch(), lattice_range(first, last));
     const bool vertical = from.x == to.x;
     const auto inside = [](exact_value value, exact_value a, exact_value b) {
         return std::min(a, b) <= value && value <= std::max(a, b);
     };
     walk_geometry(
-        geometry, {x0, z0, x1 - x0 + 1, z1 - z0 + 1}, [](int) {},
+        geometry, cells, [](int) {},
         [&](const membership_patch_geometry&, const ground_vertex& vertex, bool) {
             if (vertical ? vertex.exact.x == from.x && inside(vertex.exact.z, from.z, to.z)
                          : vertex.exact.z == from.z && inside(vertex.exact.x, from.x, to.x))

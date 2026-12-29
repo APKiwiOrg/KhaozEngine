@@ -6239,8 +6239,10 @@ Exact three-dimensional edges connect patches of the same owner or patches
 joined by a validated seam of the same role. A point contact leaves the sheets
 separate. The ordinal-lowest sheet represents each connected component.
 Seam validation checks shared vertices once per source patch during sheet
-connection. Later seams read the cells along their own edges. Between seams,
-the source keeps validation metadata and authored subdivision counts.
+connection. Each seam collects lattice addresses from the cells on its edges,
+then lifts paired vertices for exact position and height checks. An undeclared
+endpoint is reported before any pair findings. Between seams, the source keeps
+validation metadata and authored subdivision counts.
 Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
 the preparation. Geometry findings still leave the affected seam disconnected.
 Feather outlines cancel opposing runs of matching visible material, including

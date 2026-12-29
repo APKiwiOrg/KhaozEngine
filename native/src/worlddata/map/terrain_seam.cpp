@@ -32,10 +32,10 @@ exact_xz world(const effective_surface& surface, lattice_address address) {
     return point;
 }
 
-terrain_boundary_vertices edge_vertices(const fp::FpScope& scope, const surface_edge_ref& edge,
-                                        const terrain_seam_sources::source& source, std::string_view side,
-                                        std::pmr::memory_resource& memory) {
-    const auto surface = source.surface->ground.id;
+terrain_boundary_addresses edge_vertices(const membership_patch_geometry& geometry, const surface_edge_ref& edge,
+                                         const effective_surface& authored, std::string_view side,
+                                         std::pmr::memory_resource& memory) {
+    const auto surface = authored.ground.id;
     const bool first_mismatch = edge.from.surface_id != surface;
     if (first_mismatch || edge.to.surface_id != surface)
         reject(
@@ -43,11 +43,11 @@ terrain_boundary_vertices edge_vertices(const fp::FpScope& scope, const surface_
                 .patch(edge.patch)
                 .surface_id(first_mismatch ? edge.from.surface_id : edge.to.surface_id)
                 .field_path(refusal_text(std::string(side) + (first_mismatch ? ".From.SurfaceId" : ".To.SurfaceId"))));
-    const auto from = world(*source.surface, edge.from.address), to = world(*source.surface, edge.to.address);
+    const auto from = world(authored, edge.from.address), to = world(authored, edge.to.address);
     const bool vertical = from.x == to.x;
     if (from == to || (!vertical && from.z != to.z))
         reject(refusal(reason::surface_seam_edge_invalid).patch(edge.patch).surface_id(surface).field_path(side));
-    auto result = terrain_boundary_range(source.geometry(scope), edge.from.address, edge.to.address, from, to, memory);
+    auto result = terrain_edge_addresses(geometry, edge.from.address, edge.to.address, memory);
     const bool missing_first = !result.contains(edge.from.address);
     if (missing_first || !result.contains(edge.to.address))
         reject(refusal(reason::surface_seam_vertex_undeclared)
@@ -58,11 +58,12 @@ terrain_boundary_vertices edge_vertices(const fp::FpScope& scope, const surface_
     return result;
 }
 
-using address_set = std::pmr::set<lattice_address, terrain_address_less>;
+bool same_vertex(const lattice_vertex& first, const lattice_vertex& second) noexcept {
+    return first.surface_id == second.surface_id && first.address == second.address;
+}
 
-bool covers(const address_set& addresses, const terrain_boundary_vertices& vertices) {
-    return addresses.size() == vertices.size() &&
-           std::ranges::equal(addresses, vertices, {}, std::identity{}, [](const auto& row) { return row.first; });
+bool covers(const terrain_boundary_addresses& addresses, const terrain_boundary_addresses& vertices) {
+    return std::ranges::equal(addresses, vertices);
 }
 
 } // namespace
@@ -192,9 +193,18 @@ bool validate_terrain_seam(const fp::FpScope& scope, terrain_seam_sources& sourc
         if (!first || !second)
             return false;
 
-        const auto first_edge = edge_vertices(scope, seam.first, *first, "First", memory);
-        const auto second_edge = edge_vertices(scope, seam.second, *second, "Second", memory);
-        address_set first_pairs(&memory), second_pairs(&memory);
+        const auto left_source = first->geometry(scope);
+        const auto first_edge = edge_vertices(left_source, seam.first, *first->surface, "First", memory);
+        std::optional<membership_patch_geometry> right_source;
+        if (first != second)
+            right_source.emplace(second->geometry(scope));
+        const auto& right_geometry = right_source ? *right_source : left_source;
+        std::optional<terrain_boundary_addresses> other_edge;
+        if (first != second || !same_vertex(seam.first.from, seam.second.from) ||
+            !same_vertex(seam.first.to, seam.second.to))
+            other_edge.emplace(edge_vertices(right_geometry, seam.second, *second->surface, "Second", memory));
+        const auto& second_edge = other_edge ? *other_edge : first_edge;
+        terrain_boundary_addresses first_pairs(&memory), second_pairs(&memory);
         const auto first_id = first->surface->ground.id, second_id = second->surface->ground.id;
         std::int32_t index = 0;
         for (const auto& pair : seam.pairs) {
@@ -216,15 +226,22 @@ bool validate_terrain_seam(const fp::FpScope& scope, terrain_seam_sources& sourc
                     .surface_id(on_first ? first_id : second_id)
                     .field_path(refusal_text(path));
             };
-            if (world(*first->surface, pair.first.address) != world(*second->surface, pair.second.address))
+            const auto left = first_edge.contains(pair.first.address)
+                                  ? terrain_boundary_point(left_source, pair.first.address)
+                                  : std::nullopt;
+            const auto right = second_edge.contains(pair.second.address)
+                                   ? terrain_boundary_point(right_geometry, pair.second.address)
+                                   : std::nullopt;
+            const auto a = left ? exact_xz{left->x, left->z} : world(*first->surface, pair.first.address);
+            const auto b = right ? exact_xz{right->x, right->z} : world(*second->surface, pair.second.address);
+            if (a != b)
                 add(indexed(reason::surface_seam_position_mismatch, true));
             const bool first_repeat = !first_pairs.insert(pair.first.address).second;
             if (first_repeat || !second_pairs.insert(pair.second.address).second)
                 add(indexed(reason::identity_duplicate, first_repeat));
-            const auto left = first_edge.find(pair.first.address), right = second_edge.find(pair.second.address);
-            if (left == first_edge.end() || right == second_edge.end())
-                add(indexed(reason::surface_seam_vertex_undeclared, left == first_edge.end()));
-            else if (left->second.y != right->second.y)
+            if (!left || !right)
+                add(indexed(reason::surface_seam_vertex_undeclared, !left));
+            else if (left->y != right->y)
                 add(indexed(reason::geometry_vertex_height_mismatch, true));
         }
         const bool first_incomplete = !covers(first_pairs, first_edge);

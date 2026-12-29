@@ -2,9 +2,21 @@
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
+#include "worlddata/map/plant_instances.hpp"
 #include "worlddata/terrain/cover.hpp"
 
+#include <doctest/doctest.h>
+
 #include <array>
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <ios>
+#include <istream>
+#include <optional>
+#include <ostream>
+#include <sstream>
+#include <string>
 
 namespace map_plant_tests {
 namespace {
@@ -68,6 +80,98 @@ void instance_case::tie(std::int32_t x, std::int32_t z) {
     const auto pick = khaoz::worlddata::terrain::cover_channel(scope, {x, z, layer.seed}, model_channel);
     layer.models = {{model_names[static_cast<std::size_t>(first_model_)], pick},
                     {model_names[static_cast<std::size_t>((first_model_ + 1) % 4)], 1.0F - pick}};
+}
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+
+std::string read_row(std::istream& fixture) {
+    std::string row;
+    REQUIRE(std::getline(fixture, row));
+    if (row.ends_with('\r'))
+        row.pop_back();
+    return row;
+}
+
+struct scale_case {
+    std::string_view name;
+    float scale;
+    bool posed;
+    std::optional<std::int32_t> limit{};
+};
+
+std::string scale_trace(const khaoz::fp::FpScope& scope, const scale_case& example, const map::space_scope& captured) {
+    constexpr int seed = 6;
+    instance_case made(example.posed ? 3 : 0, seed);
+    made.cleared.ground.effective.scope = captured;
+    auto& layer = made.cleared.ground.layer();
+    layer.scale_min = layer.scale_max = example.scale;
+    auto& view = made.cleared.ground.view;
+    if (example.limit)
+        view.limits.samples = *example.limit;
+
+    int decisions = 0;
+    int samples = 0;
+    bool tilted = false;
+    const auto result = map::plant_instances(scope, view, [&](const map::plant_decision& decision) {
+        ++decisions;
+        if (decision.instance) {
+            ++samples;
+            tilted |= decision.point->normal.x != 0.0F || decision.point->normal.z != 0.0F;
+        }
+    });
+    return std::string(example.name) + "\t" + std::to_string(static_cast<int>(result.status)) + "\t" +
+           std::to_string(decisions) + "\t" + std::to_string(samples) + "\t" + std::to_string(result.instances.size()) +
+           "\t" + (tilted ? "1" : "0");
+}
+
+void check_bases(std::istream& fixture, const khaoz::fp::FpScope& scope) {
+    constexpr std::string_view header = "basis\tm11\tm12\tm13\tm21\tm22\tm23\tm31\tm32\tm33\tdecomposable";
+    REQUIRE(read_row(fixture) == header);
+    for (int index = 0; index < 192; ++index) {
+        const auto row = read_row(fixture);
+        INFO("basis ", index, ": ", row);
+        std::istringstream fields(row);
+        std::string field;
+        REQUIRE(std::getline(fields, field, '\t'));
+        REQUIRE(field == "basis");
+        khaoz::worlddata::tiles::world_matrix value{};
+        value.rows[3][3] = 1.0F;
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            for (std::size_t cell = 0; cell < 3; ++cell) {
+                REQUIRE(std::getline(fields, field, '\t'));
+                std::uint32_t bits{};
+                const auto* end = field.data() + field.size();
+                const auto parsed = std::from_chars(field.data(), end, bits, 16);
+                REQUIRE(parsed.ec == std::errc{});
+                REQUIRE(parsed.ptr == end);
+                value.rows[axis][cell] = std::bit_cast<float>(bits);
+            }
+        REQUIRE(std::getline(fields, field, '\t'));
+        REQUIRE((field == "0" || field == "1"));
+        CHECK(map::plant_basis_decomposes(scope, value) == (field == "1"));
+    }
+    CHECK(fixture.peek() == std::char_traits<char>::eof());
+}
+
+} // namespace
+
+void check_instance_boundaries(std::istream& fixture, const khaoz::fp::FpScope& scope, const map::space_scope& plain,
+                               const map::space_scope& posed) {
+    constexpr float overflow = 0x1p64F;
+    const std::array<scale_case, 4> cases{{
+        {"overflow", overflow, false},
+        {"below-overflow", std::nextafter(overflow, 0.0F), false},
+        {"small-posed", 0.00005F, true},
+        {"full-before-overflow", overflow, false, 0},
+    }};
+    REQUIRE(read_row(fixture) == "scale\tstatus\tdecisions\tsamples\tinstances\ttilted");
+    for (const auto& example : cases) {
+        const auto expected = read_row(fixture);
+        CHECK(scale_trace(scope, example, example.posed ? posed : plain) == expected);
+    }
+    check_bases(fixture, scope);
 }
 
 } // namespace map_plant_tests

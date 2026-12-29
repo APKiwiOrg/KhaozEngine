@@ -6840,7 +6840,8 @@ The world data tests are about a third of the native compile time. On Linux and 
 them. It compiles the world data sources a second time with the same flags and makes no stage. The build job leaves the
 tests out with `build-qualified.py --without-tests worlddata`, and its flag, floating-point and required result checks
 take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
-the build job, because hosted Macs are scarce. A release needs the world data job of each platform like the build itself.
+the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
+platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

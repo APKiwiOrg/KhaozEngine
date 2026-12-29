@@ -34,6 +34,7 @@ class NativeFpScopeTests(unittest.TestCase):
         shutil.copyfile(GUARD, self.guard)
         shutil.copy(GUARD.with_name("compile_commands.py"), self.guard.parent)
         shutil.copy(GUARD.with_name("native_fp_exceptions.py"), self.guard.parent)
+        shutil.copy(GUARD.with_name("native_separate_tests.py"), self.guard.parent)
         self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\ntiles worlddata\n")
 
         self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
@@ -113,6 +114,7 @@ class NativeFpScopeTests(unittest.TestCase):
         selection = ("--domains=physics;worlddata", "--tests")
         self.assert_rejected(self.run_guard(*selection), test)
         self.assert_passed(self.run_guard(*selection, "--without-tests", "worlddata"))
+        self.assertEqual(self.run_guard(*selection, "--without-tests", "physics").returncode, 2)
         for missing in (source, "tests/test_physics_world.cpp"):
             with self.subTest(missing=missing):
                 entry = self.entries.pop(missing)

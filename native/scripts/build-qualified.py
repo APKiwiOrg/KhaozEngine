@@ -13,8 +13,9 @@ from native_build_tools import install_worldmath_llvm
 from native_isa import audit_target_flags
 from native_pdb_lines import check_pose_lines
 from native_pose_object import check_pose_object
+from native_separate_tests import SEPARATE_TESTS
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
-from native_stage import LIBRARIES, SEPARATE_TESTS, domain_set, sha256
+from native_stage import LIBRARIES, domain_set, sha256
 from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 

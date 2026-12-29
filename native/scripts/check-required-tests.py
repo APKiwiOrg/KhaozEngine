@@ -14,8 +14,9 @@ import xml.etree.ElementTree as ET
 # Callers load this file with runpy, which leaves this folder off the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from native_gpu_fault_parts import FAULT_PARTS, required_rows_by_part
+from native_separate_tests import SEPARATE_TESTS
 from native_source import NATIVE
-from native_stage import SEPARATE_TESTS, domain_set
+from native_stage import domain_set
 
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 CTEST_SUITES = {"ctest", "ctest-gpu-abi", "ctest-gpu"}

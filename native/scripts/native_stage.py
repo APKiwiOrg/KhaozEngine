@@ -17,8 +17,6 @@ LIBRARIES = {
     "osx-arm64": "libkhaoz_native.dylib",
     "win-x64": "khaoz_native.dll",
 }
-# Domains whose native tests a build can leave out, because a job of Product CI builds and runs them on their own.
-SEPARATE_TESTS = ("worlddata",)
 
 
 class StageRefusal(ValueError):

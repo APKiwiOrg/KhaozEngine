@@ -11,6 +11,7 @@ from pathlib import Path
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
 from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
                                   SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
+from native_separate_tests import SEPARATE_TESTS
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
@@ -272,7 +273,7 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--tests", action=argparse.BooleanOptionalAction, default=True,
                         help="whether the build includes native tests")
-    parser.add_argument("--without-tests", action="append", default=[],
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
                         help="domain whose tests another job builds")
     args = parser.parse_args()
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))

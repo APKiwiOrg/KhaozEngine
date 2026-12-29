@@ -10,7 +10,7 @@ from typing import NamedTuple
 from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
                                read_compile_commands)
 from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
-from native_stage import SEPARATE_TESTS
+from native_separate_tests import SEPARATE_TESTS
 from native_sub_builds import SUB_BUILDS
 
 

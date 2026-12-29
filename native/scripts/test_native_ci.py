@@ -2102,6 +2102,8 @@ class NativeHandoffTests(unittest.TestCase):
                 job["run_attempt"] = 1
             jobs["jobs"].append(job)
             producers.append((artifact, part, job))
+        jobs["jobs"].extend({**package_job, "id": 130 + index, "name": f"Test: native-worlddata-{rid}", "steps": []}
+                            for index, rid in enumerate(("linux-x64", "linux-arm64", "win-x64")))
         jobs["total_count"] = len(jobs["jobs"])
 
         archive_bytes = {}

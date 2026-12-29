@@ -786,8 +786,13 @@ sys.exit(main())
                         status="completed", conclusion=conclusion, steps=[])
 
         managed, world_data = f"Test: native-managed-{RID}", f"Test: native-worlddata-{RID}"
-        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "success"),
-                         job(world_data, 113, 1, "failure"), job("CI passed", 107, 1, "failure")]
+        omissions = [entry for entry in producers if entry["name"] != world_data]
+        for name, others in (("absent", []), ("skipped", [job(world_data, 133, 1, "skipped")])):
+            listing = [*omissions, *others]
+            first_jobs.write_text(json.dumps(dict(total_count=len(listing), jobs=listing)))
+            self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / name), FIXTURE_NAMED="true", **events)
+        original_jobs = [*omissions, job(world_data, 133, 1, "failure"), job("Scope", 125, 1, "success"),
+                         job(managed, 126, 1, "success"), job("CI passed", 127, 1, "failure")]
         first_jobs.write_text(json.dumps(dict(total_count=len(original_jobs), jobs=original_jobs)))
         red = json.dumps(dict(identity, conclusion="failure"))
         first.write_text(red)
@@ -802,10 +807,11 @@ sys.exit(main())
         # GitHub lists the jobs that did not run again under new IDs, and their logs name the first uploads.
         carried = [dict(producer, id=producer["id"] + 1000, run_attempt=2) for producer in producers]
         for producer in producers:
+            if producer["name"].startswith("Test: "):
+                continue
             shutil.copy(self.hosted / f"actions_jobs_{producer['id']}_logs",
                         self.hosted / f"actions_jobs_{producer['id'] + 1000}_logs")
-        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 1106, 2, "success"),
-                   job(world_data, 109, 2, "success"), verdict]
+        partial = [*carried, job("Scope", 1125, 2, "success"), job(managed, 1126, 2, "success"), verdict]
         retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
         self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
 

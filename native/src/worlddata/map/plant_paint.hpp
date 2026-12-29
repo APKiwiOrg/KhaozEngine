@@ -14,9 +14,9 @@ namespace khaoz::worlddata::map {
 
 /// Applies one compiled full-face override while preserving the target face order.
 [[nodiscard]] std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& target,
-                                                               const surface_patch_view& patch,
-                                                               const ground_shape_view& regions,
-                                                               std::span<paint_coverage> paint) noexcept;
+                                                                const surface_patch_view& patch,
+                                                                const ground_shape_view& regions,
+                                                                std::span<paint_coverage> paint) noexcept;
 
 struct plant_face {
     patch_key_view patch;

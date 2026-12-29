@@ -18,8 +18,7 @@ constexpr auto unmeasured_bytes = uint128::from(max_prepared_bytes + 1);
 
 class partition_storage {
   public:
-    explicit partition_storage(terrain_partition_allowance allowance)
-        : limit_(allowance.limit) {
+    explicit partition_storage(terrain_partition_allowance allowance) : limit_(allowance.limit) {
         reserve(uint128::from(allowance.already_prepared));
     }
 
@@ -136,7 +135,7 @@ void build_partitions(const terrain_partition_input& input, partition_storage& b
 } // namespace
 
 terrain_partition_result partition_terrain(const terrain_partition_input& input, terrain_partition_allowance allowance,
-                                            std::pmr::memory_resource& memory) noexcept {
+                                           std::pmr::memory_resource& memory) noexcept {
     try {
         partition_storage storage(allowance);
         const auto region_bytes = product(16, input.regions.size());

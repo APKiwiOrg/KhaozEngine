@@ -1,3 +1,4 @@
+#include "common/fp_scope.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/water_cell_schedule.hpp"

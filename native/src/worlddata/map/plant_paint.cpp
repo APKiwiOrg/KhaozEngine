@@ -189,7 +189,8 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
     const auto compiled = compile_ground(std::get<validated_ground>(validated));
     if (const auto* error = std::get_if<refusal>(&compiled))
         return plant_status_of(*error);
-    const auto failure = apply_compiled_world_paint(target, patch.data(), std::get<ground_shape>(compiled).data(), paint);
+    const auto failure =
+        apply_compiled_world_paint(target, patch.data(), std::get<ground_shape>(compiled).data(), paint);
     return failure ? plant_status_of(*failure) : plant_status::complete;
 }
 
@@ -197,11 +198,17 @@ std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& targe
                                                   const ground_shape_view& regions,
                                                   std::span<paint_coverage> paint) noexcept {
     const auto context = [&](refusal_reason reason) {
-        return refusal(reason).surface_id(regions.key.surface_id).other_surface_id(target.key.surface_id).patch(target.key);
+        return refusal(reason)
+            .surface_id(regions.key.surface_id)
+            .other_surface_id(target.key.surface_id)
+            .patch(target.key);
     };
-    const auto overflow = [&] { return context(refusal_reason::geometry_not_representable).operation("paint override"); };
+    const auto overflow = [&] {
+        return context(refusal_reason::geometry_not_representable).operation("paint override");
+    };
     const auto crosses = [&](std::size_t face, std::string_view field) {
-        return context(refusal_reason::surface_paint_crosses_physical_face).index(static_cast<std::int32_t>(face))
+        return context(refusal_reason::surface_paint_crosses_physical_face)
+            .index(static_cast<std::int32_t>(face))
             .field_path(field);
     };
 

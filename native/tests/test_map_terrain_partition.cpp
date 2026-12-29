@@ -42,8 +42,9 @@ class terrain_case {
         if ((index / 4) % 2 != 0)
             std::swap(triangle_[0], triangle_[2]);
         const auto strip = [&](std::string_view id, int low, int high, map::paint_coverage paint) -> map::paint_region {
-            return {-1, 2, static_cast<std::uint16_t>(index), 1, 2, std::string(id), 0, paint,
-                    {at(high, size - high), at(high, 0), at(low, 0), at(low, size - low)}};
+            return {-1, 2,     static_cast<std::uint16_t>(index),
+                    1,  2,     std::string(id),
+                    0,  paint, {at(high, size - high), at(high, 0), at(low, 0), at(low, size - low)}};
         };
         inner_ = strip("inner", 2, 4, {10, 11, true, true});
         outer_ = strip("outer", 6, 8, {10, 12, false, true});
@@ -67,9 +68,7 @@ class terrain_case {
     bool wall_ = false;
 };
 
-void value(std::ostream& into, map::exact_value input) {
-    into << input.numerator() << '/' << input.denominator();
-}
+void value(std::ostream& into, map::exact_value input) { into << input.numerator() << '/' << input.denominator(); }
 
 void describe(std::ostream& into, const map::terrain_partition& row) {
     const auto paint = row.material;
@@ -115,7 +114,8 @@ std::string trace(int index, map::terrain_partition_allowance allowance) {
 
 class fail_partition_allocation final : public std::pmr::memory_resource {
   public:
-    explicit fail_partition_allocation(std::size_t fail_at = std::numeric_limits<std::size_t>::max()) : fail_at_(fail_at) {}
+    explicit fail_partition_allocation(std::size_t fail_at = std::numeric_limits<std::size_t>::max())
+        : fail_at_(fail_at) {}
 
     [[nodiscard]] std::size_t attempts() const noexcept { return attempts_; }
     [[nodiscard]] std::size_t live() const noexcept { return live_; }

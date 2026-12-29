@@ -141,7 +141,7 @@ water_bound_read read_water_bound(const fp::FpScope& scope, const map_effective_
                 if (opening != nullptr) {
                     if (!opening_slots.contains(slot))
                         return std::int64_t{0};
-                    const auto counted = count_membership_opening_faces(patch, slot);
+                    const auto counted = count_opening_surface_faces(patch, slot);
                     if (const auto* error = std::get_if<membership_cold_failure>(&counted)) {
                         require_memory(*error);
                         if (const auto& problem = error->reason(); problem)

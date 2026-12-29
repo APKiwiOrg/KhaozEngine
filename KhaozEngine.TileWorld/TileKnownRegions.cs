@@ -87,7 +87,11 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         _notes.Reserve(Count);
         var state = Writable();
         ulong at = world.Now + 1;
-        foreach (var key in _state.Order.Values) state = state.Set(key, new(at, false, null));
+        foreach (var key in _state.Order.Values)
+        {
+            world.NoteSavedRegion(key);
+            state = state.Set(key, new(at, false, null));
+        }
         world.Tick();
         world.RegionMembershipChanged();
         foreach (var key in _state.Order.Values) _notes.Add(key);
@@ -204,6 +208,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     private TileKnownState Prepare(RegionCoord key)
     {
         _notes.Reserve();
+        world.NoteSavedRegion(key);
         return Writable();
     }
 

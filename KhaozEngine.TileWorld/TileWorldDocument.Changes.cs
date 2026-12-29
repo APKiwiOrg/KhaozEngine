@@ -23,7 +23,22 @@ public sealed partial class TileWorldDocument
 
     internal TileNativeWorld? Native { get; set; }
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
-    internal TileSavedContent? SavedContent { get; set; }
+    internal TileSavedContent? SavedContent
+    {
+        get;
+        set
+        {
+            // A save installs what it captured earlier, so what changed since is still to compare.
+            if (value is not null && value.At != Now)
+            {
+                foreach (var region in _regionChanges.Since(value.At)) value.Note(region.Coord);
+                foreach (var key in UnloadedRegionHashes.Since(value.At).Keys) value.Note(key);
+            }
+            field = value;
+        }
+    }
+
+    internal void NoteSavedRegion(RegionCoord key) => SavedContent?.Note(key);
     internal bool TracksSavedContent { get; private set; }
     internal ulong AuthoredAt { get; private set; }
     internal ulong RegionMembershipVersion { get; private set; }

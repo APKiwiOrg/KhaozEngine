@@ -32,10 +32,11 @@ public sealed partial class TileRegion
     private TileRegionMark? _stepMark;
     private ulong _markedForStep;
 
-    internal void BeforeWrite()
+    internal void BeforeWrite(bool content = true)
     {
         if (World is not { } world) return;
         world.ReserveRegionWrite(this);
+        if (content) world.NoteSavedRegion(Coord);
         if (_markedForStep == world.StepMarkVersion) return;
         world.Step?.NoteWriting(this);
         // A completed step still leaves its first subsequent write on a marked block.

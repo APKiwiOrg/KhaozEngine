@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileWorld;
@@ -48,7 +49,8 @@ public sealed class TileModelFilePolicyTests
             {
               "materials": [ { "id": 1, "name": "ground", "color": "#587645" } ],
               "archetypes": [
-                { "id": "box", "name": "Box", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["subject"] }
+                { "id": "box", "name": "Box", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["subject"] },
+                { "id": "obstacle", "name": "Obstacle", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["obstacle"] }
               ]
             }
             """);
@@ -60,7 +62,7 @@ public sealed class TileModelFilePolicyTests
         mutate.ClearanceRuleSet("check-box", ["subject"], ["obstacle"], tolerance: 0);
         mutate.ObjectPlace("box", 0, 0, 0);
 
-        var height = Assert.Single(new ArchetypeHeightService(session).Measure(kit).Archetypes);
+        var height = new ArchetypeHeightService(session).Measure(kit).Archetypes.Single(entry => entry.Id == "box");
         var issues = session.ClearanceIssues();
         if (allowed)
         {

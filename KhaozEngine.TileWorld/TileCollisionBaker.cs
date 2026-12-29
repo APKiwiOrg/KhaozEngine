@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 
 namespace KhaozEngine.TileWorld;
 
@@ -10,12 +9,6 @@ namespace KhaozEngine.TileWorld;
 /// world is dropped by the map rather than opening a region nobody authored.</summary>
 public static class TileCollisionBaker
 {
-    [InlineArray(4)]
-    struct SeamRegions
-    {
-        TileRegion? _region;
-    }
-
     /// <summary>Bakes every loaded region and every plane from scratch.</summary>
     public static TileCollisionMap Bake(TileWorldDocument doc, TileWorldCatalogs catalogs)
     {
@@ -61,14 +54,7 @@ public static class TileCollisionBaker
     /// removal, because a rebake can only re-derive the tiles it clears and a deleted object is no longer there
     /// to be measured. A region the rect reaches into that the DOCUMENT no longer has loses its storage here, so
     /// it goes back to reading blocked instead of becoming walkable void.</summary>
-    public static void Rebake(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs, TileRect dirty, int plane) =>
-        RebakeCore(map, doc, catalogs, dirty, plane, draft: false);
-
-    internal static void RebakeDraftArea(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs,
-        TileRect dirty, int plane) => RebakeCore(map, doc, catalogs, dirty, plane, draft: true);
-
-    static void RebakeCore(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs,
-        TileRect dirty, int plane, bool draft)
+    public static void Rebake(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs, TileRect dirty, int plane)
     {
         ArgumentNullException.ThrowIfNull(map);
         map.ThrowIfHeld();
@@ -76,42 +62,7 @@ public static class TileCollisionBaker
         ArgumentNullException.ThrowIfNull(catalogs);
         if (dirty.IsEmpty) return;
         TileRect clear = dirty.Expand(1);
-        if (!draft || !TryRebakeDraftGround(map, doc, clear, plane)) RebakeGround(map, doc, clear, plane);
-        // Objects are gathered by their anchor's region, which can be across a seam from their footprint.
-        int margin = FootprintMargin(catalogs);
-        int farX = clear.X1, farZ = clear.Z1;
-        TileRect gather = clear.Expand(margin);
-        RegionCoord first = RegionCoord.Of(gather.X, gather.Z);
-        RegionCoord last = RegionCoord.Of(gather.X1 - 1, gather.Z1 - 1);
-        long regions = (last.Rx - first.Rx + 1L) * (last.Rz - first.Rz + 1L);
-        if (regions <= doc.Regions.Count)
-        {
-            for (int rz = first.Rz; rz <= last.Rz; rz++)
-                for (int rx = first.Rx; rx <= last.Rx; rx++)
-                    if (doc.GetRegion(new(rx, rz)) is { } region)
-                        ApplyRegionObjects(map, catalogs, region, clear, plane, farX, farZ);
-            return;
-        }
-        foreach (TileRegion region in doc.RegionsTouching(gather))
-            ApplyRegionObjects(map, catalogs, region, clear, plane, farX, farZ);
-    }
-
-    static void ApplyRegionObjects(TileCollisionMap map, TileWorldCatalogs catalogs, TileRegion region,
-        TileRect clear, int plane, int farX, int farZ)
-    {
-        foreach (TileObject o in region.Objects)
-            if (o.Plane == plane && catalogs.Archetype(o.ArchetypeId) is { } archetype &&
-                TouchesClear(TileFootprint.Of(archetype, o.X, o.Z, o.Rotation), clear, farX, farZ))
-                ApplyObject(map, archetype, o);
-    }
-
-    static void RebakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect clear, int plane)
-    {
-        // A region DELETED since the bake still has its storage, and clearing it would leave every one of its
-        // tiles reading walkable: the ground loop below skips a tile whose region the document no longer has,
-        // so nothing would put the Blocked bits back. Dropping the storage restores the map's own rule that an
-        // absent region reads blocked. The span is walked over coordinates rather than through RegionsTouching,
-        // because that only yields regions the document still has, and this is looking for the ones it does not.
+        // RegionsTouching names only what the document still has, so storage it lost is looked for by coordinate.
         RegionCoord lo = RegionCoord.Of(clear.X, clear.Z), hi = RegionCoord.Of(clear.X1 - 1, clear.Z1 - 1);
         for (int rz = lo.Rz; rz <= hi.Rz; rz++)
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
@@ -119,85 +70,31 @@ public static class TileCollisionBaker
                 var c = new RegionCoord(rx, rz);
                 if (map.HasRegion(c) && doc.GetRegion(c) is null) map.RemoveRegion(c);
             }
-        // A region created since the bake has no storage yet, and the map drops writes to a region it does not
-        // hold, so the document's regions get their storage before anything writes into them. This rect and this
-        // plane are the part being RE-derived, not the part being made real, which is why a region that gains
-        // storage here is ground-baked in full rather than only where the rebake happens to look.
+        // The map drops writes to a region without storage, and new storage reads walkable, so it is baked in full.
         foreach (TileRegion region in doc.RegionsTouching(clear))
             if (!map.HasRegion(region.Coord)) AddRegionWithGround(map, doc, region.Coord);
-        map.Clear(clear, plane);
-        for (int z = clear.Z; z < clear.Z1; z++)
-            for (int x = clear.X; x < clear.X1; x++)
-            {
-                if (doc.RegionAt(x, z) is null) continue;
-                if (IsGroundBlocked(doc, x, z, plane)) map.Or(x, z, plane, TileCollisionFlags.Blocked);
-            }
+        map.RequirePlane(plane);
+        foreach (TileRegion region in doc.RegionsTouching(clear)) RebakeGround(map, doc, region, clear, plane);
+        // Objects are gathered by their anchor's region, which can be across a seam from their footprint.
+        foreach (TileRegion region in doc.RegionsTouching(clear.Expand(FootprintMargin(catalogs))))
+            ApplyObjects(map, catalogs, region, clear, plane);
     }
 
-    static bool TryRebakeDraftGround(TileCollisionMap map, TileWorldDocument doc, TileRect clear, int plane)
+    static void ApplyObjects(TileCollisionMap map, TileWorldCatalogs catalogs, TileRegion region, TileRect clear, int plane)
     {
-        const int size = TileRegion.Size;
-        if ((uint)plane >= (uint)doc.PlaneCount || (uint)plane >= (uint)map.PlaneCount) return false;
-
-        int farX = clear.X1, farZ = clear.Z1;
-        RegionCoord lo = RegionCoord.Of(clear.X, clear.Z), hi = RegionCoord.Of(farX - 1, farZ - 1);
-        Span<ulong> rows = stackalloc ulong[Math.Min(clear.Height, size)];
-        if (lo == hi)
-        {
-            var region = doc.GetRegion(lo);
-            if (region is null) return !map.HasRegion(lo);
-            if (plane >= region.Planes.Length) return false;
-            return RebakeRegionRows(map, region, plane, clear, farX, farZ, rows);
-        }
-
-        bool keepRegions = hi.Rx - lo.Rx < 2 && hi.Rz - lo.Rz < 2;
-        SeamRegions touched = default;
-        int count = 0;
-        for (int rz = lo.Rz; rz <= hi.Rz; rz++)
-            for (int rx = lo.Rx; rx <= hi.Rx; rx++)
-            {
-                var coord = new RegionCoord(rx, rz);
-                var region = doc.GetRegion(coord);
-                if (map.HasRegion(coord) != (region is not null) ||
-                    (region is not null && plane >= region.Planes.Length)) return false;
-                if (keepRegions && region is not null) touched[count++] = region;
-            }
-
-        if (keepRegions)
-        {
-            for (int i = 0; i < count; i++)
-                RebakeRegionRows(map, touched[i]!, plane, clear, farX, farZ, rows);
-        }
-        else
-        {
-            foreach (TileRegion region in doc.RegionsTouching(clear))
-                RebakeRegionRows(map, region, plane, clear, farX, farZ, rows);
-        }
-        return true;
+        foreach (TileObject o in region.Objects)
+            if (o.Plane == plane && catalogs.Archetype(o.ArchetypeId) is { } archetype &&
+                TileFootprint.Of(archetype, o.X, o.Z, o.Rotation).Expand(1).Intersects(clear))
+                ApplyObject(map, archetype, o);
     }
 
-    static bool RebakeRegionRows(TileCollisionMap map, TileRegion region, int plane, TileRect clear, int farX, int farZ,
-        Span<ulong> rows)
+    static void RebakeGround(TileCollisionMap map, TileWorldDocument doc, TileRegion region, TileRect clear, int plane)
     {
-        const int size = TileRegion.Size;
-        RegionCoord coord = region.Coord;
-        int x = Math.Max(0, clear.X - coord.OriginX);
-        int z = Math.Max(0, clear.Z - coord.OriginZ);
-        int width = (int)Math.Min(size, (long)farX - coord.OriginX) - x;
-        int height = (int)Math.Min(size, (long)farZ - coord.OriginZ) - z;
-        var dirtyRows = rows[..height];
-        dirtyRows.Fill((ulong.MaxValue >> (size - width)) << x);
-        return map.RebakeGround(coord, plane, region.Plane(plane), dirtyRows, z);
-    }
-
-    static bool TouchesClear(TileRect footprint, TileRect clear, int farX, int farZ)
-    {
-        long x = (long)footprint.X - 1, x1 = (long)footprint.X + footprint.Width + 1;
-        long z = (long)footprint.Z - 1, z1 = (long)footprint.Z + footprint.Height + 1;
-        if (footprint.Width is <= 0 or > int.MaxValue - 2 || footprint.Height is <= 0 or > int.MaxValue - 2 ||
-            x < int.MinValue || z < int.MinValue || x1 > int.MaxValue || z1 > int.MaxValue)
-            return footprint.Expand(1).Intersects(clear);
-        return x < farX && x1 > clear.X && z < farZ && z1 > clear.Z;
+        doc.RequirePlane(plane);
+        var tiles = TileRowMask.Of(region.Coord, clear);
+        Span<ulong> rows = stackalloc ulong[tiles.FarZ - tiles.Z];
+        rows.Fill(tiles.Columns);
+        map.WriteGround(region, plane, tiles.Z, rows);
     }
 
     internal static int FootprintMargin(TileWorldCatalogs catalogs)
@@ -259,7 +156,7 @@ public static class TileCollisionBaker
                 if (groundBlocked(x, z, plane)) map.Or(x, z, plane, TileCollisionFlags.Blocked);
     }
 
-    // The tiles of one region that IsGroundBlocked blocks, out of one held read.
+    // The tiles of one region without a material or with the blocked setting, out of one held read.
     static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane, ushort[]? baked)
     {
         int farZ = region.Z1, farX = region.X1;
@@ -284,9 +181,6 @@ public static class TileCollisionBaker
                     else baked[i] = (ushort)TileCollisionFlags.Blocked;
                 }
     }
-
-    static bool IsGroundBlocked(TileWorldDocument doc, int x, int z, int plane) =>
-        doc.GetUnderlay(x, z, plane) == 0 || (doc.GetSettings(x, z, plane) & TileSettings.Blocked) != 0;
 
     static void ApplyObject(TileCollisionMap map, TileWorldCatalogs catalogs, TileObject o)
     {

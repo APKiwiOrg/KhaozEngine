@@ -61,13 +61,15 @@ public sealed class TileCollisionDraftTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData("same regions", true)]
+    [InlineData("changed regions", false)]
+    [InlineData("object outside its region", false)]
     [Trait("Issue", "2445")]
-    public void Install_matches_a_live_rebake_across_planes_and_preserves_flags_between_areas(bool changeStorage)
+    public void Install_matches_a_live_rebake_across_planes_and_preserves_flags_between_areas(string world, bool joinsAreas)
     {
-        RegionCoord home = default, stale = new(-1, 0), added = new(1, 0), outside = new(2, 0);
-        RegionCoord[] occupied = changeStorage ? [stale, home, outside] : [home, added, outside];
+        bool changeStorage = world == "changed regions";
+        RegionCoord home = default, stale = new(-1, 0), added = new(1, 0), outside = new(2, 0), beyond = new(3, 0);
+        RegionCoord[] occupied = changeStorage ? [stale, home, outside, beyond] : [home, added, outside, beyond];
         TileWorldDocument doc = TileWorldTestData.FlatWorld(2, occupied);
         var catalogs = TileWorldTestData.EditingCatalogs();
         var map = TileCollisionBaker.Bake(doc, catalogs);
@@ -82,13 +84,17 @@ public sealed class TileCollisionDraftTests
         doc.SetUnderlay(added.OriginX, 10, 0, 1);
         doc.AddObject("beam", 63, 10, 0, 0);
         doc.AddObject("wall", 127, 16, 0, 2);
+        doc.AddObject("wall", beyond.OriginX, 40, 1, 0);
+        TileObject tree = doc.AddObject("tree", 20, 50, 0, 0);
+        if (world == "object outside its region") tree.X = 150;
         doc.SetSettings(13, 14, 1, TileSettings.Blocked);
         (TileRect Rect, int Plane)[] areas =
         [
-            (home.Rect, 0), (added.Rect, 0), (home.Rect, 1), (new(140, 14, 1, 1), 1),
-            .. Enumerable.Range(8, 48).Select(x => (new TileRect(x, 22, 1, 1), 0)),
+            (home.Rect, 0), (added.Rect, 0), (home.Rect, 1), (new(140, 14, 1, 1), 1), (new(190, 40, 1, 1), 1), (new(150, 50, 1, 1), 0),
+            .. Enumerable.Range(0, 128).Select(i => (new TileRect(8 + i % 48, 22 + i / 48, 1, 1), 0)),
         ];
 
+        bool joined = TileCollisionUnion.TryRebake(new(map), doc, catalogs, areas);
         var draft = new TileCollisionDraft(map, areas);
         draft.Rebake(doc, catalogs);
         draft.Reserve();
@@ -101,6 +107,7 @@ public sealed class TileCollisionDraftTests
         foreach (var region in expected.Regions)
             for (int plane = 0; plane < expected.PlaneCount; plane++)
                 Assert.Equal(expected.Planes(region)![plane], map.Planes(region)![plane]);
+        Assert.Equal(joinsAreas, joined);
     }
 
     [Theory]
@@ -120,11 +127,12 @@ public sealed class TileCollisionDraftTests
         if (addBeforeReapplying) Array.Reverse(areas);
 
         var draft = new TileCollisionDraft(map,
-            [.. areas, .. Enumerable.Range(20, 12).Select(x => (new TileRect(x, 22, 1, 1), 0))]);
+            [.. areas, .. Enumerable.Range(0, 64).Select(i => (new TileRect(8 + i % 32, 22 + i / 32, 1, 1), 0))]);
         draft.Rebake(doc, catalogs);
         draft.Reserve();
         draft.Install();
 
+        Assert.True(map.HasRegion(new(1, 0)));
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(62, 10, 0));
         Assert.Equal(acrossSeam, map.Get(64, 10, 0));
     }

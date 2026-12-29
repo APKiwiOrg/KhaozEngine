@@ -186,35 +186,35 @@ public sealed class TileCollisionMap
             }
     }
 
-    internal bool RebakeGround(RegionCoord region, int plane, TilePlaneData ground, ReadOnlySpan<ulong> rows, int startZ = 0)
+    /// <summary>Puts the ground of a stored region back under one mask of tiles for each row, from row z on.</summary>
+    internal void WriteGround(TileRegion region, int plane, int z, ReadOnlySpan<ulong> rows)
     {
-        ThrowIfHeld();
-        RequirePlane(plane);
-        if (!_regions.TryGetValue(region, out ushort[][]? planes)) return false;
-        ushort[] previous = planes[plane];
-        ushort[]? writable = null;
+        ushort[][] planes = _regions[region.Coord];
+        ushort[] flags = planes[plane];
+        bool writable = false;
+        TilePlaneData ground = region.Plane(plane);
         TileLayer<ushort>? underlay = ground.Underlay;
-        TileLayer<byte>? flags = ground.Settings;
+        TileLayer<byte>? settings = ground.Settings;
         using var materials = underlay is null ? default : underlay.Read();
-        using var settings = flags is null ? default : flags.Read();
+        using var authored = settings is null ? default : settings.Read();
         ReadOnlySpan<ushort> materialValues = materials.Values;
-        ReadOnlySpan<byte> settingValues = settings.Values;
-        for (int z = 0; z < rows.Length; z++)
-            for (ulong tiles = rows[z]; tiles != 0; tiles &= tiles - 1)
+        ReadOnlySpan<byte> settingValues = authored.Values;
+        for (int row = 0; row < rows.Length; row++)
+            for (ulong tiles = rows[row]; tiles != 0; tiles &= tiles - 1)
             {
-                int index = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), startZ + z);
-                bool blocked = underlay is null || materialValues[index] == 0 ||
-                    (flags is not null && (settingValues[index] & (byte)TileSettings.Blocked) != 0);
+                int i = TilePlaneData.Index(BitOperations.TrailingZeroCount(tiles), z + row);
+                bool blocked = underlay is null || materialValues[i] == 0 ||
+                    (settings is not null && (settingValues[i] & (byte)TileSettings.Blocked) != 0);
                 ushort baked = blocked ? (ushort)TileCollisionFlags.Blocked : (ushort)0;
-                if ((previous[index] | baked) == 0) continue;
-                if (writable is null)
+                if (flags[i] == baked) continue;
+                if (!writable)
                 {
-                    _nativeMirror?.Record(region);
-                    writable = WritablePlane(region, planes, plane);
+                    _nativeMirror?.Record(region.Coord);
+                    flags = WritablePlane(region.Coord, planes, plane);
+                    writable = true;
                 }
-                writable[index] = baked;
+                flags[i] = baked;
             }
-        return true;
     }
 
     ushort[] WritablePlane(RegionCoord region, ushort[][] planes, int plane)
@@ -225,7 +225,7 @@ public sealed class TileCollisionMap
         return planes[plane];
     }
 
-    void RequirePlane(int plane)
+    internal void RequirePlane(int plane)
     {
         if ((uint)plane >= (uint)PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane));
     }

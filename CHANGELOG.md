@@ -28,8 +28,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
-- Editor collision rebakes use the per-plane union of dirty tiles. Rebaking 7,275 object footprints from a
-  256 by 256 tile scatter fell from 52.24 ms to 0.61 ms on Apple silicon.
+- An edit with many objects rebakes collision once over all their tiles. The rebake for the 7,275 objects of a
+  256 by 256 tile scatter fell from 49.3 ms to 0.60 ms on Apple silicon.
+- `TileCollisionBaker.Rebake` writes the ground by rows. A 64 by 64 tile rect fell from 62 us to 6.4 us on
+  Apple silicon. A call that is refused because the document lacks the plane no longer clears the rect first.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
   map refuse with `StepRunning` inside a command. Schedule them after the command returns.
 - **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.

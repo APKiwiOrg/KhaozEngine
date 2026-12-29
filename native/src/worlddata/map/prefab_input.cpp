@@ -138,6 +138,8 @@ class capacity_walk {
         }
     }
 
+    [[nodiscard]] collection_usage usage() const noexcept { return {totals_, edges_, patches_, records_, geometry_}; }
+
   private:
     struct insensitive {
         bool operator()(std::string_view left, std::string_view right) const { return member_name_before(left, right); }
@@ -261,6 +263,37 @@ void require_payload_bytes(std::int64_t bytes, std::int64_t limit) {
                    .limit(limit)
                    .field_path("ByteLength")
                    .operation("MapPrefabCapacity"));
+}
+
+void collection_usage::add(const collection_usage& other) noexcept {
+    for (std::size_t i = 0; i < totals.size(); ++i)
+        totals[i] += other.totals[i];
+    edges += other.edges;
+    patches += other.patches;
+    records += other.records;
+    geometry += other.geometry;
+}
+
+void collection_usage::add_children(std::int64_t count) noexcept {
+    constexpr auto children = std::ranges::find(capacities, "children", &capacity::name) - capacities.begin();
+    totals[static_cast<std::size_t>(children)] += count;
+    geometry += count;
+}
+
+bool collection_usage::fits(const limits& budget) const noexcept {
+    static_assert(std::tuple_size_v<decltype(totals)> == capacities.size());
+    for (std::size_t i = 0; i < totals.size(); ++i)
+        if (totals[i] > budget.*capacities[i].limit)
+            return false;
+    return edges <= budget.references && patches <= budget.patches && records <= budget.records &&
+           geometry <= budget.geometry;
+}
+
+collection_usage measure_collections(const json_value& value) {
+    const limits budget;
+    capacity_walk walk(budget);
+    walk.read(value);
+    return walk.usage();
 }
 
 void preflight_collections(const json_value& value, const limits& budget) { capacity_walk(budget).read(value); }

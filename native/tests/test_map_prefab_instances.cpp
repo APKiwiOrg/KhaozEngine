@@ -1,5 +1,8 @@
+#include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
+#include "worlddata/map/map_expansion.hpp"
+#include "worlddata/map/map_text.hpp"
 #include "worlddata/map/prefab_asset_admission.hpp"
 #include "worlddata/map/prefab_child_set.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
@@ -17,6 +20,12 @@
 namespace {
 
 using namespace map_prefab_inventory_trace;
+
+std::int64_t count_field(std::string_view input) {
+    std::int64_t value = 0;
+    REQUIRE(parse_integer(input, value));
+    return value;
+}
 
 std::string describe(const std::optional<prefab_child_refusal>& result) {
     if (!result)
@@ -110,6 +119,24 @@ void compare_instances(bool repeated) {
         if (const auto* errors = std::get_if<findings_refusal>(&result))
             FAIL(map_root_trace::refusal_row(errors->first));
         const auto& assets = *std::get<std::shared_ptr<const verified_assets>>(result);
+        if (row[4].starts_with("aggregate:")) {
+            const auto settings = clamped_substr(row[4], 10, row[4].size() - 10);
+            const auto separator = settings.find(':');
+            const auto placed = count_field(clamped_substr(settings, 0, separator));
+            CHECK(describe(validate_prefab_document(
+                      root, {.assets = &assets, .maximum_placed_implicit_children = placed})) == row[3]);
+            if (separator != std::string_view::npos) {
+                auto map = map_trace::opened(open_map::from_memory(row[2]));
+                complete_map_expansion_options options;
+                options.prefab_limits.maximum.children =
+                    count_field(clamped_substr(settings, separator + 1, settings.size() - separator - 1));
+                const auto expanded = expand_map_document(
+                    map->lease(), std::get<std::shared_ptr<const verified_assets>>(result), options);
+                CHECK(std::holds_alternative<complete_map_expansion>(expanded));
+            }
+            ++rows;
+            continue;
+        }
         const auto verdict = describe(validate_prefab_document(root, {&assets, false}));
         CHECK(verdict == row[3]);
         if (verdict == "ok" && root.prefabs() != nullptr && row[4] != "-")
@@ -165,6 +192,36 @@ TEST_CASE("implicit children are admitted at their limit" * doctest::test_suite(
     } catch (const refusal_error& error) {
         limit(error.detail);
     }
+}
+
+TEST_CASE("an override hashes only its changed verified prefab child" * doctest::test_suite("map_prefab_instances")) {
+    std::ifstream input("fixtures/map/prefab-instance.tsv");
+    std::string line;
+    while (std::getline(input, line) && !line.starts_with("transform-override\t")) {
+    }
+    REQUIRE(line.starts_with("transform-override\t"));
+    const auto row = columns<5>(line, '\t');
+    const auto parsed = read_map_root(row[2]);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
+    const auto& document = *std::get<std::shared_ptr<const map_root>>(parsed);
+    const auto loaded = verify_assets(source(document, row[1], "fixtures/map/prefab-instance-files.json"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(loaded));
+    const auto& assets = *std::get<std::shared_ptr<const verified_assets>>(loaded);
+    const auto* prefab = assets.find_prefab("house");
+    REQUIRE(prefab != nullptr);
+    const auto* set = document.prefabs();
+    REQUIRE(set != nullptr);
+    const auto& overrides = set->data().instances.front().overrides;
+    const auto facts = capture_prefab_definition(*prefab);
+    auto reuse = reuse_prefab_children(*prefab, overrides, facts);
+    prefab_reuse_work work;
+    reuse.work = &work;
+    const auto original = prefab_document::reconcile(prefab_document::ordered_prefab(*prefab), overrides);
+    const auto cached = prefab_document::reconcile(prefab_document::ordered_prefab(*prefab), overrides, &reuse);
+    CHECK(cached.effective_digests == original.effective_digests);
+    CHECK(work.digests_written == 1);
+    CHECK(work.forms_written == 1);
+    CHECK(work.verdicts_checked == 1);
 }
 
 TEST_CASE("shared definitions retain the managed failure on a later instance" *

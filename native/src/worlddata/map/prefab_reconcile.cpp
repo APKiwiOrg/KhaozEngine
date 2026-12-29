@@ -1,5 +1,6 @@
 #include "prefab_reconcile.hpp"
 #include "prefab_pose.hpp"
+#include "prefab_reuse.hpp"
 
 #include "patch_storage.hpp"
 #include "prefab_asset_rules.hpp"
@@ -58,8 +59,8 @@ child_positions positions(const prefab_asset& asset) {
     return result;
 }
 
-void require_asset(const prefab_asset& asset) {
-    if (auto error = validate_prefab_asset(asset)) {
+void require_asset(const prefab_asset& asset, const prefab_reuse* reuse = nullptr) {
+    if (auto error = validate_prefab_asset(asset, nullptr, {}, reuse)) {
         if (auto* single = std::get_if<refusal>(&*error))
             reject(*single);
         throw collected_refusal(std::get<findings_refusal>(std::move(*error)));
@@ -170,14 +171,14 @@ class reconciliation {
         }
     }
 
-    void finish() {
+    void finish(const prefab_reuse* reuse) {
         for (const auto& row : result.effective.materialized_attachments)
             if (result.removed.contains({"Placement", row.placement.id}))
                 for (const auto& child : row.children)
                     result.removed.emplace(child.child.kind, child.child.id);
         auto live = live_prefab(result);
         live.materialized_attachments.clear();
-        require_asset(live);
+        require_asset(live, reuse);
 
         for (auto& row : result.effective.materialized_attachments) {
             const auto placement = frames_.find({"Placement", row.placement.id});
@@ -191,15 +192,28 @@ class reconciliation {
                 result.effective.children[children_.at(key)].local_transform = {{0, 0, 0}, 0, 1};
             }
         }
-        for (const auto& child : result.effective.children)
-            result.source_digests.emplace(child_pair(child.key), digest(prefab_child_digest(child)));
+        for (const auto& child : result.effective.children) {
+            const auto* fact = reuse ? reuse->find(child.key) : nullptr;
+            if (fact != nullptr)
+                result.source_digests.emplace(child_pair(child.key), fact->digest);
+            else {
+                if (reuse && reuse->work)
+                    ++reuse->work->digests_written;
+                result.source_digests.emplace(child_pair(child.key), digest(prefab_child_digest(child)));
+            }
+        }
         result.effective_digests = result.source_digests;
         for (auto& row : result.effective.materialized_attachments)
             for (auto& child : row.children) {
                 const definition_id key{child.child.kind, child.child.id};
                 child.source_digest = result.source_digests.at(key);
+                const auto* fact = reuse && reuse->find({"Placement", row.placement.id})
+                                       ? reuse->find({child.child.kind, child.child.id})
+                                       : nullptr;
                 result.effective_digests.at(key) =
-                    digest(prefab_frame_digest(child.source_digest, row.placement_frame, child.owner_local_pose));
+                    fact && fact->frame_digest
+                        ? *fact->frame_digest
+                        : digest(prefab_frame_digest(child.source_digest, row.placement_frame, child.owner_local_pose));
             }
     }
 
@@ -240,12 +254,18 @@ prefab_asset ordered_prefab(const prefab_asset& asset) {
 }
 
 reconciled_prefab reconcile(prefab_asset original, std::span<const prefab_override> overrides) {
-    require_asset(original);
+    return reconcile(std::move(original), overrides, nullptr);
+}
+
+reconciled_prefab reconcile(prefab_asset original, std::span<const prefab_override> overrides,
+                            const prefab_reuse* reuse) {
+    if (!reuse)
+        require_asset(original);
     reconciliation work(std::move(original));
     work.restore_adds(overrides);
     for (const auto& row : overrides)
         work.apply(row);
-    work.finish();
+    work.finish(reuse);
     return std::move(work.result);
 }
 

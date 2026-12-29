@@ -26,6 +26,20 @@ std::size_t first_owner_split(std::string_view id, std::size_t after) noexcept {
 
 } // namespace
 
+void prefab_placed_child_sum::admit(std::string_view prefab, std::int64_t count) {
+    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
+    const auto total = count > maximum - total_ ? maximum : total_ + count;
+    if (total > limit_)
+        reject(refusal(reason::work_capacity_exceeded)
+                   .operation("MapPrefabCapacity")
+                   .budget("MaxChildren")
+                   .field_path("$.prefabs.instances")
+                   .asset_id(prefab)
+                   .actual_count(total)
+                   .limit(limit_));
+    total_ = total;
+}
+
 std::int64_t require_implicit_children(const verified_assets& assets,
                                        std::span<const prefab_implicit_placement> placements,
                                        std::span<const prefab_local_materialization> suppressed,

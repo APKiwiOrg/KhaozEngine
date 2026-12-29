@@ -1,4 +1,5 @@
 #include "prefab_asset.hpp"
+#include "prefab_reuse.hpp"
 
 #include "payload_reading.hpp"
 #include "prefab_child_codec.hpp"
@@ -137,7 +138,48 @@ payload_result<prefab_asset> read_prefab_asset_for_validation(payload_source sou
     return decode_prefab(source, {}, false);
 }
 
-void require_prefab_asset_form(const prefab_asset& asset) {
+namespace {
+
+bool fits_cached_form(const prefab_asset& asset, const prefab_reuse& reuse) try {
+    const fp::FpScope scope;
+    const prefab_asset shell{asset.payload_version,          asset.id,          {}, asset.roofs,
+                             asset.materialized_attachments, asset.versioned_id};
+    std::string text;
+    form_writer writer(scope, text, member_order::written);
+    prefab_wire::write_dto(writer, shell);
+    writer.flush();
+    if (!writer.finite())
+        return false;
+    auto usage = prefab_wire::measure_collections(json_value::document(text));
+    usage.add_children(static_cast<std::int64_t>(asset.children.size()));
+    std::size_t bytes = text.size() + (asset.children.empty() ? 0U : asset.children.size() - 1U);
+    constexpr auto limit = static_cast<std::size_t>(prefab_wire::max_prefab_payload_bytes);
+    for (const auto& child : asset.children) {
+        const auto* fact = reuse.find(child.key);
+        std::optional<prefab_child_fact> measured;
+        if (fact == nullptr) {
+            if (reuse.work)
+                ++reuse.work->forms_written;
+            measured.emplace(capture_prefab_child_fact(child));
+            fact = &*measured;
+        }
+        const auto& value = *fact;
+        if (bytes > limit || value.bytes > limit - bytes)
+            return false;
+        bytes += value.bytes;
+        usage.add(value.collections);
+    }
+    return bytes <= limit && usage.fits();
+} catch (const refusal_error&) {
+    // The complete validation preserves the first refusal and its indexed path when a bound is exceeded.
+    return false;
+}
+
+} // namespace
+
+void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse) {
+    if (reuse && fits_cached_form(asset, *reuse))
+        return;
     const fp::FpScope scope;
     std::size_t measured = 0;
     std::string text;

@@ -26,6 +26,7 @@ public sealed class MapEffectiveChildrenTraceTests
         foreach (string line in File.ReadLines(Path.Combine(Fixture, "prefab-instance.tsv")))
         {
             var row = line.Split('\t');
+            if (row[4].StartsWith("aggregate:", StringComparison.Ordinal)) continue;
             if (row[3] != "ok" && row[0] is not ("resource-missing" or "implicit-first-support-binding"))
                 continue;
             Append(trace, row[0], row[1], row[2], "whole");

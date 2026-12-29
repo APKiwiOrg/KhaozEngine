@@ -4360,7 +4360,12 @@ directed inputs and 32 seeded inventories across ownership and numeric checks.
 
 Prefab validation admits implicit support surfaces, records and lights against `MaxChildren` before
 constructing their rows. Captured attachments are excluded. The refusal includes the prefab ID,
-the total implicit child count and the limit.
+the total implicit child count and the limit. Document validation also admits the running sum across live
+instances at `$.prefabs.instances`. Expansion uses the caller's `MaxChildren` for that sum.
+
+Reconciliation reuses verified child digests, canonical sizes and collection counts for untouched
+definitions. Overrides refresh the modified children. Reference and anchor validation uses the
+effective child set, and captured-frame stamps are refreshed when the child or owner changes.
 
 Expansion and product preflight share an inventory over a verified asset closure, a root and its
 authored placements. It charges captured bytes and dependencies, authored

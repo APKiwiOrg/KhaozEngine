@@ -200,7 +200,7 @@ std::optional<prefab_child_refusal> validate_document(const map_root& document, 
             check_resolver(document);
         std::optional<instance_rules> closure;
         if (options.assets != nullptr)
-            closure.emplace(*options.assets);
+            closure.emplace(*options.assets, options.maximum_placed_implicit_children);
         if (prefabs != nullptr)
             check_set(document, *prefabs, closure ? &*closure : nullptr);
         const auto* set = prefabs == nullptr ? nullptr : &prefabs->data();
@@ -248,11 +248,13 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
 
 prefab_base_result prepare_prefab_document(const map_root& document, std::shared_ptr<const verified_assets> assets,
                                            bool partial,
-                                           std::optional<std::span<const effective_authored_patch>> patches) noexcept {
+                                           std::optional<std::span<const effective_authored_patch>> patches,
+                                           std::int64_t maximum_placed_implicit_children) noexcept {
     try {
         auto cache = std::make_shared<prefab_document::prefab_base_cache>();
         cache->assets = std::move(assets);
-        if (auto error = validate_document(document, {cache->assets.get(), partial, patches}, cache.get()))
+        if (auto error = validate_document(
+                document, {cache->assets.get(), partial, patches, maximum_placed_implicit_children}, cache.get()))
             return std::move(*error);
         return std::shared_ptr<const prefab_document::prefab_base_cache>(std::move(cache));
     } catch (const std::bad_alloc&) {

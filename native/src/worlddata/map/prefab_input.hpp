@@ -85,6 +85,19 @@ struct limits {
 };
 
 void require_payload_bytes(std::int64_t bytes, std::int64_t limit);
+struct collection_usage {
+    std::array<std::int64_t, 9> totals{};
+    std::int64_t edges = 0;
+    std::int64_t patches = 0;
+    std::int64_t records = 0;
+    std::int64_t geometry = 0;
+
+    void add(const collection_usage& other) noexcept;
+    void add_children(std::int64_t count) noexcept;
+    [[nodiscard]] bool fits(const limits& budget = {}) const noexcept;
+};
+
+[[nodiscard]] collection_usage measure_collections(const json_value& value);
 void preflight_collections(const json_value& value, const limits& budget = {});
 void preflight_payload(const json_value& value, const limits& budget = {});
 void preflight(const json_value& value, const limits& budget = {});

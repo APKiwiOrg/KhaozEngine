@@ -1401,7 +1401,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_instances.cpp")
-    khaoz_add_doctest(worlddata.MapPrefabInstances 2 --test-suite=map_prefab_instances)
+    khaoz_add_doctest(worlddata.MapPrefabInstances 3 --test-suite=map_prefab_instances)
     khaoz_add_doctest(worlddata.MapPrefabInstanceSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_prefab_instance_seeds)
     set_tests_properties(worlddata.MapPrefabInstances worlddata.MapPrefabInstanceSeeds

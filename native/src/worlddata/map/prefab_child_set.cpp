@@ -119,7 +119,8 @@ bool local_child_before::operator()(const local_child_id& left, const local_chil
 }
 
 prefab_child_set compute_child_set(const prefab_asset& asset, const verified_assets& assets,
-                                   std::span<const prefab_override> overrides, std::int64_t maximum_implicit_children) {
+                                   std::span<const prefab_override> overrides, std::int64_t maximum_implicit_children,
+                                   prefab_placed_child_sum* placed_sum) {
     prefab_child_set result;
     definition_map effective;
     std::set<local_child_id, local_child_before> declared;
@@ -150,8 +151,10 @@ prefab_child_set compute_child_set(const prefab_asset& asset, const verified_ass
         }
     }
     const auto placements = placement_assets(effective, overrides);
-    (void)require_implicit_children(assets, placements, asset.materialized_attachments, asset.id,
-                                    maximum_implicit_children);
+    const auto implicit_count = require_implicit_children(assets, placements, asset.materialized_attachments, asset.id,
+                                                          maximum_implicit_children);
+    if (placed_sum != nullptr)
+        placed_sum->admit(asset.id, implicit_count);
     for (const auto& entry : effective)
         result.live.insert({entry.first.first, entry.first.second});
     suppressed_edges suppressed;

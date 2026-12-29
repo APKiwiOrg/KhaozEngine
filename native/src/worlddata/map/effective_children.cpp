@@ -427,6 +427,18 @@ class enumeration {
         return draft;
     }
 
+    const prefab_definition_facts& facts_for(const prefab_asset& source) {
+        if (checked_bases_) {
+            const auto found = checked_bases_->facts.find(&source);
+            if (found != checked_bases_->facts.end())
+                return *found->second;
+        }
+        const auto found = definition_facts_.find(&source);
+        if (found != definition_facts_.end())
+            return found->second;
+        return definition_facts_.try_emplace(&source, capture_prefab_definition(source)).first->second;
+    }
+
     void build_layout(definition_layout& draft, const prefab_asset& source,
                       std::span<const prefab_override> overrides) {
         if (overrides.empty() && checked_bases_ != nullptr) {
@@ -434,9 +446,16 @@ class enumeration {
             if (checked != checked_bases_->definitions.end() && same_asset_order(source, checked->second->effective))
                 draft.reconciled = checked->second;
         }
-        if (!draft.reconciled)
-            draft.reconciled = std::make_shared<const reconciled_prefab>(
-                prefab_document::reconcile(prefab_document::borrow_prefab(source), overrides));
+        if (!draft.reconciled) {
+            if (overrides.empty()) {
+                draft.reconciled = std::make_shared<const reconciled_prefab>(
+                    prefab_document::reconcile(prefab_document::borrow_prefab(source), overrides));
+            } else {
+                const auto reuse = reuse_prefab_children(source, overrides, facts_for(source));
+                draft.reconciled = std::make_shared<const reconciled_prefab>(
+                    prefab_document::reconcile(prefab_document::borrow_prefab(source), overrides, &reuse));
+            }
+        }
         const auto& reconciled = *draft.reconciled;
         const auto& effective = reconciled.effective;
         draft.children.reserve(effective.children.size());
@@ -789,6 +808,7 @@ class enumeration {
     std::map<std::string_view, std::optional<std::int64_t>> standalone_numbers_;
     std::map<const prefab_asset*, definition_layout*> bases_;
     const prefab_document::prefab_base_cache* checked_bases_ = nullptr;
+    std::map<const prefab_asset*, prefab_definition_facts> definition_facts_;
     effective_layout_cache* shared_layouts_ = nullptr;
     std::vector<std::size_t> pending_lights_;
     std::optional<effective_metadata_observer> observer_;

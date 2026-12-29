@@ -21,12 +21,13 @@ internal sealed record MapPrefabReconciledAsset(MapPrefabAsset EffectiveAsset,
 /// <summary>Transfers keyed pose intent into captured mathematical frames before ID remapping.</summary>
 internal static class MapPrefabMaterializationOverrides
 {
-    internal static MapPrefabReconciledAsset Reconcile(MapPrefabAsset original, IReadOnlyList<MapPrefabOverride> overrides)
+    internal static MapPrefabReconciledAsset Reconcile(MapPrefabAsset original, IReadOnlyList<MapPrefabOverride> overrides,
+        MapPrefabReuse? reuse = null)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(overrides);
         // Validate the immutable captured pins before any override can hide a bad descriptor.
-        MapPrefabValidation.RequireAsset(original);
+        if (reuse is null) MapPrefabValidation.RequireAsset(original);
         var copy = original with
         {
             Children = original.Children.Select(Clone).ToArray(),
@@ -78,7 +79,7 @@ internal static class MapPrefabMaterializationOverrides
             Children = children.Values.Where(c => !removed.Contains(c.Key)).ToArray(),
             MaterializedAttachments = [],
             Roofs = copy.Roofs.Where(r => r.Scope == MapPrefabReferenceScope.World || !removed.Contains(new(r.Kind, r.Id))).ToArray(),
-        });
+        }, null, reuse: reuse);
         var rows = copy.MaterializedAttachments.Select(row => row with
         {
             PlacementFrame = frames.TryGetValue(new(MapPrefabChildKind.Placement, row.Placement.Id), out var owner) ? owner : row.PlacementFrame,
@@ -93,16 +94,17 @@ internal static class MapPrefabMaterializationOverrides
                 var key = new MapPrefabChildKey(captured.Child.Kind, captured.Child.Id);
                 children[key] = children[key] with { LocalTransform = new(Vector3.Zero, 0, 1) };
             }
+        var digests = children.ToDictionary(c => c.Key, c => reuse?.Digest(c.Value) ?? MapPrefabIdentity.ChildDigest(c.Value));
         rows = rows.Select(row => row with
         {
-            Children = row.Children.Select(c => c with { SourceDigest = MapPrefabIdentity.ChildDigest(children[new(c.Child.Kind, c.Child.Id)]) }).ToArray(),
+            Children = row.Children.Select(c => c with { SourceDigest = digests[new(c.Child.Kind, c.Child.Id)] }).ToArray(),
         }).ToArray();
-        var digests = children.ToDictionary(c => c.Key, c => MapPrefabIdentity.ChildDigest(c.Value));
         foreach (var row in rows)
             foreach (var captured in row.Children)
             {
                 var key = new MapPrefabChildKey(captured.Child.Kind, captured.Child.Id);
-                digests[key] = MapPrefabJson.Digest("kemap/effective-frame/1", new { captured.SourceDigest, row.PlacementFrame, captured.OwnerLocalPose });
+                digests[key] = reuse?.CapturedDigest(key, row.Placement.Id) ??
+                    MapPrefabJson.Digest("kemap/effective-frame/1", new { captured.SourceDigest, row.PlacementFrame, captured.OwnerLocalPose });
             }
         return new(copy with { Children = children.Values.ToArray(), MaterializedAttachments = rows }, digests, removed);
     }

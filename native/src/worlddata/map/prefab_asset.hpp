@@ -37,6 +37,7 @@ struct prefab_asset {
 [[nodiscard]] payload_result<prefab_asset> read_prefab_asset_for_validation(payload_source source) noexcept;
 
 /// Checks the canonical collection budgets after semantic admission.
-void require_prefab_asset_form(const prefab_asset& asset);
+struct prefab_reuse;
+void require_prefab_asset_form(const prefab_asset& asset, const prefab_reuse* reuse = nullptr);
 
 } // namespace khaoz::worlddata::map

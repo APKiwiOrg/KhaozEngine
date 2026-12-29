@@ -1,5 +1,8 @@
+#include "worlddata/common/sha256.hpp"
 #include "worlddata/map/patch_storage.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/water_body.hpp"
+#include "worlddata/map/water_occupied.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -11,7 +14,9 @@
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <ostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -30,9 +35,13 @@ struct body_case {
     bound_kind upper = bound_kind::open_top;
     bool missing_lattice = false;
     bool connected = false;
+    std::int32_t room_limit = 64;
+    bool room_touches = true;
+    std::int32_t seed = -1;
+    bool cycle = false;
 };
 
-static constexpr std::array<body_case, 12> cases{{
+static constexpr std::array<body_case, 15> cases{{
     {"flat-open"},
     {"empty-domain", "water", true},
     {"unknown-medium", "lost"},
@@ -45,22 +54,45 @@ static constexpr std::array<body_case, 12> cases{{
     {"occupied-retry-bound-limit", "water", false, {.bound_faces = 5, .reads = {.pair_checks = 1}}, true},
     {"occupied-refinement-pair-limit", "water", false, {.reads = {.pair_checks = 1}}, true},
     {"occupied-missing-lattice", "water", false, {}, true, bound_kind::open_top, true},
+    {.name = "room-limit-disjoint", .occupied = true, .room_limit = 1, .room_touches = false},
+    {.name = "room-limit-touches", .occupied = true, .room_limit = 1},
+    {.name = "room-cycle", .occupied = true, .cycle = true},
 }};
 
 std::string point(exact_point value) {
     return water_rational_text(value.x) + "," + water_rational_text(value.y) + "," + water_rational_text(value.z);
 }
 
-std::string answer(const body_case& row, std::string_view patch_digest) {
+std::string answer(const body_case& row, std::string_view digests) {
     static constexpr patch_key_view floor{"floor", 0, 0};
     static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
-    static constexpr std::array<std::int32_t, 6> heights{-200, -200, -200, -200, -200, -200};
-    static constexpr surface_cell cell{1, 0, 0, 0, 0, 0};
-    static constexpr std::array cells{cell, cell};
-    static constexpr std::array<std::uint64_t, 1> presence{1};
-    static constexpr std::array<std::int32_t, 1> footprint_slots{0};
+    static constexpr patch_key_view roof{"roof", 0, 0};
+    const bool seeded = row.seed >= 0;
+    const auto width = row.connected || seeded ? 2 : 1;
+    const auto depth = seeded ? 2 : 1;
+    const auto columns = static_cast<std::size_t>(width);
+    const auto rows_per_patch = static_cast<std::size_t>(depth);
+    const auto corners = (columns + 1) * (rows_per_patch + 1);
+    std::vector<std::int32_t> heights(corners);
+    std::vector<std::int32_t> ceiling(corners);
+    for (std::size_t i = 0; i < corners; ++i) {
+        const auto rank = static_cast<std::int32_t>(i);
+        heights[i] = -200 + (seeded ? (row.seed * 17 + rank * 11) % 31 : 0);
+        ceiling[i] = 100 + (row.seed % 4 == 0 ? 0 : (row.seed * 13 + rank * 7) % 19);
+    }
+    const std::vector cells(columns * rows_per_patch, surface_cell{1, 0, 0, 0, 0, 0});
+    const std::array<std::uint64_t, 1> presence{seeded ? 15U : 1U};
+    static constexpr std::array<std::int32_t, 4> slots{0, 1, 64, 65};
+    const auto footprint_slots = std::span(slots).first(seeded ? 4U : 1U);
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
-    static constexpr std::array rects{water_rect{0, 0, 1, 1}};
+    const std::array rects{water_rect{0, 0, seeded ? 2 : 1, seeded ? 2 : 1}};
+    const auto room_start = row.room_touches ? 0 : 12;
+    const std::array primary_rect{water_rect{room_start, 0, room_start + 1, 1}};
+    static constexpr std::array distant_rect{water_rect{16, 0, 17, 1}};
+    static constexpr std::array extended_rects{water_rect{1, 1, 4, 3}, water_rect{1, 3, 4, 4}};
+    static constexpr std::array nested_rect{water_rect{1, 2, 3, 3}};
+    static constexpr std::array peer_rect{water_rect{0, 0, 1, 2}};
+    static constexpr lattice_frame half{{1, 2}, {1, 100}, row_direction::positive_z};
     static constexpr record_ref room{"room", floor};
     static constexpr std::array covered{record_ref{"pond", floor}, room};
     const auto covers = std::span(covered).first(row.connected ? 2U : 1U);
@@ -73,41 +105,70 @@ std::string answer(const body_case& row, std::string_view patch_digest) {
                                                      lattice,
                                                      footprint_slots,
                                                      {bound_kind::support_floor, "floor", {}},
-                                                     {row.upper, upper_surface, {}}}},
+                                                     seeded ? bound_ref{bound_kind::ceiling, "roof", {}}
+                                                            : bound_ref{row.upper, upper_surface, {}}}},
         topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
     };
-    if (row.occupied) {
-        rows.push_back({"room", space_record{space_kind::room, covers.front(), {}, {}, {}, {}, {}}});
-        rows.push_back(
-            {"volume", prism_domain{room, covers.front(), "", "storey", {frame.lattice, rects, {}}, -0.5F, 0.5F}});
+    const auto add_room = [&](std::string_view volume, prism_domain room_shape) {
+        rows.push_back({room_shape.space.id, space_record{space_kind::room, room_shape.parent, {}, {}, {}, {}, {}}});
+        rows.push_back({volume, room_shape});
+    };
+    if (row.cycle) {
+        static constexpr record_ref peer{"peer", floor};
+        const water_domain shape{frame.lattice, primary_rect, {}};
+        add_room("volume", {room, peer, "", "storey", shape, -0.5F, 0.5F});
+        add_room("peer-volume", {peer, room, "", "storey", shape, -0.5F, 0.5F});
+    } else if (seeded) {
+        add_room("volume", {room, covers.front(), "", "storey", {half, extended_rects, {}}, -1.5F, 1.F});
+        add_room("nested-volume", {{"nested", floor}, room, "", "storey", {half, nested_rect, {}}, -1.F, 0.5F});
+        add_room("peer-volume", {{"peer", floor}, covers.front(), "", "storey", {half, peer_rect, {}}, -1.75F, 0.25F});
+    } else if (row.occupied) {
+        add_room("volume", {room, covers.front(), "", "storey", {frame.lattice, primary_rect, {}}, -0.5F, 0.5F});
+        if (row.room_limit == 1)
+            add_room(
+                "volume-far",
+                {{"room-far", floor}, covers.front(), "", "storey", {frame.lattice, distant_rect, {}}, -0.5F, 0.5F});
     }
     if (row.connected) {
         static constexpr std::array<std::int32_t, 1> open_slots{1};
         static constexpr std::array openings{record_ref{"opening", floor}};
         rows.push_back({"opening", horizontal_opening{floor, open_slots}});
         rows.push_back({"link", vertical_link{covers.front(), room, openings, {}, {}}});
-        std::ranges::sort(rows, ordinal_less{}, &topology_record::id);
     }
-    const auto width = row.connected ? 2 : 1;
-    const auto patch = patch_storage::retain_view({floor,
-                                                   {0, 0, width, 1},
-                                                   std::span(heights).first(row.connected ? 6U : 4U),
-                                                   std::span(cells).first(row.connected ? 2U : 1U),
-                                                   presence,
-                                                   {},
-                                                   {},
-                                                   rows});
-    const std::array reads{space_patch_read{floor, surface_patch_status::present, &patch, patch_digest}};
+    std::ranges::sort(rows, ordinal_less{}, &topology_record::id);
+    const auto patch =
+        patch_storage::retain_view({floor, {0, 0, width, depth}, heights, cells, presence, {}, {}, rows});
+    const auto split = digests.find(',');
+    std::vector<space_patch_read> reads{{floor, surface_patch_status::present, &patch, digests.substr(0, split)}};
+    std::optional<surface_patch> roof_patch;
+    if (seeded) {
+        REQUIRE(split != std::string_view::npos);
+        roof_patch.emplace(
+            patch_storage::retain_view({roof, {0, 0, width, depth}, ceiling, cells, presence, {}, {}, {}}));
+        reads.push_back({roof, surface_patch_status::present, &*roof_patch, digests.substr(split + 1)});
+    }
     std::vector<space_record_read> witness;
     witness.reserve(rows.size());
-    for (const auto& record : rows)
-        witness.push_back({{record.id, floor}, {}});
+    for (const auto& record : rows) {
+        std::optional<space_pose> pose;
+        if (record.id == "nested-volume")
+            pose.emplace(0.0625, 0.0625, 0.0625, row.seed % 2 == 0 ? 0.03125 : 0., 1.);
+        witness.push_back({{record.id, floor}, pose});
+    }
     const std::string semantic(64, 'a');
-    const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, semantic}};
+    const std::string roof_semantic(64, 'b');
+    std::vector surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}, {}, semantic}};
+    if (seeded) {
+        ground_surface upper{"roof", frame};
+        upper.role = static_cast<std::uint8_t>(surface_role::ceiling);
+        surfaces.push_back({upper, {}, {}, {}, roof_semantic});
+    }
     static constexpr std::array storeys{space_storey{"storey", std::nullopt, 1}};
     map_effective_view view{};
     view.scope.roles = roles;
-    view.scope.maximum = {1.F, 1.F};
+    view.scope.maximum = seeded ? float_xz{2.F, 2.F} : float_xz{1.F, 1.F};
+    view.scope.limits.record_reads = row.room_limit;
+    view.scope.limits.record_depth = row.seed % 4 == 3 ? 0 : 8;
     view.lists_every_surface = true;
     view.surfaces = surfaces;
     view.reads = reads;
@@ -120,10 +181,11 @@ std::string answer(const body_case& row, std::string_view patch_digest) {
     const auto extent = row.empty ? std::span<const water_rect>{} : std::span<const water_rect>(rects);
     const water_body body{"pool", 0.F, row.medium, "water-mat", {frame.lattice, extent, {}}, covers, {}};
     const khaoz::fp::FpScope scope;
-    const auto result = compile_water_body(scope, view, {body, media}, row.limits);
+    const resource_pose identity(effective_transform{0, 0, 0, 0, 1});
+    const auto result = compile_water_body(scope, view, {body, media, row.cycle ? &identity : nullptr}, row.limits);
     const auto& compiled = std::get<water_body_geometry>(result);
     std::ostringstream out;
-    out << row.name << '\t' << patch_digest << '\t' << water_body_status_name(compiled.status) << '\t'
+    out << row.name << '\t' << digests << '\t' << water_body_status_name(compiled.status) << '\t'
         << (compiled.detail.empty() ? "-" : compiled.detail) << '\t' << compiled.digest << '\t';
     if (const auto& bed = compiled.deepest; bed)
         out << std::hex << std::setw(8) << std::setfill('0') << std::bit_cast<std::uint32_t>(*bed) << std::dec;
@@ -150,6 +212,16 @@ std::string answer(const body_case& row, std::string_view patch_digest) {
         for (const auto& triangle : region.triangles)
             out << ':' << point(triangle[0]) << ';' << point(triangle[1]) << ';' << point(triangle[2]);
     }
+    if (seeded && compiled.status == water_body_status::complete) {
+        REQUIRE(compiled.occupied != nullptr);
+        std::string fragments;
+        for (const auto& part : compiled.occupied->parts) {
+            if (!fragments.empty())
+                fragments.push_back('|');
+            fragments.append(water_fragment_identity(part));
+        }
+        out << '\t' << hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(fragments))));
+    }
     return out.str();
 }
 
@@ -159,7 +231,7 @@ TEST_SUITE("map_water_body") {
     TEST_CASE("water body region geometry and digest match the managed preparation") {
         std::ifstream fixture("fixtures/map/water-body-compile.tsv");
         REQUIRE(fixture.is_open());
-        for (const auto& row : cases) {
+        const auto compare = [&](const body_case& row) {
             std::string expected;
             REQUIRE(static_cast<bool>(std::getline(fixture, expected)));
             if (expected.ends_with('\r'))
@@ -171,6 +243,17 @@ TEST_SUITE("map_water_body") {
             REQUIRE(second != std::string::npos);
             const auto patch = std::string_view(expected).substr(first + 1, second - first - 1);
             CHECK(answer(row, patch) == expected);
+        };
+        for (const auto& row : cases)
+            compare(row);
+        for (std::int32_t seed = 0; seed < 16; ++seed) {
+            const auto label = "room-seed-" + std::to_string(seed);
+            water_work_limits limits;
+            if (seed % 4 == 1)
+                limits.reads.pair_checks = 3;
+            if (seed % 4 == 2)
+                limits.reads.vertices = 9;
+            compare({.name = label, .limits = limits, .occupied = true, .seed = seed});
         }
         CHECK(fixture.peek() == std::char_traits<char>::eof());
     }

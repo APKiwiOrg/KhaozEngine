@@ -13,10 +13,6 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-bool overlaps(paint::arithmetic& math, const water_geometry::bounds& a, const water_geometry::bounds& b) {
-    return paint::overlaps(math, {a.minimum, a.maximum}, {b.minimum, b.maximum});
-}
-
 enum class edge_state : std::uint8_t { queued, active, retired };
 
 } // namespace
@@ -78,7 +74,7 @@ bool visit_water_bound_pairs(std::span<const water_geometry::bounds> pieces, wat
         const auto span = spans[current];
         const auto check = [&](std::size_t other, bool candidate) {
             pairs.charge(1);
-            return !candidate || !overlaps(math, box, pieces[other]) ||
+            return !candidate || !water_geometry::overlaps(math, box, pieces[other]) ||
                    !visit(std::min(current, other), std::max(current, other));
         };
         for (auto entry = by_low.lower_bound({span.low, 0}); entry != by_low.end() && entry->first < span.high; ++entry)

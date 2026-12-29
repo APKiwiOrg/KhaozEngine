@@ -15,19 +15,11 @@ namespace {
 constexpr auto free_index = static_cast<std::size_t>(water_region_kind::free_surface);
 constexpr auto closed_index = static_cast<std::size_t>(water_region_kind::closed);
 
-wide_rational height(water_exact_storage& storage, const water_part_boundary& source, const wide_xz& xz) {
-    if (!source.height)
-        throw paint::precision_error{};
-    if (const auto* constant = std::get_if<exact_value>(&*source.height))
-        return wide_rational::from(*constant);
-    return water_wide_height(storage, std::get<surface_triangle>(*source.height), xz);
-}
-
 paint::polygon wet_floor(paint::arithmetic& math, water_exact_storage& storage, std::span<const wide_xz> input,
                          const water_part_boundary& bed, const wide_rational& level) {
     paint::polygon wet(std::pmr::new_delete_resource());
     const auto side = [&](const wide_xz& point, wide_rational& out) {
-        out = math.subtract(level, height(storage, bed, point));
+        out = math.subtract(level, water_boundary_height(storage, bed, point));
         return true;
     };
     const auto keep = [&](wide_xz point) {
@@ -69,9 +61,7 @@ scene_box combine(const scene_box& a, const scene_box& b) {
 } // namespace
 
 void water_region_builder::add(const water_occupied_part& part) {
-    membership_occupied_part logical{part.space,          {},        {},          {},   part.lower.identity,
-                                     part.upper.identity, part.path, part.parent, false};
-    const water_region_fragment fragment{occupied_fragment(logical), part.space, part.lower.identity,
+    const water_region_fragment fragment{water_fragment_identity(part), part.space, part.lower.identity,
                                          part.upper.identity};
     const auto level = wide_rational::from(level_);
     auto& memory = *std::pmr::new_delete_resource();
@@ -91,8 +81,8 @@ void water_region_builder::add(const water_occupied_part& part) {
             wide_rational high;
             bool wet_positive = false;
             for (const auto& point : wet) {
-                const auto floor = height(scratch, part.lower, point);
-                const auto top = part.upper.height ? height(scratch, part.upper, point) : level;
+                const auto floor = water_boundary_height(scratch, part.lower, point);
+                const auto top = part.upper.height ? water_boundary_height(scratch, part.upper, point) : level;
                 const auto cap = math.compare(top, level) < 0 ? top : level;
                 if (!low || math.compare(cap, high) > 0)
                     high = cap;
@@ -127,7 +117,7 @@ void water_region_builder::add(const water_occupied_part& part) {
             std::vector<wide_point> lifted;
             lifted.reserve(wet.size());
             for (const auto& point : wet)
-                lifted.push_back({point.x, height(scratch, part.upper, point), point.z});
+                lifted.push_back({point.x, water_boundary_height(scratch, part.upper, point), point.z});
             const auto split = water_geometry::split_at_height(scratch, lifted, level);
             const auto append = [&](std::size_t kind, const std::vector<wide_point>& points) {
                 reserve_polygon(points.size());

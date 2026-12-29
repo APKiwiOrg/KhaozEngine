@@ -31,11 +31,6 @@ struct fragment_counts {
 
 static_assert(!charge::release_container_layout || sizeof(fragment_counts) <= charge::fragment_counts);
 
-std::string part_id(const water_occupied_part& part) {
-    return occupied_fragment(
-        {part.space, {}, {}, {}, part.lower.identity, part.upper.identity, part.path, part.parent, false});
-}
-
 std::size_t polygon_limbs(const water_polygon& polygon) {
     std::size_t count = 0;
     for (const auto& point : polygon)
@@ -74,7 +69,7 @@ void water_query_entry::keep_fragments(const water_body_geometry& body, scene_ac
     for (const auto& part : body.occupied->parts) {
         if (!covered(part))
             continue;
-        auto id = part_id(part);
+        auto id = water_fragment_identity(part);
         if (id.empty())
             continue;
         const auto where = counts.lower_bound(id);
@@ -139,7 +134,7 @@ void water_query_entry::keep_fragments(const water_body_geometry& body, scene_ac
     for (const auto& part : body.occupied->parts) {
         if (!covered(part))
             continue;
-        if (const auto at = fragment_rank(part_id(part)); at)
+        if (const auto at = fragment_rank(water_fragment_identity(part)); at)
             fragments[*at].parts.push_back(polygon(part.polygon));
     }
     for (const auto& source : body.regions.regions) {

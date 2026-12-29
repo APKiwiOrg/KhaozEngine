@@ -15,7 +15,6 @@ namespace khaoz::worlddata::map {
 
 struct water_occupied_input {
     membership_rect area;
-    std::optional<std::span<const space_footprint* const>> declared;
     water_exact_storage* limbs = nullptr;
 };
 

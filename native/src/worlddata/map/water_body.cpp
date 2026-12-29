@@ -101,8 +101,10 @@ space_refusal body_finding(reason code, std::string_view id) {
     return finding;
 }
 
-bool uses_occupied(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
-                   water_domain_shape& shape) {
+} // namespace
+
+bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
+                         water_domain_shape& shape) {
     if (!view.has_effective_context)
         return false;
     if (input.pose != nullptr)
@@ -147,6 +149,8 @@ bool uses_occupied(const fp::FpScope& scope, const map_effective_view& view, con
     }
     return false;
 }
+
+namespace {
 
 struct occupied_failure final : std::exception {
     explicit occupied_failure(water_bound_gap result) : gap(std::move(result)) {}
@@ -324,7 +328,7 @@ class body_compile {
                 return false;
             }
         }
-        result_.uses_occupied = uses_occupied(scope_, view_, input_, *result_.domain);
+        result_.uses_occupied = water_uses_occupied(scope_, view_, input_, *result_.domain);
         return true;
     }
 
@@ -388,8 +392,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
     const auto fetch_occupied = [&] {
         if (result_.occupied)
             return;
-        auto attempt = prepare_water_occupied(scope_, view_, {shape.extent, input_.declared, &exact_storage()},
-                                              limits_.reads, meter_);
+        auto attempt = prepare_water_occupied(scope_, view_, {shape.extent, &exact_storage()}, limits_.reads, meter_);
         if (auto* failure = std::get_if<water_bound_gap>(&attempt))
             throw occupied_failure(std::move(*failure));
         result_.occupied = std::move(std::get<std::unique_ptr<const water_occupied_storage>>(attempt));
@@ -511,11 +514,6 @@ void body_compile::build_regions(water_domain_shape& shape) {
 
 } // namespace
 
-bool water_uses_occupied(const fp::FpScope& scope, const map_effective_view& view, const water_body_input& input,
-                         water_domain_shape& shape) {
-    return uses_occupied(scope, view, input, shape);
-}
-
 std::string water_domain_issue_text(const refusal& problem) { return domain_detail(problem); }
 
 std::string_view water_body_status_name(water_body_status status) noexcept {
@@ -544,12 +542,6 @@ std::string_view water_region_kind_name(water_region_kind kind) noexcept {
         return "Unresolved";
     }
     return "Unresolved";
-}
-
-water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,
-                                     const water_body_input& input, const water_work_limits& limits,
-                                     std::optional<water_effective_domain> cell) {
-    return compile_water_body(scope, view, input, limits, std::move(cell), nullptr);
 }
 
 water_body_result compile_water_body(const fp::FpScope& scope, const map_effective_view& view,

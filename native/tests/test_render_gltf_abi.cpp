@@ -189,6 +189,85 @@ TEST_SUITE("RenderGltfAbi") {
         CHECK(khaoz_gltf_load(model.token, &correct, 1, &model.refusal) == KHAOZ_OK);
     }
 
+    TEST_CASE("TextGlTfLoadsExternalFilesAndDataUrisWithFileAccess") {
+        const auto json = with(
+            with(
+                rich_json(), R"("buffers":[{"byteLength":348}])",
+                R"("buffers":[{"byteLength":348,"uri":"mesh.bin"},{"byteLength":4,"uri":"data:application/octet-stream;base64,iVBORw=="}])"),
+            R"({"buffer":0,"byteOffset":340,"byteLength":8}])", R"({"buffer":1,"byteLength":4}])");
+        const auto file = std::as_bytes(std::span{json});
+        const auto binary = rich_binary();
+        const std::array<uint8_t, 4> png{0x89, 0x50, 0x4E, 0x47};
+        const std::array files{borrow(binary), khaoz_gltf_file{png.data(), png.size()}};
+
+        document model;
+        CHECK(model.open(file, 0) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_GLB_BAD_MAGIC);
+        REQUIRE(model.open(file, KHAOZ_GLTF_OPEN_FILES) == KHAOZ_OK);
+        REQUIRE(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_OK);
+        khaoz_gltf_counts counts{};
+        REQUIRE(model.build(KHAOZ_GLTF_RIGID_PARTS, counts) == KHAOZ_OK);
+        CHECK(counts.indices == 3);
+
+        khaoz_gltf_surface_counts surfaces{};
+        std::array<khaoz_gltf_image, 3> images{};
+        khaoz_gltf_material material{};
+        REQUIRE(khaoz_gltf_surfaces(model.token, images.data(), images.size(), &material, 1, &surfaces, nullptr) ==
+                KHAOZ_OK);
+        CHECK(images[0].origin == KHAOZ_GLTF_IMAGE_ORIGIN_VIEW);
+        CHECK(images[0].source == KHAOZ_GLTF_IMAGE_SOURCE_OWNED);
+        REQUIRE(images[0].length == png.size());
+        REQUIRE(images[0].owned != nullptr);
+        CHECK(std::ranges::equal(std::span{images[0].owned, png.size()}, png));
+        CHECK(images[1].source == KHAOZ_GLTF_IMAGE_SOURCE_EXTERNAL);
+        CHECK(images[1].file == 1);
+        CHECK(images[2].origin == KHAOZ_GLTF_IMAGE_ORIGIN_DATA_URI);
+        CHECK(images[2].source == KHAOZ_GLTF_IMAGE_SOURCE_OWNED);
+    }
+
+    TEST_CASE("TextGlTfUsesJsonRefusalsForInvalidAndShortFiles") {
+        struct sample {
+            std::string_view file;
+            uint32_t reason;
+        };
+        constexpr std::array cases{
+            sample{"\xEF\xBB\xBF"
+                   R"({"asset":{"version":"2.0"}})",
+                   KHAOZ_GLTF_REASON_JSON_INVALID},
+            sample{R"({"asset":{"version":"2.0"})", KHAOZ_GLTF_REASON_JSON_INVALID},
+            sample{"{}", KHAOZ_GLTF_REASON_JSON_WRONG_TYPE},
+            sample{"", KHAOZ_GLTF_REASON_JSON_INVALID},
+        };
+        for (const auto& [file, reason] : cases) {
+            CAPTURE(file.size());
+            CAPTURE(reason);
+            document model;
+            CHECK(model.open(std::as_bytes(std::span{file}), KHAOZ_GLTF_OPEN_FILES) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(model.refusal.reason == reason);
+            CHECK(model.refusal.table == KHAOZ_GLTF_TABLE_JSON);
+        }
+    }
+
+    TEST_CASE("TextGlTfCountsTheEntireFileAgainstTheJsonLimit") {
+        std::string json = R"({"asset":{"version":"2.0"}})";
+        json.resize(limits::json_bytes.most + 1, ' ');
+        document model;
+        CHECK(model.open(std::as_bytes(std::span{json}), KHAOZ_GLTF_OPEN_FILES) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_JSON_TOO_LARGE);
+        CHECK(model.refusal.table == KHAOZ_GLTF_TABLE_JSON);
+        CHECK(model.refusal.found == json.size());
+        CHECK(model.refusal.bound == limits::json_bytes.most);
+    }
+
+    TEST_CASE("TextGlTfDoesNotSupplyAnImplicitBuffer") {
+        constexpr std::string_view json = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":4}]})";
+        document model;
+        CHECK(model.open(std::as_bytes(std::span{json}), KHAOZ_GLTF_OPEN_FILES) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_BUFFER_WITHOUT_DATA);
+        CHECK(model.refusal.table == KHAOZ_GLTF_TABLE_BUFFERS);
+        CHECK(model.refusal.index == 0);
+    }
+
     TEST_CASE("SurfacesLocateModelExternalAndOwnedImageBytes") {
         const auto file = model_file(rich_json(), rich_binary());
         const std::array<uint8_t, 12> png{0x89, 0x50, 0x4E, 0x47};

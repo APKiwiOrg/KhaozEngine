@@ -476,6 +476,7 @@ typedef struct khaoz_gltf_buffers {
 /* Buffers have the declared extent and alignment. Writable ranges must not overlap arguments or borrowed storage. */
 /* Refusal is optional. One call at a time per token, including release. BUSY uses KHAOZ_ERROR_FAULTED. */
 /* A refused open writes zero to a valid token output. LOAD_IF_LOCAL loads a document with no requests. */
+/* FILES accepts GLB or UTF-8 JSON. Without FILES the model must be GLB. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_open(const khaoz_gltf_open_desc* desc, khaoz_gltf_token* doc,
                                                   khaoz_gltf_refusal* refusal);
 

@@ -30,6 +30,10 @@ void check_header(const byte_view& file) {
 
 } // namespace
 
+bool has_glb_magic(std::span<const std::byte> bytes) {
+    return bytes.size() >= sizeof(glb_magic) && byte_view{bytes, subject{}}.u32(0) == glb_magic;
+}
+
 glb read_glb(std::span<const std::byte> bytes) {
     require_within(limits::file_bytes, bytes.size(), subject{});
     const byte_view file{bytes, subject{}};

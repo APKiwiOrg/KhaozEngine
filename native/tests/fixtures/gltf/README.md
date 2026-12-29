@@ -65,7 +65,8 @@ for the text once for each number from N up to but excluding M, with `^` as the 
 An answer gives the exception type with its reason and identifiers. A `|` between two current answers allows either
 exact answer. `HostPathIoFailure` permits an `IOException` or `UnauthorizedAccessException` from the current path loader.
 The answer after `=>` pins the exact outcome for the loader on the native reader. Both tests make their edits from
-intact models. `render.Cpu.GltfRefusalFiles` checks the native reason and `GltfLoaderRefusalTests` checks the managed
-exception.
+intact models. `render.Cpu.GltfRefusalFiles` checks the native path reason and `GltfLoaderRefusalTests` checks the
+managed exception. On a path, the bad-magic row enters the text reader and returns `json_invalid`. On a byte load
+the native reason is still `glb_bad_magic`.
 Limits that take a very large file have no row, nor has a rule that no file can break. `IncompatibleSkin` needs a
 coverage map and is pinned by `CoverageImportTests`.

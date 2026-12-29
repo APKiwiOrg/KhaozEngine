@@ -2479,11 +2479,14 @@ zero, the shader returns before sampling it.
 `src/render/gltf/` reads a glTF or GLB model into checked tables. The [glTF ABI](include/khaoz/khaoz_gltf.h) owns
 a token per document. The engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
 
-Call `khaoz_gltf_open` with the model bytes to check the container and JSON and collect its external requests. With
-`KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL` it also loads a model that has no requests. With external files enabled, the reader
-asks for each path once. A request carries the decoded, normalized path relative to the model's folder, the number
-of levels it climbs above the folder, and the stated URI, table and index of its first reference. Before opening
-anything the caller checks the path against its permitted root. The caller reads regular files into bounded buffers
+Call `khaoz_gltf_open` with the model bytes. With `KHAOZ_GLTF_OPEN_FILES`, a file starting with the GLB magic uses the
+binary container. Other files use UTF-8 JSON without a byte order mark and have no binary chunk. Without that flag
+the model must be GLB. With `KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL` the reader also loads a model that has no requests.
+
+With external files enabled, the reader asks for each path once. A request carries the decoded, normalized path
+relative to the model's folder, the number of levels it climbs above the folder, and the stated URI, table and
+index of its first reference. Before opening anything the caller checks the path against its permitted root.
+The caller reads regular files into bounded buffers
 using `KHAOZ_GLTF_MAX_FILE_BYTES` and `KHAOZ_GLTF_MAX_EXTERNAL_BYTES`, and supplies them to `khaoz_gltf_load` in
 request order. The reader performs no file I/O. A refused load keeps its requests and accepts a retry.
 
@@ -2511,7 +2514,7 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 |---|---|
 | Model file, and each external file | 256 MiB |
 | All external files together, each path once | 512 MiB |
-| JSON chunk | 16 MiB |
+| JSON chunk or entire text file | 16 MiB |
 | All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
 | JSON nesting, `extras` included | 64 |
 | Entries of any one table | 65,536 |

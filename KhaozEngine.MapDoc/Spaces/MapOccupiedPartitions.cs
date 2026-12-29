@@ -36,7 +36,7 @@ internal static class MapOccupiedPartitions
         { Space = space, Lower = new[] { lower.OwnerId, lower.Role }, Upper = new[] { upper.OwnerId, upper.Role }, Path = path }), space, lower, upper);
 
     internal static MapOccupiedBoundary Boundary(MapScopedSurfaces view, string owner, string role) =>
-        Boundary(view, owner, role, MapSpaceGeometry.Records(view).FirstOrDefault(r => r.Id == owner));
+        Boundary(view, owner, role, view.BorrowRecordById(owner));
 
     internal static MapOccupiedBoundary Boundary(MapScopedSurfaces view, string owner, string role, MapTopologyRecord? record)
     {
@@ -241,12 +241,22 @@ internal static class MapOccupiedPartitions
         var parentIndexes = new Dictionary<string, (MapOccupiedPiece[] Parents, MapWaterPolygons.Bounds[] Bounds)>(StringComparer.Ordinal);
         var vertices = new Dictionary<List<MapOccupiedPiece>, long>();
         var work = new MapWaterWorkBudget(limits.MaxPairChecks, compile: false, meter?.Pairs, limits);
+        using var refinedCells = !carve && meter is null && footprints.Length > 1 ? new MapOccupiedFootprintCells() : null;
         foreach (var footprint in footprints)
         {
             var space = MapSpaceGeometry.Record<MapSpaceDoc>(view, footprint.Space);
+            MapOccupiedBoundary? floorBoundary = null, topBoundary = null;
+            string? occupiedOwner = null, fragment = null;
             foreach (int cell in footprint.SlotCells)
             {
                 using var cellWorkspace = MapPrismValidationWorkspace.FootprintCell(view, footprint, cell);
+                var cellKey = new MapOccupiedFootprintCells.Key(footprint.Lattice, cell, footprint.Space, footprint.Lower, footprint.Upper);
+                if (refinedCells is not null && refinedCells.TryGet(cellKey, out var cached))
+                {
+                    using var cachedWorkspace = MapPrismValidationWorkspace.Kernel(cached.KernelVertices, cached.KernelRows);
+                    for (int i = cached.First; i < cached.End; i++) PublishFootprint(raw[i]);
+                    continue;
+                }
                 var authored = MapEffectiveGeometry.CellPolygon(view, footprint.Lattice, cell);
                 var polygon = MapWideRefinementGeometry.Normalize(authored.Select(MapWideXz.From));
                 var extent = MapEffectiveGeometry.Bounds(authored);
@@ -257,8 +267,10 @@ internal static class MapOccupiedPartitions
                 var upper = footprint.Upper.Kind == MapBoundKind.OpenTop ? null :
                     MapCommonRefinement.BoundFaces(context, footprint, footprint.Upper, new(rect.MinX, rect.MinZ), new(rect.MaxX, rect.MaxZ), limits);
                 Require(lower); if (upper is not null) Require(upper);
-                using var refinementWorkspace = MapPrismValidationWorkspace.Kernel(checked(4L + 3L * (lower.Faces.Count + (upper?.Faces.Count ?? 0))),
-                    Math.Min(limits.MaxRefinementFaces, checked((long)lower.Faces.Count * (upper?.Faces.Count ?? 1))));
+                long kernelVertices = checked(4L + 3L * (lower.Faces.Count + (upper?.Faces.Count ?? 0)));
+                long kernelRows = Math.Min(limits.MaxRefinementFaces, checked((long)lower.Faces.Count * (upper?.Faces.Count ?? 1)));
+                using var refinementWorkspace = MapPrismValidationWorkspace.Kernel(kernelVertices, kernelRows);
+                MapOccupiedFootprintCells.CountRefinement();
                 var refined = MapCommonRefinement.RefineWide(lower.Faces, upper?.Faces, polygon, limits, budget: meter is null ? null : work);
                 if (refined.Status != MapRefinementStatus.Complete) throw Refusal(refined.Status, refined.Detail, refined.Finding!);
                 if (!refined.LowerArea.Equals(refined.CellArea) || upper is not null && !refined.UpperArea!.Value.Equals(refined.CellArea))
@@ -269,17 +281,30 @@ internal static class MapOccupiedPartitions
                         Patch = footprint.Lattice,
                         FieldPath = !refined.LowerArea.Equals(refined.CellArea) ? "Lower" : "Upper"
                     };
+                int first = raw.Count;
                 foreach (var face in refined.Faces)
                 {
                     using var candidate = MapPrismValidationWorkspace.RawCandidate(face.Polygon.Count);
                     MapPrismValidationWorkspace.PublishRaw(candidate, face.Polygon.Count);
-                    var lo = Boundary(view, footprint.Lower.SurfaceId ?? footprint.Lower.Opening!.Id, "canonical-floor");
-                    var hi = Boundary(view, footprint.Upper.SurfaceId ?? footprint.Upper.Opening?.Id ?? "open-top",
+                    var lo = floorBoundary ??= Boundary(view, footprint.Lower.SurfaceId ?? footprint.Lower.Opening!.Id, "canonical-floor");
+                    var hi = topBoundary ??= Boundary(view, footprint.Upper.SurfaceId ?? footprint.Upper.Opening?.Id ?? "open-top",
                         upper is null ? "open-top" : "canonical-ceiling");
-                    Add(raw, Make(MapSpaceGeometry.Owner(view, space), lo, hi, face.Polygon,
-                        new[] { lower.Faces.Single(f => f.Key == face.Lower) }, face.Upper is { } key ? new[] { upper!.Faces.Single(f => f.Key == key) } : null, null, null, []));
+                    string owner = occupiedOwner ??= MapSpaceGeometry.Owner(view, space);
+                    var lowerFace = lower.Faces.Single(f => f.Key == face.Lower);
+                    var upperFaces = face.Upper is { } key ? new[] { upper!.Faces.Single(f => f.Key == key) } : null;
+                    fragment ??= Fragment(owner, lo, hi, []).Id;
+                    Add(raw, new(owner, fragment, lo, hi, MapWideRefinementGeometry.Normalize(face.Polygon), new[] { lowerFace }, upperFaces, null, null));
                 }
+                refinedCells?.Remember(cellKey, new(first, raw.Count, kernelVertices, kernelRows));
             }
+        }
+        refinedCells?.Dispose();
+
+        void PublishFootprint(MapOccupiedPiece piece)
+        {
+            using var candidate = MapPrismValidationWorkspace.RawCandidate(piece.Polygon.Count);
+            MapPrismValidationWorkspace.PublishRaw(candidate, piece.Polygon.Count);
+            Add(raw, piece);
         }
         // Raw pieces own their bound-face arrays. The rooms and later validation no longer consume the context.
         contextPreparation?.Dispose();
@@ -416,22 +441,39 @@ internal static class MapOccupiedPartitions
             // Every convex part is prepared before the first parent, as released. A piece-bounds index
             // then gives, in the released parent, piece and part order, only the pieces whose bounds overlap a parent.
             // The others share no positive area. Each visited pair is charged once.
-            (IReadOnlyList<MapWideXz> Polygon, MapWaterPolygons.Bounds Bounds)[][] parts;
+            MapOccupiedFloorShare? floorShare = null;
+            string? roomOwner = null;
+            (IReadOnlyList<MapWideXz> Polygon, MapWaterPolygons.Bounds Bounds, bool Rectangle)[][] parts;
             using (var partsWorkspace = MapPrismValidationWorkspace.Kernel(MapPrismPreparationCapacity.LargestPiece(prism), parents.Length))
             {
                 if (parents.Length != 0) MapPrismValidationWorkspace.ReserveContext(MapPrismPreparationCapacity.ConvexPartsBytes(domain));
                 parts = parents.Length == 0 ? [] : Enumerable.Range(0, domain.Pieces.Count)
-                    .Select(i => domain.ConvexParts(i, work).Select(c => (Polygon: c, Bounds: MapWaterPolygons.Bounds.Of(c))).ToArray()).ToArray();
+                    .Select(i => domain.ConvexParts(i, work).Select(c =>
+                    {
+                        var extent = MapWaterPolygons.Bounds.Of(c);
+                        return (Polygon: c, Bounds: extent, Rectangle: !carve && MapOccupiedFloorShare.IsRectangle(c, extent));
+                    }).ToArray()).ToArray();
             }
             using var near = new MapPrismRoomCandidates(domain, parentBounds);
             for (int k = 0; k < parents.Length; k++)
                 foreach (int i in near.Pieces(k))
-                    foreach (var (convex, extent) in parts[i])
+                    foreach (var (convex, extent, rectangle) in parts[i])
                     {
                         if (!parentBounds[k].OverlapsOpen(extent)) continue;
                         var parent = parents[k];
                         using var clippingWorkspace = MapPrismValidationWorkspace.Kernel(checked(parent.Polygon.Count + convex.Count + 4L));
                         work.Charge(1);
+                        if (!carve && rectangle && lower.CompareTo(upper) < 0 &&
+                            MapOccupiedFloorShare.CoversFlatFloor(extent, parentBounds[k], parent, out var floor) && floor.CompareTo(upper) < 0)
+                        {
+                            using var candidate = MapPrismValidationWorkspace.RawCandidate(parent.Polygon.Count);
+                            floorShare ??= new(prism.Parent, lo, hi, lower, upper);
+                            roomOwner ??= MapSpaceGeometry.Owner(view, space);
+                            var shared = floorShare.Reuse(roomOwner, parent, floor);
+                            MapPrismValidationWorkspace.PublishRaw(candidate, parent.Polygon.Count);
+                            Add(raw, shared);
+                            continue;
+                        }
                         var polygon = Intersect(parent.Polygon, convex);
                         if (!Positive(polygon)) continue;
                         foreach (bool parentLow in new[] { true, false })
@@ -447,7 +489,7 @@ internal static class MapOccupiedPartitions
                                 var clipped = open ? bottom : Clip(bottom, p => parentHigh ? W(upper).Subtract(Height(parent, p, true)) : Height(parent, p, true).Subtract(W(upper)));
                                 if (!Positive(clipped) || !open && !parentHigh && clipped.All(p => Height(parent, p, true).CompareTo(W(upper)) == 0)) continue;
                                 using var candidate = MapPrismValidationWorkspace.RawCandidate(clipped.Count);
-                                var piece = Make(MapSpaceGeometry.Owner(view, space), parentLow ? parent.LowerBoundary : lo, parentHigh ? parent.UpperBoundary : hi,
+                                var piece = Make(roomOwner ??= MapSpaceGeometry.Owner(view, space), parentLow ? parent.LowerBoundary : lo, parentHigh ? parent.UpperBoundary : hi,
                                     clipped, parentLow ? parent.LowerFaces : [], parentHigh ? parent.UpperFaces : null,
                                     parentLow ? parent.LowerPlane : lower, parentHigh ? parent.UpperPlane : upper,
                                     Extend(parent.Path, prism.Parent.Id, parent.LowerBoundary, parent.UpperBoundary)) with

@@ -76,6 +76,26 @@ public sealed class MapOccupiedPartitionRefusalTests
         Assert.Equal(MapRefinementStatus.Complete, Build(repaired).Status);
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void CoincidentFootprintsShareRefinementButKeepAllOccupiedPieces(int footprints)
+    {
+        var set = Scene(1);
+        var patch = set.Patches.Values.Single();
+        var first = patch.Records.OfType<MapSpaceFootprint>().Single();
+        for (int i = 1; i < footprints; i++) patch.Records.Add(first with { Id = $"copy-{i}" });
+        var view = View(set);
+        long before = MapOccupiedFootprintCells.ThreadRefinements;
+        long shared = MapOccupiedFloorShare.ThreadSharedPieces;
+        var result = Build(view);
+        Assert.Equal(MapRefinementStatus.Complete, result.Status);
+        Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "exterior"));
+        Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "room-0"));
+        Assert.Equal(1, MapOccupiedFootprintCells.ThreadRefinements - before);
+        Assert.Equal(2L * footprints, MapOccupiedFloorShare.ThreadSharedPieces - shared);
+    }
+
     [Fact]
     public void WidePartition_ReportsTheWindowRoomLimit()
     {

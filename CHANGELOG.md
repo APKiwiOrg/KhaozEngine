@@ -137,6 +137,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MaxTerrainFeatherEdgeChecks`.
 - **Breaking.** Water containment indexes body pieces once for its footprint rectangles. Standalone
   validation now shares the existing water pair allowance across all rectangles of a body.
+- Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
+  rooms that cover an entire flat floor piece.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
   bounds and coverage validation reuse boundary source checks and chain resolutions.

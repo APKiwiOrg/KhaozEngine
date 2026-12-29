@@ -108,14 +108,22 @@ public static class MapPrismCoverage
                         using var convexWorkspace = MapPrismValidationWorkspace.Kernel(convex.Count);
                         var polygon = convex;
                         var extent = MapWaterPolygons.Bounds.Of(polygon);
+                        bool rectangle = MapOccupiedFloorShare.IsRectangle(polygon, extent);
                         using var fragments = new MapPrismUncoveredFragments(polygon);
                         foreach (int index in parentIndexes.Candidates(owners[prism.Id], extent))
                         {
                             work.Charge(1);
                             var parent = raw[index];
-                            var clip = MapOccupiedPartitions.Intersect(polygon, parent.Polygon);
-                            if (!MapOccupiedPartitions.Positive(clip)) continue;
-                            if (clip.Any(p => MapWideRational.Min(parent.Top(p) ?? hi, hi).CompareTo(MapWideRational.Max(parent.Bottom(p), lo)) <= 0))
+                            bool separated;
+                            if (rectangle && MapOccupiedFloorShare.CoversFlatFloor(extent, bounds[index], parent, out var floor))
+                                separated = MapWideRational.Max(MapWideRational.From(floor), lo).CompareTo(hi) >= 0;
+                            else
+                            {
+                                var clip = MapOccupiedPartitions.Intersect(polygon, parent.Polygon);
+                                if (!MapOccupiedPartitions.Positive(clip)) continue;
+                                separated = clip.Any(p => MapWideRational.Min(parent.Top(p) ?? hi, hi).CompareTo(MapWideRational.Max(parent.Bottom(p), lo)) <= 0);
+                            }
+                            if (separated)
                             {
                                 MapPrismValidationWorkspace.Reserve(checked(128L + 2L * (prism.Id.Length + 64)));
                                 Add(new(MapDocumentRefusal.SpacePrismParentSeparationInvalid, $"prism '{prism.Id}': effective separation over parent refinement")

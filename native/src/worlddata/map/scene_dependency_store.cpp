@@ -246,8 +246,7 @@ std::uint64_t scene_dependency_store::cached_inventory_bytes() const noexcept {
     std::uint64_t bytes = file_source_ ? 128U + 4U * generation_.lease().picture().folder.size() : 0;
     for (const auto& [key, query] : native_)
         if (query.view)
-            bytes +=
-                query_cache_row_bytes + scene_view_inventory(query.view->view()) + stamp_row_bytes * query.files.size();
+            bytes += query_cache_row_bytes + query.view->retained_bytes() + stamp_row_bytes * query.files.size();
     if (const auto& cached = product_; cached)
         bytes +=
             resolution_metadata() + scene_product_inventory(*cached->product) + stamp_row_bytes * cached->files.size();

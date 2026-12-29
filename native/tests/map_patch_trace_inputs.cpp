@@ -168,6 +168,11 @@ std::vector<input_case> directed() {
     inputs.push_back({"over-record-count", count_at_root({sample, "records"}, 43'691)});
     inputs.push_back({"over-dependency-count", count_at_root({sample, "cornerDependencies"}, 5)});
     inputs.push_back({"over-edge-count", count_at_root({sample, "edgeSubdivisions"}, 5)});
+    inputs.push_back({"malformed-records-before-reservation", count_at_root({sample, "records"}, 8192)});
+    const auto packed = valid({64, 64}, 0, {});
+    const auto dependencies = count_at_root({packed, "cornerDependencies"}, 4225);
+    const auto subdivisions = count_at_root({dependencies, "edgeSubdivisions"}, 16384);
+    inputs.push_back({"malformed-patch-lists", count_at_root({subdivisions, "records"}, 8192)});
     inputs.push_back({"over-vertex-count", with_array({chain, "vertices"}, 4'098)});
     inputs.push_back({"over-slot-count", with_array({opening, "slotCells"}, 4'097)});
     const auto encoded = [&](std::string name, const std::string& records) {

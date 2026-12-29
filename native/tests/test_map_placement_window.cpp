@@ -27,7 +27,10 @@ map_placement_trace::captured_scene window(std::string_view name, bool border,
                       : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
     REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
     auto document = std::get<std::unique_ptr<map::open_map>>(std::move(opened));
-    auto assets = map::verify_assets(trace::source(*document->lease().picture().root, roof_union ? "shore" : name));
+    const auto lease = document->lease();
+    const auto& root = *lease.picture().root;
+    auto graph = roof_union ? trace::placement_union_graph(root) : trace::source(root, name);
+    auto assets = map::verify_assets(std::move(graph));
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::verified_assets>>(assets));
     auto captured = map::scene_generation::capture(
         *document, std::get<std::shared_ptr<const map::verified_assets>>(std::move(assets)));

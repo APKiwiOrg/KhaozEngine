@@ -886,6 +886,10 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
+    foreach(asset placement-union-prefab placement-union-root)
+        set(path "fixtures/map/placement-cell-union/assets/${asset}")
+        configure_file("${PROJECT_SOURCE_DIR}/tests/${path}" "${PROJECT_BINARY_DIR}/${path}" COPYONLY)
+    endforeach()
     foreach(map cave river rooms shore stacked)
         file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json"

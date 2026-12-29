@@ -147,7 +147,7 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 if (kept->view().status != space_acquire_status::complete)
                     return failure_of(*kept);
                 if (dependencies && payloads)
-                    dependencies->remember_query(key, profile, kept, scene_view_inventory(kept->view()), *payloads);
+                    dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads);
             }
             if (dependencies)
                 dependencies->record_query(key);

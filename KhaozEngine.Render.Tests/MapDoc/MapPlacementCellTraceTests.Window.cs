@@ -40,7 +40,7 @@ public sealed partial class MapPlacementCellTraceTests
         }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
         var unionDoc = MapDocumentFile.Load(Path.Combine(root, "placement-cell-roof-union.json"));
-        var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new MapDirectoryAssetSource(Path.Combine(root, "maps", "shore")));
+        var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new PlacementUnionAssets(root));
         using var unionSource = MapDocumentSource.FromDocument(unionDoc);
         Add("shore-union", true, "cluster", MapScenesWindow.Open(unionSource, unionAssets), Policy("tree", 30, []));
         Compare("placement-cell-windows.tsv", rows);
@@ -102,4 +102,13 @@ public sealed partial class MapPlacementCellTraceTests
     static string WindowCapacity(MapSceneCapacity? capacity) => capacity is null
         ? "-"
         : FormattableString.Invariant($"{capacity.LimitName},{capacity.Requested},{capacity.Allowance}");
+
+    sealed class PlacementUnionAssets(string root) : IMapAssetSource
+    {
+        readonly MapDirectoryAssetSource _shore = new(Path.Combine(root, "maps", "shore"));
+        readonly MapDirectoryAssetSource _union = new(Path.Combine(root, "placement-cell-union"));
+
+        public ReadOnlyMemory<byte> Read(MapAssetRef reference) =>
+            (reference.Id.StartsWith("placement-union-", StringComparison.Ordinal) ? _union : _shore).Read(reference);
+    }
 }

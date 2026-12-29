@@ -118,7 +118,8 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
     const auto edges = property(root, "edgeSubdivisions");
     const auto edge_count = array_count(edges, cells * 4, "edgeSubdivisions");
     const auto records = property(root, "records");
-    const auto record_count = array_count(records, max_patch_encoded_bytes / 24, "records");
+    constexpr std::size_t minimum_record_bytes = 24;
+    const auto record_count = array_count(records, max_patch_encoded_bytes / minimum_record_bytes, "records");
     constexpr std::size_t key_room = sizeof(std::pmr::string) + 4 * sizeof(void*) + 32;
     const auto columns = height_bytes.size() + cell_bytes.size() + presence_bytes.size() +
                          dep_count * sizeof(corner_dependency) + edge_count * sizeof(edge_subdivision);
@@ -133,7 +134,7 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
         read_array(*storage, edges, edge_count, [](node item, std::size_t) { return read_subdivision(item); });
 
     std::set<std::string_view> ids;
-    storage->records.reserve(record_count);
+    storage->records.reserve(std::min(record_count, input_size / minimum_record_bytes));
     records.for_each_element([&](std::size_t index, node item) {
         auto record = read_record(*storage, scope, item);
         if (!ids.insert(record.id).second)

@@ -14,7 +14,8 @@ internal sealed unsafe class NativeGltfGeometry
     readonly NativeGltfRig rig;
     internal readonly NativeGltfCoverage Coverage;
 
-    internal NativeGltfGeometry(NativeGltfDocument document, khaoz_gltf_kind kind, ReadOnlySpan<khaoz_gltf_vec4> colors = default)
+    internal NativeGltfGeometry(NativeGltfDocument document, khaoz_gltf_kind kind,
+        ReadOnlySpan<khaoz_gltf_vec4> colors = default, bool releaseDocument = false)
     {
         var counts = document.Build(kind, colors);
         Parts = new khaoz_gltf_part[counts.parts];
@@ -40,6 +41,8 @@ internal sealed unsafe class NativeGltfGeometry
             };
             Coverage.Read(document, buffers, rig);
         }
+
+        if (releaseDocument) document.Dispose();
 
         bool hasRigid = counts.vertices != 0;
         bool hasSkin = counts.skinned_vertices != 0;

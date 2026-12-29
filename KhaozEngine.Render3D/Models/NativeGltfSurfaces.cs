@@ -1,8 +1,6 @@
 using System;
 using System.Numerics;
-using System.Security.Cryptography;
 using KhaozEngine.Native.Interop;
-using KhaozEngine.Render2D;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gltf_material_channels;
 
@@ -11,6 +9,29 @@ namespace KhaozEngine.Render3D;
 internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf_image[] images,
     khaoz_gltf_material[] materials, uint singleMaterial)
 {
+    GltfLoadImages? pictures;
+    GltfLoadImages Pictures => pictures ??= new(document, images);
+
+    internal void AdmitMaps(ReadOnlySpan<khaoz_gltf_part> parts)
+    {
+        foreach (var part in parts) AdmitMaps(part.material);
+    }
+
+    internal void AdmitMaps(uint index)
+    {
+        if (index == KHAOZ_GLTF_NONE) return;
+        var row = materials[index];
+        Admit(row.base_color);
+        Admit(row.normal);
+        Admit(row.metallic_roughness);
+        if (Emissive(row) != Vector3.Zero) Admit(row.emissive);
+    }
+
+    void Admit(uint image)
+    {
+        if (image != KHAOZ_GLTF_NONE) Pictures.Admit(image);
+    }
+
     internal uint SingleMaterial => singleMaterial;
 
     internal GltfMaterialMaps Maps(uint index)
@@ -24,6 +45,8 @@ internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf
 
     internal khaoz_gltf_vec4[] FlattenedColors()
     {
+        foreach (var row in materials)
+            if (row.has_pbr != 0) Admit(row.base_color);
         var colors = new khaoz_gltf_vec4[materials.Length];
         for (int i = 0; i < colors.Length; i++)
         {
@@ -37,7 +60,7 @@ internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf
                 continue;
             }
             var factor = row.base_color_factor;
-            var average = Decode(row.base_color) is { } image ? GltfLoader.AverageAlbedo(image) : Vector3.One;
+            var average = row.base_color == KHAOZ_GLTF_NONE ? Vector3.One : Pictures.Average(row.base_color);
             colors[i].values[0] = factor[0] * average.X;
             colors[i].values[1] = factor[1] * average.Y;
             colors[i].values[2] = factor[2] * average.Z;
@@ -61,39 +84,11 @@ internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf
     {
         if ((row.textured & (uint)channel) == 0) return null;
         uint index = ImageIndex(row, channel);
-        using var lease = document.Borrow();
-        ReadOnlySpan<byte> bytes = Bytes(index);
-        if (bytes.IsEmpty) throw MissingImage();
-        try
-        {
-            var evaluated = admission.ImageDemand((int)index);
-            ImageRgba image = ImageRgba.DecodeBounded(bytes, budget.Limits.MaxPeakBytes,
-                budget.Limits.MaxImagePixels, budget.Limits, evaluated);
-            return new(image.Pixels, image.Width, image.Height, Identity(index, bytes));
-        }
-        catch (ImageDecodeRefusal error) { throw new GltfDecodeRefusal(error); }
+        var demand = admission.ImageDemand((int)index);
+        return Pictures.DecodeStrict(index, budget, demand);
     }
 
-    DecodedImage? Decode(uint image)
-    {
-        if (image == KHAOZ_GLTF_NONE) return null;
-        using var lease = document.Borrow();
-        ReadOnlySpan<byte> bytes = Bytes(image);
-        if (bytes.IsEmpty) return null;
-        var source = MaterialImageCache.Shared.Resolve(Identity(image, bytes), bytes);
-        return source is null ? null : new DecodedImage(source);
-    }
-
-    internal ReadOnlySpan<byte> Bytes(uint index) =>
-        index == KHAOZ_GLTF_NONE ? default : document.ImageBytes(images[index]);
-
-    string Identity(uint index, ReadOnlySpan<byte> bytes)
-    {
-        var image = images[index];
-        if (image.origin == (uint)khaoz_gltf_image_origin.KHAOZ_GLTF_IMAGE_ORIGIN_EXTERNAL)
-            return "file:" + document.ExternalPath(image.file);
-        return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
-    }
+    DecodedImage? Decode(uint index) => index == KHAOZ_GLTF_NONE ? null : Pictures.Decode(index);
 
     static uint ImageIndex(in khaoz_gltf_material row, khaoz_gltf_material_channels channel) => channel switch
     {
@@ -106,6 +101,4 @@ internal sealed class NativeGltfSurfaces(NativeGltfDocument document, khaoz_gltf
     static Vector3 Emissive(khaoz_gltf_material row) =>
         new(row.emissive_factor[0], row.emissive_factor[1], row.emissive_factor[2]);
 
-    static GltfDecodeRefusal MissingImage() =>
-        new(GltfDecodeStatus.Invalid, "Referenced material image is unavailable.");
 }

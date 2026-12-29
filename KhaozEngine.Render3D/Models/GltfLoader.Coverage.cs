@@ -30,10 +30,12 @@ public static partial class GltfLoader
         { Identity = identity };
 
         using var document = NativeGltfDocument.OpenOwned(owned, identity);
-        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_PARTS | KHAOZ_GLTF_COVERAGE);
+        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_SKINNED_PARTS | KHAOZ_GLTF_COVERAGE,
+            releaseDocument: !includeMaps);
         var source = geometry.Coverage.Topology(geometry, identity, hash, skin: true);
         HostCoveragePart.Validate(hostCoverageMap, source);
         var surfaces = includeMaps ? document.ReadSurfaces() : null;
+        surfaces?.AdmitMaps(geometry.Parts);
         var parts = new T[geometry.Parts.Length];
         for (int i = 0; i < parts.Length; i++)
         {
@@ -50,7 +52,8 @@ public static partial class GltfLoader
     {
         var owned = NativeGltfDocument.Snapshot(glb, identity);
         using var document = NativeGltfDocument.OpenOwned(owned, identity);
-        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS | KHAOZ_GLTF_COVERAGE);
+        var geometry = new NativeGltfGeometry(document, KHAOZ_GLTF_RIGID_PARTS | KHAOZ_GLTF_COVERAGE,
+            releaseDocument: true);
         return geometry.Coverage.Topology(geometry, identity, Convert.ToHexStringLower(SHA256.HashData(owned)), skin: false);
     }
 }

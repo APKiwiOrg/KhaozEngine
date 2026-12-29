@@ -84,7 +84,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
   - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
   - A material image that is empty, too short or of an unknown format is an absent map and no longer refuses the model.
-  - A texture whose optional extension image is neither PNG nor JPEG draws with its core image. (Closes #1993)
+  - Both ordinary and strict loads can use the core image when the optional extension image is neither PNG nor JPEG.
+    (Closes #1993)
+  - `GltfDecodeAdmission.PeakBytes` now includes native reader memory and can report a different amount.
 - Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
   same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create

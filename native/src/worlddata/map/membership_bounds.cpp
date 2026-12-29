@@ -7,7 +7,8 @@
 #include "space_links.hpp"
 
 #include <algorithm>
-#include <vector>
+#include <optional>
+#include <set>
 
 namespace khaoz::worlddata::map {
 
@@ -42,13 +43,16 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
     }
 }
 
+/// The ceiling patches that one bound has met. Their number stays below the limit, however many the window holds.
 struct ceiling_patch_checks {
+    static constexpr std::size_t row_bytes = membership_byte_sizes::rank + membership_byte_sizes::tree_links;
+
     std::size_t limit;
     std::size_t& bytes;
     membership_byte_refusal* byte_refusal;
     membership_geometry_counts* counts;
-    membership_ceiling_marks& marks;
-    std::size_t distinct = 0;
+    const membership_inventory& inventory;
+    std::optional<std::set<std::size_t>> met = {};
 };
 
 std::variant<membership_status, membership_prepare_failure> ceiling_cell(const fp::FpScope& scope,
@@ -71,30 +75,31 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
     if (!patch_has_cell(patch, local))
         return membership_status::missing_geometry;
     const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-    auto& marks = checks.marks;
-    if (marks.stamps.empty()) {
-        if (!reserve_membership_bytes(view.reads.size(), membership_byte_sizes::rank, checks.bytes,
-                                      checks.byte_refusal))
+    if (!checks.met) {
+        // MSVC gives an empty set a node of its own.
+        if (!reserve_membership_bytes(1, ceiling_patch_checks::row_bytes, checks.bytes, checks.byte_refusal))
             return capacity;
-        marks.stamps.resize(view.reads.size());
-        if (checks.counts != nullptr)
-            checks.counts->ceiling_read_writes += marks.stamps.size();
+        checks.met.emplace();
     }
-    if (marks.stamps[read] != marks.generation) {
-        if (checks.distinct >= checks.limit)
+    const auto at = checks.met->lower_bound(read);
+    if (at == checks.met->end() || *at != read) {
+        if (checks.met->size() >= checks.limit)
             return membership_status::capacity_exceeded;
-        const auto validated = validate_ground(surface.ground, *acquired.payload);
-        if (const auto* detail = std::get_if<refusal>(&validated)) {
-            space_refusal reason{detail->reason};
-            reason.detail = *detail;
-            return membership_prepare_failure{invalid, reason};
+        if (!checks.inventory.ground(view, read)) {
+            const auto validated = validate_ground(surface.ground, *acquired.payload);
+            if (const auto* detail = std::get_if<refusal>(&validated)) {
+                space_refusal reason{detail->reason};
+                reason.detail = *detail;
+                return membership_prepare_failure{invalid, reason};
+            }
+            if (checks.counts != nullptr)
+                ++checks.counts->ceiling_validations;
         }
-        marks.stamps[read] = marks.generation;
-        ++checks.distinct;
-        if (checks.counts != nullptr) {
-            ++checks.counts->ceiling_validations;
+        if (!reserve_membership_bytes(1, ceiling_patch_checks::row_bytes, checks.bytes, checks.byte_refusal))
+            return capacity;
+        checks.met->insert(at, read);
+        if (checks.counts != nullptr)
             ++checks.counts->ceiling_read_writes;
-        }
     }
     return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
 }
@@ -124,7 +129,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
         const auto classified = classify_lower_cell(view, row.id, footprint, *coord);
         require_memory(classified.failure);
         plan.status = classification_status(classified.kind);
-        plan.legacy = classified.tag;
+        plan.legacy = classified.tag.has_value();
         plan.validates_patch = plan.status == membership_status::resolved;
         return plan;
     }
@@ -149,7 +154,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
 std::optional<membership_prepare_failure>
 build_bound(const fp::FpScope& scope, const map_effective_view& view, const topology_record& row,
             const bound_ref& bound, std::span<const membership_cell_demand> demands, const membership_cells& cells,
-            std::span<const membership_opening> openings, membership_ceiling_marks& marks, std::size_t& bytes,
+            std::span<const membership_opening> openings, const membership_inventory& inventory, std::size_t& bytes,
             membership_bound_table& into, membership_byte_refusal* byte_refusal, membership_geometry_counts* counts) {
     if (bound.kind == bound_kind::open_top) {
         into.absent.status = membership_status::resolved;
@@ -196,8 +201,7 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
     if (opening != nullptr)
         for (const auto slot : std::get<horizontal_opening>(opening->value).slot_cells)
             static_cast<void>(opening_cells.add(slot));
-    ++marks.generation;
-    ceiling_patch_checks checks{cells.patch_count() + 1, bytes, byte_refusal, counts, marks};
+    ceiling_patch_checks checks{cells.patch_count() + 1, bytes, byte_refusal, counts, inventory};
     for (const auto demand : demands) {
         const auto rank = cells.find(demand);
         if (rank == no_membership_cell)
@@ -241,6 +245,8 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
             ++counts->failed_bound_associations;
         into.by_cell.push_back(plan);
     }
+    if (checks.met)
+        bytes += (checks.met->size() + 1) * ceiling_patch_checks::row_bytes;
     return std::nullopt;
 }
 
@@ -271,7 +277,7 @@ bool membership_footprint::contains(const fp::FpScope& scope, exact_xz point) co
 membership_footprint_result prepare_footprint(const fp::FpScope& scope, const map_effective_view& view,
                                               const membership_bound_demand& demand, const membership_cells& cells,
                                               std::span<const membership_opening> openings,
-                                              membership_ceiling_marks& marks, std::size_t& bytes,
+                                              const membership_inventory& inventory, std::size_t& bytes,
                                               membership_byte_refusal* byte_refusal,
                                               membership_geometry_counts* counts) {
     const auto& footprint = std::get<space_footprint>(demand.footprint->value);
@@ -297,10 +303,10 @@ membership_footprint_result prepare_footprint(const fp::FpScope& scope, const ma
         counts->polygon_corners += 4 * polygons;
     }
     if (const auto failure = build_bound(scope, view, *demand.footprint, footprint.lower, demand.cells[0], cells,
-                                         openings, marks, bytes, prepared.bounds[0], byte_refusal, counts))
+                                         openings, inventory, bytes, prepared.bounds[0], byte_refusal, counts))
         return *failure;
     if (const auto failure = build_bound(scope, view, *demand.footprint, footprint.upper, demand.cells[1], cells,
-                                         openings, marks, bytes, prepared.bounds[1], byte_refusal, counts))
+                                         openings, inventory, bytes, prepared.bounds[1], byte_refusal, counts))
         return *failure;
     return prepared;
 }

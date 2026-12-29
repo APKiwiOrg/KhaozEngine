@@ -246,6 +246,8 @@ std::optional<exact_value> cold_span_height(const fp::FpScope& fp, const members
 exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_context& context,
                               const membership_cold_plan& planned, std::size_t index, exact_xz point) {
     const auto& plan = planned.chains[index];
+    if (plan.height)
+        return *plan.height;
     const auto cells = std::span{planned.chain_cells}.subspan(plan.first_cell, plan.cell_count);
     for (const auto cell : cells)
         if (context.physical(cell) == nullptr)
@@ -260,7 +262,7 @@ exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_cont
     const auto a = height(plan.ends.front()), b = height(plan.ends.back());
     if (!on_segment(fp, point, horizontal(a), horizontal(b)))
         broken_sequence(plan);
-    return interpolate(a, b, point);
+    return plan.height.emplace(interpolate(a, b, point));
 }
 
 membership_frame_point cold_presentation(const fp::FpScope& fp, const space_scope& scope, exact_point exact) noexcept {

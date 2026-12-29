@@ -110,6 +110,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Loading or saving more throws `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing.
   The numbers are in `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of
   tiles, or with a smaller `TileSize`.
+- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
+  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
+  footprints at the same spot. Preparation no longer refuses a window for the possible number of parts.
+- **Breaking.** A render window above the room record or prism corner query limit prepares with its
+  automatic roofs visible. Membership preparation skips validation of rings, patches, room references,
+  storeys, prisms, footprints, openings and portal bands. It also skips their precision checks and
+  the byte and face admission for the geometry they would build. `MapRoofPolicy.Evaluate` can now
+  report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
+  scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
+  Strict placement-cell preparation above the room limit now reports `CapacityExceeded` instead of `Invalid`.
+- Rooms and water with long outlines prepare faster. Larger cold room queries reuse boundary and record lookups within
+  each query, and column carving bounds its temporary index across nested aliases.
+- **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
+  A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
+  Prepare smaller windows.
+- Room point and column queries are faster when many spaces overlap or share ancestors.
+- A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,

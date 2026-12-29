@@ -1,6 +1,8 @@
 #include "counted_allocations.hpp"
 #include "map_prepared_roof_fixture.hpp"
+#include "map_room_growth_scene.hpp"
 #include "worlddata/map/filled.hpp"
+#include "worlddata/map/membership_byte_sizes.hpp"
 
 #include <doctest/doctest.h>
 
@@ -61,5 +63,33 @@ TEST_SUITE("map_roof_allocations") {
         CHECK(map::filled(result.capacity).demand == 262144);
         CHECK(map::filled(result.capacity).allowance == allowance);
         CHECK(peak < static_cast<std::ptrdiff_t>(allowance));
+    }
+
+    TEST_CASE("a growing scene takes no more memory than it counts") {
+        namespace map = khaoz::worlddata::map;
+        namespace counted = khaoz::test;
+        if (!map::membership_byte_sizes::release_container_layout)
+            return;
+        std::ptrdiff_t smaller = 0, counted_smaller = 0;
+        bool grown = false;
+        for (const auto& row : map_space_tests::room_growth_rows()) {
+            CAPTURE(row.thing);
+            CAPTURE(row.count);
+            const map_space_tests::room_growth_scene growing(row.thing, row.count);
+            auto scene = growing.scene();
+            scene.limits.prepared_bytes = row.native;
+            const auto initial = counted::live_bytes();
+            counted::reset_peak_bytes();
+            const auto result = map::roof_evaluation_buffer::prepare(scene);
+            const auto taken = counted::peak_bytes() - initial;
+            REQUIRE(result.buffer);
+            const auto allowed = static_cast<std::ptrdiff_t>(row.native);
+            CHECK(taken <= allowed);
+            if (grown)
+                CHECK(taken - smaller <= allowed - counted_smaller);
+            smaller = taken;
+            counted_smaller = allowed;
+            grown = !grown;
+        }
     }
 }

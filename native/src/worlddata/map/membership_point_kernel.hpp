@@ -1,6 +1,8 @@
 #pragma once
 
+#include "membership_point_cuts.hpp"
 #include "membership_space_index.hpp"
+#include "membership_work_limit.hpp"
 #include "space_lower_cell.hpp"
 
 #include <algorithm>
@@ -42,7 +44,10 @@ class membership_point_work {
     /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     membership_point_work(std::size_t parts, std::size_t prisms, std::size_t spaces, bool grows = false)
-        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {}
+        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {
+        if (prisms != 0 && part_capacity() > max_direct_cut_parts)
+            point_cuts.reserve(spaces);
+    }
 
     /// Makes room for one question, keeping what an earlier one needed.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -51,6 +56,8 @@ class membership_point_work {
             resize(parts);
         visits.resize(prisms);
         walked_.resize(spaces);
+        if (prisms != 0 && part_capacity() > max_direct_cut_parts)
+            point_cuts.reserve(spaces);
     }
 
     /// Forgets which parents the last question has walked.
@@ -65,9 +72,13 @@ class membership_point_work {
     }
 
     [[nodiscard]] bool grow() {
-        if (!grows_)
+        if (!grows_ || part_capacity() >= max_membership_parts)
             return false;
-        resize(std::max<std::size_t>(1, part_capacity() * 2));
+        const auto current = part_capacity();
+        const auto next = std::clamp(current * 2, std::size_t{1}, max_membership_parts);
+        if (!visits.empty() && current <= max_direct_cut_parts && next > max_direct_cut_parts)
+            point_cuts.reserve(walked_.size());
+        resize(next);
         return true;
     }
 
@@ -76,6 +87,7 @@ class membership_point_work {
     std::vector<std::size_t> cuts;
     std::vector<std::uint8_t> visits;
     std::vector<std::uint8_t> removed;
+    membership_point_cuts point_cuts;
     /// The comparisons that ordered cuts and owners, by which a test tells an order from a scan.
     std::size_t comparisons = 0;
     /// The parents that the last question looked at.
@@ -118,6 +130,7 @@ template <typename Input> class membership_point_kernel {
 
     [[nodiscard]] membership_selection query(exact_value y) {
         raw_ = 0;
+        preceding_column_parts_ = 0;
         included_ = 0;
         work_.comparisons = 0;
         status_ = membership_status::outside;
@@ -132,11 +145,16 @@ template <typename Input> class membership_point_kernel {
         const bool nested = input_.prism_count() != 0;
         if (!build_raw(y))
             return {status_, {}};
+        const bool indexed_cuts = nested && raw_ > max_direct_cut_parts;
+        if (indexed_cuts)
+            work_.point_cuts.build(raw_parts(), input_, y);
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& part = work_.raw[i];
             if (!membership_contains(part, y))
                 continue;
-            auto selected = nested ? carve(part, y) : std::optional{part};
+            auto selected = std::optional{part};
+            if (nested)
+                selected = indexed_cuts ? carve_indexed(part) : carve_pairwise(part, y);
             if (selected)
                 work_.included[included_++] = *selected;
         }
@@ -172,8 +190,9 @@ template <typename Input> class membership_point_kernel {
         return {found ? membership_status::resolved : membership_status::outside, found};
     }
 
-    [[nodiscard]] membership_status column() {
+    [[nodiscard]] membership_status column(std::size_t preceding_column_parts = 0) {
         raw_ = 0;
+        preceding_column_parts_ = input_.prism_count() == 0 ? preceding_column_parts : 0;
         status_ = membership_status::outside;
         stopped_.reset();
         std::ranges::fill(work_.visits, 0);
@@ -222,11 +241,18 @@ template <typename Input> class membership_point_kernel {
         return a.lower < b.lower || (a.lower == b.lower && input_.before_space(occupied_space(a), occupied_space(b)));
     }
 
-    [[nodiscard]] bool add(const membership_part& part) {
+    [[nodiscard]] bool ensure_raw_capacity() {
+        check_membership_part(preceding_column_parts_ + raw_);
         if (raw_ == work_.raw.size() && !work_.grow()) {
             status_ = membership_status::capacity_exceeded;
             return false;
         }
+        return true;
+    }
+
+    [[nodiscard]] bool add(const membership_part& part) {
+        if (!ensure_raw_capacity())
+            return false;
         work_.raw[raw_++] = part;
         return true;
     }
@@ -250,8 +276,31 @@ template <typename Input> class membership_point_kernel {
         return ranks;
     }
 
-    [[nodiscard]] std::optional<membership_part> carve(const membership_part& part, exact_value y) {
+    [[nodiscard]] std::optional<membership_part> carve_indexed(const membership_part& part) {
+        const auto raw = raw_parts();
+        const auto& index = work_.point_cuts;
+        index.check_refusal(part, raw, input_);
+        if (index.choose(membership_cut::active, part, raw) != nullptr)
+            return std::nullopt;
+        const auto* floor = index.choose(membership_cut::below, part, raw);
+        auto lower = part.lower;
+        if (floor != nullptr) {
+            if (floor->upper && *floor->upper > lower)
+                lower = *floor->upper;
+            else
+                floor = nullptr;
+        }
+        const auto* ceiling = index.choose(membership_cut::above, part, raw);
+        if (ceiling != nullptr && part.upper && ceiling->lower >= *part.upper)
+            ceiling = nullptr;
+        return input_.carve(part, lower, ceiling != nullptr ? std::optional{ceiling->lower} : part.upper, floor,
+                            ceiling);
+    }
+
+    [[nodiscard]] std::optional<membership_part> carve_pairwise(const membership_part& part, exact_value y) {
         std::size_t count = 0;
+        if (raw_ > max_direct_cut_parts)
+            work_.comparisons += raw_;
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& child = work_.raw[i];
             if (child.owner == part.owner || !input_.ancestor(occupied_space(part), occupied_space(child)))
@@ -335,8 +384,9 @@ template <typename Input> class membership_point_kernel {
             const bool parent_low = part.lower > low || (part.lower == low && input_.direction(part, false) >= 0);
             const bool parent_high =
                 part.upper && (*part.upper < high || (*part.upper == high && input_.direction(part, true) <= 0));
-            if (!add(input_.child(prism, i, part, lower, upper, parent_low, parent_high)))
+            if (!ensure_raw_capacity())
                 return false;
+            work_.raw[raw_++] = input_.child(prism, i, work_.raw[i], lower, upper, parent_low, parent_high);
         }
         if (!parent_found)
             status_ = membership_status::missing_geometry;
@@ -346,6 +396,7 @@ template <typename Input> class membership_point_kernel {
     Input& input_;
     membership_point_work& work_;
     std::size_t raw_ = 0;
+    std::size_t preceding_column_parts_ = 0;
     std::size_t included_ = 0;
     std::optional<stopped_prism> stopped_;
     membership_status status_ = membership_status::outside;

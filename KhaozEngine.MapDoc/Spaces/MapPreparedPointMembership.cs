@@ -84,7 +84,7 @@ internal sealed class MapPreparedPointMembership
 
 internal readonly struct MapMembershipPointRecords
 {
-    internal MapMembershipPointRecords(MapTopologyRecord[] records)
+    internal MapMembershipPointRecords(MapTopologyRecord[] records, long? prismVertices = null)
     {
         var prisms = records.OfType<MapPrismDomain>().ToArray();
         Prisms = prisms;
@@ -95,10 +95,14 @@ internal readonly struct MapMembershipPointRecords
         var roomIds = rooms.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         if (Footprints.Any(f => roomIds.Contains(f.Space.Id)))
             Refusal = "room occupancy requires its prism, not a second lattice domain";
-        else if (rooms.Any(room => room.AliasOf is null && prisms.Count(p => p.Space.Id == room.Id) != 1))
-            Refusal = "room requires one acquired prism";
         else
-            PrismVertices = Prisms.Sum(MapPrismGeometry.Cost);
+        {
+            var counts = prisms.CountBy(p => p.Space.Id, StringComparer.Ordinal).ToDictionary();
+            if (rooms.Any(room => room.AliasOf is null && (!counts.TryGetValue(room.Id, out int count) || count != 1)))
+                Refusal = "room requires one acquired prism";
+            else
+                PrismVertices = prismVertices ?? Prisms.Sum(MapPrismGeometry.Cost);
+        }
     }
 
     internal MapPrismDomain[] Prisms { get; }

@@ -21,7 +21,7 @@ internal static class MapGeometryRefusals
         {
             RefinementStatus: null, Reason: MapDocumentRefusal.WorkCapacityExceeded,
             Budget: "MaxRecordReads" or "MaxRecordDepth" or "MaxInspectedFaces" or "MaxRefinementFaces" or
-                "MaxRefinementVertices"
+                "MaxRefinementVertices" or MapMembershipWorkLimit.PartsBudget
         };
 
     internal static bool MissingGeometry(MapDocumentException error) =>

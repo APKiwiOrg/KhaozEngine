@@ -5,7 +5,7 @@ missing-space	2	Invalid	Invalid	-
 missing-storey	3	Invalid	Invalid	-
 wrong-parent	6	Invalid	Invalid	-
 prism-precision	9	NotRepresentable	NotRepresentable	-
-pair-capacity	12	CapacityExceeded	CapacityExceeded	-
+pair-capacity	12	CompleteForScope	CompleteForScope	observed|CapacityExceeded|MaxInspectedFaces|4101|4096
 null-instance	6	Invalid	Invalid	-
 ceiling-unnamed-opening	1	Thrown	Invalid	refused|31|field_path=55707065722e537572666163654964|record_id=666f6f747072696e74|space_id=622d616c696173
 chain-vertical	1	Thrown	NotRepresentable	refused|121|field_path=44|actual_integer=0|operation=4d656d626572736869702e50726570617265506c616e65

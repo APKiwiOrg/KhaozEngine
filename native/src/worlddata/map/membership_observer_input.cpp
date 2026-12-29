@@ -48,14 +48,13 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
     if (bound.legacy) {
         const auto& patch = *scene_.source().reads[cell.demand.read].payload;
         if (const auto pose = pose_for(cell.surface->pose)) {
-            const auto& ground = filled(scene_.cells().patch(cell.demand.read).validated);
+            const auto& ground = filled(scene_.cells().patch(cell.patch).validated);
             const auto sampled = [&]() -> lattice_result<exact_value> {
-                const auto* charts = scene_.cells().charts(bound.cell);
-                if (charts == nullptr)
-                    return posed_legacy_height(fp_, ground, *pose, cell.demand.slot, point_);
-                const auto side = charts->faces[0].contains(fp_, point_) ? 0U : 1U;
-                const auto x = static_cast<float>(charts->faces[side].value_double(fp_, point_));
-                const auto z = static_cast<float>(charts->faces[side + 2].value_double(fp_, point_));
+                // Every posed cell of the old recipe has its charts.
+                const auto& charts = *scene_.cells().charts(bound.cell);
+                const auto side = charts.faces[0].contains(fp_, point_) ? 0U : 1U;
+                const auto x = static_cast<float>(charts.faces[side].value_double(fp_, point_));
+                const auto z = static_cast<float>(charts.faces[side + 2].value_double(fp_, point_));
                 const auto coords = patch_coordinates(ground.patch(), cell.demand.slot);
                 const auto metres = legacy_bilinear(fp_, heights_of(ground.patch(), coords.x, coords.z), x, z);
                 exact_value local;
@@ -74,14 +73,22 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
             return exact_status::overflow;
         return exact_value::from_single(sampled.metres, result.emplace());
     }
-    const auto& shape = scene_.cells().patch(cell.demand.read).world();
+    const auto& shape = scene_.cells().patch(cell.patch).world();
     face_height first;
-    const auto sampled = ground_cell_heights(shape, cell.demand.slot, point_, {&first, 1});
+    const auto sampled = ground_run_heights(shape, cell.physical, point_, {&first, 1});
     if (sampled.count != 0) {
         result = first.height;
         return exact_status::ok;
     }
     return sampled.status == answer_status::not_representable ? exact_status::overflow : exact_status::ok;
+}
+
+std::optional<space_legacy_tag>
+membership_observer_input::legacy_tag(const membership_bound_plan& bound) const noexcept {
+    if (!bound.legacy)
+        return std::nullopt;
+    const auto& demand = scene_.cells().rows()[bound.cell].demand;
+    return space_legacy_tag{scene_.source().reads[demand.read].key, demand.slot};
 }
 
 std::optional<membership_part> membership_observer_input::candidate(std::size_t index) {
@@ -105,7 +112,7 @@ std::optional<membership_part> membership_observer_input::candidate(std::size_t 
                            {active.upper->cell, active.upper->opening},
                            no_space,
                            no_space,
-                           prism_count() == 0 ? active.lower->legacy : std::nullopt,
+                           prism_count() == 0 ? legacy_tag(*active.lower) : std::nullopt,
                            target(space)};
 }
 
@@ -114,9 +121,9 @@ std::optional<membership_part> membership_observer_input::portal(std::size_t ind
     if (band.bottom == nullptr)
         return std::nullopt;
     std::optional<exact_value> lower, upper;
-    const auto bottom_status = membership_height(fp_, band.bottom->height.faces, point_, lower);
+    const auto bottom_status = membership_height(fp_, {&band.bottom->height, 1}, point_, lower);
     const auto top_status =
-        band.top == nullptr ? exact_status::ok : membership_height(fp_, band.top->height.faces, point_, upper);
+        band.top == nullptr ? exact_status::ok : membership_height(fp_, {&band.top->height, 1}, point_, upper);
     if (bottom_status != exact_status::ok || top_status != exact_status::ok || !lower ||
         (band.top != nullptr && !upper)) {
         status_ = bottom_status != exact_status::ok || top_status != exact_status::ok
@@ -169,16 +176,11 @@ int membership_observer_input::direction(const membership_part& part, bool upper
     if (source.cell == no_membership_cell)
         return 0;
     const auto& cell = scene_.cells().rows()[source.cell];
-    const auto& shape = scene_.cells().patch(cell.demand.read).world();
-    const auto& rect = shape.rectangle;
-    const auto slot = cell.demand.slot;
-    const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);
-    const auto first = shape.first_face[offset], end = shape.first_face[offset + 1];
+    const auto& shape = scene_.cells().patch(cell.patch).world();
     std::array<std::byte, 4 * exact_affine::storage_bytes> bytes;
     bool closed = false;
     int fallback = 0;
-    for (auto i = first; i < end; ++i) {
-        const auto& face = shape.faces[i];
+    for (const auto& face : shape.faces.subspan(cell.physical.first, cell.physical.count)) {
         const std::array triangle{shape.exact[face.a], shape.exact[face.b], shape.exact[face.c]};
         membership_triangle exact;
         if (membership_triangle::prepare(fp_, triangle, bytes, exact) != exact_status::ok ||

@@ -499,6 +499,10 @@ exact aperture columns whose provenance is in the acquisition witness.
 `NotConnectedWithinBound` is never a disconnection claim, and `Occlusion` and `Clearance` stay
 `NotEvaluated`. Membership, support and relation results are factory-only and immutable.
 
+Larger cold room queries reuse successful boundary and record lookups for the life of the query.
+Column carving indexes cuts by ancestry, uses the outermost alias for each owner on a branch, and
+reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
+
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,
@@ -636,6 +640,9 @@ Placement admission uses `ValueNonfinite` or `ValueOutsideRange` with the failed
 Count and pair-check refusals use `WorkCapacityExceeded`, `ActualCount`, `Limit` and a `Budget`
 of `WaterDomainPieces`, `WaterDomainVertices` or `WaterDomainPairChecks`.
 Forwarded lattice and placement refusals retain the original exception as the inner cause.
+Ring simplicity checks use exact integer segment predicates on a common grid or with one denominator per corner.
+Coordinates outside the integer predicate's range use wide rational predicates. Every path uses the same sweep
+order and pair charges.
 
 One canonical codec (`MapWaterSetJsonConverter` over `MapWaterJson`) writes the section in the monolithic file,
 the tiled manifest and every identity. It writes media by key and bodies by id in ordinal order, each record's

@@ -257,10 +257,15 @@ void ground_heights(const ground_shape_view& shape, std::span<const exact_xz> po
 
 cell_answer ground_cell_heights(const ground_shape_view& shape, std::int32_t cell, exact_xz point,
                                 std::span<face_height> into) noexcept {
+    const auto [first, last] = faces_of(shape, cell);
+    return ground_run_heights(shape, {first, last - first}, point, into);
+}
+
+cell_answer ground_run_heights(const ground_shape_view& shape, ground_face_run run, exact_xz point,
+                               std::span<face_height> into) noexcept {
     const fp::FpScope scope;
-    const auto range = faces_of(shape, cell);
     std::size_t count = 0;
-    for (auto face = range.first; face < range.last; ++face) {
+    for (auto face = run.first; face < run.first + run.count; ++face) {
         const auto answer = query_face(scope, shape, face, point);
         if (answer.status == answer_status::none)
             continue;

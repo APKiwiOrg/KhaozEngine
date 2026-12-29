@@ -1,10 +1,13 @@
 #include "khaoz/khaoz_shapes.h"
+#include "physics/shapes/mesh_ray_seams.hpp"
 #include "physics/world/solver_allocator.hpp"
 
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #include <pthread.h>
@@ -17,6 +20,7 @@ khaoz::physics::SolverAllocationFunctions platform;
 size_t fail_size = 0;
 thread_local bool measure_allocations = false;
 thread_local size_t allocated_bytes = 0;
+thread_local size_t heap_allocations = 0;
 
 void* allocate(size_t size) {
     if (measure_allocations)
@@ -109,6 +113,39 @@ int dense_static_query(khaoz_world_desc desc) {
     return EXIT_SUCCESS;
 }
 
+// Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2453
+size_t seam_allocations(uint32_t cells) {
+    std::vector<khaoz_vec3> points;
+    std::vector<uint32_t> indices;
+    std::vector<khaoz_geometry_triangle> triangles;
+    for (uint32_t z = 0; z <= cells; ++z)
+        for (uint32_t x = 0; x <= cells; ++x)
+            points.push_back({float(x), 0, float(z)});
+    const uint32_t row = cells + 1;
+    for (uint32_t z = 0; z < cells; ++z)
+        for (uint32_t x = 0; x < cells; ++x) {
+            const uint32_t corner = z * row + x;
+            indices.insert(indices.end(),
+                           {corner, corner + 1, corner + row, corner + 1, corner + row + 1, corner + row});
+        }
+    for (uint32_t feature = 0; feature < indices.size() / 3; ++feature)
+        triangles.push_back({0, feature, {}, {}, {}});
+
+    khaoz::physics::MeshRaySeams seams;
+    const size_t before = heap_allocations;
+    seams.prepare(triangles, points, indices);
+    return heap_allocations - before;
+}
+
+int mesh_seams() {
+    const size_t small = seam_allocations(4), large = seam_allocations(32);
+    if (small == 0 || large != small) {
+        std::fprintf(stderr, "Seams took %zu heap allocations for 32 triangles and %zu for 2048.\n", small, large);
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}
+
 void attempt_allocation(std::string_view mode) {
 #ifndef _WIN32
     if (mode == "deferred-cancel") {
@@ -133,6 +170,16 @@ void attempt_allocation(std::string_view mode) {
 
 } // namespace
 
+void* operator new(size_t size) {
+    ++heap_allocations;
+    if (void* block = std::malloc(size == 0 ? 1 : size))
+        return block;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* block) noexcept { std::free(block); }
+void operator delete(void* block, size_t) noexcept { std::free(block); }
+
 int main(int argc, char** argv) {
     if (argc != 2)
         return EXIT_FAILURE;
@@ -147,6 +194,8 @@ int main(int argc, char** argv) {
         return scratch_admission(desc);
     if (mode == "dense-static-query")
         return dense_static_query(desc);
+    if (mode == "mesh-seams")
+        return mesh_seams();
 
     khaoz_token token = 0;
     if (khaoz_physics_world_create(&desc, &token) != KHAOZ_OK || token == 0)

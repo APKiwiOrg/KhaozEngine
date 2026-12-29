@@ -762,6 +762,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
   walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
   statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
+- Jolt mesh shapes install faster, because the tables that resolve rays on packed seams are built flat. Refusals and
+  ray hits are unchanged. [#2453](https://github.com/APKiwiOrg/KhaozEngine/issues/2453)
 - Jolt rays report the face they enter. A hit on a box, hull or cylinder edge takes the incident face most opposed to
   the ray, instead of Jolt's point-only normal, which can name a face parallel to the ray. A hit within a packed mesh's
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,

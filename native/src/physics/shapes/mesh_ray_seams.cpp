@@ -2,21 +2,59 @@
 
 #include "physics/world/world.hpp"
 
+#include <Jolt/Core/HashCombine.h>
 #include <Jolt/Physics/Body/Body.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
-#include <map>
-#include <utility>
+#include <limits>
 
 namespace khaoz::physics {
 namespace {
 
-using Edge = std::pair<uint32_t, uint32_t>;
+// Numbers the authored positions in the order of their first use. Points with equal coordinates share a number.
+class PositionIds {
+  public:
+    PositionIds(std::span<const khaoz_vec3> points, size_t corners)
+        : points_(points), ids_(points.size(), unused),
+          slots_(std::bit_ceil(2 * std::min(points.size(), corners)), unused) {}
 
-Edge edge_key(const std::array<uint32_t, 3>& corners, size_t edge) {
-    return std::minmax(corners[edge], corners[(edge + 1) % corners.size()]);
-}
+    uint32_t operator[](uint32_t point) {
+        auto& id = ids_[point];
+        if (id != unused)
+            return id;
+        const auto position = key(points_[point]);
+        const size_t mask = slots_.size() - 1;
+        for (auto slot = size_t(JPH::HashBytes(position.data(), sizeof(position))) & mask;; slot = (slot + 1) & mask) {
+            const auto first = slots_[slot];
+            if (first == unused) {
+                slots_[slot] = point;
+                id = count_++;
+                return id;
+            }
+            if (key(points_[first]) == position) {
+                id = ids_[first];
+                return id;
+            }
+        }
+    }
+
+    uint32_t count() const { return count_; }
+
+  private:
+    static constexpr uint32_t unused = std::numeric_limits<uint32_t>::max();
+
+    static std::array<uint32_t, 3> key(khaoz_vec3 point) {
+        const auto bits = [](float value) { return value == 0 ? 0u : std::bit_cast<uint32_t>(value); };
+        return {bits(point.x), bits(point.y), bits(point.z)};
+    }
+
+    std::span<const khaoz_vec3> points_;
+    std::vector<uint32_t> ids_;
+    std::vector<uint32_t> slots_;
+    uint32_t count_ = 0;
+};
 
 size_t triangle_ordinal(std::span<const khaoz_geometry_triangle> triangles, uint32_t feature) {
     if (feature < triangles.size() && triangles[feature].feature_id == feature)
@@ -53,30 +91,17 @@ JPH::DVec3 mesh_front(const khaoz_geometry_triangle& triangle) {
 
 void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, std::span<const khaoz_vec3> points,
                            std::span<const uint32_t> indices) {
-    std::map<std::array<float, 3>, uint32_t> vertex_ids;
-    std::map<Edge, uint32_t> edge_counts;
-    corners_.resize(triangles.size());
+    corners_.assign(triangles.size(), {});
+    PositionIds ids(points, corners_.size() * 3);
     for (size_t i = 0; i < triangles.size(); ++i) {
-        const size_t first = size_t(triangles[i].feature_id) * 3;
-        auto& vertices = corners_[i].vertices;
-        for (size_t corner = 0; corner < vertices.size(); ++corner) {
-            const auto point = points[indices[first + corner]];
-            const auto [vertex, inserted] =
-                vertex_ids.try_emplace(std::array{point.x, point.y, point.z}, uint32_t(vertex_ids.size()));
-            vertices[corner] = vertex->second;
-        }
-        for (size_t edge = 0; edge < vertices.size(); ++edge)
-            ++edge_counts[edge_key(vertices, edge)];
+        const auto authored = indices.subspan(size_t(triangles[i].feature_id) * 3, 3);
+        std::ranges::transform(authored, corners_[i].vertices.begin(), [&ids](uint32_t point) { return ids[point]; });
     }
 
-    offsets_.assign(vertex_ids.size() + 1, 0);
-    for (auto& face : corners_) {
-        for (size_t edge = 0; edge < face.vertices.size(); ++edge) {
-            if (edge_counts.at(edge_key(face.vertices, edge)) > 1)
-                face.shared_edges |= 1u << edge;
-            ++offsets_[size_t(face.vertices[edge]) + 1];
-        }
-    }
+    offsets_.assign(size_t(ids.count()) + 1, 0);
+    for (const auto& face : corners_)
+        for (const uint32_t vertex : face.vertices)
+            ++offsets_[size_t(vertex) + 1];
     for (size_t vertex = 1; vertex < offsets_.size(); ++vertex)
         offsets_[vertex] += offsets_[vertex - 1];
     incidence_.resize(offsets_.back());
@@ -84,6 +109,25 @@ void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, s
     for (size_t i = 0; i < corners_.size(); ++i)
         for (const uint32_t vertex : corners_[i].vertices)
             incidence_[write[vertex]++] = uint32_t(i);
+    mark_shared_edges();
+}
+
+void MeshRaySeams::mark_shared_edges() {
+    std::vector<uint32_t> uses(offsets_.size() - 1);
+    for (uint32_t vertex = 0; vertex < uses.size(); ++vertex) {
+        for (const auto face : incident(vertex))
+            for (const auto neighbour : corners_[face].vertices)
+                ++uses[neighbour];
+        for (const auto i : incident(vertex)) {
+            auto& face = corners_[i];
+            for (size_t edge = 0; edge < face.vertices.size(); ++edge)
+                if (face.vertices[edge] == vertex && uses[face.vertices[(edge + 1) % face.vertices.size()]] > 1)
+                    face.shared_edges |= 1u << edge;
+        }
+        for (const auto face : incident(vertex))
+            for (const auto neighbour : corners_[face].vertices)
+                uses[neighbour] = 0;
+    }
 }
 
 std::span<const uint32_t> MeshRaySeams::incident(uint32_t vertex) const {

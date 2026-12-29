@@ -142,14 +142,15 @@ public sealed class TileWaterBodiesTests
         Assert.Equal(2.98d, Assert.Single(Collect(doc, new RegionCoord(1, 0))).SurfaceY, 4);
     }
 
-    [Fact]
-    public void ANoDrawWaterTileIsNotWater()
+    [Theory]
+    [InlineData(Water, TileSettings.NoDraw)]
+    [InlineData((ushort)65000, TileSettings.None)]
+    public void OnlyDrawableTilesWithKnownWaterUnderlaysAreInTheMask(ushort material, TileSettings settings)
     {
-        // A hole the ground skips has no bed under it, so it is not water even with a water underlay. The tile
-        // beside it still is, and so is a water underlay on ordinary settings.
         TileWorldDocument doc = GrassWorld();
-        Paint(doc, 10, 10, 2, 1);
-        doc.SetSettings(10, 10, 0, TileSettings.NoDraw);
+        Paint(doc, 10, 10, 1, 1, material);
+        Paint(doc, 11, 10, 1, 1);
+        doc.SetSettings(10, 10, 0, settings);
 
         Assert.False(TileWaterBodies.IsWater(doc, Catalogs, 10, 10, 0));
         Assert.True(TileWaterBodies.IsWater(doc, Catalogs, 11, 10, 0));

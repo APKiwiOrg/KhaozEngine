@@ -99,7 +99,7 @@ public sealed class TileHandoverWalkTests
             if (turn != 3) continue;
             shown = basis;
             shownImage = rebuilt;
-            doc.Forget(shown.At);
+            TileNativeWorld.Of(doc).Publish();
         }
 
         Assert.True(loads > 0 && unloads > 0 && removals > 0 && writes > 0 && abandoned > 0);

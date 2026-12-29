@@ -50,6 +50,7 @@ struct rename_result {
 
 class locked_folder {
   public:
+    using identity_reader = result<folder_identity> (*)(const opened_file&) noexcept;
     static result<locked_folder> acquire(const std::filesystem::path& caller_path, bool create);
     locked_folder(locked_folder&&) noexcept;
     locked_folder& operator=(locked_folder&&) noexcept;
@@ -59,7 +60,7 @@ class locked_folder {
     [[nodiscard]] folder_identity identity() const noexcept;
     durability guarantee() const noexcept;
     outcome ensure_regions();
-    result<fresh_file> create_fresh(folder_part parent, const entry_name& name);
+    result<fresh_file> create_fresh(folder_part parent, const entry_name& name, identity_reader identify = nullptr);
     outcome flush_existing(folder_part parent, const entry_name& name, durability guarantee);
     outcome flush_directory(folder_part parent, durability guarantee);
     rename_result replace(sealed_file& file, const entry_name& destination);

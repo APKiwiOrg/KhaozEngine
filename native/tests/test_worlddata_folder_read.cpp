@@ -14,6 +14,10 @@
 
 #include <sddl.h>
 #else
+#include "worlddata/files/folder_identity_posix.hpp"
+#include "worlddata/files/folder_os.hpp"
+
+#include <fcntl.h>
 #include <sys/stat.h>
 #endif
 
@@ -44,6 +48,56 @@ template <typename T> error check_reason(const result<T>& answer, io_reason reas
     CHECK(failure->reason == reason);
     return *failure;
 }
+
+#ifndef _WIN32
+
+TEST_CASE("a reused POSIX inode is distinguished by its birth time" * doctest::test_suite("folder_read")) {
+    constexpr auto first = posix_identity(17, 42, {1, 10});
+    constexpr auto second = posix_identity(17, 42, {1, 11});
+    constexpr auto unknown = posix_identity(17, 42);
+    CHECK(first != second);
+    CHECK(first.file_id_high == 1'000'000'010);
+    CHECK((unknown == folder_identity{17, 42, 0}));
+}
+
+TEST_CASE("POSIX identities agree by handle and name and survive rename and alias" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    const auto original = fixture.path / "before";
+    const auto renamed = fixture.path / "after";
+    const auto alias = fixture.path / "alias";
+    REQUIRE(std::filesystem::create_directory(original));
+    auto opened_parent = open_directory(fixture.path);
+    const auto* parent = std::get_if<opened_file>(&opened_parent);
+    REQUIRE(parent != nullptr);
+    const auto descriptor = static_cast<int>(file_handle_access::get(*parent));
+    const auto root = open(original);
+    const auto named = read_posix_identity(descriptor, "before", operation::open_folder);
+    const auto* found = std::get_if<posix_node_identity>(&named);
+    REQUIRE(found != nullptr);
+    CHECK(found->id == root.identity());
+#ifdef __APPLE__
+    struct stat facts{};
+    REQUIRE(stat(original.c_str(), &facts) == 0);
+    const auto seconds = facts.st_birthtimespec.tv_sec;
+    const auto nanos = facts.st_birthtimespec.tv_nsec;
+#else
+    struct statx facts{};
+    const bool known = statx(AT_FDCWD, original.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME, &facts) == 0 &&
+                       (facts.stx_mask & STATX_BTIME) != 0;
+    const auto seconds = known ? facts.stx_btime.tv_sec : 0;
+    const auto nanos = known ? facts.stx_btime.tv_nsec : 0;
+#endif
+    CHECK(root.identity().file_id_high ==
+          static_cast<std::uint64_t>(seconds) * 1'000'000'000 + static_cast<std::uint64_t>(nanos));
+
+    std::filesystem::rename(original, renamed);
+    std::filesystem::create_directory_symlink(renamed, alias);
+    CHECK(open(renamed).identity() == root.identity());
+    CHECK(open(alias).identity() == root.identity());
+}
+
+#endif
 
 TEST_CASE("folder lookup accepts root aliases, internal links, mount-style links and hard links" *
           doctest::test_suite("folder_read")) {

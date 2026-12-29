@@ -71,10 +71,12 @@ public static class TileEditTestWorld
 
     /// <summary>Creates an empty world in <paramref name="directory"/> with the catalog written INSIDE it and
     /// named relatively, which is the ordinary shape a game ships, and opens it.</summary>
-    public static TileEditSession NewSession(string directory, int planeCount = 4)
+    public static TileEditSession NewSession(string directory, int planeCount = 4) =>
+        NewSession(directory, new TileEditSession(), planeCount);
+
+    internal static TileEditSession NewSession(string directory, TileEditSession session, int planeCount = 4)
     {
         WriteCatalog(System.IO.Path.Combine(directory, CatalogFileName));
-        var session = new TileEditSession();
         session.Create(directory, "test-world", "Test World", planeCount, 1f, new[] { CatalogFileName });
         return session;
     }

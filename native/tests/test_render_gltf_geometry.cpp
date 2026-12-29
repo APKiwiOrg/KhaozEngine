@@ -290,8 +290,7 @@ TEST_SUITE("RenderGltfGeometry") {
         second[0].value.tangent = {0, 1, 0, 1};
         first[0].has_tangent = second[0].has_tangent = true;
         work_count work;
-        weld_budget budget;
-        weld_mesh weld(work, budget);
+        weld_mesh weld(work);
         weld.add(first);
         weld.add(second);
         const auto result = weld.finish();
@@ -306,8 +305,7 @@ TEST_SUITE("RenderGltfGeometry") {
         auto painted = flat;
         painted[0].has_color = true;
         work_count work;
-        weld_budget budget;
-        weld_mesh weld(work, budget);
+        weld_mesh weld(work);
         weld.add(flat);
         weld.add(painted);
         CHECK(weld.finish().indices == std::vector<std::uint32_t>{0, 1, 2, 3, 1, 2});
@@ -341,8 +339,7 @@ TEST_SUITE("RenderGltfGeometry") {
     TEST_CASE("AnAdversarialBucketStopsAtItsProbeLimit") {
         constexpr auto count = static_cast<std::uint32_t>(limits::weld_probes.most);
         work_count work;
-        weld_budget budget;
-        weld_slots slots(work, budget);
+        weld_slots slots(work);
         const auto never_equal = [](std::uint32_t) { return false; };
         for (std::uint32_t i = 0; i < count; ++i)
             REQUIRE(slots.resolve(0, i, never_equal) == i);
@@ -355,14 +352,13 @@ TEST_SUITE("RenderGltfGeometry") {
         const auto different = [](std::uint32_t) { return false; };
         const auto same = [](std::uint32_t) { return true; };
         work_count work;
-        weld_budget budget;
-        weld_slots large(work, budget);
+        weld_slots large(work);
         bool placed = true;
         for (std::uint32_t vertex = 0; vertex < most - 1; ++vertex)
             placed &= large.resolve(vertex, vertex, different) == vertex;
         CHECK(placed);
 
-        weld_slots small(work, budget);
+        weld_slots small(work);
         CHECK(small.resolve(0, 0, different) == 0);
         CHECK(small.resolve(0, 1, same) == 0);
         CHECK_REFUSAL(refusal_of([&] { static_cast<void>(small.resolve(1, 1, different)); }),
@@ -441,8 +437,7 @@ TEST_SUITE("RenderGltfGeometry") {
     TEST_CASE("AConstantPaintAndUVDoNotFloodThePositionBuckets") {
         constexpr std::uint32_t count = 1'000'000;
         work_count work;
-        weld_budget budget;
-        weld_slots slots(work, budget);
+        weld_slots slots(work);
         mesh_corner corner{};
         const auto never_equal = [](std::uint32_t) { return false; };
         for (std::uint32_t index = 0; index < count; ++index) {
@@ -456,8 +451,7 @@ TEST_SUITE("RenderGltfGeometry") {
     TEST_CASE("WeldingAGridSharesTheVerticesAcrossFaces") {
         constexpr std::uint32_t size = 128;
         work_count work;
-        weld_budget budget;
-        weld_mesh weld(work, budget);
+        weld_mesh weld(work);
         const auto vertex = [](std::uint32_t x, std::uint32_t y) {
             mesh_corner corner;
             corner.value.position = {static_cast<float>(x), static_cast<float>(y), 0};

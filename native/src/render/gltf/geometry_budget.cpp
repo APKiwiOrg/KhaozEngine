@@ -27,19 +27,22 @@ std::uint64_t primitive_corner_bound(const primitive_row& primitive,
     return count < 3 ? 0 : (count - 2) * 3;
 }
 
-std::uint32_t budget_geometry(const document_tables& tables, const checked_content& content, work_count& work) {
+std::uint32_t budget_geometry(const document_tables& tables, const checked_content& content, work_count& work,
+                              std::uint32_t copies) {
+    work.start_output();
     checked corners{0};
     std::uint32_t ordinal = 0;
     for (std::size_t mesh = 0; mesh < tables.meshes.size(); ++mesh) {
         const std::uint32_t uses = std::max(content.mesh_uses[mesh], std::uint32_t{1});
         for (const primitive_row& primitive : tables.meshes[mesh].primitives) {
             const subject at{gltf_table::primitives, ordinal++};
-            corners = corners + checked{primitive_corner_bound(primitive, content.accessors)} * uses;
-            require_within(limits::geometry_corners, corners.value(at), at);
+            const auto count = checked{primitive_corner_bound(primitive, content.accessors)} * uses;
+            corners = corners + count;
+            work.keep_corners((count * copies).value(at), at);
         }
     }
     const std::uint64_t count = corners.value({});
-    work.visit(count, {});
+    work.visit((corners * copies).value({}), {});
     return static_cast<std::uint32_t>(count);
 }
 

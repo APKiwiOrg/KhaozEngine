@@ -51,7 +51,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   because its `ICollection.SyncRoot` exposes that storage. A change to a throw
   site's type converts every test that asserts the old exact type in the same change, GPU facts included,
   because they skip in a local run and fail only on the GPU legs. So do test projects outside the solution, such
-  as those under `tools/`, because only their own workflow runs them. A wrapper that adds context, such as a
+  as those under `tools/`, because ordinary solution runs omit them. A wrapper that adds context, such as a
   source name, rethrows the inner refusal in its own family with its reason and identifiers and keeps the
   original as the inner exception. It never flattens a known reason into a generic one. When the wrapper and
   the refusal it wraps share one type, one copy method on that type carries the reason and every identifier,
@@ -320,9 +320,10 @@ In this repository:
 - Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
   above).
-- A test that no job of a landing runs turns `CI passed` red. Let a job run it, or put it into
-  `scripts/tests-without-a-run.json` with the reason and where it runs instead. A job that runs tests uploads its
-  result files in a step named `Keep test results: ARCHIVE`. See
+- A test that no job of a landing runs turns `CI passed` red. A full pull request run also checks for gaps
+  against the last full landing. Let a job run the test, or put it into `scripts/tests-without-a-run.json`
+  with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
+  `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
 
 Mark headless physics conformance cases that must run on every shipping native RID with
@@ -371,9 +372,10 @@ in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
-and fixture archive uploaded by `Build: native-<rid>`. Both jobs are required when native build scope
-is selected. The build uploads the stage for other jobs in the same run. Retained-stage consumers
-require a successful producer run.
+and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
+so stage consumers can proceed when the matching build passes. The package waits for all four
+builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
+by skipping. Retained-stage consumers require a successful producer run.
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
@@ -390,10 +392,18 @@ dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocke
 
 The Release wrapper stages a verified host `khaoz_native` library before building. Physics tests
 require the `physics` domain. Test projects that reach Terrain, TileWorld or MapDoc through project
-references also require `worlddata`. Use the wrapper or set `KhaozNativeLibPath` to a verified host
-library directory for a direct build. A qualified local fallback builds the required domains.
+references also require `worlddata`. Test projects that reach Render3D require `render` for CPU operations
+such as preparing rigid meshes. The `render` domain depends on `gpu`. Use the wrapper or set
+`KhaozNativeLibPath` to a verified host library directory for a direct build. A qualified local fallback
+builds the required domains and only the library, not the native test programs.
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
+
+The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
+`KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
+It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
+restores its shard solution and selects and stages the verified `osx-arm64` library. `dotnet test --no-build`
+still checks the output library and required domains before starting VSTest.
 
 ### Linux check
 
@@ -436,7 +446,8 @@ The lookup runs only when the gate has to configure. For a configured working bu
 edits. For a final build, the gate configures from scratch when its configure inputs change or its CMake cache was edited.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
@@ -461,13 +472,24 @@ The renderer faults start with the filters of Product CI from
 and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so
 the verdict of a final run names a changed header there as built by nobody.
 
-Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
-other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
-job, which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
+Product CI has to pass before a merge as well, so a final run leaves it the ordinary managed tests, the compile of
+the other projects, the remaining script tests and the lint of the other sources. The verdict names each with its job,
+which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
 hosted CI alone, so no run of the gate takes the focus of the desktop.
 
-No run of the gate takes the tests of the scripts. `Test: tooling` runs every line of
-[`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time. After a change of a script, run
+Working and final runs select managed script tests from the tooling validation projects outside the solution.
+For a changed file under `scripts/`, the gate starts with C# files that name it and follows the types they declare
+to the files that use them, including uses inside interpolated strings. A change in an eligible test project starts with
+all of that project's C# files that name a file under `scripts/`. The plan lists the concrete test classes it reaches,
+including classes that inherit their tests. It divides them by measured class times and gives each unmeasured class its
+own part.
+
+Each selected class must have a result with its exact owner in the TRX test definitions. The verdict names any class
+whose tests all skip and leaves it to Product CI. Test receipts include the project's dependency closure, every
+repository file named by its C# sources, and the dependency closures of any projects those sources name.
+
+`Test: tooling` runs every line of [`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time.
+After a change of a script, run the relevant script and hook fixtures with
 
 ```sh
 build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1
@@ -482,8 +504,9 @@ Product CI runs only a golden subset of the GPU suites on Vulkan. After a change
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
-well, because `renderer=native` skips them. Start the runs by hand once Product CI has built the commit, one after the
-other, since a new run on a branch cancels the last one.
+well, because `renderer=native` skips them. Start the runs by hand once the whole Product CI run of the commit is
+green, because they take its native build and most of their jobs fail at once without it. Start one after the other,
+since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|

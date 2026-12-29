@@ -64,20 +64,41 @@ public static class TileRaycast
     static bool TestTile(TileWorldDocument doc, int plane, int tx, int tz, Vector3 origin, Vector3 dir, float maxDistance, out TileHit hit)
     {
         hit = default;
-        Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
-        if (!TileGroundTriangles.TryDescribeIncludingNoDraw(doc, tx, tz, plane, out TileGroundCell cell, triangles))
-            return false;
+        doc.RequirePlane(plane);
+        RegionCoord key = RegionCoord.Of(tx, tz);
+        if (doc.GetRegion(key) is not { } region) return false;
+        TilePlaneData rows = region.Plane(plane);
+        int x = tx - key.OriginX, z = tz - key.OriginZ;
+        int index = TilePlaneData.Index(x, z);
+        if ((rows.Underlay?[index] ?? 0) == 0) return false;
 
-        // The shared rule normalises winding in TILE space, and lattice positions are already in WORLD space
-        // where z is negated, so the pair arrives wound the other way and its geometric normal points UP. Neither
-        // direction reaches this loop: Intersect is two sided, and the mesher does not read the winding either, it
-        // computes its normals from the height lattice.
-        float best = float.PositiveInfinity;
-        for (int i = 0; i < cell.TriangleCount; i++)
+        (short sw, short se, short nw, short ne) = x < TileRegion.Size - 1 && z < TileRegion.Size - 1
+            ? doc.ReadOwnedTileCorners(region, rows, plane, index)
+            : (doc.CornerHeightCm(tx, tz, plane), doc.CornerHeightCm(tx + 1, tz, plane),
+               doc.CornerHeightCm(tx, tz + 1, plane), doc.CornerHeightCm(tx + 1, tz + 1, plane));
+
+        Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
+        var shape = (TileOverlayShape)(rows.OverlayShape?[index] ?? 0);
+        int rotation = rows.OverlayRotation?[index] ?? 0;
+        bool splitSwNe = TileTriangulation.SplitSwNe(sw, se, nw, ne, shape, rotation);
+        TileOverlayShape cut = (rows.Overlay?[index] ?? 0) == 0 ? TileOverlayShape.Full : shape;
+        int count = TileTriangulation.Triangulate(cut, rotation, splitSwNe, triangles);
+
+        float tileSize = doc.TileSize;
+        Span<Vector3> corners = stackalloc Vector3[4]
         {
-            Vector3 a = TileGroundTriangles.LatticePosition(doc, tx, tz, plane, triangles[i].A, 0, 0);
-            Vector3 b = TileGroundTriangles.LatticePosition(doc, tx, tz, plane, triangles[i].B, 0, 0);
-            Vector3 c = TileGroundTriangles.LatticePosition(doc, tx, tz, plane, triangles[i].C, 0, 0);
+            TileGroundTriangles.CornerPosition(tx, tz, sw, 0, 0, tileSize),
+            TileGroundTriangles.CornerPosition(tx + 1, tz, se, 0, 0, tileSize),
+            TileGroundTriangles.CornerPosition(tx, tz + 1, nw, 0, 0, tileSize),
+            TileGroundTriangles.CornerPosition(tx + 1, tz + 1, ne, 0, 0, tileSize),
+        };
+
+        float best = float.PositiveInfinity;
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 a = TileGroundTriangles.LatticePositionFromCorners(corners, triangles[i].A);
+            Vector3 b = TileGroundTriangles.LatticePositionFromCorners(corners, triangles[i].B);
+            Vector3 c = TileGroundTriangles.LatticePositionFromCorners(corners, triangles[i].C);
             if (Intersect(origin, dir, a, b, c, out float t) && t < best) best = t;
         }
         if (float.IsPositiveInfinity(best) || best > maxDistance) return false;

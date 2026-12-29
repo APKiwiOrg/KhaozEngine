@@ -28,12 +28,28 @@ class PackedGoldenTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
 
-    def test_the_staged_tree_holds_every_file_its_projects_compile(self):
+    def test_the_staged_tree_holds_every_file_its_projects_compile_or_copy(self):
         copy_inputs(self.root)
-        missing = [(name, include) for name, path in PROJECTS.items()
-                   for entry in ET.parse(self.root / path).getroot().iter("Compile")
-                   for include in (entry.get("Include") or "").split(";")
-                   if include and "$(" not in include and not glob(str((self.root / path).parent / include))]
+        missing = []
+        for name, path in PROJECTS.items():
+            project = self.root / path
+            for entry in ET.parse(project).getroot().findall("ItemGroup/*"):
+                compile_item = entry.tag == "Compile"
+                copy_mode = entry.get("CopyToOutputDirectory") or entry.findtext("CopyToOutputDirectory")
+                if not compile_item and copy_mode not in {"Always", "PreserveNewest", "IfDifferent"}:
+                    continue
+                for include in (entry.get("Include") or entry.get("Update") or "").split(";"):
+                    if not include or any(marker in include for marker in ("$(", "@(", "%(")):
+                        continue
+                    source = project.parent / include
+                    if compile_item:
+                        present = bool(glob(str(source)))
+                    elif "*" in include or "?" in include:
+                        continue
+                    else:
+                        present = source.is_file()
+                    if not present:
+                        missing.append((name, include))
         self.assertEqual([], missing)
 
     def test_windows_golden_job_refuses_substituted_package_archive(self):

@@ -138,7 +138,8 @@ demand after reserving it against the current balance. JPEG adds the fixed works
 A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. A budget between the former
 header estimate and this working-set bound now returns that status on both providers, because the
 decoder's live allocations need that much. CgBI PNG and JPEG frame types
-the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
+the decoder cannot read return `ImageDecodeStatus.Unsupported`, and so does a JPEG with more than 256 scans in
+the native decoder. See
 [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
 incompatible native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`

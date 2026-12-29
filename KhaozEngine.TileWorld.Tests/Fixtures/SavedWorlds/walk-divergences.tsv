@@ -1,0 +1,14 @@
+# First differing step, operation, reason.
+walks/01/026	undo	Group undo restores the remembered state before the whole group.
+walks/03/017	undo	Height undo restores the remembered state before the stroke.
+walks/05/074	undo	Group undo restores the remembered state before the whole group.
+walks/06/012	undo	Group undo restores the remembered state before the whole group.
+walks/07/025	undo	Height undo restores the remembered state before the stroke.
+walks/08/012	undo	Height undo restores the remembered state before the stroke.
+walks/09/067	undo	Group undo restores the remembered state before the whole group.
+walks/11/019	undo	Height undo restores the remembered state before the stroke.
+walks/15/012	undo	Height undo restores the remembered state before the stroke.
+walks/16/052	undo	Group undo restores the remembered state before the whole group.
+walks/17/033	undo	Group undo restores the remembered state before the whole group.
+walks/19/011	undo	Height undo restores the remembered state before the stroke.
+walks/20/005	undo	Group undo restores the remembered state before the whole group.

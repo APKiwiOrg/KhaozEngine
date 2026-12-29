@@ -46,7 +46,28 @@ public sealed class CoverageVerifyProcessTests
         Assert.Equal(accepted, File.ReadAllBytes(files.EvidencePath));
 
         Task<(int ExitCode, string Error)> ExecuteStock(string command) =>
-            Run(CoverageToolProcess.CreateSourceWithoutNativeImages(Args(files, command), files.Folder));
+            Run(CoverageToolProcess.CreateSource(Args(files, command), files.Folder));
+    }
+
+    [Theory]
+    [InlineData("build")]
+    [InlineData("verify-samples")]
+    [InlineData("verify")]
+    public async Task A_missing_native_library_has_its_own_reason_and_publishes_nothing(string command)
+    {
+        using var files = Files();
+        byte[]? table = null;
+        if (command != "build")
+        {
+            Assert.Equal(0, Program.Main(Args(files, "build")));
+            File.Delete(files.EvidencePath);
+            table = File.ReadAllBytes(files.TablePath);
+        }
+        var result = await Run(CoverageToolProcess.CreateSourceWithoutNativeLibrary(Args(files, command), files.Folder));
+        Assert.Equal(2, result.ExitCode);
+        Assert.StartsWith(nameof(CoverageBuildInputRefusal.NativeLibraryUnavailable), result.Error);
+        Assert.False(File.Exists(files.EvidencePath));
+        Assert.Equal(table, File.Exists(files.TablePath) ? File.ReadAllBytes(files.TablePath) : null);
     }
 
     [Theory]

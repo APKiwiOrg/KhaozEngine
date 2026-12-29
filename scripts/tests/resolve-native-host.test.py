@@ -162,6 +162,7 @@ rid, preset, path, domains = sys.argv[1:5]
 import os
 expected_domains = os.environ.get('FIXTURE_DOMAINS', 'physics')
 assert preset == os.environ['FIXTURE_PRESET'] and domains == f'--domains={expected_domains}', (rid, preset, domains)
+assert '--library-only' in sys.argv, sys.argv
 options = json.loads((Path(__file__).parents[1] / 'CMakePresets.json').read_text())
 assert preset in {option['name'] for option in options['configurePresets']}
 if os.environ.get('FIXTURE_BUILD_REFUSED'):
@@ -461,6 +462,29 @@ sys.exit(main())
                     self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
                 else:
                     self.assertFalse(receipt.exists())
+
+    def test_recorded_stage_reads_every_page_of_a_long_job_listing(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        listing = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        found = json.loads(listing.read_text())["jobs"]
+        others = [{**found[0], "id": 9000 + number, "name": f"Other {number}"} for number in range(150)]
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
+        second = self.hosted / (listing.name + "&page=2")
+        listing.write_text(json.dumps(dict(total_count=150 + len(found), jobs=others[:100])))
+        for case, rest, total, status in (
+                ("on the second page", others[100:] + found, 150 + len(found), 0),
+                ("repeated instead of listed", others[100:] + others[:len(found)], 150 + len(found), 21),
+                ("the count falls with a job", others[101:] + found, 149 + len(found), 21)):
+            with self.subTest(case=case):
+                second.write_text(json.dumps(dict(total_count=total, jobs=rest)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                self.assertEqual(status == 0, receipt.exists())
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
 
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]
@@ -807,6 +831,27 @@ sys.exit(main())
         self.assertNotEqual(physics, world_data)
         self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
         self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
+
+    def test_render_fallback_cannot_reuse_a_world_data_stage(self):
+        self.toolchain()
+        self.resolve("--allow-local-build", "--world-data", FIXTURE_DOMAINS="physics;worlddata")
+        flags = ("--allow-local-build", "--world-data", "--render")
+        library = self.resolve(*flags, FIXTURE_DOMAINS="gpu;physics;render;worlddata")
+        self.assertEqual(library, self.temp / "cache/khaozengine/native-host" / self.source /
+                         f"{RID}-worlddata-render" / "lib" / RID)
+        self.assertEqual(self.resolve(*flags, FIXTURE_BUILD_REFUSED="1"), library)
+
+    def test_only_a_builder_that_knows_library_only_gets_it(self):
+        build_command = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))["host_build_command"]
+        build_command.__globals__["require_tools"] = lambda rid: None
+        recipe = {"shipping": {RID: {"preset": "fixture"}}}
+        builder = self.temp / "older/scripts/build-qualified.py"
+        builder.parent.mkdir(parents=True)
+        for text, expected in (("", False), ("--library-only", True)):
+            with self.subTest(text=text):
+                builder.write_text(text)
+                command = build_command(RID, recipe, builder.parents[1], self.temp, self.temp / "build", ["physics"], None)
+                self.assertEqual("--library-only" in command, expected)
 
     def test_ci_world_data_can_qualify_its_host_on_a_retained_stage_miss(self):
         native_host = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))

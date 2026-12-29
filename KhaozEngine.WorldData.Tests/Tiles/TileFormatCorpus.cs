@@ -88,6 +88,7 @@ internal static class TileFormatCorpus
         Assert.Equal(Enumerable.Repeat(true, manifest.Regions.Count), full.CopyManifest().Loaded);
         Directory.Delete(copyRoot, recursive: true);
         var (partialCopy, selection) = reader.Materialize(dirtyCopy);
+        partialCopy.Document.SaveState = initialCopy.Document.SaveState;
         var selected = Assert.IsType<TileWorldCatalogs>(selection);
         string forced = Fresh(Path.Combine(output, "forced-copy"));
         var (restored, copy) = full.Materialize(forced);
@@ -116,9 +117,8 @@ internal static class TileFormatCorpus
         TileWorldFile.Save(partial.Document, dirtyControl);
         TileWorldFile.Save(partialCopy.Document, dirtyCopy);
         var dirty = Capture(dirtyCopy);
-        // Save reads the previous manifest without migration. A failed bind rewrites only resident bodies.
-        bool reuse = sourceVersion != 0 || TileOracleRunner.Evaluate(
-            TileOracleInput.Migration(0, [6, .. original.FileAt("world.json").Bytes])).Any(row => row.Id == 202);
+        // A migrated manifest supplies the document header, while retention requires an admitted destination.
+        bool reuse = sourceVersion != 0;
         foreach (var key in partial.KnownRegions)
         {
             string path = "regions/" + TileWorldFile.RegionFileName(key);
@@ -223,7 +223,7 @@ internal static class TileFormatCorpus
     {
         var control = expected.Document;
         var doc = subject.Document;
-        Assert.Null(control.Native);
+        var controlNative = control.Native;
         var identity = Identity(control, catalogs);
         using var read = TileVersionReads.Read(doc, selected);
         Assert.Equal(expected.KnownRegions.ToArray(), subject.KnownRegions.ToArray());
@@ -236,6 +236,7 @@ internal static class TileFormatCorpus
         copied.Regions = [.. copied.Regions.Where((_, i) => loaded[i] == 0)];
         // The controls can discover the same source hashes in different orders.
         var managed = TileVersionReads.StageManifest(control);
+        Assert.Same(controlNative, control.Native);
         static void SortHashes(TileWorldManifest m) =>
             m.Regions = m.Regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToList();
         SortHashes(header.Manifest);

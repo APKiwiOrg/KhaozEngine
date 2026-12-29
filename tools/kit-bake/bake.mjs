@@ -3,16 +3,14 @@
 //
 // Bakes "textures-ON" prop glbs for KhaozEngine from meshopt-compressed,
 // KHR_mesh_quantization + EXT_texture_webp glTF sources into plain glb files
-// that KhaozEngine.Render3D.GltfLoader (SharpGLTF-based) can load with real
-// per-material textures.
+// that KhaozEngine.Render3D.GltfLoader can load with per-material textures.
 //
 // Recipe (matches KhaozEngine.Showcase/assets/props/CREDITS.md, "Textures-ON
 // re-ingest" section):
 //   1. decode meshopt (implicit on read, once EXT_meshopt_compression is
 //      registered with a decoder) and dequantize (drops KHR_mesh_quantization,
 //      restores float POSITION/NORMAL).
-//   2. re-encode every EXT_texture_webp image to PNG (SharpGLTF cannot decode
-//      webp) and drop the EXT_texture_webp extension.
+//   2. re-encode every EXT_texture_webp image to PNG and drop the extension.
 //   3. keep baseColorTexture / normalTexture / metallicRoughnessTexture as-is
 //      (no flattening to a factor). Images are embedded in the output glb.
 //   4. dilate (alpha-bleed) each baseColor texture that has transparency: flood

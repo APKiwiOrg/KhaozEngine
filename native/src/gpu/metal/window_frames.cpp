@@ -55,7 +55,8 @@ gpu::drawable_pixels layer_extent(gpu::drawable_pixels pixels) {
 
 window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Device& adapter,
                              gpu::device_open_options options, cocoa_frame_policy policy, device_activity& activity)
-    : attachment_(std::move(lease)), metrics_(attachment_.content_view(), attachment_.lease().drawable(), activity),
+    : attachment_(std::move(lease)),
+      metrics_(attachment_.content_view(), attachment_.lease().drawable(), activity, policy.metrics_clock),
       policy_(policy), requested_vsync_(options.window_vsync), framebuffer_only_(policy.framebuffer_only) {
     try {
         const auto opened = metrics_.snapshot();

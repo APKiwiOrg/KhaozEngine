@@ -437,8 +437,7 @@ public class GltfMeshResolverTests : IDisposable
             line);
     }
 
-    // The loader's own message for this file, read from the loader rather than hard-coded, so the assertion pins
-    // that the REASON reaches the log line without pinning SharpGLTF's wording.
+    // Use the loader's diagnostic to check that the resolver forwards the reason.
     static string ExpectedLoaderMessage(string path)
     {
         try

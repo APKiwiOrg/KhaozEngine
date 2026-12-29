@@ -1,6 +1,9 @@
 #include "gpu_framebuffer_fixture.hpp"
 #include "gpu_metal_fixture.hpp"
+#include "gpu_window_close.hpp"
 #include "metal_window_fixture.hpp"
+#include "gpu/metal/cocoa_frame_drawable.hpp"
+#include "gpu/presentation/windowed_api.hpp"
 
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
@@ -11,6 +14,7 @@
 
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstring>
 #include <future>
 #include <latch>
@@ -79,6 +83,7 @@
 @interface MetricsWindow : NSWindow
 @property(nonatomic) CGFloat testScale;
 @property(nonatomic) BOOL drawableVisible;
+@property(nonatomic) NSInteger testTimeMilliseconds;
 @property(nonatomic, copy) void (^beforeScaleQuery)();
 @end
 
@@ -144,7 +149,7 @@ struct window_device {
     khaoz_gpu_handle owner{};
     ~window_device() {
         if (owner != 0)
-            CHECK(khaoz_gpu_device_destroy(owner, nullptr) == KHAOZ_OK);
+            CHECK(khaoz::gpu::test::close_window_device(owner) == KHAOZ_OK);
     }
 };
 
@@ -247,7 +252,7 @@ struct uniform_readback {
 
 void require_owner_close(window_device& window) {
     const auto owner = window.owner;
-    REQUIRE(khaoz_gpu_device_destroy(owner, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz::gpu::test::close_window_device(owner) == KHAOZ_OK);
     window.owner = 0;
     khaoz_gpu_presentation_snapshot snapshot{};
     snapshot.size = sizeof(snapshot);
@@ -293,6 +298,58 @@ void during_metrics_sample(MetricsWindow* host, void (^action)(MetricsWindow*)) 
     };
     notify(host, NSWindowDidChangeOcclusionStateNotification);
 }
+
+struct closed_host {
+    MetricsWindow* host;
+    ~closed_host() { [host close]; }
+};
+
+struct fullscreen_frames {
+    MetricsWindow* host = observed_window(true);
+    UnavailableMetalLayer* layer = (UnavailableMetalLayer*)host.contentView.layer;
+    closed_host closes_after_the_device{host};
+    window_device window;
+
+    fullscreen_frames() {
+        const auto request = attached_request(host, true);
+        REQUIRE(khaoz::gpu::create_windowed_device(
+                    &request, &window.owner, nullptr,
+                    [](const khaoz_gpu_device_windowed_desc& desc, khaoz::gpu::device_open_options options,
+                       std::unique_ptr<khaoz::gpu::window_lease> lease) {
+                        khaoz::metal::cocoa_frame_policy policy;
+                        policy.metrics_clock.read = [](void* context) noexcept {
+                            auto* window = (__bridge MetricsWindow*)context;
+                            return std::chrono::steady_clock::time_point{
+                                std::chrono::milliseconds{window.testTimeMilliseconds}};
+                        };
+                        policy.metrics_clock.context = std::bit_cast<void*>(static_cast<uintptr_t>(desc.window.window));
+                        return khaoz::metal::open_cocoa_frame_device(desc.startup.legacy, options, std::move(lease),
+                                                                    policy);
+                    }) == KHAOZ_OK);
+    }
+
+    void signal(NSNotificationName name) { notify(host, name); }
+    void start() { signal(NSWindowWillEnterFullScreenNotification); }
+    void advance(std::chrono::milliseconds elapsed) { host.testTimeMilliseconds += elapsed.count(); }
+    void boundary() { REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK); }
+    void render() { clear_and_submit(window.owner, read_frame(window.owner).framebuffer); }
+
+    void orphan_frame() {
+        const auto calls = layer.acquireCalls;
+        const auto presents = read_frame(window.owner).presents;
+        render();
+        boundary();
+        REQUIRE(layer.acquireCalls == calls);
+        CHECK(read_frame(window.owner).presents == presents);
+    }
+
+    void presented_frame() {
+        const auto presents = read_frame(window.owner).presents;
+        render();
+        boundary();
+        REQUIRE(read_frame(window.owner).presents == presents + 1);
+    }
+};
 
 struct writer_attempt {
     khaoz_gpu_handle list{};
@@ -402,7 +459,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(layer.acquireCalls == 2);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).presents == 1);
-            REQUIRE(khaoz_gpu_device_destroy(window.owner, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz::gpu::test::close_window_device(window.owner) == KHAOZ_OK);
             window.owner = 0;
         }
     }
@@ -437,6 +494,105 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
             }
             [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaFullScreenEntrySkipsDrawablesUntilTheHostRecovers" *
+              doctest::description("Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2400")) {
+        using namespace std::chrono_literals;
+        @autoreleasepool {
+            fullscreen_frames frames;
+            const struct {
+                const char* label;
+                NSNotificationName notification;
+            } completions[] = {
+                {"Did enter", NSWindowDidEnterFullScreenNotification},
+                {"Will exit", NSWindowWillExitFullScreenNotification},
+                {"Did exit", NSWindowDidExitFullScreenNotification},
+                {"Did fail to enter", @"NSWindowDidFailToEnterFullScreenNotification"},
+            };
+            for (const auto& row : completions) {
+                SUBCASE(row.label) {
+                    frames.start();
+                    frames.orphan_frame();
+                    frames.signal(row.notification);
+                    frames.boundary();
+                    frames.presented_frame();
+                }
+            }
+            SUBCASE("A missed completion expires in the render and present loop") {
+                frames.start();
+                frames.advance(1999ms);
+                frames.orphan_frame();
+                frames.advance(1ms);
+                frames.orphan_frame();
+                frames.presented_frame();
+            }
+            SUBCASE("A backing change is applied while entering and the end refreshes geometry") {
+                frames.start();
+                frames.host.testScale = 2;
+                frames.signal(NSWindowDidChangeBackingPropertiesNotification);
+                frames.orphan_frame();
+                REQUIRE(frames.layer.contentsScale == 2);
+                frames.host.testScale = 3;
+                request_extent(frames.window.owner, {48, 36});
+                frames.signal(NSWindowDidEnterFullScreenNotification);
+                frames.boundary();
+                CHECK(frames.layer.contentsScale == 3);
+                frames.presented_frame();
+                CHECK(frames.layer.textureSize.width == 48);
+                CHECK(frames.layer.textureSize.height == 36);
+            }
+            SUBCASE("The start can arrive inside a metrics sample") {
+                during_metrics_sample(frames.host, ^(MetricsWindow* sampling) {
+                  notify(sampling, NSWindowWillEnterFullScreenNotification);
+                });
+                frames.orphan_frame();
+            }
+            SUBCASE("The end can arrive inside a metrics sample") {
+                frames.start();
+                frames.orphan_frame();
+                during_metrics_sample(frames.host, ^(MetricsWindow* sampling) {
+                  notify(sampling, NSWindowDidEnterFullScreenNotification);
+                });
+                frames.boundary();
+                frames.presented_frame();
+            }
+            SUBCASE("The next entry starts a new budget") {
+                frames.start();
+                frames.orphan_frame();
+                frames.advance(1500ms);
+                frames.signal(NSWindowDidEnterFullScreenNotification);
+                frames.boundary();
+                frames.start();
+                frames.advance(500ms);
+                frames.orphan_frame();
+                frames.advance(1500ms);
+                frames.orphan_frame();
+                frames.presented_frame();
+            }
+            SUBCASE("A repeated start moves the deadline") {
+                frames.start();
+                frames.advance(1500ms);
+                frames.start();
+                frames.advance(500ms);
+                frames.orphan_frame();
+                frames.advance(1500ms);
+                frames.orphan_frame();
+                frames.presented_frame();
+            }
+            SUBCASE("Leaving full screen still presents") {
+                frames.signal(NSWindowWillExitFullScreenNotification);
+                frames.presented_frame();
+                frames.signal(NSWindowDidExitFullScreenNotification);
+                frames.presented_frame();
+            }
+            SUBCASE("Close returns the lease before the entry ends") {
+                frames.start();
+                frames.render();
+                REQUIRE(frames.layer.acquireCalls == 0);
+                require_owner_close(frames.window);
+            }
         }
     }
 

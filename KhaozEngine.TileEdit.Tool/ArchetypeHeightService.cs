@@ -31,25 +31,25 @@ public sealed class ArchetypeHeightService(TileEditSession session)
     /// <exception cref="DirectoryNotFoundException">The kit directory does not exist.</exception>
     public MeasureHeightsResult Measure(string kitRoot)
     {
-        string root = session.ResolvePath(kitRoot);
+        var (root, geometry, archetypes) = session.Read(e =>
+        {
+            string resolvedKit = session.ResolvePath(kitRoot);
+            var catalogArchetypes = e.Catalogs.Archetypes.Values
+                .OrderBy(a => a.Id, StringComparer.Ordinal)
+                .Select(a => new TileObjectArchetype
+                {
+                    Id = a.Id,
+                    Name = a.Name,
+                    MeshRef = a.MeshRef,
+                    CollisionKind = a.CollisionKind,
+                    CollisionHeight = a.CollisionHeight,
+                })
+                .ToArray();
+            return (resolvedKit, new ArchetypeMeshHeights(resolvedKit, session.ModelFileRule), catalogArchetypes);
+        });
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"the kit directory {root} does not exist.");
 
-        // Copied under the lock, measured outside it: loading a kit's glbs is the slow part, and it reads nothing
-        // the session owns.
-        TileObjectArchetype[] archetypes = session.Read(e => e.Catalogs.Archetypes.Values
-            .OrderBy(a => a.Id, StringComparer.Ordinal)
-            .Select(a => new TileObjectArchetype
-            {
-                Id = a.Id,
-                Name = a.Name,
-                MeshRef = a.MeshRef,
-                CollisionKind = a.CollisionKind,
-                CollisionHeight = a.CollisionHeight,
-            })
-            .ToArray());
-
-        var geometry = new ArchetypeMeshHeights(root);
         var entries = new List<MeasuredArchetypeHeight>(archetypes.Length);
         foreach (TileObjectArchetype a in archetypes)
         {

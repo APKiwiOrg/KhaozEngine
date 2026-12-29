@@ -185,7 +185,8 @@ hands its rows straight to `height_set` without flipping the terrain.
 |---|---|
 | `world_open(path, contentRoot?)` | Opens the world in a directory, replacing any open world. Returns the path, identity and a full summary. |
 | `world_create(path, id, displayName, catalogPaths, planeCount = 4, tileSize = 1, contentRoot?)` | Creates a world with one empty region at (0, 0) and keeps it open. Checks whether the directory already holds a world under the save lock. |
-| `world_save()` | Validates, checks the clearance rules against the meshes on disk, then writes the world back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Returns the directory and the world hash of what landed. |
+| `world_save(replace = false)` | Validates the world and clearance, then commits a revision at home. Returns its directory and hash. A changed destination is refused unless the fully loaded world explicitly replaces it. |
+| `world_save_copy(path)` | Saves a copy while preserving the open world's home, history and saved point. |
 | `world_finish_save(path)` | Completes a staged save and verifies its region files under the save lock. Reports promoted regions, removed staging files and leftover scratch files. Works without an open world. |
 | `world_summary()` | Id, display name, directory, plane count, tile size, region/object/marker counts, world hash, dirty flag, undo and redo depths with their labels, and the manifest's catalog paths. |
 | `world_validate()` | Every validator issue, then every clearance issue, as `[code] message` rather than a failed call. Returns a valid flag and the list. |
@@ -265,6 +266,18 @@ carries any obstacle tag, allowing `tolerance` metres of depth. The waiver tag i
 obstacle, at its deepest point), `clearance.mesh` (a matched archetype with no `meshRef`, a mesh that cannot be
 read, or a mesh root that is not a directory) and `clearance.rule` (a rule whose tags match no archetype). The
 block, the solid model and its limit are in the [`KhaozEngine.TileWorld` README](../KhaozEngine.TileWorld/README.md#clearance).
+
+A changed world on disk reports `WorldChangedOnDisk` with the changed regions when available. Reopen it,
+save a copy, or use `world_save(replace: true)` to overwrite it with a fully loaded document. A refused or
+uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination.
+`SavedWithLeftovers` has committed and clears covered dirty marks at home. Run `world_finish_save` to move
+staged region files into place. It counts scratch files and does not remove them.
+A blocked deletion reports `WorldSaveIoFailed` with `SavedWithLeftovers`, `Region` and `SourceName`. The world
+loads without that region, and the unlisted normal file stays until the region is added again or somebody deletes
+it. The error names only the first file that failed, which can be a staged `.new` file. Never delete a `.new`
+file, because it can be the only copy of a saved region. After `SavedWithLeftovers`, delete a normal region file
+by hand only when `world.json` no longer lists its region. After an uncertain save, retry instead.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator
 passes. In-process callers inspect `SessionClearanceFailed` through `McpException.InnerException`.
@@ -346,10 +359,9 @@ draw nothing and block nothing.
 | `prefab_place(prefabPath, x, z, plane, rotation = 0)` | Stamps a prefab with its south-west corner at the tile, turned by the given quarter turns. Everything it carries lands as a SINGLE undo step. |
 | `prefab_list(directory)` | The prefab json files in a directory, by name, each with its full path and size. Fails when the directory does not exist. |
 
-`prefab_save` is the one write verb here that changes NOTHING about the world, so it has no undo step (deleting
-the file is the undo). `prefab_place` has one caveat worth knowing: a REDO re-runs the stamp rather than
-restoring what it made, so the objects come back with FRESH ids and the world hash after a place, undo and redo
-differs from the hash after the place alone. Same world to play, different object ids.
+`prefab_save` writes a file without changing the world or its history. Redoing `prefab_place` restores
+the recorded stamp and its original object ids. With the same surrounding world, the hash matches the first
+placement.
 
 ### Derived collision
 
@@ -468,7 +480,7 @@ world_save()
 
 Read an area with `tiles_get_rect` or `walkable_rect` for a few hundred tokens rather than thousands of
 `tile_get` calls, then drill into the specific tile a map raised a question about. `world_summary` after a
-batch of edits shows where the history and the dirty flag stand.
+batch of edits shows where the history and the dirty flag stand. The flag clears at the saved history point.
 
 ## Composition
 

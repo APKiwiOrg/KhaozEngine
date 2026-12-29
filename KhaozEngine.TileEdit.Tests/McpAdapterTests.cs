@@ -42,7 +42,7 @@ public class McpAdapterTests
     static readonly string[] ExpectedVerbs =
     {
         // World lifecycle, catalogs, regions, history
-        "world_open", "world_create", "world_save", "world_finish_save", "world_summary", "world_validate", "catalog_list",
+        "world_open", "world_create", "world_save", "world_save_copy", "world_finish_save", "world_summary", "world_validate", "catalog_list",
         "region_create", "region_delete", "region_list", "undo", "redo",
         // Tile layers
         "tile_get", "tile_set", "tiles_fill", "tiles_get_rect",

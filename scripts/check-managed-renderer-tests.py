@@ -26,11 +26,18 @@ def mentions(text):
 
 
 def found_mentions(root):
-    tracked = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "--", "*.cs"], text=True).split("\0")
+    git = ["git", "-C", str(root)]
+    matched = subprocess.run([*git, "grep", "--threads=2", "--text", "-l", "-z", "-F",
+                              "-e", "RendererKind", "-e", "KE_RENDERER", "--", "*.cs"],
+                             capture_output=True, text=True)
+    if matched.returncode not in (0, 1):
+        matched.check_returncode()
+    candidates = set(matched.stdout.split("\0"))
+    tracked = subprocess.check_output([*git, "ls-files", "-z", "--", "*.cs"], text=True).split("\0")
     counts = {}
     for path in filter(is_test_source, tracked):
         source = root / path
-        if source.is_file():
+        if (path in candidates or source.is_symlink()) and source.is_file():
             count = mentions(source.read_text(encoding="utf-8-sig", errors="replace"))
             if count:
                 counts[path] = count

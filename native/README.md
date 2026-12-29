@@ -2961,6 +2961,9 @@ relative to a held parent. It follows up to 40 links within the caller-selected 
 identity between reads. Content references use
 the same walk and return a resolved path within the selected content root. The caller's starting
 directory is located beneath that root by folder identity, even when the caller uses an alias.
+On POSIX, identity includes the device, inode and birth time in nanoseconds. When birth time is
+unavailable, it is zero. This lets a save distinguish a new folder from a previously saved
+destination whose inode was recycled.
 Absolute links compare the drive or share as text and verify alternate component spellings
 against entries under trusted ancestors. Windows verifies the identity of a directory reopened
 from a fallback handle name.
@@ -3013,6 +3016,15 @@ The shares stay valid after the region token is released.
 until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
 placements and dense-layer lengths before handing over any rows.
 
+`khaoz_tiles_save_prefab` encodes canonical prefab JSON and reads it back under the
+file limits before writing. It follows the caller's parent
+path and publishes a flushed, closed sibling file by replacing the destination. A folder
+barrier records the replacement. A refused write removes its own scratch file, and a
+publication whose durability could not be established reports `Uncertain`.
+
+`khaoz_tiles_hash_region_blocks` borrows the immutable layer and row blocks. It streams
+canonical region JSON into the digest in the same order and spelling as the region writer.
+
 `khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
 UTF replacement fallback. It validates the schema before binding catalog entries and returns
 `KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
@@ -3028,7 +3040,55 @@ completes a stopped save under that lock. `REPAIR` promotes staged regions whose
 manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
 checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
 files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
-counts promoted, removed and leftover scratch files.
+counts promoted, removed and leftover scratch files. A failed directory listing names the
+directory in the refusal source during planning and recovery.
+
+`khaoz_tiles_plan_version_save` reserves the lock for one operation. The plan compares the
+destination's manifest against the caller's known revisions, verifies retained region bytes and
+encodes and reads back the replacement in memory. A resident region kept by canonical equality
+passes the write path's limits and readback unless the tracked home revision already proves it
+under the same layout. A carried region needs a matching entry and
+payload in the destination, and must decode under the new layout. The caller can read the old and
+new manifest snapshots and the region receipt before committing. Releasing the plan ends the
+reservation. A commit spends the plan and ends its reservation. The caller releases its token
+once after any outcome.
+
+The native commit first flushes the selected manifest and its folders before recovering any
+stage it needs. An interrupted publication can be visible before it is durable. The barrier
+preserves the prior revision's payloads until the published revision is durable. Each changed
+region is written to a new exclusive scratch file, flushed, closed,
+then renamed to its digest-qualified stage. A matching stage from an earlier attempt supplies no
+durability evidence. The regions directory barrier records the stages before publication. On a
+first save, the world folder and parent barriers record the path to the regions folder, even
+when an earlier attempt already created it. A save that adds the first region to an empty
+world also records the regions directory entry before publication.
+
+The manifest scratch file is flushed and closed before it replaces `world.json`. This rename
+selects the new revision. POSIX then flushes the published manifest and world directory before
+promoting any new region or deleting a departed region. Windows uses the handle-relative rename
+as the process-exit boundary. Cleanup flushes the directories it changed. A normal region file
+can be removed only when a manifest known to this save named it. Exact obsolete stage and scratch
+names can be cleaned once the new manifest barrier has completed.
+A blocked deletion leaves an unlisted normal region file. Recovery preserves it, and so does a save that starts
+from the committed revision. The reply names only the first file that failed, which can be a stage. Never remove
+a stage by hand, because it can be the only copy of a selected region. After `SavedWithLeftovers`, a normal region
+file can go by hand only when `world.json` no longer lists its region.
+A later addition at the same coordinate can replace it.
+
+`Refused` leaves the prior revision selected and removes this attempt's scratch files and
+unselected stages where the filesystem permits. When the revision changed, it removes only
+its scratch files. `Uncertain` reports a publication whose durability
+could not be established and stops before cleanup. A retry can accept either known revision.
+`SavedWithLeftovers` records a durable new revision with pending cleanup. `Saved` completes both.
+The process-exit guarantee applies on supported platforms. Power-loss durability applies on
+local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
+the same ordering with no power-loss guarantee.
+
+`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
+visible and durable state distinct. It checks region selection after each stop, each modeled
+power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+`worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
@@ -4665,28 +4725,11 @@ code units against the lease. A null hash reports the region before hashing. Cat
 selection and an empty hash span. Combined identity checks both requirements. The scheme spells nonfinite numbers
 independently of the JSON writer.
 
-`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
-files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
-Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
-A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
-A change to one side needs the same change to the other. Ask with capacity zero for the size, then
-again on the same lease.
-
-A region and a manifest come from a leased version. A manifest needs two more things that no
-version holds, as rows with the field numbers of the manifest rows: the hashes of regions
-(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
-fields 16 to 22).
-
-- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
-  its file alone keeps the hash of the last manifest. The writer checks every resident region in
-  publication order, including regions with a supplied hash. Without a row it gets the hash of the
-  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
-  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
-  of the same region is an invalid argument.
-- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
-  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
-  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
-  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
+World saves encode canonical region and manifest JSON from a leased version. Manifest region rows
+go by Z and then X. A verified retained region keeps the selected manifest's hash. A rewritten
+region gets the SHA-256 of its canonical bytes. A marker from the document's source carries forward
+only for an unloaded region. Loaded markers take precedence by name. Among loaded regions the
+last one by Z and then X wins, and names are ordered by their UTF-16 units.
 
 A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
 Every list and every entry of one can be null, and a null entry has no rows after its presence.
@@ -4701,18 +4744,15 @@ Every list and every entry of one can be null, and a null entry has no rows afte
 | 205, 206, 207 | The same for the markers |
 | 208 to 213 | Name, x, z, plane, tag count, tag |
 
-What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+A save checks the document before it writes any bytes. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
 for what no file can hold, such as a number that is not finite, whose field names the place. What
 the next load would refuse, such as an object outside its region, has the reason and the
-identifiers of that load. A refused write leaves the sizes zero.
+identifiers of that load. A refused plan returns no plan token.
 
-[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
-publishes the document after every save of the judge's scripts, writes each region, the manifest
-and each prefab, and compares them with the files of the save. Its diagnostic does the same with
-every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
-holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
-world of those tests, because native builds do not see the managed fixtures. A managed test keeps
-both equal.
+[SavedWorldJudgeTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldJudgeTests.cs)
+compares saves of worlds and prefabs with the frozen fixtures and their recorded allowances. It
+also checks changed world bytes against an independent C# encoder. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+checks the encoder rules on every platform.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
@@ -5562,6 +5602,12 @@ and publication reuses an existing matching product if another caller publishes 
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 #### Versions that nobody else sees yet
+
+Tile world saves take a held tile version and a native folder lock. The planner verifies the destination
+revision, checks carried regions, encodes the next manifest and region files and reads them back before
+writing. Commit durably stages changed regions by digest, publishes the manifest, then promotes region
+files and cleans up. Readers verify the hash selected by the captured manifest and can load a matching
+staged payload. A committed outcome is acknowledged by C# before cleanup errors reach the caller.
 
 A writer of the internal C++ store can build a version, check it and only then show it, or throw it away.
 

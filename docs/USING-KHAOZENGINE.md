@@ -15021,6 +15021,11 @@ string identity = TileWorldHash.OfWorld(reloaded);       // the world alone
 string gate = TileWorldHash.OfWorldAndCatalogs(reloaded, catalogs);
 ```
 
+A save prepares a complete revision, stages the changed regions by hash and publishes the manifest before
+promoting the staged files. A load resolves the bytes selected by its manifest. Call
+`TileWorldFiles.FinishSave(directory)` before copying or committing a folder with staged data. See the
+[save and migration rules](#migrate-tile-world-files).
+
 **Authored ground cover is optional cosmetic document data.** A `TileFoliageLayer` stores a world-metre
 density raster separately from `TileObject`, so it creates no gameplay object, collision, pick target or
 replication state. X advances within each density row. Row 0 starts at `OriginZ` and later rows advance along
@@ -15145,9 +15150,15 @@ and `Reason` is null only for such an externally constructed instance.
 
 World-file I/O and manifest admission also retain `TileWorldException`. `ManifestReadFailed` and
 `RegionReadFailed` carry the refused file path in `SourceName` and a projected file-read cause in `InnerException`.
-`RegionReadFailed` also carries `Region`. A save that cannot delete a stale region uses
-`WorldStaleRegionDeleteFailed` with `SourceName`, `Region` and the original cause. It still leaves dirty
-regions dirty until the new manifest lands.
+`RegionReadFailed` also carries `Region`. When a committed save cannot delete a departed region's file, it
+reports `WorldSaveIoFailed` with `SaveOutcome = SavedWithLeftovers`, `Region` and `SourceName`. A home save
+clears the covered dirty marks, and the new manifest loads without the deleted region. The unlisted normal file
+stays until the region is added again or somebody deletes it. The error names only the first file that failed,
+which can be a staged `.new` file. Never delete a `.new` file, because it can be the only copy of a saved region.
+After `SavedWithLeftovers`, delete a normal region file by hand only when `world.json` no longer lists its region.
+After an uncertain save, retry instead. `TileWorldFiles.FinishSave` moves staged region files into place. It
+counts scratch files and does not remove them.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 
 Manifest parsing uses `ManifestNotObject` for a non-object JSON root and `ManifestJsonMalformed` for parse
 or deserialization errors, with `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
@@ -15214,7 +15225,7 @@ snapshot retains every finding. `Validate` still returns findings without throwi
 needs before it has streamed anything: `TileWorldDocument.FindMarker` walks LOADED regions only, so asking it
 first means materialising regions one at a time until one carries the marker and unloading the ones that did not.
 The index is derived from the regions, like the collision map, and a save rebuilds it for the regions it holds
-while carrying the rest forward from the previous manifest, so a partial save never drops the markers of regions
+while carrying the rest forward from the document's source, so a partial save keeps the markers of regions
 it never read. It hands back a COPY, and `source.Markers` is every indexed name. A world saved by an older engine
 carries no index and answers null, so fall back to the document lookup once regions are in.
 
@@ -15293,16 +15304,17 @@ values happen to match the derived surface. The default includes derived heights
 over 16,777,216 samples per plane returns `PrefabFootprintTooLarge` with its dimensions, count and limit.
 
 Prefab admission retains `TileWorldException` and uses `PrefabSizeNonPositive`, `PrefabPlaneCountMismatch`,
-`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for the same shape rules in a file or a
-hand-built stamp. `PrefabName` is the authored name, which can be empty. File admission also supplies
+`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for shape rules in a file, stamp or
+nonzero turn. `PrefabName` is the authored name, which can be empty. File admission also supplies
 `SourceName`, while hand-built admission leaves it null. Size refusals carry `Width` and `Height`, plane-list
 refusals carry `ActualPlaneCount` and `ExpectedPlaneCount`, and object/marker plane refusals carry
 `ArchetypeId` or `MarkerName`, `Plane`, `PlaneCount` and the full prefab-relative `Tile`.
 
-`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`, and `PrefabObjectOutsideBounds`
-or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative `Tile`, `Width` and `Height`.
-Turning a prefab uses `PrefabObjectOutsideBounds` without `SourceName` when the turn would put an anchor
-outside the coordinate range, with the `Tile` as it was before the turn.
+`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`. File admission reports
+`PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds` for an anchor outside the footprint, with
+`SourceName`. A turn or stamp reports the same reasons for anchors outside the signed coordinate range.
+Both carry the object or marker identity and the relative `Tile`, `Width` and `Height` from before the
+failing turn, or from the rotated prefab before stamp translation.
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`
@@ -15513,7 +15525,14 @@ before load with the same values, and code that opens its own worlds with its ow
 | An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
 | Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
 | Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
-| Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
+| Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again. Close older writers before saving because they do not take the lock |
+| The tracked destination changed | Save refuses with `WorldChangedOnDisk`. Reopen, save a copy, or load every region and pass `replace: true` to overwrite the destination |
+| Saving a copy or replacing a world | Load every region for a new copy or a replacement. An existing copy can carry through a region whose matching file is already there |
+| Saving to another folder | The copy keeps existing `Dirty` marks and the source still reads from home. Save at home before unloading an edited region |
+| Unloading an unmarked edit | `Unload` reports `RegionDirty` even when `Dirty` is clear. Save at home first, or reopen the world to discard the edit |
+| Catching `IOException` or `UnauthorizedAccessException` around a save | Catch `TileWorldException`, read `SaveOutcome` and inspect `InnerException` for the I/O cause |
+| Direct edits and live layers | Changes count even when `Dirty` is clear. Saving and unloading keep layers on a held region. Call `TileRegion.Trim()` to drop default layers in memory. The hash APIs also trim their inputs |
+| A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision. Use `TileWorldFiles.FinishSave` to move staged region files into place. Never delete a `.new` file. After `SavedWithLeftovers`, delete a normal region file by hand only when `world.json` no longer lists its region |
 | `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
 | A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
 | Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |
@@ -16258,27 +16277,14 @@ editing.AcknowledgeRebuilds();
 if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 ```
 
-**`TileEditingDocument` is the one mutation path, and that is what makes undo total.** It owns the document,
-the `TileEditHistory`, the saved marker and the derived `TileCollisionMap`. `Execute`, `Undo` and `Redo` each
-rebake collision over the command's dirty rects before returning, so a query right after an edit sees
-consistent collision without a full world rebake, and each raises `CommandApplied` / `CommandUndone` /
-`CommandRedone` once the map is up to date. A command reporting a rect on a plane the map does not have is
-rejected in one pass BEFORE anything applies. `IsDirty` is tracked by history POSITION against `MarkSaved`, so
-undoing back to the saved point clears it.
+`TileEditingDocument` commits the world, its history, collision and pending renderer work together.
+`CommandApplied`, `CommandUndone` and `CommandRedone` fire after commit. `IsDirty` checks the saved
+history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
+Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
+each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
 
-**Dirty rects are the contract.** A command reports every tile whose layers, corners or collision moved,
-including the FULL footprint of anything it removed (measured before the removal, because a rebake cannot
-measure what is gone) and, for a corner height, the tiles on both sides of that corner.
-`TileEditingDocument.PendingRebuilds` accumulates them in edit order for a renderer to consume through
-`AcknowledgeRebuilds`, unmerged: a rebuild is idempotent, while folding rects from unrelated edits into one
-bounding rect would cover the whole world after two edits at opposite corners. `TileWorldView.MarkDirty`
-already adds its own two-tile seam margin, so pass the rect as reported.
-
-**Gesture coalescing is for drags, and a frontend opts in by not sealing.** `TryMerge` lets a command absorb a
-newer one of the same gesture so a hundred mouse-move samples land as one undo step, and the surviving command
-takes over the absorbed one's rects (it is the only one left to revert). Any undo or redo raises a merge
-barrier, and `SealGesture()` raises the same barrier on a drag release, focus loss or save. The MCP tool seals
-after every command, so one verb is one undo step there.
+Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
+or save. Undo and redo also seal it. The MCP tool seals after every command.
 
 **The commands.** `SetTilesCommand` (a rect fill of any subset of the authored layers, a null layer untouched),
 `SetCornerHeightsCommand` (a rect of CORNERS, skipping corners no region holds and reporting `WrittenCount`
@@ -16287,9 +16293,8 @@ against `CornerCount`), `PlaceObjectCommand` / `MoveObjectCommand` / `RotateObje
 `SetFoliageLayerCommand` / `RemoveFoliageLayerCommand` (replace or remove one cosmetic foliage layer, reporting
 its raster extent), `SetClearanceCommand` (one replace or remove of the whole clearance settings, no dirty
 rects), `CreateRegionCommand` / `DeleteRegionCommand`, `CompositeCommand` (a list of commands as one undo step, rolled
-back whole when a child throws) and `SnapshotRectCommand` (an arbitrary mutation made undoable by capturing the
-rect's pre-image first). An object placed and then undone comes back with the id it HAD on redo, so anything
-referring to it by id keeps resolving.
+back whole when a child throws) and `SnapshotRectCommand` (records the outcome of an arbitrary action
+throughout the world). A redone placement restores the id from its original step.
 
 Required object commands use `TileWorldException` with `TileWorldRefusal.ObjectMissing` and `ObjectId`.
 `RemoveMarkerCommand` uses `MarkerMissing` and `MarkerName`. `RemoveFoliageLayerCommand` uses
@@ -16329,12 +16334,27 @@ CRCs, palette indices and allocation sizes. `CompressedStreamCorrupt` preserves 
 in `InnerException`. `DecodedLengthMismatch` separately records the bytes read and trailing-data probe.
 Messages are developer prose, so callers branch on `Reason`.
 
-Two limits are worth knowing before leaning on the general case. A `SnapshotRectCommand` owns what was inside
-its rect when it looked and nothing else, so an object anchored outside but overhanging in is not restored, and
-a region the mutation created inside the rect is not removed by the revert. And its REDO re-runs the mutation
-rather than replaying writes, so a prefab stamp redone lands the same content wearing FRESH object ids and a
-different world hash. Full API summary and the rest of the limits: the `KhaozEngine.TileWorld.Editing` package
-README.
+### Migrate tile world editing
+
+| Change | What to do |
+|---|---|
+| A thrown command restores the world and both history stacks. | Retry the command from its start. |
+| Save, save-copy, publication, editor-state or history changes, and writes to the editor's collision map refuse with `StepRunning` inside a command. | Make those calls after the step. |
+| Undo or redo of a drag hands out its first command, whose `DirtyRects` name only its own move. | Redraw from `PendingRebuilds`, which covers the whole drag. |
+| Undo or redo can report `EditConflict` over a value changed directly. Rows recorded as a group under one writer key are checked together. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
+| A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
+| Undo preserves paint beside a stroke and restores following upper floors. Foliage value edits replay at the layer's current position, while order edits check the recorded relative order. | Use the existing undo and redo calls. |
+| Deleting or replacing a region in a recorded edit requires its original content. | Load an unloaded original region before the edit. |
+| History redo replays a snapshot's recorded edits, including effects outside its declared rect, with the original object ids. A merged game command reruns its snapshots. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
+| Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
+| A surviving object or marker keeps its instance through replay. A removed row that comes back has a new instance. | Look up a restored object by id or a restored marker by name. |
+| A snapshot that adds duplicate ids or names by hand can conflict on redo. | Assign distinct keys to new objects and markers. |
+| The earlier game command's `TryMerge` can absorb a later apply. `TryMerge` must leave the world untouched. | Keep world writes in `Apply` and `Revert`. Revert the absorbed engine commands before the original ones, in reverse apply order. |
+| An engine-only composite has one record, so an individual child's `Revert` throws `InvalidOperationException`. | Revert the whole composite or undo it through history. |
+| Each placement in a loop opens its own step. | Batch many placements in an engine-only composite or use document placement methods inside one snapshot. |
+| Event listeners run after the edit commits. | Handle a listener exception with the world and history already updated. |
+
+See the [editing package README](../KhaozEngine.TileWorld.Editing/README.md) for the command contract.
 
 ---
 
@@ -16363,7 +16383,8 @@ A source run needs a native library, and renders need its gpu domain. The comman
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
 `TileEditingDocument`, the directory it came from, and the catalog paths it resolved. `world_open` replaces
-the open world and `world_summary` reports the dirty flag. Each edit call seals its undo step. Collision is
+the open world and `world_summary` reports the same dirty flag as undo, redo and mutation results. Each edit
+call seals its undo step. Collision is
 rebaked over each edit's dirty rects before the next query reads it.
 
 **Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use

@@ -44,23 +44,7 @@ public sealed class TileModelFilePolicyTests
             sessionRoot = temp.Sub("alias/content");
         }
 
-        Directory.CreateDirectory(world);
-        File.WriteAllText(Path.Combine(world, "props.json"), """
-            {
-              "materials": [ { "id": 1, "name": "ground", "color": "#587645" } ],
-              "archetypes": [
-                { "id": "box", "name": "Box", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["subject"] },
-                { "id": "obstacle", "name": "Obstacle", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["obstacle"] }
-              ]
-            }
-            """);
-        var session = new TileEditSession();
-        session.Create(world, "resources", "Resources", 1, 1f, ["props.json"], contentRoot: sessionRoot);
-        var mutate = new MutationService(session);
-        mutate.TilesFill(new TileRect(0, 0, 1, 1), 0, underlay: 1);
-        mutate.ClearanceSet("../models", .1f, waiverTag: null);
-        mutate.ClearanceRuleSet("check-box", ["subject"], ["obstacle"], tolerance: 0);
-        mutate.ObjectPlace("box", 0, 0, 0);
+        TileEditSession session = CreateWorld(world, "../models", sessionRoot);
 
         var height = new ArchetypeHeightService(session).Measure(kit).Archetypes.Single(entry => entry.Id == "box");
         var issues = session.ClearanceIssues();
@@ -85,6 +69,26 @@ public sealed class TileModelFilePolicyTests
     }
 
     [Fact]
+    public void A_moved_world_without_a_content_root_reads_model_resources_in_its_new_folder()
+    {
+        using var temp = new TempDir();
+        string original = temp.Sub("world");
+        string moved = temp.Sub("moved");
+        ClearanceGlbFixtures.WriteBox(Path.Combine(original, "models", "box.gltf"), new Vector3(-.5f, 0, -.5f),
+            new Vector3(.5f, 2, .5f), externalBuffer: ("geometry.bin", Path.Combine(original, "models", "geometry.bin")));
+        TileEditSession session = CreateWorld(original, "models", contentRoot: null);
+        Assert.Empty(session.ClearanceIssues());
+
+        Directory.Move(original, moved);
+        TileEditSaveDestinationTests.Save(session.Editing!.Document, moved, TileNativeVersionSave.Instance);
+
+        var height = new ArchetypeHeightService(session).Measure("models").Archetypes.Single(entry => entry.Id == "box");
+        Assert.Null(height.Error);
+        Assert.Equal(2f, height.Height);
+        Assert.Empty(session.ClearanceIssues());
+    }
+
+    [Fact]
     public void A_root_refusal_returns_no_path_to_the_loader()
     {
         using var temp = new TempDir();
@@ -105,5 +109,27 @@ public sealed class TileModelFilePolicyTests
         var error = Assert.Throws<FileNotFoundException>(() =>
             TileEditContentPaths.ResolveModelFile(root, Path.Combine(root, "model.gltf"), missing));
         Assert.Equal(missing, error.FileName);
+    }
+
+    private static TileEditSession CreateWorld(string world, string meshRoot, string? contentRoot)
+    {
+        Directory.CreateDirectory(world);
+        File.WriteAllText(Path.Combine(world, "props.json"), """
+            {
+              "materials": [ { "id": 1, "name": "ground", "color": "#587645" } ],
+              "archetypes": [
+                { "id": "box", "name": "Box", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["subject"] },
+                { "id": "obstacle", "name": "Obstacle", "meshRef": "box.gltf", "collisionKind": "None", "tags": ["obstacle"] }
+              ]
+            }
+            """);
+        var session = new TileEditSession();
+        session.Create(world, "resources", "Resources", 1, 1f, ["props.json"], contentRoot);
+        var mutate = new MutationService(session);
+        mutate.TilesFill(new TileRect(0, 0, 1, 1), 0, underlay: 1);
+        mutate.ClearanceSet(meshRoot, .1f, waiverTag: null);
+        mutate.ClearanceRuleSet("check-box", ["subject"], ["obstacle"], tolerance: 0);
+        mutate.ObjectPlace("box", 0, 0, 0);
+        return session;
     }
 }

@@ -10,6 +10,87 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+- **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
+  stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
+  refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
+- **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
+  reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
+- **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw
+  `ArgumentOutOfRangeException` before allocating layers or writing the world. This replaces the
+  overflow error in extraction and the layer-count mismatch for a wrapped prefab size.
+- **Breaking.** Height brushes and heightmap imports refuse oversized samples with
+  `ArgumentOutOfRangeException` for `cornerRect`, which replaces `OverflowException` for a wrapped size.
+- **Breaking.** Tile object lines exceeding the command array limit now throw
+  `ArgumentOutOfRangeException` for `to`, including distances that previously threw `OverflowException`.
+- Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
+  heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
+  the local brush centre to preserve the brush's shape at large coordinates.
+- Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
+  coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
+  in the same order as a walk of the grid.
+- **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
+  map refuse with `StepRunning` inside a command. Schedule them after the command returns.
+- **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.
+  For rows recorded together under one writer key, a change to any member refuses replay of the whole group.
+  Resolve the conflict and retry, or call `History.Clear()` and continue with the current world.
+- **Breaking.** Undo and redo of heights report `RegionNotLoaded` when a recorded region is unloaded. Load
+  the named region and retry.
+- **Breaking.** A recorded edit that replaces an unloaded region reports `RegionNotLoaded`. Load the
+  original region before replacing it.
+- **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
+  `ObjectId` after the execution. Redo keeps the id of the step it restores.
+- **Breaking.** History redo replays a snapshot's world changes and skips its action. A merged game command
+  reruns its snapshot actions. Put work outside the world in a game command. For a nested snapshot that
+  edits an object a game command creates, place the object inside the snapshot or through
+  `PlaceObjectCommand` so redo can restore the same id.
+- **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
+  order before reverting its own. Undo refuses when a skipped absorbed record still stands.
+- **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
+  throws `InvalidOperationException`. Revert the group or undo it through history.
+- **Breaking.** `CommandUndone` and `CommandRedone` hand out the first command of a drag, and its
+  `DirtyRects` name only its own move. Redraw from `PendingRebuilds`, which covers the whole drag.
+- **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
+  engine-only composite or place the objects through the document inside one snapshot.
+- **Breaking.** A snapshot that inserts duplicate ids or names by hand can conflict on redo. Use distinct
+  keys for new objects and markers.
+- Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
+  the command. A listener that throws leaves the committed edit in place.
+- An object or marker that stays in the world through undo or redo keeps its instance, including when it
+  moves. Look up a restored object by id or a restored marker by name to get its new instance.
+- Undo preserves neighbouring paint and restores a following upper floor after it was fixed. A foliage
+  value edit replays at the layer's current position, and an order edit checks the recorded relative
+  order. A snapshot also undoes its writes beyond the declared rect.
+- Compared with the previous editor, rotating one object in a region with 1,000 objects takes 1.7 µs
+  versus 0.6 µs, and placing 4,000 objects individually takes 30 ms versus 4.4 ms. In a history-only
+  fixture, applying drags of 200 and 1,000 moves takes 0.56 and 7.47 ms versus 1.49 and 8.37 ms.
+  Undo of those drags takes 46.1 and 18.8 µs versus 10.6 and 4.8 µs, respectively. Redo takes
+  0.11 ms versus 0.06 ms for 1,000 placements and 2.4 ms versus 0.64 ms for 10,000. Undoing
+  10,000 placements takes 2.2 ms versus 98 ms. A gesture of 1,000 and 10,000 merged game commands takes
+  5.3 and 88 ms versus 0.2 and 3.8 ms, and undoing the longer one takes 63 ms versus 0.3 ms. These are
+  medians from at least five runs on one Mac.
+
+- **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
+  Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
+- **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy
+  can carry through unloaded regions when it already has matching payloads.
+- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Unloading also preserves
+  layers on a held region. Call `TileRegion.Trim()` where you want to drop all-default layers. The files still
+  omit them.
+- **Breaking.** A save to another folder keeps existing `Dirty` marks and the source still reads from home. Save at home
+  before unloading an edited region.
+- **Breaking.** Unloading a region with unsaved changes reports `RegionDirty` even when `Dirty` is clear.
+  Save at home first, or reopen the world to discard the edit.
+- **Breaking.** Catch `TileWorldException` for save I/O failures previously caught as `IOException` or
+  `UnauthorizedAccessException`. Read `SaveOutcome` and inspect `InnerException` for the cause.
+  `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save at the same destination.
+- **Breaking.** A blocked region-file deletion after a committed save reports `WorldSaveIoFailed` with
+  `SavedWithLeftovers`, `Region` and `SourceName`. `WorldStaleRegionDeleteFailed` is no longer raised.
+  A home save clears covered dirty marks and the world loads without the deleted region. The file stays until the
+  region is added again or somebody deletes it. After `SavedWithLeftovers`, delete a normal region file by hand
+  only when `world.json` no longer lists its region. Never delete a `.new` file, because it can be the only copy
+  of a saved region.
+- **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
+  should stay out of the saved world.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
@@ -36,11 +117,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.
-- **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
-  Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
-- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
-  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
-  list is null, unloaded markers are kept from the document's source.
+- A world save prepares the manifest and marker index before replacing any region. It refuses a non-finite tile
+  size with `ManifestTileSizeInvalid`. When the save can carry an unloaded region, its marker rows come from
+  the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.
@@ -245,16 +324,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
   `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
   `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
-- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
-  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
-  so `IsDirty` stays true until the next save.
 - A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
-- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
-  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
-  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
 - World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
   JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and

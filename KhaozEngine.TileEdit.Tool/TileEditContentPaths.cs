@@ -49,10 +49,9 @@ internal static class TileEditContentPaths
         { SourceName = cause.SourceName, Field = cause.Field };
 }
 
-internal sealed class TileEditClearanceMesh(string contentRoot, string meshRoot,
-    Func<GltfExternalFileRequest, string?> allow) : ITileMeshGeometry
+internal sealed class TileEditClearanceMesh(string contentRoot, string meshRoot) : ITileMeshGeometry
 {
-    private readonly GltfTileMeshGeometry _meshes = new(meshRoot, allow);
+    private readonly GltfTileMeshGeometry _meshes = new(meshRoot, TileEditContentPaths.ModelFileRule(contentRoot));
 
     public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh, [NotNullWhen(false)] out string? error)
     {

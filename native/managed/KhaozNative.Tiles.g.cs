@@ -248,6 +248,9 @@ internal enum khaoz_tiles_refusal_reason
     KHAOZ_TILES_REASON_WORLD_SAVE_LOCK_UNAVAILABLE = 154,
     KHAOZ_TILES_REASON_WORLD_SAVE_REGION_UNAVAILABLE = 155,
     KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED = 156,
+    KHAOZ_TILES_REASON_WORLD_CHANGED_ON_DISK = 157,
+    KHAOZ_TILES_REASON_WORLD_SAVE_REQUIRES_LOADED_REGIONS = 158,
+    KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH = 159,
 }
 
 internal enum khaoz_tiles_wire_type
@@ -1893,20 +1896,6 @@ internal enum khaoz_tiles_write_reason
     KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6,
 }
 
-internal partial struct khaoz_tiles_file_info
-{
-    [NativeTypeName("uint64_t")]
-    public ulong lineage;
-
-    [NativeTypeName("uint32_t")]
-    public uint written;
-
-    [NativeTypeName("uint32_t")]
-    public uint required;
-
-    public khaoz_tiles_digest256 sha256;
-}
-
 internal unsafe partial struct khaoz_tiles_catalog_source
 {
     [NativeTypeName("uint32_t")]
@@ -2779,6 +2768,66 @@ internal partial struct khaoz_tiles_shared_region
     public khaoz_tiles_shared_block markers;
 }
 
+internal enum khaoz_tiles_save_flags
+{
+    KHAOZ_TILES_SAVE_FORCE = 1,
+    KHAOZ_TILES_SAVE_REPLACE = 2,
+    KHAOZ_TILES_SAVE_CREATE = 4,
+    KHAOZ_TILES_SAVE_HOME = 8,
+    KHAOZ_TILES_SAVE_BASELINE_KNOWN = 16,
+    KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN = 32,
+}
+
+internal unsafe partial struct khaoz_tiles_save_version_input
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong lease;
+
+    [NativeTypeName("uint64_t")]
+    public ulong expected_lineage;
+
+    public khaoz_tiles_file_revision baseline;
+
+    public khaoz_tiles_file_revision uncertain;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong baseline_world;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong uncertain_world;
+
+    [NativeTypeName("const khaoz_tiles_region_coord *")]
+    public khaoz_tiles_region_coord* changed;
+
+    [NativeTypeName("uint32_t")]
+    public uint changed_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+}
+
+internal partial struct khaoz_tiles_save_prepared
+{
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong plan;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong next_world;
+
+    [NativeTypeName("khaoz_worldstore_token")]
+    public ulong previous_world;
+
+    public khaoz_tiles_file_revision next_revision;
+
+    public khaoz_tiles_file_revision previous_revision;
+}
+
 internal enum khaoz_tiles_save_outcome
 {
     KHAOZ_TILES_SAVE_REFUSED = 0,
@@ -2843,18 +2892,6 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_read_region([NativeTypeName("khaoz_worldstore_token")] ulong lease, khaoz_tiles_region_coord key, khaoz_tiles_region_buffers* buffers, khaoz_tiles_region_counts* counts, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_region([NativeTypeName("khaoz_worldstore_token")] ulong lease, khaoz_tiles_region_coord key, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_manifest([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* rows, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_write_prefab([NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* rows, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_file_info* info, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
@@ -3062,7 +3099,23 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_plan_version_save([NativeTypeName("khaoz_worldstore_token")] ulong locked_world, [NativeTypeName("const khaoz_tiles_save_version_input *")] khaoz_tiles_save_version_input* input, khaoz_tiles_save_prepared* prepared, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_commit_save([NativeTypeName("khaoz_worldstore_token")] ulong plan, khaoz_tiles_save_reply* reply);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_finish_save([NativeTypeName("khaoz_worldstore_token")] ulong locked_world, [NativeTypeName("uint32_t")] uint mode, khaoz_tiles_save_reply* reply);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_save_prefab([NativeTypeName("const khaoz_tiles_file_path *")] khaoz_tiles_file_path* path, [NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* rows, khaoz_tiles_save_reply* reply);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_hash_region_blocks([NativeTypeName("const khaoz_tiles_region_blocks *")] khaoz_tiles_region_blocks* region, khaoz_tiles_digest256* digest, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

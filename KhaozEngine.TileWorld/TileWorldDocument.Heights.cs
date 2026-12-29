@@ -5,7 +5,9 @@ namespace KhaozEngine.TileWorld;
 public sealed partial class TileWorldDocument
 {
     /// <summary><see cref="PlaneHeight"/> in the lattice's centimetre unit.</summary>
-    public int PlaneHeightCm => (int)MathF.Round(PlaneHeight * 100f);
+    public int PlaneHeightCm => LiftCentimeters(PlaneHeight);
+
+    internal static int LiftCentimeters(float height) => (int)MathF.Round(height * 100f);
 
     /// <summary>Height in centimetres of the SW corner of tile (x, z) on the plane, following the spec's
     /// one-global-lattice rule: read the owning region, else edge-extend from the region to the west, south, or
@@ -104,7 +106,10 @@ public sealed partial class TileWorldDocument
 
     // A plane-0 height carried up to the given plane, saturating rather than wrapping at the short bounds.
     short LiftedCm(int baseCm, int plane) =>
-        (short)Math.Clamp(baseCm + plane * PlaneHeightCm, short.MinValue, short.MaxValue);
+        LiftByCm(baseCm, plane * PlaneHeightCm);
+
+    internal static short LiftByCm(int baseCm, int lift) =>
+        (short)Math.Clamp(baseCm + lift, short.MinValue, short.MaxValue);
 
     bool TryResolveCorner(int x, int z, out TileRegion? region, out int index) =>
         TryResolveCorner(x, z, strict: false, Span<RegionCoord>.Empty, out _, out region, out index, out _);

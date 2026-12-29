@@ -221,6 +221,10 @@ public sealed partial class TileFormatParityTests
         File.Delete(destination.Path);
         Directory.CreateDirectory(Path.Combine(destination.Directory, TileWorldFile.RegionsDirectoryName));
         File.WriteAllBytes(TileWorldFile.RegionPath(destination.Directory, other), second);
+        var refusal = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, destination.Directory, force: true));
+        Assert.Equal(TileWorldRefusal.WorldSaveRequiresLoadedRegions, refusal.Reason);
+        Assert.Equal(other, refusal.Region);
+        File.WriteAllBytes(destination.Path, JsonSerializer.SerializeToUtf8Bytes(manifest));
         TileWorldFile.Save(doc, destination.Directory, force: true);
         Assert.True(source.Unload(default));
         Assert.Null(doc.FindObject(7));
@@ -294,7 +298,6 @@ public sealed partial class TileFormatParityTests
         TileWorldFile.Save(doc, root, force: true);
         CopyCatalogs(root);
         Assert.Equal(123, doc.CornerHeightCm(10, 10, 0));
-        Assert.Null(doc.Native);
         return root;
     }
 
@@ -393,8 +396,8 @@ public sealed partial class TileFormatParityTests
             "687fbe61e94ca505191b8f0b3bc8b44a6723c6f73247b91cad4a09845c81de54",
             "97bae9a6bd8f7ebd95c42a1e880557da6700bd75fbca0e7783af582d954c9e7b",
         }, world.Forced.Select(file => file.Sha256));
-        Assert.Equal(world.Input[0].Bytes, world.DirtyOnly[0].Bytes);
-        Assert.NotEqual(world.DirtyOnly[0].Bytes, world.Forced[0].Bytes);
+        Assert.NotEqual(world.Input[0].Bytes, world.DirtyOnly[0].Bytes);
+        Assert.Equal(world.Forced.Select(f => f.Bytes), world.DirtyOnly.Select(f => f.Bytes));
 
         var legacy = JsonNode.Parse(world.Input.Single(f => f.Path == "world.json").Bytes)!;
         legacy["planeHeight"] = "old";
@@ -432,11 +435,18 @@ public sealed partial class TileFormatParityTests
         reader.LoadAll();
         string target = Path.Combine(temp.Directory, "refused-native");
         var copy = reader.Materialize(target).Source.Document;
-        Assert.Equal("key", Assert.Throws<ArgumentNullException>(() =>
-            TileWorldFile.Save(control, Path.Combine(temp.Directory, "refused-control"), force: true)).ParamName);
-        Assert.Equal("key", Assert.Throws<ArgumentNullException>(() =>
-            TileWorldFile.Save(copy, target, force: true)).ParamName);
+        AssertInvalidMarker(control, Path.Combine(temp.Directory, "refused-control"));
+        AssertInvalidMarker(copy, target);
         Assert.False(TileWorldFile.Exists(target));
+
+        static void AssertInvalidMarker(TileWorldDocument document, string directory)
+        {
+            var refusal = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(document, directory, force: true));
+            Assert.Equal(TileWorldRefusal.ManifestJsonMalformed, refusal.Reason);
+            Assert.Equal(TileWorldSaveOutcome.Refused, refusal.SaveOutcome);
+            Assert.Equal(new RegionCoord(-1, 0), refusal.Region);
+            Assert.Equal("markers.name", refusal.Field);
+        }
 
         var raw = JsonNode.Parse(command.Payload[end..], null,
             new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })!;
@@ -484,7 +494,7 @@ public sealed partial class TileFormatParityTests
     }
 
     [NativeFact]
-    public void ComparisonReadsPreserveDirtyOnlySavesAndRollback()
+    public void ComparisonReadsPreserveAuthoredSavesAndRollback()
     {
         using var temp = new ManifestFile([]);
         string root = CanonicalWorld(temp.Directory);
@@ -539,8 +549,8 @@ public sealed partial class TileFormatParityTests
         Assert.False(actual.Dirty);
         Save(DirectEdit);
         Assert.Same(held, actual.Planes[1].Overlay);
-        Assert.Equal(original.FileAt("regions/r_0_0.json").Bytes, File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, first)));
-        Assert.Equal(0, TileWorldFile.Load(copyRoot).CornerHeightCm(0, 0, 0));
+        Assert.Equal(TileRegionFile.PreviewCanonical(actual), File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, first)));
+        Assert.Equal(-5, TileWorldFile.Load(copyRoot).CornerHeightCm(0, 0, 0));
         Assert.Equal(-5, doc.CornerHeightCm(0, 0, 0));
         heldControl[4] = held[4] = 9;
         control.Document.SetCornerHeightCm(2, 1, 0, 51);
@@ -590,19 +600,24 @@ public sealed partial class TileFormatParityTests
             var document = source.Document;
             document.SetUnderlay(2, 2, 0, 9);
             document.SetUnderlay(70, 6, 0, 9);
-            string obstacle = TileWorldFile.RegionPath(source.Directory, new(1, 0));
             string manifest = TileWorldFile.ManifestPath(source.Directory);
             byte[] previous = File.ReadAllBytes(manifest);
-            File.Delete(obstacle);
-            Directory.CreateDirectory(obstacle);
+            string firstPayload = TileWorldFile.RegionPath(source.Directory, default);
+            byte[] firstBefore = File.ReadAllBytes(firstPayload);
+            File.Delete(manifest);
+            Directory.CreateDirectory(manifest);
             try
             {
-                var failure = Record.Exception(() => TileWorldFile.Save(document, source.Directory));
-                Assert.True(failure is IOException or UnauthorizedAccessException);
-                Assert.Equal(previous, File.ReadAllBytes(manifest));
+                var failure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(document, source.Directory));
+                Assert.Equal(TileWorldSaveOutcome.Refused, failure.SaveOutcome);
+                Assert.Equal(firstBefore, File.ReadAllBytes(firstPayload));
                 Assert.All(document.Regions.Values, region => Assert.True(region.Dirty));
             }
-            finally { Directory.Delete(obstacle); }
+            finally
+            {
+                Directory.Delete(manifest);
+                File.WriteAllBytes(manifest, previous);
+            }
         }
         FailSave(control);
         FailSave(subject);

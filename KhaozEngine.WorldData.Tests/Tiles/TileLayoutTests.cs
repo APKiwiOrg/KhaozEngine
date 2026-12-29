@@ -136,11 +136,6 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_region_counts.hash_required), 36),
             (nameof(khaoz_tiles_region_counts.canonical_valid), 40),
             (nameof(khaoz_tiles_region_counts.verified_original), 44));
-        CheckLayout<khaoz_tiles_file_info>(48, 8,
-            (nameof(khaoz_tiles_file_info.lineage), 0),
-            (nameof(khaoz_tiles_file_info.written), 8),
-            (nameof(khaoz_tiles_file_info.required), 12),
-            (nameof(khaoz_tiles_file_info.sha256), 16));
         CheckLayout<khaoz_tiles_read_context>(24, 8,
             (nameof(khaoz_tiles_read_context.byte_size), 0),
             (nameof(khaoz_tiles_read_context.abi_version), 4),
@@ -669,15 +664,18 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_refusal_family>(6, "d90af26548191b87edb305b410b611e52b2e03b829b1b92198cfed714a0123bb");
         CheckVocabulary<khaoz_tiles_write_reason>(6, "3ca04d7c0bd097043e63d11d9316ff732949f20eb1ed3954c8ec72aec9c4fde7");
         CheckVocabulary<khaoz_tiles_scalar_presence>(3, "45a5d44c004723c0e3394e000917418c31a4fc3e0a06d7e0c026d9bc4ca38f2e");
-        CheckVocabulary<khaoz_tiles_refusal_reason>(157, "5c6153b98d74e2ff24eaa41cf38777cb0a3253b9db6a595b97dd02de94b52dc8");
+        CheckVocabulary<khaoz_tiles_refusal_reason>(160, "1c44b8f44d934d8a281414420e71b229a6c871f05c19f8a8836a0ff16bfb9b6f");
         CheckVocabulary<khaoz_tiles_wire_type>(11, "8cf772ec9985be1fdc2da02ec969a857ba8c0fd1f8fc6499ed232ad2bd33f061");
         CheckVocabulary<khaoz_tiles_refusal_field>(109, "264030ec4742f73dda3234e42719e9dc392059cce50442a063edab77178d5180");
 
         Assert.Equal(
             Enum.GetValues<khaoz_tiles_refusal_reason>().Select(value => (value.ToString(), (int)value)),
-            Enum.GetValues<TileWorldRefusal>().Select(value => (
+            Enum.GetValues<TileWorldRefusal>().Where(value => (int)value < 10000).Select(value => (
                 "KHAOZ_TILES_REASON_" + Regex.Replace(value.ToString(), "(?<=[a-z0-9])(?=[A-Z])", "_").ToUpperInvariant(),
                 (int)value)));
+        Assert.Equal(
+            new[] { (TileWorldRefusal.WorldSaveCopyIsHome, 10000), (TileWorldRefusal.StepRunning, 10001), (TileWorldRefusal.EditConflict, 10002) },
+            Enum.GetValues<TileWorldRefusal>().Where(value => (int)value >= 10000).Select(value => (value, (int)value)));
     }
 
     [Fact]

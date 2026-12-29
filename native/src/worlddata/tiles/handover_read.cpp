@@ -228,6 +228,14 @@ khaoz_status check_world(const version& base, const khaoz_tiles_handover& input,
 
 } // namespace
 
+khaoz_status share_loaded_region(const khaoz_tiles_region_blocks& row, region_block& body) {
+    if (row.state != KHAOZ_TILES_REGION_LOADED || !valid_region(row) || row.plane_count == 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = share_body(row, body); status != KHAOZ_OK)
+        return status;
+    return has_whole_layers(body) ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
 khaoz_status read_handover(const version& base, const khaoz_tiles_handover& input, world_changes& changes,
                            refusal_detail& refusal) {
     if (input.byte_size != sizeof(input))

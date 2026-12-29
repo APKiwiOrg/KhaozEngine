@@ -143,9 +143,8 @@ ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
 
 ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
                       std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
-    const ring_charge_callback charge{&pairs, [](void* state) {
-        return static_cast<ring_pair_budget*>(state)->charge();
-    }};
+    const ring_charge_callback charge{&pairs,
+                                      [](void* state) { return static_cast<ring_pair_budget*>(state)->charge(); }};
     return check_ring(scope, ring, charge, scratch, bytes, refusal);
 }
 

@@ -7,7 +7,10 @@
 #include "map_text.hpp"
 #include "membership_cold_query.hpp"
 #include "prism_coverage.hpp"
+#include "refusal_error.hpp"
 #include "roof_intent_index.hpp"
+#include "scene_acquisition_admission.hpp"
+#include "scoped_scene.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -26,6 +29,26 @@ struct roof_evaluation_state {
 
 static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(roof_evaluation_state) <= membership_byte_sizes::roof_state);
+
+std::optional<membership_prepare_failure> membership_face_allowance::reserve(std::uint64_t asked) {
+    if (shared_) {
+        try {
+            auto workspace = shared_->begin();
+            workspace.reserve_compilation(asked, 0);
+            return std::nullopt;
+        } catch (const refusal_error&) {
+            return membership_prepare_failure{
+                membership_prepare_status::capacity_exceeded,
+                {},
+                membership_face_capacity{asked, shared_->counts().prepared_faces, limit_}};
+        }
+    }
+    if (asked > limit_ - used_)
+        return membership_prepare_failure{
+            membership_prepare_status::capacity_exceeded, {}, membership_face_capacity{asked, used_, limit_}};
+    used_ += asked;
+    return std::nullopt;
+}
 
 namespace {
 
@@ -117,8 +140,9 @@ roof_prepare_result refuse(roof_prepare_status status, std::optional<roof_prepar
     return {{status, std::move(reason)}, {}, counts, {}};
 }
 
-roof_prepare_result refuse_capacity(const roof_preparation_counts& counts, roof_capacity detail) noexcept {
-    return {{capacity_exceeded}, {}, counts, detail};
+roof_prepare_result refuse_capacity(const roof_preparation_counts& counts, roof_capacity detail,
+                                    std::optional<space_refusal> reason = {}) noexcept {
+    return {{capacity_exceeded, std::move(reason)}, {}, counts, detail};
 }
 
 roof_prepare_result face_refusal(const roof_preparation_counts& counts, membership_face_capacity faces) noexcept {
@@ -207,11 +231,20 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     }
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
     if (require_complete_policy && header->prisms != 0) {
-        auto validated = validate_prism_coverage(fp, preparation, counts, remaining, bytes);
+        auto validated = validate_prism_coverage(fp, preparation, counts, remaining, bytes, scene.shared);
         if (bytes)
             return byte_refusal(counts, filled(bytes), byte_limit);
-        if (validated)
+        if (validated) {
+            const auto& detail = validated->detail;
+            if (detail.reason == refusal_reason::work_capacity_exceeded &&
+                detail.budget().view() == "MaxPreparedFaces") {
+                const roof_capacity failure{roof_capacity_limit::prepared_faces,
+                                            static_cast<std::uint64_t>(detail.actual_count()),
+                                            static_cast<std::uint64_t>(detail.limit())};
+                return refuse_capacity(counts, failure, std::move(validated));
+            }
             return refuse(invalid, counts, std::move(validated));
+        }
     }
     const auto covered = static_cast<std::size_t>(header->bytes) - intent_bytes;
     if (measured_storage > covered && !reserve_membership_bytes(measured_storage - covered, 1, remaining, &bytes))
@@ -219,19 +252,30 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     preparation.admit_scene_bytes(remaining, bytes);
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
-    membership_face_allowance face_allowance(scene.limits.prepared_faces);
+    const auto face_limit =
+        scene.shared ? static_cast<std::uint64_t>(scene.shared->limits().prepared_faces) : scene.limits.prepared_faces;
+    membership_face_allowance face_allowance(face_limit, scene.shared);
     if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
+    const auto space_bytes = preparation.spaces().spaces().size() * charge::space;
+    const auto geometry_budget = remaining;
     auto built = std::move(preparation).finish(fp, &face_allowance, &counts, &remaining);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     roof_intent intent;
     // The released header already admits the intent rows and their ID index.
     intent_bytes -= intent_index_bytes;
+    const auto intent_budget = intent_bytes;
     if (!intent.build(scene.intent, ids, intent_bytes, bytes) ||
         !reserve_membership_bytes(1, membership_byte_sizes::roof_state + membership_byte_sizes::shared_control,
                                   remaining, &bytes))
         return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
+    if (scene.shared) {
+        counts.retained_bytes =
+            measured_storage + space_bytes + (geometry_budget - remaining) + (intent_budget - intent_bytes);
+        counts.peak_bytes = std::max({counts.retained_bytes, counts.validation_peak_bytes,
+                                      static_cast<std::size_t>(byte_limit) - std::min(remaining, measurement_bytes)});
+    }
     auto state = std::make_shared<const roof_evaluation_state>(
         roof_evaluation_state{std::get<membership_prepared_view>(std::move(built)), std::move(intent)});
     return {{scene.whole_world_complete ? whole_world_complete : complete_for_scope},

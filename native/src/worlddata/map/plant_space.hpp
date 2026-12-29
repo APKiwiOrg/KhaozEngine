@@ -15,9 +15,10 @@ struct plant_bounds {
     std::size_t resolved_bands;
 };
 
-[[nodiscard]] std::variant<plant_bounds, plant_failure>
-prepare_plant_bounds(const fp::FpScope& scope, const membership_cold_view& input, plant_exact_rect bounds,
-                     std::size_t faces, std::size_t* compiled_faces = nullptr);
+[[nodiscard]] std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope& scope,
+                                                                             const membership_cold_view& input,
+                                                                             plant_exact_rect bounds, std::size_t faces,
+                                                                             std::size_t* compiled_faces = nullptr);
 
 /// The workspace of one worker, reused from point to point and from chunk to chunk.
 struct plant_worker {

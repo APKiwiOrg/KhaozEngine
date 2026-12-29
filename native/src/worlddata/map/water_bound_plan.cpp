@@ -276,7 +276,7 @@ water_plan_result water_bound_planner::opening(const fp::FpScope& scope, const w
         if (box.minimum.x >= area.maximum.x || box.maximum.x <= area.minimum.x || box.minimum.z >= area.maximum.z ||
             box.maximum.z <= area.minimum.z)
             continue;
-        const auto faces = count_membership_opening_faces(patch, slot);
+        const auto faces = count_opening_surface_faces(patch, slot);
         const auto* measured = std::get_if<std::size_t>(&faces);
         if (measured == nullptr)
             return context_gap(std::get<membership_cold_failure>(faces), input);

@@ -4704,6 +4704,39 @@ check the last refused byte and the first accepted byte. The native test also tr
 `worlddata.MapRoofAllocations` checks that the masks and their charge are released together, the first
 query, scratch reuse across a change of membership and complete-policy recovery after failed allocations.
 
+Placement cells divide each 64-tile region into equal half-open cells no wider than 1,024 metres.
+Discovery keeps the binary64 boundaries. Each local cell rectangle is relative to a whole-metre
+anchor. A roof cell reacquires physical coverage from its required resource metadata, then extends
+it to encompass any acquired prism. The replacement keeps the previous scene alive until it succeeds.
+`worlddata.MapPlacementCells` compares 111 grid cases with the managed reader.
+`worlddata.MapPlacementCellSeeds` compares 12 acquisitions, including the scope frame, patch
+witnesses and candidate-patch refusals.
+
+Placement routing validates caller layer assets and LOD counts against the captured asset graph.
+It returns ordinary, clustered or animated placements in acquired scene order. Animated assets
+cannot belong to a clustered layer or an acquired roof. `worlddata.MapPlacementRouting` compares
+the caller policy checks and ordered routes with the managed reader.
+
+Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
+the finished binary32 matrix and absolute binary64 bounds. Their content stamp follows the
+geometry and verified render resources. A roof index addresses a separate evaluator, so a change
+in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares matrix and
+bounds bits, the unwelded managed cluster digest, and roof row identity.
+
+A placement window prepares the canonical cells selected by clustered placements. It publishes
+ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
+cell retains its source scene and any roof evaluator. Roof classification combines the window and
+canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares
+15 window and routing combinations, including stable cell stamps across overlapping
+windows and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` checks recovery
+after allocation failure while preparing window rows.
+
+The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
+and selected resources accumulate across acquisitions. Prepared bytes follow the window,
+cell scenes and roof evaluators that own them. Placement inventory charges use fixed object
+sizes, row counts and encoded stamp lengths across the supported standard libraries.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
@@ -6017,6 +6050,83 @@ zero-density decisions read no channels. Density rejection reads density only.
 Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
+
+### Canonical terrain acquisition
+
+The reader takes a complete acquired surface view and returns ordered canonical
+faces with exact triangles, anchors, original vertex indices and paint coverage.
+It applies whole-face overrides by ascending priority and descending source ID,
+then transforms the physical patch. Wall strips resolve both acquired chains
+and preserve their front and back face keys. Published partial paint regions
+remain separate from physical faces.
+
+The managed trace compares five public scenes over two windows and both whole
+and tiled sources. It compares every encoded face field, cumulative compilation
+counts, peak and retained bytes, and the first byte or face allowance refusal.
+The reader borrows the view's owner IDs and releases its draft on refusal.
+
+### Terrain paint partitions
+
+The map reader can prepare the exact render coverage of an acquired canonical
+triangle. It emits the published paint regions in their original order, then
+the uncovered polygons with base paint. It keeps the vertices on the canonical
+plane. A wall emits its uncut triangle with base paint. Palette selection,
+material lookup and mesh subdivision belong to later stages.
+
+The input keeps the region IDs alive. The output owns its polygons and charges
+16 bytes per published region reference, the managed clipping workspace, and
+128 bytes plus 48 per vertex for each output partition. A refusal drops the
+entire draft and preserves the first prepared-byte demand. The managed oracle
+covers four material and shape arrangements across four sizes, four capacity
+refusals, and two successful boundary checks. The native allocation test interrupts each allocation in a
+painted face and checks that preparation can be retried.
+
+### Terrain sheets and feather outlines
+
+Exact three-dimensional edges connect patches of the same owner or patches
+joined by a validated seam of the same role. A point contact leaves the sheets
+separate. The ordinal-lowest sheet represents each connected component.
+Feather outlines cancel opposing runs of matching visible material, including
+bare coverage, and preserve the source edge order. The optional one-metre
+cell index is admitted before its entries are allocated. A point outside the
+indexed coordinate range uses the complete outline.
+
+The managed outline trace covers eight arrangements over four sizes and four
+first-demand refusals. It compares the returned edge order and seam findings,
+including duplicate pairs and mismatched heights.
+
+### Terrain mesh rows
+
+The mesh pass admits each canonical fan triangle's full refinement before
+building any vertex grid. Hard materials emit the original fan triangles.
+Feathered materials use the managed subdivision grid and smoothstep against
+the sheet outline. Every output triangle carries the canonical face key and
+numeric material IDs. Vertices carry anchor-relative binary32 positions,
+the canonical normal and the feather weight. The indices follow emitted
+winding and point to consecutive vertices.
+
+The mesh trace compares 24 shape and coordinate arrangements and 18 first
+admission refusals. It includes hard coverage, walls, zero material, collapsed
+binary32 positions, reversed winding and feathered polygons.
+
+### Terrain window product
+
+The first pass publishes the acquired canonical faces and ordered render
+coverage for material admission by the adapter. The second pass reads that
+same view and emits one part per owner, optional patch and anchor. Each part
+names its vertex and triangle ranges and absolute bounds. The indices within
+a part are local to its vertex range.
+
+The content stamp covers the ordered vertices, indices, material IDs and face
+keys. The dependency stamp uses the acquired patch or wall record and the
+coverage and feather outline used by the part. Unrelated window changes can
+leave both stamps equal. Resource identities and palette capacity are checked
+by the adapter before refinement.
+
+The managed window trace compares six scenarios across whole and tiled
+reads, including a whole-face override priority tie, a neighbour change,
+overlapping windows and an early palette refusal. The native allocation
+sweep checks both passes.
 
 ### Public map oracles
 

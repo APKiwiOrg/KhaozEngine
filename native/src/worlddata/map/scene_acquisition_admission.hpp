@@ -97,6 +97,7 @@ class scene_acquisition_admission {
     [[nodiscard]] workspace begin() const;
     [[nodiscard]] scene_admission_counts counts() const;
     [[nodiscard]] bool can_reserve(std::uint64_t bytes) const;
+    [[nodiscard]] const scene_acquisition_limits& limits() const noexcept;
 
   private:
     std::shared_ptr<state> control_;

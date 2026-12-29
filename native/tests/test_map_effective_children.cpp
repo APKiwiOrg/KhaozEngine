@@ -1,6 +1,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
 #include "worlddata/map/effective_context.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/foliage_json.hpp"
 #include "worlddata/map/prefab_digest.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
@@ -163,7 +164,9 @@ void check(const effective_enumeration_result& result, std::string_view expected
     } else {
         const auto& effective = *std::get<std::shared_ptr<const effective_context>>(context);
         if (expected_water) {
-            CHECK_FALSE(effective_rows_or_empty(effective.enumeration().authored.water_bodies).empty());
+            const auto& bodies = effective.enumeration().authored.water_bodies;
+            REQUIRE(bodies.has_value());
+            CHECK_FALSE(filled(bodies).empty());
             CHECK(join(effective.water_sources(), ',', [](const auto* body) { return body->id; }) == *expected_water);
         }
         const auto rendered = geometry(effective);
@@ -199,16 +202,11 @@ effective_authored_rows selected_tiled(const map_root& root, std::string_view pi
     owned->pin = pin;
     owned->tile = std::get<tile_cell::content>(std::move(tile));
     REQUIRE(owned->tile != nullptr);
-    const auto& placed = owned->tile->lists.placements;
-    if (placed) {
-        for (const auto& row : *placed) {
-            if (row)
-                owned->placements.push_back(effective_placement(owned->tile->lists, *row));
-            else
-                FAIL("The stored tile has an empty placement row");
-        }
-    } else {
-        FAIL("The stored tile has no placements");
+    const auto& placements = owned->tile->lists.placements;
+    REQUIRE(placements.has_value());
+    for (const auto& row : filled(placements)) {
+        REQUIRE(row.has_value());
+        owned->placements.push_back(effective_placement(owned->tile->lists, filled(row)));
     }
     std::ranges::sort(owned->placements, ordinal_less{}, &prefab_placement::id);
     REQUIRE(owned->placements.size() == 2);
@@ -305,7 +303,9 @@ void compare(bool seeded) {
             const auto context = build_effective_context(enumeration);
             REQUIRE(std::holds_alternative<std::shared_ptr<const effective_context>>(context));
             CHECK(std::get<std::shared_ptr<const effective_context>>(context)->water_sources().empty());
-            CHECK(effective_rows_or_empty(enumeration->authored.roof_links).empty());
+            const auto& links = enumeration->authored.roof_links;
+            REQUIRE(links.has_value());
+            CHECK(filled(links).empty());
         }
         ++tested;
     }

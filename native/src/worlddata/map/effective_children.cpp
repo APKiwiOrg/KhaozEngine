@@ -166,11 +166,12 @@ class enumeration {
         if (options.checked_bases && options.checked_bases->assets == output_.assets)
             checked_bases_ = options.checked_bases.get();
         const auto& authored = output_.authored;
-        const auto transforms = effective_rows_or_empty(authored.transforms);
-        output_.transforms.reserve(transforms.size());
-        for (const auto& row : transforms)
+        if (!authored.transforms || !authored.roofs || !authored.attachments || !authored.instances)
+            reject(refusal(reason::prefab_state_unreadable));
+        output_.transforms.reserve(authored.transforms->size());
+        for (const auto& row : *authored.transforms)
             add_transform({own(row.kind), own(row.owner_id)}, row.pose, own(row.source_digest));
-        for (const auto& row : effective_rows_or_empty(authored.roofs))
+        for (const auto& row : *authored.roofs)
             output_.roofs.push_back({own(row.scope), own(row.kind), own(row.id)});
         output_.digest_parts = {"kemap/effective-resources/1", "2", assets_.graph().hash(), own(options.root_digest)};
         if (options.native_source) {
@@ -182,7 +183,7 @@ class enumeration {
             check_effective_attachments(*output_.root, authored);
         auto& standalone = storage_.layouts.emplace_back();
         suppressions suppressed;
-        for (const auto& row : effective_rows_or_empty(authored.attachments)) {
+        for (const auto& row : *authored.attachments) {
             suppressed.emplace(row.placement_id, row.kind, row.resource_id);
             if (!row.retired)
                 retained_attachment(row);
@@ -195,12 +196,12 @@ class enumeration {
         for (const auto& row : standalone.children)
             emit(row, standalone, standalone_bindings, nullptr);
 
-        for (const auto& instance : effective_rows_or_empty(authored.instances))
+        for (const auto& instance : *authored.instances)
             if (!instance.removed)
                 expand(instance);
         resolve_world_lights();
-        if (const auto& observer = observer_)
-            observe(*observer);
+        if (observer_)
+            observe(*observer_);
     }
 
   private:
@@ -459,8 +460,9 @@ class enumeration {
                 auto world = materialize(scratch, definition, bindings, &instance);
                 std::optional<patch_key_view> anchor;
                 if (const auto* record = std::get_if<prefab_record_child>(&definition.child->value)) {
-                    anchor = record->anchor;
-                    anchor->surface_id = own(bindings.id({"Surface", anchor->surface_id}));
+                    auto key = record->anchor;
+                    key.surface_id = own(bindings.id({"Surface", key.surface_id}));
+                    anchor = key;
                 }
                 const auto digest = take_prefab_digest(prefab_child_digest(world));
                 const auto pin =

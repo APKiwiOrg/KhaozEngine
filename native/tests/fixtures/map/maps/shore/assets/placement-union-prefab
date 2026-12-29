@@ -1,0 +1,1 @@
+{"payloadVersion":1,"id":"placement-union-prefab","children":[{"type":"Placement","key":{"kind":"Placement","key":"leaf"},"value":{"id":"leaf","kind":"prop","x":0,"y":0,"z":0,"yaw":0,"scale":1,"tags":[],"assetId":"tree"},"localTransform":{"position":{"x":0,"y":0,"z":0},"yawRadians":0,"scale":1},"references":[]}],"roofs":[{"scope":"World","kind":"Placement","id":"door"}]}

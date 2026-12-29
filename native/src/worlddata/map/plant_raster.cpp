@@ -50,8 +50,8 @@ bool on_raster(const foliage::layer& layer, float u, float v) noexcept {
 std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(std::int32_t length, plant_chunk_axis axis,
                                                                   std::int32_t key) noexcept {
     const auto first = axis.edge(key);
-    const auto last = std::nextafter(axis.edge(static_cast<std::int64_t>(key) + 1),
-                                     -std::numeric_limits<float>::infinity());
+    const auto last =
+        std::nextafter(axis.edge(static_cast<std::int64_t>(key) + 1), -std::numeric_limits<float>::infinity());
     if (!std::isfinite(first) || !std::isfinite(last) || first > last)
         return {};
     const auto low = axis.coordinate(first);

@@ -25,7 +25,7 @@ void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes);
 class partition {
   public:
     partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
-              workspace& bytes, roof_preparation_counts& counts);
+              workspace& bytes, roof_preparation_counts& counts, scene_acquisition_admission* shared);
 
     void build(const source_rooms& input);
     [[nodiscard]] std::span<const occupied_piece> pieces() const noexcept { return pieces_; }
@@ -39,8 +39,13 @@ class partition {
         polygon_view polygon;
     };
 
+    struct room_visit {
+        std::size_t rank;
+        std::size_t depth;
+    };
+
     void build_footprints(const source_rooms& input);
-    void build_room(std::size_t rank, std::size_t depth, std::span<const room_domain> rooms, pair_budget& work);
+    void build_room(room_visit visit, std::span<const room_domain> rooms, pair_budget& work);
     void add_room(const clipped_room& input, arithmetic& math, std::pmr::memory_resource& scratch);
     void append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved);
 
@@ -49,6 +54,7 @@ class partition {
     const membership_space_index& spaces_;
     workspace& bytes_;
     roof_preparation_counts& counts_;
+    scene_acquisition_admission* shared_;
     space_refinement_limits limits_;
     std::pmr::monotonic_buffer_resource storage_;
     workspace::charge retained_;

@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/foliage_pack_source.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
@@ -26,7 +27,6 @@ void write_int(std::span<std::byte> bytes, std::int32_t number) {
 
 std::vector<std::byte> generated(int seed) {
     const int count = 2 + seed % 5;
-    const auto seed_bits = static_cast<unsigned>(seed);
     std::vector<std::byte> bytes(foliage::pack_header_bytes +
                                  static_cast<std::size_t>(count) * foliage::pack_row_bytes);
     std::ranges::copy(std::as_bytes(std::span(magic)), bytes.begin());
@@ -38,10 +38,10 @@ std::vector<std::byte> generated(int seed) {
         const auto z = (seed % 3 == 0 ? 32760 : seed % 17) + index / 3;
         write_int(std::span(bytes).subspan(offset - 40, 4), x);
         write_int(std::span(bytes).subspan(offset - 36, 4), z);
+        const auto start = static_cast<unsigned>(seed) * 37U + static_cast<unsigned>(index) * 19U;
         for (std::size_t byte = 0; byte < value.size(); ++byte) {
             const auto at = static_cast<unsigned>(byte);
-            const auto row = static_cast<unsigned>(index);
-            value[byte] = static_cast<std::byte>(((seed_bits * 37U + row * 19U + at * 3U) ^ (at >> 3U)) & 255U);
+            value[byte] = static_cast<std::byte>(((start + at * 3U) ^ (at >> 3U)) & 255U);
         }
         const auto digest = sha256(value);
         std::ranges::copy(digest, std::span(bytes).subspan(offset - 32, 32).begin());
@@ -87,10 +87,14 @@ void damage(std::vector<std::byte>& bytes, std::string_view kind) {
     }
 }
 
-std::vector<std::byte> bytes_for(std::span<const std::string_view, 4> row) {
-    const auto form = row[0];
-    const auto key = row[1];
-    if (form == "file") {
+struct pack_fixture {
+    std::string_view form;
+    std::string_view key;
+};
+
+std::vector<std::byte> bytes_for(pack_fixture input) {
+    const auto key = input.key;
+    if (input.form == "file") {
         const auto raw = file(std::filesystem::path("fixtures/map") / key);
         const auto bytes = std::as_bytes(std::span(raw));
         return {bytes.begin(), bytes.end()};
@@ -102,12 +106,6 @@ std::vector<std::byte> bytes_for(std::span<const std::string_view, 4> row) {
     return generated(seed);
 }
 
-const foliage::density_pack_row& present(const std::optional<foliage::density_pack_row>& row) {
-    if (row)
-        return *row;
-    throw std::logic_error("Expected a density pack row");
-}
-
 std::string compare_pack(std::vector<std::byte> bytes) {
     const auto result = foliage::density_pack::decode(std::move(bytes));
     if (const auto* error = std::get_if<refusal>(&result))
@@ -115,19 +113,21 @@ std::string compare_pack(std::vector<std::byte> bytes) {
     const auto& pack = *std::get<std::shared_ptr<const foliage::density_pack>>(result);
     std::string text;
     for (std::size_t index = 0; index < pack.size(); ++index) {
-        const auto row = pack.at(index);
-        const auto& item = present(row);
-        const auto found = pack.find(item.key);
-        const auto& lookup = present(found);
-        CHECK(lookup.sha256 == item.sha256);
-        CHECK(std::ranges::equal(lookup.values, item.values));
+        const auto entry = pack.at(index);
+        REQUIRE(entry.has_value());
+        const auto& row = filled(entry);
+        const auto found = pack.find(row.key);
+        REQUIRE(found.has_value());
+        const auto& lookup = filled(found);
+        CHECK(lookup.sha256 == row.sha256);
+        CHECK(std::ranges::equal(lookup.values, row.values));
         if (index != 0)
             text.push_back(';');
-        text.append(std::to_string(item.key.x))
+        text.append(std::to_string(row.key.x))
             .append("/")
-            .append(std::to_string(item.key.z))
+            .append(std::to_string(row.key.z))
             .append("/")
-            .append(hex_text(item.sha256));
+            .append(hex_text(row.sha256));
     }
     CHECK_FALSE(pack.at(pack.size()).has_value());
     CHECK_FALSE(pack.find({-1, -1}).has_value());
@@ -147,7 +147,7 @@ void replay_foliage_packs(bool seeded) {
             continue;
         CAPTURE(row[1]);
         CAPTURE(row[2]);
-        auto bytes = bytes_for(row);
+        auto bytes = bytes_for({.form = row[0], .key = row[1]});
         damage(bytes, row[2]);
         CHECK(compare_pack(std::move(bytes)) == row[3]);
         ++cases;
@@ -190,12 +190,14 @@ TEST_CASE("a pinned foliage pack stays live through repeated density reads" * do
                 const auto first = tiled->read(id, row.key, file_reads);
                 const auto second = tiled->read(id, row.key, file_reads);
                 const auto inline_read = whole->read(id, row.key, resident_reads);
-                const auto& stored = present(first.chunk);
-                const auto& resident = present(inline_read.chunk);
-                CHECK(present(second.chunk).sha256 == stored.sha256);
+                REQUIRE(first.chunk.has_value());
+                REQUIRE(second.chunk.has_value());
+                REQUIRE(inline_read.chunk.has_value());
                 CHECK(first.backing == second.backing);
-                CHECK(stored.sha256 == resident.sha256);
-                CHECK(std::ranges::equal(stored.values, resident.values));
+                const auto& packed = filled(first.chunk);
+                const auto& resident_chunk = filled(inline_read.chunk);
+                CHECK(packed.sha256 == resident_chunk.sha256);
+                CHECK(std::ranges::equal(packed.values, resident_chunk.values));
                 CHECK(file_reads == 1);
                 CHECK(resident_reads == 0);
             }

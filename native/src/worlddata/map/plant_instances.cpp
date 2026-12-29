@@ -67,8 +67,8 @@ namespace {
 /// The one preparation of a chunk, made for the first candidate that asks.
 class preparation {
   public:
-    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, plant_chunk_view& chunk,
-                                       plant_work& work, plant_instance_options options) {
+    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, plant_chunk_view& chunk, plant_work& work,
+                                       plant_instance_options options) {
         if (clearance_)
             return plant_status::complete;
         if (options.inputs != nullptr) {
@@ -169,8 +169,7 @@ plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
             if (layer.support.kind == foliage::support_kind::surface)
                 point->owner = layer.support.id;
         } else if (candidate.place == plant_candidate_place::on_raster) {
-            if (const auto status = made.ensure(scope, chunk, work, options);
-                status.status != plant_status::complete)
+            if (const auto status = made.ensure(scope, chunk, work, options); status.status != plant_status::complete)
                 return refused_batch(status);
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;

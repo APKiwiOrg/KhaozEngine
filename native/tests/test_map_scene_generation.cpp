@@ -1,4 +1,5 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/scene_generation.hpp"
 
 #include <doctest/doctest.h>
@@ -105,10 +106,10 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
     if (row[12] != "-") {
         REQUIRE(error != nullptr);
         REQUIRE(error->detail.has_value());
-        CHECK(error->detail.value_or(refusal(refusal_reason::prefab_state_unreadable)).budget().view() == row[12]);
-        CHECK(error->detail.value_or(refusal(refusal_reason::prefab_state_unreadable)).actual_count() ==
-              integer(row[13]));
-        CHECK(error->detail.value_or(refusal(refusal_reason::prefab_state_unreadable)).limit() == integer(row[14]));
+        const auto& detail = filled(error->detail);
+        CHECK(detail.budget().view() == row[12]);
+        CHECK(detail.actual_count() == integer(row[13]));
+        CHECK(detail.limit() == integer(row[14]));
     }
     return generation;
 }

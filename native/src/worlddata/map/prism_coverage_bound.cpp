@@ -3,6 +3,7 @@
 #include "filled.hpp"
 #include "membership_patch_geometry.hpp"
 #include "paint_work.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -121,8 +122,9 @@ space_refusal footprint_missing(const topology_record& record, const space_footp
 }
 
 footprint_context::footprint_context(const fp::FpScope& fp, const map_effective_view& view,
-                                     const space_refinement_limits& limits, workspace& bytes)
-    : fp_(fp), view_(view), limits_(limits), retained_(bytes) {}
+                                     const space_refinement_limits& limits, workspace& bytes,
+                                     scene_acquisition_admission* shared)
+    : fp_(fp), view_(view), limits_(limits), shared_(shared), retained_(bytes) {}
 
 void footprint_context::validate_cell(const topology_record& record, std::int32_t slot,
                                       workspace::charge& temporary) const {
@@ -266,10 +268,15 @@ void footprint_context::admit(std::span<const membership_bound_request> requests
 void footprint_context::compile() {
     if (refusal_)
         reject(*refusal_);
+    std::optional<scene_acquisition_admission::workspace> compilation;
+    if (shared_)
+        compilation.emplace(shared_->begin());
     for (auto& [read, patch] : counted_) {
         if (std::ranges::none_of(patch.physical.rows, [](std::uint64_t mask) { return mask != 0; }))
             continue;
         retained_.reserve(patch.faces, 384);
+        if (compilation)
+            compilation->reserve_compilation(patch.faces, 0);
         auto product = compile_ground(patch.validated, {patch.physical});
         if (const auto* error = std::get_if<refusal>(&product))
             reject(*error);
@@ -281,6 +288,12 @@ void footprint_context::compile() {
     }
     for (auto& entry : openings_) {
         auto& plane = entry.second;
+        if (compilation) {
+            std::uint64_t cells = 0;
+            for (const auto row : plane.cells.rows)
+                cells += static_cast<std::uint64_t>(std::popcount(row));
+            compilation->reserve_compilation(4 * cells, 0);
+        }
         const auto& patch = counted_.at(plane.read);
         const auto pose = pose_for(view_.surface(view_.reads[plane.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < plane.cells.rows.size(); ++row)
@@ -308,7 +321,8 @@ std::vector<surface_triangle> footprint_context::faces(const bound_plan& plan) c
         const auto& patch = counted_.at(cell.read);
         const auto& shape = patch.placed ? patch.placed->data() : filled(patch.local).data();
         const auto local = patch_coordinates(patch.validated.patch(), cell.slot);
-        const auto index = static_cast<std::size_t>(local.z * shape.rectangle.width + local.x);
+        const auto index = static_cast<std::size_t>(local.z) * static_cast<std::size_t>(shape.rectangle.width) +
+                           static_cast<std::size_t>(local.x);
         const auto first = shape.first_face[index], last = shape.first_face[index + 1];
         for (const auto& face : shape.faces.subspan(first, last - first))
             result.push_back({shape.exact[face.a], shape.exact[face.b], shape.exact[face.c]});

@@ -184,11 +184,6 @@ membership_cold_failure opening_owner_failure(record_ref ref, patch_key_view key
 
 } // namespace
 
-std::variant<std::size_t, membership_cold_failure> count_membership_opening_faces(const surface_patch_view& patch,
-                                                                                  std::int32_t slot) noexcept {
-    return count_opening_surface_faces(patch, slot);
-}
-
 std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
                                                                     std::int32_t slot) noexcept {
     const auto local = patch_coordinates(patch, slot);

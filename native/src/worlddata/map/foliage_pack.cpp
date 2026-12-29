@@ -56,7 +56,7 @@ std::optional<refusal> check_pack(std::span<const std::byte> bytes) {
     const auto size = pack_byte_length(count);
     if (const auto* failed = std::get_if<refusal>(&size))
         return *failed;
-    const auto expected = std::get_if<std::size_t>(&size);
+    const auto* expected = std::get_if<std::size_t>(&size);
     if (!expected)
         return refusal(reason::schema_malformed);
     if (length != *expected)

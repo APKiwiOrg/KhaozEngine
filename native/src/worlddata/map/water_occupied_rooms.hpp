@@ -1,7 +1,7 @@
 #pragma once
 
-#include "water_occupied.hpp"
 #include "water_domain.hpp"
+#include "water_occupied.hpp"
 
 namespace khaoz::worlddata::map {
 
@@ -11,7 +11,7 @@ namespace khaoz::worlddata::map {
                                                                    std::string_view owner, std::string_view role);
 
 [[nodiscard]] bool water_space_ancestor(const map_effective_view& view, std::string_view ancestor,
-                                         std::string_view child);
+                                        std::string_view child);
 [[nodiscard]] water_domain_shape prepare_water_prism_domain(const fp::FpScope& scope, const map_effective_view& view,
                                                             const topology_record& record);
 

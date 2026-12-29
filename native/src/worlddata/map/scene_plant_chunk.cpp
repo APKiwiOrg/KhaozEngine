@@ -42,13 +42,13 @@ plant_columns take_columns(plant_batch batch) {
 bool valid_scene_plant_limits(const scene_plant_limits& limits) noexcept {
     const auto& chunk = limits.chunk;
     return chunk.candidates >= 0 && chunk.samples >= 0 && chunk.prepare_scopes >= 0 && chunk.faces >= 0 &&
-           chunk.rule_candidates >= 0 && chunk.mask_candidates >= 0 && chunk.query_samples >= 0 &&
-           limits.bytes >= 0 && limits.query_chunks >= 0;
+           chunk.rule_candidates >= 0 && chunk.mask_candidates >= 0 && chunk.query_samples >= 0 && limits.bytes >= 0 &&
+           limits.query_chunks >= 0;
 }
 
 scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
-                                        const foliage::layer& layer, plant_chunk_request request,
-                                        plant_retention& retention, plant_work& work) {
+                                         const foliage::layer& layer, plant_chunk_request request,
+                                         plant_retention& retention, plant_work& work) {
     const auto failed = [&](plant_failure failure) {
         return scene_plant_batch{failure.status, failure.refusal, {}, work, {}};
     };

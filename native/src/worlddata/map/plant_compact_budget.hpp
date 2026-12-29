@@ -9,8 +9,7 @@ namespace khaoz::worlddata::map {
 
 class plant_compact_budget final : public plant_retention {
   public:
-    plant_compact_budget(const foliage::layer& layer, const plant_limits& limits, plant_work& work,
-                         std::int64_t bytes)
+    plant_compact_budget(const foliage::layer& layer, const plant_limits& limits, plant_work& work, std::int64_t bytes)
         : layer_(layer), limits_(limits), work_(work), limit_(bytes) {}
 
     [[nodiscard]] bool begin() noexcept override;

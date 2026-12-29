@@ -163,7 +163,8 @@ foliage_masks scene_foliage_kernel::masks_in(const foliage::layer& layer, foliag
 
 std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp, const foliage::layer& layer,
                                                            scene_dependency_key key, const plant_limits& limits,
-                                                           plant_work& work, plant_dependency_parts* dependencies) const {
+                                                           plant_work& work,
+                                                           plant_dependency_parts* dependencies) const {
     const auto found = owner_rows_.find(key);
     if (found == owner_rows_.end())
         return std::nullopt;
@@ -206,8 +207,8 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
     const membership_cold_view prepared(view);
     const exact_xz xz{point.x, point.z};
     std::size_t charged = 0;
-    auto bounds = prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces),
-                                       &charged);
+    auto bounds =
+        prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces), &charged);
     work.faces += static_cast<std::int64_t>(charged);
     if (const auto* failure = std::get_if<plant_failure>(&bounds)) {
         if (failure->refusal == refusal_reason::out_of_memory)

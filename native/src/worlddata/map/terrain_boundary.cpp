@@ -1,0 +1,236 @@
+#include "terrain_boundary.hpp"
+
+#include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using reason = refusal_reason;
+
+refusal unresolved(record_ref chain) {
+    return refusal(reason::space_chain_unresolved).record_id(chain.id).patch(chain.anchor);
+}
+
+std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effective_view& view, record_ref reference,
+                                      const boundary_chain& chain, std::pmr::memory_resource& memory) {
+    if (chain.kind > chain_kind::authored || chain.vertices.size() < 2 || chain.vertices.size() > 4097 ||
+        (chain.kind == chain_kind::surface_edge) != chain.source_patch.has_value())
+        reject(unresolved(reference).resolution_status(2));
+
+    terrain_boundary_vertices vertices(&memory);
+    if (chain.source_patch) {
+        const auto* surface = view.surface(chain.source_patch->surface_id);
+        const auto read = view.patch(*chain.source_patch);
+        if (surface == nullptr || read.payload == nullptr || read.status != surface_patch_status::present)
+            reject(unresolved(reference));
+        vertices = terrain_boundary(scope, surface->ground, *read.payload, memory);
+    }
+    std::pmr::vector<exact_point> points(&memory);
+    points.reserve(chain.vertices.size());
+    const auto overflow = refusal(reason::geometry_not_representable).record_id(reference.id).operation("ResolveChain");
+    for (const auto& vertex : chain.vertices) {
+        if ((chain.kind == chain_kind::authored) != vertex.height_units.has_value())
+            reject(unresolved(reference));
+        const auto* surface = view.surface(vertex.vertex.surface_id);
+        if (surface == nullptr)
+            reject(unresolved(reference));
+        exact_point local;
+        if (chain.source_patch) {
+            const auto found = vertices.find(vertex.vertex.address);
+            if (vertex.vertex.surface_id != chain.source_patch->surface_id || found == vertices.end())
+                reject(unresolved(reference));
+            local = found->second;
+        } else {
+            exact_xz at;
+            exact_value units;
+            require(exact_value::make(*vertex.height_units, 1, units));
+            require(frame_world(surface->ground.frame, vertex.vertex.address, at));
+            require(frame_metres(surface->ground.frame, units, local.y));
+            local.x = at.x;
+            local.z = at.z;
+        }
+        points.push_back(terrain_value(placed_point(scope, *surface, local), overflow));
+    }
+    return points;
+}
+
+submission_anchor wall_anchor(std::span<const exact_point> lower, std::span<const exact_point> upper) {
+    auto min_x = lower.front().x;
+    auto min_y = lower.front().y;
+    auto max_y = upper.front().y;
+    auto min_z = lower.front().z;
+    for (std::size_t i = 0; i < lower.size(); ++i) {
+        min_x = std::min(min_x, lower[i].x);
+        min_y = std::min(min_y, lower[i].y);
+        max_y = std::max(max_y, upper[i].y);
+        min_z = std::min(min_z, lower[i].z);
+    }
+    exact_value middle;
+    require(max_y.subtract(min_y, middle));
+    require(middle.divide_by_positive(2, middle));
+    require(min_y.add(middle, middle));
+    return {min_x.floor(), middle.floor(), min_z.floor()};
+}
+
+void check_offsets(std::span<const exact_point> points, submission_anchor anchor) {
+    exact_value origin_x, origin_y, origin_z;
+    require(exact_value::make(anchor.x, 1, origin_x));
+    require(exact_value::make(anchor.y, 1, origin_y));
+    require(exact_value::make(anchor.z, 1, origin_z));
+    for (const auto point : points) {
+        exact_value local;
+        require(point.x.subtract(origin_x, local));
+        require(point.y.subtract(origin_y, local));
+        require(point.z.subtract(origin_z, local));
+    }
+}
+
+} // namespace
+
+bool terrain_address_less::operator()(lattice_address first, lattice_address second) const noexcept {
+    if (first.z != second.z)
+        return first.z < second.z;
+    if (first.x != second.x)
+        return first.x < second.x;
+    return first.denominator < second.denominator;
+}
+
+terrain_boundary_vertices terrain_boundary(const fp::FpScope& scope, const ground_surface& surface,
+                                           const surface_patch& patch, std::pmr::memory_resource& memory) {
+    const auto error = refusal(reason::geometry_not_representable).surface_id(surface.id).patch(patch.data().key);
+    const auto valid = terrain_value(validate_ground(surface, patch), error);
+    const membership_patch_geometry geometry(scope, valid, terrain_value(submission_anchor_of(valid), error));
+    terrain_boundary_vertices vertices(&memory);
+    const auto add = [&](const ground_vertex& vertex) {
+        const auto [position, inserted] = vertices.try_emplace(vertex.address, vertex.exact);
+        if (!inserted)
+            if (auto failure = check_shared_vertex(position->second, vertex, patch.data().key))
+                reject(*failure);
+    };
+
+    std::array<membership_parent_vertices, max_cell_triangles> parents;
+    std::array<ground_vertex, max_parent_children> boundary;
+    for (int z = 0; z < patch.data().rectangle.depth; ++z)
+        for (int x = 0; x < patch.data().rectangle.width; ++x) {
+            for (const auto corner :
+                 {patch_cell{x, z}, patch_cell{x + 1, z}, patch_cell{x, z + 1}, patch_cell{x + 1, z + 1}}) {
+                ground_vertex vertex;
+                if (!geometry.corner(corner, vertex))
+                    reject(error);
+                add(vertex);
+            }
+            if (!patch_present(patch.data(), {x, z}))
+                continue;
+            std::size_t count = 0;
+            if (!geometry.parents({x, z}, parents, count))
+                reject(error);
+            for (const auto& parent : std::span{parents}.first(count)) {
+                std::size_t vertices_in_parent = 0;
+                if (!geometry.boundary({x, z}, parent, boundary, vertices_in_parent))
+                    reject(error);
+                for (const auto& vertex : std::span{boundary}.first(vertices_in_parent))
+                    add(vertex);
+            }
+        }
+    return vertices;
+}
+
+void capture_terrain_wall(const fp::FpScope& scope, const map_effective_view& view, const topology_record& record,
+                          const boundary_chain& low, const boundary_chain& high, terrain_admission& admission,
+                          std::pmr::vector<terrain_canonical_face>& rows, std::pmr::memory_resource& memory) {
+    const auto& strip = std::get<wall_strip>(record.value);
+    const auto lower = resolve(scope, view, strip.lower_chain, low, memory);
+    const auto upper = resolve(scope, view, strip.upper_chain, high, memory);
+    const auto error = [&](reason kind) { return refusal(kind).record_id(record.id); };
+    if (strip.facing > strip_facing::two_sided)
+        reject(error(reason::schema_enum_unsupported)
+                   .field_path("Facing")
+                   .enum_type("MapStripFacing")
+                   .actual_integer(static_cast<std::uint8_t>(strip.facing)));
+    const auto count = static_cast<std::uint32_t>(lower.size());
+    if (count != upper.size())
+        reject(error(reason::schema_array_length_mismatch)
+                   .field_path("Upper.Points")
+                   .actual_count(static_cast<std::int64_t>(upper.size()))
+                   .expected_count(count));
+
+    const auto start = admission.bytes();
+    admission.compilation(4ULL * (count - 1));
+    const auto vertex = [&](std::uint32_t index) { return index < count ? lower[index] : upper[index - count]; };
+    struct wall_face {
+        std::uint32_t segment;
+        std::uint8_t parent;
+        std::uint32_t b;
+        std::uint32_t c;
+        float3 normal;
+        boundary_side side;
+    };
+    std::pmr::vector<wall_face> faces(&memory);
+    submission_anchor anchor{};
+    try {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if (lower[i].x != upper[i].x || lower[i].z != upper[i].z)
+                reject(error(reason::geometry_vertex_sequence_invalid).index(static_cast<std::int32_t>(i)));
+            if (lower[i].y > upper[i].y)
+                reject(error(reason::surface_wall_height_inverted).index(static_cast<std::int32_t>(i)));
+        }
+        anchor = wall_anchor(lower, upper);
+        check_offsets(lower, anchor);
+        check_offsets(upper, anchor);
+        for (std::uint32_t i = 0; i + 1 < count; ++i) {
+            exact_value dx, dz;
+            require(lower[i + 1].x.subtract(lower[i].x, dx));
+            require(lower[i + 1].z.subtract(lower[i].z, dz));
+            if (dx.sign() == 0 && dz.sign() == 0)
+                continue;
+            const auto x = dz.to_double(scope), z = -dx.to_double(scope);
+            const auto scale = std::max(std::abs(x), std::abs(z));
+            const auto nx = static_cast<float>(x / scale), nz = static_cast<float>(z / scale);
+            const auto length = std::sqrt(nx * nx + nz * nz);
+            const float3 normal{nx / length, 0, nz / length};
+            if (!std::isfinite(normal.x) || !std::isfinite(normal.z))
+                reject(error(reason::geometry_not_representable)
+                           .index(static_cast<std::int32_t>(i))
+                           .operation("wall strip normal"));
+            const auto triangle = [&](std::uint8_t parent, std::uint32_t b, std::uint32_t c) {
+                if (strip.facing != strip_facing::back)
+                    faces.push_back({i, parent, c, b, normal, boundary_side::front});
+                if (strip.facing != strip_facing::front)
+                    faces.push_back({i, parent, b, c, {-normal.x, -normal.y, -normal.z}, boundary_side::back});
+            };
+            if (lower[i + 1].y != upper[i + 1].y)
+                triangle(0, i + 1, count + i + 1);
+            if (lower[i].y != upper[i].y)
+                triangle(1, i + 1 + count, i + count);
+        }
+    } catch (const not_exact&) {
+        reject(error(reason::geometry_not_representable).operation("wall strip geometry"));
+    }
+    admission.complete(start, 120ULL * count + 80U * faces.size());
+    for (const auto& face : faces) {
+        admission.reserve(terrain_canonical_row_bytes);
+        const terrain_face_key key{record.id, std::nullopt, static_cast<std::int32_t>(face.segment), face.parent,
+                                   0,         face.side};
+        rows.push_back({key,
+                        terrain_face_role::wall,
+                        face.segment,
+                        face.b,
+                        face.c,
+                        face.normal,
+                        {vertex(face.segment), vertex(face.b), vertex(face.c)},
+                        {strip.material_id, 0, false, false},
+                        anchor});
+    }
+    admission.complete(start, terrain_canonical_row_bytes * faces.size());
+}
+
+} // namespace khaoz::worlddata::map

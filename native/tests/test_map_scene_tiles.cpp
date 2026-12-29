@@ -1,4 +1,5 @@
 #include "map_session_folder.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
 #include "worlddata/map/scene_metadata.hpp"
 
@@ -98,8 +99,8 @@ TEST_CASE("scene tile metadata charges wire bytes and preserves pinned damage re
         else
             CHECK(scan_text(scan.work(error == nullptr)) == row[8]);
         if (error) {
-            REQUIRE(error->detail.has_value());
-            const auto detail = error->detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
+            REQUIRE(error->detail);
+            const auto& detail = filled(error->detail);
             if (error->status == scene_metadata_status::capacity_exceeded) {
                 CHECK(std::string(detail.budget().view()) + "," + std::to_string(detail.actual_count()) + "," +
                           std::to_string(detail.limit()) ==

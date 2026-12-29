@@ -13,8 +13,7 @@ enum class plant_axis : std::uint8_t { x, z };
 class plant_chunk_axis {
   public:
     plant_chunk_axis(const foliage::layer& layer, plant_axis axis) noexcept
-        : origin_(axis == plant_axis::x ? layer.origin_x : layer.origin_z),
-          cell_size_(layer.cell_size) {}
+        : origin_(axis == plant_axis::x ? layer.origin_x : layer.origin_z), cell_size_(layer.cell_size) {}
 
     [[nodiscard]] float edge(std::int64_t index) const noexcept {
         return static_cast<float>(static_cast<double>(origin_) + static_cast<double>(index) * metres());

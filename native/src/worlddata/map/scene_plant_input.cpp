@@ -78,8 +78,7 @@ plant_failure scene_plant_input::prepare(const fp::FpScope& scope, plant_chunk_v
     } catch (const refusal_error& failure) {
         return scope_failure(failure.detail);
     } catch (const scene_refused& failure) {
-        return failure.detail ? scope_failure(*failure.detail)
-                              : plant_failure{plant_status::not_representable};
+        return failure.detail ? scope_failure(*failure.detail) : plant_failure{plant_status::not_representable};
     }
 }
 

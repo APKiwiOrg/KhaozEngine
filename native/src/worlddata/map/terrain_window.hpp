@@ -1,0 +1,66 @@
+#pragma once
+
+#include "terrain_mesh.hpp"
+#include "terrain_partition.hpp"
+
+#include "worlddata/common/sha256.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory_resource>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+struct terrain_covered_face {
+    std::size_t canonical;
+    terrain_partition partition;
+};
+
+struct terrain_window_input {
+    const map_effective_view* acquired;
+    terrain_canonical canonical;
+    std::pmr::vector<terrain_covered_face> coverage;
+
+    std::uint64_t retained_bytes;
+    std::uint64_t peak_bytes;
+};
+
+struct terrain_window_part {
+    terrain_sheet sheet;
+    submission_anchor anchor;
+    std::array<double, 6> bounds;
+    std::size_t vertex_first;
+    std::size_t vertex_count;
+    std::size_t face_first;
+    std::size_t face_count;
+    digest256 content_stamp;
+    digest256 dependency_stamp;
+};
+
+struct terrain_window_mesh {
+    terrain_mesh_rows mesh;
+    std::pmr::vector<terrain_window_part> parts;
+    std::uint64_t retained_bytes;
+    std::uint64_t peak_bytes;
+    std::uint64_t prepared_faces;
+};
+
+using terrain_window_input_result = std::variant<terrain_window_input, refusal>;
+using terrain_window_result = std::variant<terrain_window_mesh, refusal>;
+
+/// Prepares canonical geometry and paint coverage for the adapter's material preflight.
+[[nodiscard]] terrain_window_input_result
+prepare_terrain_window(const map_effective_view& view, std::span<const paint_region_set> paint,
+                       terrain_allowance limits,
+                       std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
+
+/// Refines the preflighted window. The adapter carries its retained palette charge in existing_bytes.
+[[nodiscard]] terrain_window_result
+mesh_terrain_window(const terrain_window_input& input, terrain_allowance limits,
+                    std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;
+
+} // namespace khaoz::worlddata::map

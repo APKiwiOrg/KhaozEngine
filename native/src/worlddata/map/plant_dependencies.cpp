@@ -21,18 +21,20 @@ std::int32_t bits(float value) noexcept { return std::bit_cast<std::int32_t>(val
 std::int64_t bits(double value) noexcept { return std::bit_cast<std::int64_t>(value); }
 
 std::string policy_part(const foliage::layer& layer) {
-    return dependency_parts::join("policy", layer.sampling.id, layer.sampling.version, bits(layer.sampling.normal_boundary_height));
+    return dependency_parts::join("policy", layer.sampling.id, layer.sampling.version,
+                                  bits(layer.sampling.normal_boundary_height));
 }
 
 std::string raster_part(const foliage::layer& layer) {
-    return dependency_parts::join("raster", bits(layer.origin_x), bits(layer.origin_z), bits(layer.cell_size), layer.width, layer.depth);
+    return dependency_parts::join("raster", bits(layer.origin_x), bits(layer.origin_z), bits(layer.cell_size),
+                                  layer.width, layer.depth);
 }
 
 std::string binding_part(const foliage::binding& binding) {
     return binding.kind == foliage::support_kind::surface
                ? dependency_parts::join("binding", "Surface", binding.id, "", "null", "null", "null")
-               : dependency_parts::join("binding", "Space", "", binding.id, bits(binding.reference_y), bits(binding.search_below),
-                             bits(binding.search_above));
+               : dependency_parts::join("binding", "Space", "", binding.id, bits(binding.reference_y),
+                                        bits(binding.search_below), bits(binding.search_above));
 }
 
 template <typename Write> std::string digest(const fp::FpScope& scope, Write write) {
@@ -53,9 +55,9 @@ std::string surface_part(const effective_surface& surface) {
         return std::to_string(units.numerator) + "/" + std::to_string(units.denominator);
     };
     return dependency_parts::join("surface", ground.id, roles[ground.role], policies[ground.policy],
-                       surface.paint_target.value_or(""), ground.paint_priority, ratio(frame.cell_unit_metres),
-                       ratio(frame.height_unit_metres), frame.rows == row_direction::negative_z ? "NegativeZ" : "PositiveZ",
-                       "WorldY0");
+                                  surface.paint_target.value_or(""), ground.paint_priority,
+                                  ratio(frame.cell_unit_metres), ratio(frame.height_unit_metres),
+                                  frame.rows == row_direction::negative_z ? "NegativeZ" : "PositiveZ", "WorldY0");
 }
 
 class dependency_resources {
@@ -117,7 +119,9 @@ std::string plant_binding_digest(const fp::FpScope& scope, const foliage::bindin
     });
 }
 
-std::string plant_patch_part(patch_key_view key) { return dependency_parts::join(key.surface_id, key.slot_x, key.slot_z); }
+std::string plant_patch_part(patch_key_view key) {
+    return dependency_parts::join(key.surface_id, key.slot_x, key.slot_z);
+}
 
 std::string plant_patch_identity(patch_key_view key) {
     return "MapPatchKey { SurfaceId = " + std::string(key.surface_id) + ", SlotX = " + std::to_string(key.slot_x) +
@@ -130,12 +134,13 @@ std::string plant_face_identity(const support_result& seat) {
     const auto& face = *seat.face;
     return "MapFaceKey { OwnerId = " + std::string(face.owner) + ", Patch = " + plant_patch_identity(face.patch) +
            ", Primitive = " + std::to_string(face.cell) + ", ParentTriangle = " + std::to_string(face.parent) +
-           ", Child = " + std::to_string(face.child) + ", Side = " +
-           (face.side == boundary_side::front ? "Front" : "Back") + " }";
+           ", Child = " + std::to_string(face.child) +
+           ", Side = " + (face.side == boundary_side::front ? "Front" : "Back") + " }";
 }
 
 std::string plant_footprint_part(foliage::rect value) {
-    return dependency_parts::join(std::to_string(bits(value.min_x)), bits(value.min_z), bits(value.max_x), bits(value.max_z));
+    return dependency_parts::join(std::to_string(bits(value.min_x)), bits(value.min_z), bits(value.max_x),
+                                  bits(value.max_z));
 }
 
 void describe_plant_pose(plant_dependency_parts& into, std::string_view section, std::string_view kind,

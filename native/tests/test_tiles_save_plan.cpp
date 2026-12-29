@@ -449,6 +449,9 @@ TEST_CASE("A matching region must pass the JSON admission limit before it can be
         CHECK(status == KHAOZ_OK);
         CHECK_FALSE(output.value.plan);
         test::check_file_bound(output.refusal, "jsonTokens", file_limits::json_tokens);
+        CHECK((output.refusal.scalar_presence & KHAOZ_TILES_HAS_REGION) != 0);
+        CHECK(output.refusal.rx == 0);
+        CHECK(output.refusal.rz == 0);
         test::file_token_owner captured;
         target.files.capture(captured);
         CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == manifest_before);
@@ -469,6 +472,36 @@ TEST_CASE("A matching region must pass the JSON admission limit before it can be
         CHECK(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_SAVED));
         CHECK(reply.promoted == 0);
     }
+}
+
+TEST_CASE("An over-size region refusal names its coordinates" * doctest::test_suite("tiles_save_plan")) {
+    constexpr region_coord key{-1, 2};
+    auto authored = save_document(true);
+    auto& body = authored.residents.front();
+    body.coord = key;
+    auto& object = body.objects.emplace_back(test::stored_object("oak", {-64, 128, 0}));
+    constexpr std::size_t escaped_width = 6;
+    object.tags.emplace(1, std::string(file_limits::region_bytes / escaped_width + 1, '\x01'));
+
+    test::product_document document;
+    const auto world = document.publish(authored);
+    destination target;
+    target.files.write_manifest(minimal_manifest);
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output output;
+    REQUIRE(prepare(lock.token, request(world), output) == KHAOZ_OK);
+    CHECK_FALSE(output.value.plan);
+    REQUIRE(output.refusal.present == 1);
+    CHECK(output.refusal.reason == static_cast<std::uint32_t>(KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED));
+    CHECK(test::file_refusal_text(output.refusal, KHAOZ_TILES_FIELD_FIELD) == "bytes");
+    constexpr auto limit = static_cast<std::int64_t>(file_limits::region_bytes);
+    CHECK(test::file_refusal_number<std::int64_t>(output.refusal, KHAOZ_TILES_FIELD_LIMIT) == limit);
+    CHECK(test::file_refusal_number<std::int64_t>(output.refusal, KHAOZ_TILES_FIELD_ACTUAL) > limit);
+    CHECK((output.refusal.scalar_presence & KHAOZ_TILES_HAS_REGION) != 0);
+    CHECK(output.refusal.rx == key.rx);
+    CHECK(output.refusal.rz == key.rz);
+    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
 }
 
 TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs" *

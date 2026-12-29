@@ -366,25 +366,27 @@ std::optional<files::file_bytes> planner::target_region(region_coord key, const 
 
 khaoz_status decode_payload(const fp::FpScope& scope, std::string_view bytes, region_coord key, std::int32_t planes,
                             std::string_view source, region_block& decoded, refusal_detail& refusal) {
+    const auto with_region = [&](khaoz_status status) {
+        if (status != KHAOZ_OK)
+            name_region(refusal, key);
+        return status;
+    };
     if (bytes.size() > file_limits::region_bytes)
-        return refuse_file_limit(refusal, source, {"bytes", bytes.size(), file_limits::region_bytes});
+        return with_region(refuse_file_limit(refusal, source, {"bytes", bytes.size(), file_limits::region_bytes}));
     const auto text = decode_file_text(bytes);
     if (bytes.size() > file_limits::mib) {
         const auto status = check_json_budget({manifest_input_tag::original, text_view(text), source, true}, refusal);
         if (status != KHAOZ_OK)
-            return status;
+            return with_region(status);
     }
-    return decode_region_body(scope, {text_view(text), source, key, true}, planes, decoded, refusal);
+    return with_region(decode_region_body(scope, {text_view(text), source, key, true}, planes, decoded, refusal));
 }
 
 void planner::validate_retained(region_coord key, std::int32_t planes, const files::file_bytes& bytes,
                                 const entry_name& normal) {
     region_block decoded;
     const auto path = source(folder_part::regions, normal);
-    const auto status = decode_payload(scope_, file_byte_text(bytes.bytes), key, planes, path, decoded, refusal_);
-    if (status != KHAOZ_OK)
-        name_region(refusal_, key);
-    require_ok(status);
+    require_ok(decode_payload(scope_, file_byte_text(bytes.bytes), key, planes, path, decoded, refusal_));
 }
 
 void planner::plan_region(region_coord key, bool resident, std::int32_t planes, bool changed, save_rows& rows) {

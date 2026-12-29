@@ -1,5 +1,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
+#include "worlddata/map/prefab_asset_admission.hpp"
+#include "worlddata/map/prefab_child_set.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
 #include "worlddata/map/prefab_reconcile.hpp"
 #include "worlddata/map/prefab_set.hpp"
@@ -124,6 +126,45 @@ void compare_instances(bool repeated) {
 TEST_CASE("verified prefab bindings, captured frames and marker findings match the managed document" *
           doctest::test_suite("map_prefab_instances")) {
     compare_instances(false);
+}
+
+TEST_CASE("implicit children are admitted at their limit" * doctest::test_suite("map_prefab_instances")) {
+    std::ifstream input("fixtures/map/prefab-instance.tsv");
+    std::string line;
+    while (std::getline(input, line) && !line.starts_with("implicit-support-record-light-binding\t")) {
+    }
+    REQUIRE(line.starts_with("implicit-support-record-light-binding\t"));
+    const auto row = columns<5>(line, '\t');
+    const auto parsed = read_map_root(row[2]);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
+    const auto& document = *std::get<std::shared_ptr<const map_root>>(parsed);
+    const auto loaded = verify_assets(source(document, row[1], "fixtures/map/prefab-instance-files.json"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(loaded));
+    const auto& assets = *std::get<std::shared_ptr<const verified_assets>>(loaded);
+    const auto* prefab = assets.find_prefab("house");
+    REQUIRE(prefab != nullptr);
+    CHECK_FALSE(prefab_admission::validate_bound_asset(*prefab, assets, 5));
+    CHECK(prefab_document::compute_child_set(*prefab, assets, {}, 5).implicit.size() == 5);
+
+    const auto limit = [](const refusal& error) {
+        CHECK(error.reason == refusal_reason::work_capacity_exceeded);
+        CHECK(error.budget().view() == "MaxChildren");
+        CHECK(error.actual_count() == 5);
+        CHECK(error.limit() == 4);
+    };
+    const auto refused = prefab_admission::validate_bound_asset(*prefab, assets, 4);
+    if (!refused) {
+        FAIL("the implicit children exceed the supplied limit");
+        return;
+    }
+    REQUIRE(std::holds_alternative<refusal>(*refused));
+    limit(std::get<refusal>(*refused));
+    try {
+        (void)prefab_document::compute_child_set(*prefab, assets, {}, 4);
+        FAIL("the implicit children exceed the supplied limit");
+    } catch (const refusal_error& error) {
+        limit(error.detail);
+    }
 }
 
 TEST_CASE("shared definitions retain the managed failure on a later instance" *

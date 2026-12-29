@@ -6,6 +6,7 @@
 #include "verified_assets.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <span>
@@ -28,7 +29,7 @@ class prefab_asset_targets {
     prefab_asset_targets(const prefab_asset_targets&) = delete;
     prefab_asset_targets& operator=(const prefab_asset_targets&) = delete;
 
-    void admit_implicit();
+    void admit_implicit(std::string_view prefab, std::int64_t limit);
     [[nodiscard]] bool has(prefab_child_key key) const noexcept;
     [[nodiscard]] prefab_slot_targets slots() const noexcept;
 
@@ -76,6 +77,7 @@ class prefab_asset_targets {
 
     const prefab_definition_index& definitions_;
     const verified_assets* assets_;
+    std::span<const prefab_local_materialization> materialized_;
     prefab_owner_lookup_work* work_;
     std::set<attachment, attachment_before> suppressed_;
     using placement_index = std::map<std::string_view, const prefab_child*, ordinal_less>;

@@ -39,6 +39,33 @@ public sealed class MapPrefabInstanceTraceTests
         Compare("prefab-instance.tsv", rows.ToString());
     }
 
+    [Fact]
+    public void ImplicitChildrenAreAdmittedAtTheLimit()
+    {
+        var line = File.ReadLines(Path.Combine(Fixture, "prefab-instance.tsv"))
+            .Single(line => line.StartsWith("implicit-support-record-light-binding\t", StringComparison.Ordinal)).Split('\t');
+        var files = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixture, "prefab-instance-files.json")))![line[1]]!.AsObject();
+        var source = new MapAssetGraphSource(files.ToDictionary(row => row.Key,
+            row => new MapAssetGraphFile("bytes", Convert.FromHexString((string)row.Value!)), StringComparer.Ordinal));
+        var assets = MapAssetClosure.Load(Read(line[2]).NativeAssets, source);
+        var prefab = assets.GetPrefab("house");
+        MapPrefabValidation.RequireAsset(prefab, assets, maximumImplicitChildren: 5);
+        var children = MapPrefabChildSet.Compute(prefab, assets, [], maximumImplicitChildren: 5);
+        Assert.Equal(5, children.Live.Count - children.Known.Count);
+
+        Refused(() => MapPrefabValidation.RequireAsset(prefab, assets, maximumImplicitChildren: 4));
+        Refused(() => MapPrefabChildSet.Compute(prefab, assets, [], maximumImplicitChildren: 4));
+
+        static void Refused(Action run)
+        {
+            var error = Assert.Throws<MapDocumentException>(run);
+            Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+            Assert.Equal("MaxChildren", error.Budget);
+            Assert.Equal(5L, error.ActualCount);
+            Assert.Equal(4L, error.Limit);
+        }
+    }
+
     static void Rooms(StringBuilder rows, JsonObject rooms, MapAssetClosure assets)
     {
         void Case(string name, Action<JsonObject> edit)

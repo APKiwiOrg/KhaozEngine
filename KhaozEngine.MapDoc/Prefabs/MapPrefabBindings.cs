@@ -135,7 +135,8 @@ public static class MapPrefabBindingPlanner
 /// children, and Known holds every declared or added key that needs a retained binding.</summary>
 internal sealed record MapPrefabChildSet(IReadOnlyDictionary<MapPrefabChildKey, MapPrefabChild> Live, IReadOnlySet<MapPrefabChildKey> Known, bool NeedsParent)
 {
-    internal static MapPrefabChildSet Compute(MapPrefabAsset asset, MapAssetClosure assets, IReadOnlyList<MapPrefabOverride> overrides)
+    internal static MapPrefabChildSet Compute(MapPrefabAsset asset, MapAssetClosure assets, IReadOnlyList<MapPrefabOverride> overrides,
+        long? maximumImplicitChildren = null)
     {
         var effective = asset.Children.ToDictionary(c => c.Key);
         var known = asset.Children.Select(c => c.Key).ToHashSet();
@@ -156,6 +157,8 @@ internal sealed record MapPrefabChildSet(IReadOnlyDictionary<MapPrefabChildKey, 
                     break;
             }
         var explicitChildren = effective.Values.ToArray();
+        MapPrefabImplicitChildren.Require(asset.Id, assets, explicitChildren, asset.MaterializedAttachments,
+            maximumImplicitChildren ?? MapPrefabJson.Limits.MaxChildren);
         var live = new Dictionary<MapPrefabChildKey, MapPrefabChild>(effective);
         foreach (MapPrefabChild child in MapEffectiveSupport.Enumerate(assets, explicitChildren, asset.MaterializedAttachments)
                      .Concat(MapPrefabAttachedLights.Enumerate(assets, explicitChildren, asset.MaterializedAttachments)))

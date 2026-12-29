@@ -1,5 +1,6 @@
 #include "prefab_child_set.hpp"
 #include "prefab_child_name.hpp"
+#include "prefab_implicit_children.hpp"
 
 #include "map_write.hpp"
 #include "prefab_document_values.hpp"
@@ -21,11 +22,6 @@ prefab_child_name child_name(const local_child_id& row) noexcept {
     return {{row.placement, "/", row.resource, "/", row.local}};
 }
 
-struct placement_asset {
-    std::string_view placement;
-    std::string_view asset;
-};
-
 struct implicit_leaf {
     std::string_view placement;
     std::string_view resource;
@@ -36,7 +32,8 @@ struct implicit_leaf {
 using suppressed_edges = std::set<std::tuple<std::string_view, std::string_view, std::string_view>>;
 
 void locate_leaves(std::vector<implicit_leaf>& leaves, const verified_assets& assets,
-                   std::span<const placement_asset> placements, const suppressed_edges& suppressed, bool support) {
+                   std::span<const prefab_implicit_placement> placements, const suppressed_edges& suppressed,
+                   bool support) {
     for (const auto& row : placements) {
         const auto* leaf = assets.graph().find_asset(row.asset);
         if (leaf == nullptr)
@@ -88,8 +85,8 @@ void add_implicit(prefab_child_set& result, const std::set<local_child_id, local
     result.implicit.push_back(child);
 }
 
-std::vector<placement_asset> placement_assets(const definition_map& effective,
-                                              std::span<const prefab_override> overrides) {
+std::vector<prefab_implicit_placement> placement_assets(const definition_map& effective,
+                                                        std::span<const prefab_override> overrides) {
     std::map<std::string_view, std::string_view, ordinal_less> paths;
     for (const auto& [key, child] : effective)
         if (const auto* placement = std::get_if<prefab_placement>(&child->value))
@@ -98,7 +95,7 @@ std::vector<placement_asset> placement_assets(const definition_map& effective,
         if (const auto* value = std::get_if<prefab_placement_override>(&row.value); value && value->asset_id)
             if (const auto place = paths.find(row.child.key); place != paths.end())
                 place->second = *value->asset_id;
-    std::vector<placement_asset> result;
+    std::vector<prefab_implicit_placement> result;
     result.reserve(paths.size());
     for (const auto& [place, asset] : paths)
         result.push_back({place, asset});
@@ -122,7 +119,7 @@ bool local_child_before::operator()(const local_child_id& left, const local_chil
 }
 
 prefab_child_set compute_child_set(const prefab_asset& asset, const verified_assets& assets,
-                                   std::span<const prefab_override> overrides) {
+                                   std::span<const prefab_override> overrides, std::int64_t maximum_implicit_children) {
     prefab_child_set result;
     definition_map effective;
     std::set<local_child_id, local_child_before> declared;
@@ -152,9 +149,11 @@ prefab_child_set compute_child_set(const prefab_asset& asset, const verified_ass
             effective[key] = add->value.get();
         }
     }
+    const auto placements = placement_assets(effective, overrides);
+    (void)require_implicit_children(assets, placements, asset.materialized_attachments, asset.id,
+                                    maximum_implicit_children);
     for (const auto& entry : effective)
         result.live.insert({entry.first.first, entry.first.second});
-    const auto placements = placement_assets(effective, overrides);
     suppressed_edges suppressed;
     if (!placements.empty())
         for (const auto& row : asset.materialized_attachments)

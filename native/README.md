@@ -4336,6 +4336,10 @@ directed inputs and 32 seeded inventories across ownership and numeric checks.
 
 **Prefab expansion inventory**
 
+Prefab validation admits implicit support surfaces, records and lights against `MaxChildren` before
+constructing their rows. Captured attachments are excluded. The refusal includes the prefab ID,
+the total implicit child count and the limit.
+
 Expansion and product preflight share an inventory over a verified asset closure, a root and its
 authored placements. It charges captured bytes and dependencies, authored
 geometry and placements, retained instances and overrides, attachment rows, intent and water in

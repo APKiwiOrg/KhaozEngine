@@ -2702,6 +2702,10 @@ uses `AssetClosureRequired` with `DocumentId`. Context preflight exposes its con
 `WorkCapacityExceeded`, `FoliageStatus`, the limit's name in `Budget`, measured `ActualCount`, inclusive
 `Limit` and `DocumentId`, plus `ActualByteCount` for source bytes. Partial residency uses
 `CompleteDocumentRequired`. The preflight throwing adapter forwards that finding without changing its text.
+Prefab validation counts implicit support surfaces, records and lights before building the child rows.
+A prefab above `MaxChildren` refuses with `WorkCapacityExceeded`, the prefab `AssetId`, `Budget`,
+`ActualCount` and `Limit`. Captured attachments are excluded from that count.
+
 Prefab expansion preflight reports the first failing `MaxInstances`, `MaxChildren`, `MaxReferenceEdges`,
 `MaxPatches`, `MaxRecords`, `MaxGeometryElements`, `MaxBindings`, `MaxOverrides`, `MaxTransfers` or
 `MaxPayloadBytes` budget in the same order as its guard. Checked-count overflow names

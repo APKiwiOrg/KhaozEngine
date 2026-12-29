@@ -369,11 +369,12 @@ for the same reason. The job must have no skips for that reason. A new GPU fact 
 `rest` shard runs its project, even though the PR runs only a subset of the GPU suite. A test that no job of that
 landing ran and that the PR takes off the list produces a warning when it meets the rule, because the PR may have
 removed the condition that kept it from running, and only the landing can show that. An unknown project produces a
-warning too. A missing or unreadable result leaves the check undecided.
+warning too. A job that has not finished, failed or was cancelled, and a result file of the PR run that is missing or
+damaged, are an error, so that an incomplete run never looks like one without gaps. When the landing cannot be read
+instead, the check warns that it did not compare and stays green, because no change of the PR can repair that.
 
 Scope's `pr-full` output tells the PR check when every PR suite was selected. A selective or held PR and a
-label-removal run have an incomplete inventory, so they skip gap detection. A failed or cancelled job prevents
-judgement. When a PR changes a listed test's source file, including on a selective run, the check posts a notice
+label-removal run have an incomplete inventory, so they skip gap detection. When a PR changes a listed test's source file, including on a selective run, the check posts a notice
 with its roster entry and asks whether it still holds. The landing still judges whether any listed test ran.
 
 The check does not see everything:

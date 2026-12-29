@@ -415,16 +415,29 @@ class DownloadTests(unittest.TestCase):
         self.assertIn("full landing run 8", self.output.getvalue())
         self.assertIn("No unlisted tests lack landing coverage.", self.output.getvalue())
 
-    def test_unavailable_or_incomplete_run_results_cannot_fail_a_pr(self):
+    def test_a_landing_that_cannot_be_read_warns_and_cannot_fail_a_pr(self):
         for label, answers in (
-                ("no baseline", {LANDINGS: listing("workflow_runs")}),
-                ("unreadable baseline", {"runs/8/jobs": refused(403)}),
-                ("missing baseline artifact", {"runs/8/artifacts": listing("artifacts", MARKER)}),
-                ("incomplete current job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
-                ("failed current job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))})):
+                ("no landing", {LANDINGS: listing("workflow_runs")}),
+                ("unreadable jobs", {"runs/8/jobs": refused(403)}),
+                ("missing archive", {"runs/8/artifacts": listing("artifacts", MARKER)}),
+                ("no results kept", {"runs/8/jobs": listing("jobs", job("Linux"), VERDICT)})):
             with self.subTest(label):
                 self.assertEqual(0, self.pull_request(answers))
-                self.assertNotIn("::error ", self.output.getvalue())
+                self.assertIn("::warning ", self.output.getvalue())
+                self.assertNotIn("No unlisted tests lack landing coverage.", self.output.getvalue())
+
+    def test_incomplete_results_of_the_pr_itself_are_an_error(self):
+        for label, answers in (
+                ("unfinished job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion=None))}),
+                ("cancelled job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
+                ("failed job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))}),
+                ("unreadable jobs", {"runs/7/jobs": refused(403)}),
+                ("missing archive", {"runs/7/artifacts": listing("artifacts")}),
+                ("damaged archive", {"artifacts/1/zip": DAMAGED}),
+                ("no results kept", {"runs/7/jobs": listing("jobs", job("Linux"), VERDICT)})):
+            with self.subTest(label):
+                self.assertEqual(1, self.pull_request(answers))
+                self.assertIn("::error ", self.output.getvalue())
                 self.assertNotIn("No unlisted tests lack landing coverage.", self.output.getvalue())
 
     def test_a_fault_is_repeated_three_times_with_longer_waits(self):

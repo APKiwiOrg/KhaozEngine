@@ -28,6 +28,7 @@ KEEP = "Keep test results: "
 FULL = "ci-passed-full-"
 NAMES = "test-names.txt"
 MISSING = "The result files of this landing are missing"
+PR_MISSING = "The results of this pull request run are not complete"
 SETUP = "The check for tests without a run is not set up"
 CTEST = "CTest"
 VERDICT = "CI passed"
@@ -452,30 +453,41 @@ def pull_request(args, entries):
         print("This pull request ran only some suites. Skipping the gap check.")
         return 0
     if unset := [name for name in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(name)]:
-        report(SETUP, [f"It needs {' and '.join(unset)}."], False)
-        return 0
+        report(SETUP, [f"It needs {' and '.join(unset)}.", "  This says nothing about a test."], True)
+        return 1
     github = GitHub(PR_BUDGET_SECONDS)
-    try:
-        jobs = github.finished_jobs(args.run)
-        if any(job["name"] != VERDICT and job["conclusion"] in ("failure", "cancelled") for job in jobs):
-            print("A job failed or was cancelled, so its results are incomplete.")
+    args.folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.folder) as scratch:
+        own, reference = Path(scratch) / "pull-request", Path(scratch) / "landing"
+        current, missing = None, []
+        try:
+            jobs = github.finished_jobs(args.run)
+            missing = [f"The job {job['name']} ended as {job['conclusion']}." for job in jobs
+                       if job["name"] != VERDICT and job["conclusion"] in ("failure", "cancelled")]
+            if not missing:
+                fetch(github, args.run, own, True, jobs=jobs)
+                current, missing = read([own])
+                if not current.known:
+                    missing.append(f"Run {args.run} kept no test results.")
+        except (Unavailable, *FAULTS) as error:
+            missing = [str(error)]
+        if missing:
+            report(PR_MISSING, [*missing, "  This says nothing about a test."], True)
+            return 1
+        # The author of a pull request cannot repair the results of a landing.
+        try:
+            run, artifacts = github.full_landing(args.before)
+            print(f"Comparing pull request run {args.run} with full landing run {run}.")
+            fetch(github, run, reference, True, artifacts=artifacts)
+            landing, missing = read([reference])
+            if not landing.known:
+                missing.append(f"Run {run} kept no test results.")
+        except (Unavailable, *FAULTS) as error:
+            missing = [str(error)]
+        if missing:
+            warn("Not checked for tests that no landing runs",
+                 "The results of a full landing cannot be read. " + "\n".join(missing[:SHOWN]))
             return 0
-        run, artifacts = github.full_landing(args.before)
-        print(f"Comparing pull request run {args.run} with full landing run {run}.")
-        args.folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=args.folder) as scratch:
-            current_path, landing_path = Path(scratch) / "pull-request", Path(scratch) / "landing"
-            fetch(github, args.run, current_path, True, jobs=jobs)
-            fetch(github, run, landing_path, True, artifacts=artifacts)
-            current, current_missing = read([current_path])
-            landing, landing_missing = read([landing_path])
-        if current_missing or landing_missing:
-            report("Test result files are missing", [*(f"Run {args.run}: {item}" for item in current_missing),
-                                                     *(f"Run {run}: {item}" for item in landing_missing)], False)
-            return 0
-    except (Unavailable, *FAULTS) as error:
-        report("Could not compare pull request test results", [str(error)], False)
-        return 0
     return check_pull_request(current, landing, entries)
 
 

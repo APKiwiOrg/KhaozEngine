@@ -13786,6 +13786,7 @@ Window acquisition and room queries use the following inclusive work budgets.
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 | `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
 | `MaxOccupiedClipWork` | 262,144 | Corner checks in long polygon intersections and differences during strict room coverage or occupied water preparation |
+| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including overlapping peers skipped by the owner or ancestor rule |
 | `MaxTerrainFeatherEdgeChecks` | 2,097,152 | Candidate edges tested across all samples and mesh parts in one terrain preparation |
 
 A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from

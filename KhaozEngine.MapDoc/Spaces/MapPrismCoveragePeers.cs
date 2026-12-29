@@ -22,9 +22,9 @@ internal static class MapPrismCoveragePeers
             foreach (int j in candidates)
             {
                 if (j <= i) continue;
+                work.Charge(1);
                 var a = raw[i]; var b = raw[j];
                 if (a.SpaceId == b.SpaceId || MapOccupiedPartitions.Ancestor(view, a.SpaceId, b.SpaceId) || MapOccupiedPartitions.Ancestor(view, b.SpaceId, a.SpaceId)) continue;
-                work.Charge(1);
                 using var clipping = MapPrismValidationWorkspace.Kernel(a.Polygon.Count + b.Polygon.Count);
                 var polygon = MapOccupiedPartitions.Intersect(a.Polygon, b.Polygon, clips);
                 if (!MapOccupiedPartitions.Positive(polygon)) continue;

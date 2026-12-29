@@ -37,20 +37,26 @@ public sealed class MapPrismCoverageRefusalTests
     }
 
     [Fact]
-    public void ParentPairBudget_KeepsTheMeasuredFindingAndAcceptsItsInclusiveBoundary()
+    public void PairBudgetAdmitsParentChecksAndEveryDistinctOverlappingPeerPair()
     {
         var view = MapOccupiedPartitionRefusalTests.View(MapOccupiedPartitionRefusalTests.Scene(1));
-        // One rectangular prism is checked against the parent's two triangular floor pieces.
-        var findings = MapPrismCoverage.ValidateFindings(view, new(MaxPairChecks: 1));
-        var finding = Assert.Single(findings);
-        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
-        Assert.Equal("WaterDomainPairChecks", finding.Budget);
-        Assert.Equal(2, finding.ActualCount);
-        Assert.Equal(1, finding.Limit);
-        var error = Assert.Throws<MapDocumentException>(() => MapPrismCoverage.Require(view, new(MaxPairChecks: 1)));
-        Assert.Equal(findings, error.Findings);
-        Assert.Empty(MapPrismCoverage.ValidateFindings(view, new(MaxPairChecks: 2)));
-        MapPrismCoverage.Require(view, new(MaxPairChecks: 2));
+        CheckRefusal(1, 2);
+        CheckRefusal(7, 8);
+        Assert.Empty(MapPrismCoverage.ValidateFindings(view, new(MaxPairChecks: 8)));
+        MapPrismCoverage.Require(view, new(MaxPairChecks: 8));
+
+        void CheckRefusal(int limit, int actual)
+        {
+            var limits = new MapRefinementLimits(MaxPairChecks: limit);
+            var findings = MapPrismCoverage.ValidateFindings(view, limits);
+            var finding = Assert.Single(findings);
+            Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+            Assert.Equal("WaterDomainPairChecks", finding.Budget);
+            Assert.Equal(actual, finding.ActualCount);
+            Assert.Equal(limit, finding.Limit);
+            var error = Assert.Throws<MapDocumentException>(() => MapPrismCoverage.Require(view, limits));
+            Assert.Equal(findings, error.Findings);
+        }
     }
 
     [Theory]

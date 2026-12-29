@@ -692,6 +692,7 @@ def check_linux_check_jobs():
     jobs = workflow['jobs']
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
+    abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
         name for name, job in jobs.items() if job.get('uses') or job.get('runs-on', '').startswith(('macos', 'windows'))
     }
@@ -731,6 +732,7 @@ def check_linux_check_jobs():
                 'osx-arm64', 'win-x64', 'linux-x64', 'linux-arm64',
             }
 
+        assert run.holds(run.condition(abi['if'])) == bool(linux_only), 'A Linux check must find a missing ABI bump'
         assert run.value(finish['full']) == ('false' if linux_only else 'true')
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}

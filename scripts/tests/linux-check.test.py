@@ -60,6 +60,7 @@ FAKE_CLOCK = """
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 fixture = Path(os.environ["FIXTURE_DIR"])
@@ -71,6 +72,8 @@ def pause(seconds):
     (fixture / "elapsed").write_text(str(elapsed))
     if "FIXTURE_AFTER_PAUSE" in os.environ:
         (fixture / "busy").write_text(os.environ["FIXTURE_AFTER_PAUSE"])
+    if "FIXTURE_MOVES" in os.environ:
+        subprocess.run(["git", "push", "-q", "origin", os.environ["FIXTURE_MOVES"]], check=True)
 
 raise SystemExit(runpy.run_path(sys.argv[1])["main"](pause=pause, now=lambda: elapsed))
 """
@@ -120,6 +123,7 @@ class LinuxCheckTests(unittest.TestCase):
     def assert_dispatched(self, result):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(RUN_URL, result.stdout)
+        self.assertIn(self.git("rev-parse", "HEAD"), result.stdout)
         self.assertEqual([BRANCH], (self.fixture / "starts").read_text().splitlines())
         self.assertEqual(self.git("rev-parse", "HEAD"),
                          self.git("--git-dir", str(self.remote), "rev-parse", f"refs/heads/{BRANCH}"))
@@ -131,6 +135,12 @@ class LinuxCheckTests(unittest.TestCase):
         (self.fixture / "busy").write_text("40")
         self.assert_dispatched(self.launch(clock=True, FIXTURE_AFTER_PAUSE="39"))
         self.assertEqual(60, int((self.fixture / "elapsed").read_text()))
+
+    def test_refuses_a_branch_that_moved_during_the_wait(self):
+        (self.fixture / "busy").write_text("40")
+        moved = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "from another chat")
+        self.assert_no_start(self.launch(clock=True, FIXTURE_AFTER_PAUSE="39",
+                                         FIXTURE_MOVES=f"{moved}:refs/heads/{BRANCH}"))
 
     def test_gives_up_after_twenty_minutes_at_the_limit(self):
         (self.fixture / "busy").write_text("40")

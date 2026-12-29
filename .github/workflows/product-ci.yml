@@ -65,6 +65,7 @@ jobs:
     outputs:
       full: ${{ steps.linux-scope.outputs.full || steps.scope.outputs.full }}
       segments: ${{ steps.linux-scope.outputs.segments || steps.scope.outputs.segments }}
+      linux-base: ${{ steps.linux-scope.outputs.base }}
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
@@ -1052,7 +1053,7 @@ jobs:
     name: GPU
     needs: [scope, native-build]
     if: >-
-      !inputs.linux-only && !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/cross-platform-gpu.yml
     permissions:
@@ -1066,7 +1067,7 @@ jobs:
     name: Terrain format
     needs: [scope, native-build]
     if: >-
-      !inputs.linux-only && !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
       needs.scope.outputs.group-reuse != 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/terrain-format.yml
@@ -1081,7 +1082,7 @@ jobs:
     name: Tooling validation
     needs: [scope, native-build]
     if: >-
-      !inputs.linux-only && !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
       (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true') &&
       (needs.scope.outputs.group-reuse != 'true' || needs.scope.outputs.group-reuse-tooling == 'true')
     uses: ./.github/workflows/tooling-validation.yml
@@ -1771,10 +1772,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Check native ABI version against the base
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: inputs.linux-only || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          LINUX_BASE: ${{ needs.scope.outputs.linux-base }}
         run: |
           # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
-          base=$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)
+          base=${LINUX_BASE:-$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)}
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$base"
           fi

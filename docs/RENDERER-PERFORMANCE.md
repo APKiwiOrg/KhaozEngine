@@ -464,6 +464,8 @@ The rehearsals retain zero unit cost, zero campaign maximum, 19,800 unit seconds
 A software rehearsal approval must recheck the margin with caustics before a paid proposal.
 
 The campaign table supplies recipes, pairs, campaign maxima and legs to schedules and admission.
+Its legs are what the offline reader accepts. The legs approved for a new run are a separate list, which holds
+Linux Vulkan alone.
 `publish-profiles` accepts a complete paid v2 pair or a complete paid v3 pair. Mixed campaigns refuse.
 The v1 and v2 frozen recipe bytes and identities stay pinned. Live frozen pass layouts include a skipped
 `water.caustics` row for earlier profiles, which changes report inventory without changing recipe identity.

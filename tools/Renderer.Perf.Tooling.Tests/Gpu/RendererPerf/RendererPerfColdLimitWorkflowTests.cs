@@ -22,7 +22,7 @@ public sealed class RendererPerfColdLimitWorkflowTests
     }
 
     [Theory]
-    [MemberData(nameof(RendererPerfColdLimitPolicyTests.Classes), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
+    [MemberData(nameof(RendererPerfColdLimitPolicyTests.DispatchClasses), MemberType = typeof(RendererPerfColdLimitPolicyTests))]
     public void Trusted_selector_requires_the_cold_limit_for_every_class(string preset, string leg)
     {
         using var fixture = new RendererPerfWorkflowContractTests.WorkflowFixture();

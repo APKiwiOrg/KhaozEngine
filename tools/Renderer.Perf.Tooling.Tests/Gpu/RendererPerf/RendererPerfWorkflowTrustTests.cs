@@ -43,7 +43,6 @@ public sealed class RendererPerfWorkflowTrustTests
     [InlineData("full", "linux-vulkan", "gpu-t4-linux", 35)]
     [InlineData("full", "windows-vulkan", "gpu-t4-windows", 50)]
     [InlineData("water-optics-v2", "linux-vulkan", "gpu-t4-linux", 35)]
-    [InlineData("water-optics-v2", "windows-vulkan", "gpu-t4-windows", 50)]
     public void Requested_admission_and_selector_cannot_change_allocation(string preset, string leg, string runner, int minutes)
     {
         using var workspace = new AdmissionWorkspace();

@@ -1043,6 +1043,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
 - Tiled maps that reuse a surface directory or index page at the wrong location are now refused as damaged.
+- Water preparation counts the same bytes wherever the map folder lies. Before, the length of the folder path was part of the count.
 - Prefab validation applies `MaxChildren` to implicit attachments per prefab and across live instances before expanding those children.
 - Fixed an index buffer that stayed alive when the device refused its upload in `Scene3D.LoadMesh`,
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.

@@ -491,7 +491,10 @@ older server refuses to open, so a host could not go back to its previous build.
 repeated, a catalog that older servers refuse cannot be undone.
 
 The empty catalog is the one exception to clearing on exit. A bundle import freezes its draft for base 0, so an
-ordinary publish at base 0 that finds a marker standing leaves it there when it fails. After a first publish that
+ordinary publish at base 0 that fails releases only a marker its own freeze set. It leaves one that it found, and
+one it knows nothing about because the freeze was cancelled or its answer was lost. A store without the text
+companion reads the marker one call before it freezes, so there an import that starts between the two calls is
+still opened. After a first publish that
 died, a second one that fails keeps hand edits out as well. The next publish that succeeds takes the draft over,
 or a host calls `ClearDraftFreezeAsync`, and the refusal names both.
 
@@ -668,9 +671,12 @@ The publish and operator sweep call `ContentPackSweep.RunForStoreAsync`, which r
 list, the open draft, the version records. The order is what protects a publish running beside the sweep. A
 publish freezes the draft before it writes a file, and its commit removes the marker and adds the version at
 once, so every listed file is covered by the marker or by a version read after it. A frozen draft skips the sweep
-with `publish-in-progress`, and the next successful publish sweeps instead. One case stays open: a publish that
+with `publish-in-progress`, and the next successful publish sweeps instead. Two cases stay open. A publish that
 starts after the sweep read the draft and reuses an orphan file that the sweep already listed can still lose that
-file. Its commit then names a file that is gone, `catalog-verify` reports it and the rebuild writes it again.
+file. And publishers of one version share a marker, so one that fails releases it for the others: a sweep right
+then deletes the files of a publish that still runs, and that publish commits if yet another one freezes the same
+unchanged draft first. In both the version names a file that is gone, `catalog-verify` reports it and the rebuild
+writes it again.
 
 Before it deletes anything, the sweep resolves each pointer and compares BOTH manifest
 hashes ordinally with that record. A missing pointer source, an absent or partial pointer, or either hash
@@ -1082,7 +1088,9 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    bundle calls `ContentUpgradeRunner.RecordBaselineAsync` straight after, which records every shipped
    definition as `Baseline`. A crash between the two is safe: the next run finds each definition satisfied and
    records it as `Adopted` instead.
-3. A ledger id this build does not ship is `CatalogAheadOfBuild`, with nothing changed.
+3. A ledger id this build does not ship is `CatalogAheadOfBuild`, with nothing changed. The active version is
+   read again after the ledger, and the checks start over when it moved. Otherwise a run could learn from the
+   ledger that an upgrade landed and still plan the next one on the version before it.
 4. Pending means shipped and not in the ledger. None pending is `UpToDate` and writes **nothing**: no draft,
    no version, no audit row, no ledger row.
 5. An open draft is the runner's OWN only when three things hold together: the actor matches, the note is
@@ -1105,7 +1113,10 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    version ahead looks foreign to a run that read the catalog one version earlier. What may be DISCARDED is a separate and weaker question,
    answered below under the two draft proofs.
 6. A pin on another version is `PinnedElsewhere`. A pin on the active version does not block the publish, the
-   pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to.
+   pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to. With two
+   runners on a pinned catalog the second one can therefore stop here: once the first has published, the pin
+   names an older version, and nothing tells that apart from a pin an operator left behind on purpose. Repin,
+   then run it again.
 7. A supplied `ExpectedVersion` protects against a baseline that nobody reviewed. An active version other than
    that one is accepted only when upgrades of this build account for every version since: each version after the
    expected one, without a gap, has exactly one `Applied` ledger row, with an id this build ships. The preview
@@ -1217,9 +1228,11 @@ ordinary deployment and a boot that lost a race is a real outage, so a run stand
 holds the one draft and replans when it is free. The ledger's primary key is what makes standing off safe: an
 upgrade that did land cannot be published a second time, and carried ids make two runners' plans for one
 definition identical so the commit's version confirmation lets exactly one win. A frozen draft that is gone or
-changed when the commit looks at it is contention too, because only another publisher can have done that. So with
+changed when the commit looks at it is contention too, because only another publisher can have done that, and so is
+a deadlock in the run's own discard. Every attempt after the first asks the ledger before it plans, so an upgrade
+that landed during a wait is adopted instead of planned against its own result. So with
 two runners of one build every pending upgrade is published once and both runs succeed, unless a run meets a
-fault of its own. A runner whose process died is finished by the next one without a wait.
+fault of its own or a pin (step 6). A runner whose process died is finished by the next one without a wait.
 
 The patience is spent on a catalog that is NOT MOVING rather than on a clock. Every wait reads the ledger,
 the active version and the open draft, and a rival that moved any of them buys the attempt count back, so a

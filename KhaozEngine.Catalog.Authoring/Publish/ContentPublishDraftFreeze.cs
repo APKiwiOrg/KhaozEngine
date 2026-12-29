@@ -32,6 +32,7 @@ internal static class ContentPublishDraftFreeze
         IContentAuthoringStore store,
         ContentPublishRequest request,
         ContentPublishBaseline baseline,
+        ContentDraftFreezeRelease? release,
         CancellationToken cancellationToken)
     {
         if (request.ExpectedBaseVersion != baseline.VersionNumber)
@@ -49,8 +50,10 @@ internal static class ContentPublishDraftFreeze
             };
         }
 
-        RequirePendingEdits(await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false));
+        ContentDraft? open = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
+        RequirePendingEdits(open);
         await store.FreezeDraftAsync(baseline.VersionNumber, cancellationToken).ConfigureAwait(false);
+        release?.Froze(open is { IsFrozen: true });
 
         // The store freezes separately from the initial draft read. The candidate uses the changes held
         // by the marker, including edits saved between the initial read and the freeze.

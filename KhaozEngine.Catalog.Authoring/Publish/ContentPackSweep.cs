@@ -51,14 +51,7 @@ public static class ContentPackSweep
     /// <summary>A publish holds the draft frozen, so files no version names yet can be its own.</summary>
     public const string SkippedPublishInProgress = ContentAuthoringException.PublishInProgressReason;
 
-    /// <summary>
-    /// Deletes every object no published version names, and nothing while a publish holds the draft frozen. The
-    /// publish and operator sweep use this entry point.
-    /// </summary>
-    /// <param name="pack">The pack store to sweep, with readable version pointers.</param>
-    /// <param name="store">The authoring store whose versions and open draft decide what stays.</param>
-    /// <param name="cancellationToken">Cancels the sweep.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <summary>Deletes every object no published version names, and nothing while a publish holds the draft frozen.</summary>
     public static async Task<ContentPackSweepResult> RunForStoreAsync(
         IPackStore pack,
         IContentAuthoringStore store,
@@ -72,8 +65,8 @@ public static class ContentPackSweep
             return new ContentPackSweepResult(false, 0, 0, SkippedNoPruning);
         }
 
-        // The order is the guard. A publish freezes before it writes, and its commit removes the marker and adds
-        // the version at once, so a listed file is covered by the marker or by a version read after it.
+        // The order is the guard. A publish freezes before it writes, and its commit removes the marker and adds the
+        // version at once. Not covered are a marker another publisher released and an orphan a later publish reuses.
         IReadOnlyList<string> listed = await ListAsync(pruning, cancellationToken).ConfigureAwait(false);
         if (await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false) is { IsFrozen: true })
         {

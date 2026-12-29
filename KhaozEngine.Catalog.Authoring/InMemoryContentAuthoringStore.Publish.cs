@@ -85,8 +85,8 @@ public sealed partial class InMemoryContentAuthoringStore
     /// gate is not a transaction. Both providers get atomicity from one database transaction, and a version
     /// row appended, rows closed and reopened, and rules extended with the pointer NOT moved is exactly the
     /// torn state the whole of section 6 is built around not having. Everything that can fail is above the
-    /// tail: the clock the version row is stamped from, the diff the audit is rendered out of, and the draft
-    /// the survivors are rebuilt into. The tail is list and dictionary writes and four field assignments.
+    /// tail: the clock the version row is stamped from and the diff the audit is rendered out of. The tail is
+    /// list and dictionary writes and four field assignments.
     /// </para>
     /// </remarks>
     public Task<ContentVersionRecord> CommitPublishAsync(
@@ -155,7 +155,7 @@ public sealed partial class InMemoryContentAuthoringStore
     /// <para>
     /// <b>It BUILDS every change into locals and then applies them in a tail that cannot throw</b>, because a
     /// gate is not a transaction. Everything that can fail is above the tail: the clock the version row is
-    /// stamped from, the diff the audit is rendered out of, and the draft the survivors are rebuilt into.
+    /// stamped from and the diff the audit is rendered out of.
     /// </para>
     /// </summary>
     ContentVersionRecord CommitLocked(

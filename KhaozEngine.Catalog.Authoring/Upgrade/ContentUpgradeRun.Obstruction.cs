@@ -224,22 +224,26 @@ sealed partial class ContentUpgradeRun
         }
 
         Operation = "discard a draft this run proved holds only its own work";
-        bool? atomic = await Route.TryDiscardAsync(latest, Options.Actor, Options.Operator, CancellationToken)
-            .ConfigureAwait(false);
-        if (atomic is bool discarded)
-        {
-            return discarded ? ContentUpgradeDraftDisposal.Discarded : await ChangedUnderDiscardAsync().ConfigureAwait(false);
-        }
-
+        bool? atomic;
         try
         {
-            await Store.DiscardDraftAsync(Options.Actor, Options.Operator, CancellationToken)
+            atomic = await Route.TryDiscardAsync(latest, Options.Actor, Options.Operator, CancellationToken)
                 .ConfigureAwait(false);
+            if (atomic is null)
+            {
+                await Store.DiscardDraftAsync(Options.Actor, Options.Operator, CancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
-        catch (ContentAuthoringException refused)
-            when (refused.Reason == ContentAuthoringException.PublishInProgressReason)
+        catch (Exception contended) when (ContentUpgradeFault.IsContention(contended))
         {
+            // Another publisher froze this draft, or the database ended this discard in favour of one that does.
             return ContentUpgradeDraftDisposal.RivalHoldsIt;
+        }
+
+        if (atomic == false)
+        {
+            return await ChangedUnderDiscardAsync().ConfigureAwait(false);
         }
 
         return ContentUpgradeDraftDisposal.Discarded;
@@ -329,17 +333,26 @@ sealed partial class ContentUpgradeRun
             : ContentUpgradeDraftReading.Foreign;
     }
 
+    /// <summary>Settles an upgrade the ledger already holds, before a planner is asked about its own result.</summary>
+    async Task<bool> AdoptLandedAsync(ContentUpgradeDefinition definition)
+    {
+        OperationId = definition.Id;
+        Operation = "read the upgrade ledger";
+        return await FindRecordAsync(definition.Id).ConfigureAwait(false) is ContentUpgradeRecord landed
+            && await AdoptRecordedAsync(definition, null, landed).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The ledger row wins over whatever this run was about to do. It never says WHO wrote the row, because
     /// nothing here can tell: this run's own commit landing before an interruption looks exactly like a
     /// rival's, and two runners of one deploy write the same actor.
     /// </summary>
     /// <param name="definition">The definition being applied.</param>
-    /// <param name="plan">Its plan, which supplies the change lines the step reports.</param>
+    /// <param name="plan">Its plan, which supplies the change lines the step reports, or null when none was computed.</param>
     /// <param name="landed">The row the ledger holds.</param>
     async Task<bool> AdoptRecordedAsync(
         ContentUpgradeDefinition definition,
-        ContentUpgradePlan plan,
+        ContentUpgradePlan? plan,
         ContentUpgradeRecord landed)
     {
         // The step says what the LEDGER says. A rival that found the catalog already satisfied wrote an
@@ -347,7 +360,7 @@ sealed partial class ContentUpgradeRun
         // a version that says nothing about this upgrade.
         string token = ContentUpgradeDispositions.Token(landed.Disposition);
         _steps.Add(landed.Disposition == ContentUpgradeDisposition.Applied
-            ? ContentUpgradeStepResult.Applied(definition, landed.VersionNumber, ContentUpgradeTextLines.For(plan))
+            ? ContentUpgradeStepResult.Applied(definition, landed.VersionNumber, plan is null ? [] : ContentUpgradeTextLines.For(plan))
             : ContentUpgradeStepResult.Adopted(
                 definition,
                 FormattableString.Invariant(

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Catalog;
 
-/// <summary>Two upgrade runners on one catalog (#1271), each interleaving forced once at a named step.</summary>
+/// <summary>Two upgrade runners on one catalog, each interleaving forced once at a named step.</summary>
 public abstract partial class ContentAuthoringStoreConformance
 {
     /// <summary>Which of two runners on one draft fails before its commit, and whether its fault passes.</summary>
@@ -74,9 +74,7 @@ public abstract partial class ContentAuthoringStoreConformance
         RunnerHold firstCommit = race.Hold();
         RunnerHold secondCommit = race.Hold();
         Exception fault = faultPasses
-            ? new ContentAuthoringException(
-                ContentAuthoringRefusal.TransactionContended, "the database chose this transaction as the victim.",
-                default, 0, ContentAuthoringException.BaseVersionMovedReason)
+            ? Deadlock()
             : new IOException("the disk is full.");
         ArmCommit(race.First, firstCommit, firstFails ? fault : null);
         ArmCommit(race.Second, secondCommit, firstFails ? null : fault);
@@ -101,6 +99,7 @@ public abstract partial class ContentAuthoringStoreConformance
 
         Assert.True(rival.Success, Lines(rival));
         Assert.Equal(faultPasses ? ContentUpgradeOutcome.Applied : ContentUpgradeOutcome.Failed, failed.Outcome);
+        Assert.Equal(faultPasses ? 2 : 0, failed.Diagnostics.Count(line => line.Code == ContentUpgradeCodes.AppliedConcurrently));
         await AssertRaceSetPublishedOnceAsync(store);
 
         static void ArmCommit(UpgradeRunnerRaceStore runner, RunnerHold hold, Exception? fault)
@@ -140,6 +139,44 @@ public abstract partial class ContentAuthoringStoreConformance
         await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));
         Assert.Equal(["one", "two"], Keys(await RowsAsync(store)));
         Assert.Null(await store.GetOpenDraftAsync());
+    }
+
+    /// <summary>A version read before a rival's commit never goes with a ledger read after it, or the second upgrade would be planned without the first.</summary>
+    [Fact]
+    public virtual async Task ARunnerWhoseVersionIsOlderThanItsLedgerReadsTheCatalogAgain()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, DependentRaceSet(), null);
+        RunnerHold afterVersion = race.Hold();
+        RunnerHold halfway = race.Hold();
+        race.Second.Once(UpgradeRunnerStep.VersionRead, afterVersion.PauseAsync);
+        race.First.Once(UpgradeRunnerStep.Committed, halfway.PauseAsync, RaceFirstId);
+
+        await race.StartSecondUntilAsync(afterVersion);
+        await race.StartFirstUntilAsync(halfway);
+        afterVersion.Lift();
+        ContentUpgradeReport second = await race.SecondReportAsync();
+        halfway.Lift();
+        ContentUpgradeReport first = await race.FirstReportAsync();
+
+        Assert.True(second.Success, Lines(second));
+        Assert.True(first.Success, Lines(first));
+        await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));
+    }
+
+    /// <summary>A database that ends the runner's own discard as well as its commit is waited out once more.</summary>
+    [Fact]
+    public virtual async Task ADeadlockInTheRunnersOwnDiscardIsWaitedOut()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Commit, () => throw Deadlock(), RaceFirstId);
+        race.First.Once(UpgradeRunnerStep.Discard, () => throw Deadlock());
+
+        ContentUpgradeReport report = await race.FirstReportAsync();
+
+        Assert.True(report.Success, Lines(report));
+        await AssertRaceSetPublishedOnceAsync(store);
     }
 
     /// <summary>A run that begins after its rival's first version still counts from the version it was given.</summary>
@@ -228,9 +265,7 @@ public abstract partial class ContentAuthoringStoreConformance
         void Refuse() => race.First.Once(UpgradeRunnerStep.Commit, () =>
         {
             Refuse();
-            throw new ContentAuthoringException(
-                ContentAuthoringRefusal.TransactionContended, "another writer holds what this transaction needs.",
-                default, 0, ContentAuthoringException.BaseVersionMovedReason);
+            throw Deadlock();
         });
         Refuse();
 
@@ -271,7 +306,12 @@ public abstract partial class ContentAuthoringStoreConformance
         Assert.Equal(applied.Length + 1, (await store.ListVersionsAsync()).Count);
     }
 
-    /// <summary>A set whose second upgrade plans only once the first one's row is published.</summary>
+    static ContentAuthoringException Deadlock()
+        => new(
+            ContentAuthoringRefusal.TransactionContended, "the database chose this transaction as the victim.",
+            default, 0, ContentAuthoringException.BaseVersionMovedReason);
+
+    /// <summary>A set whose second upgrade finds nothing to do until the first one's row is published.</summary>
     ContentUpgradeSet DependentRaceSet() => new(
         RaceSet().Definitions[0],
         new ContentUpgradeDefinition(
@@ -281,7 +321,7 @@ public abstract partial class ContentAuthoringStoreConformance
             context => context.Baseline.Rows.Any(row => row.Key == new ContentKey("two"))
                 ? ContentUpgradePlan.Changes(
                     [ContentEdit.Update(Thing, 2, new ContentKey("two"), CatalogFixtures.Fields(55))], ["reprices two"])
-                : ContentUpgradePlan.Refused("the first upgrade's row is not published.")));
+                : ContentUpgradePlan.AlreadySatisfied("there is no row to reprice.")));
 
     static string Lines(ContentUpgradeReport report) => string.Join(" | ", report.Lines);
 

@@ -69,7 +69,7 @@ public abstract partial class ContentAuthoringTextStoreConformance
         Assert.DoesNotContain((await store.ReadTextSnapshotAsync(1)).Revisions, revision => revision.Value == "Rivale");
     }
 
-    /// <summary>#1813 on the text route: an ordinary publish that fails during an import leaves its draft closed.</summary>
+    /// <summary>On the text route too, an ordinary publish that fails during an import leaves its draft closed.</summary>
     [Fact]
     public virtual async Task AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed()
     {

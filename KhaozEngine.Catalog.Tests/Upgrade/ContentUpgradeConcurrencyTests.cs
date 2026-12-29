@@ -11,7 +11,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Catalog.Upgrade;
 
 /// <summary>
-/// Two live runners on ONE SQLite catalog, free to interleave as they like. This is what found #1271. The named
+/// Two live runners on ONE SQLite catalog, free to interleave as they like. This is what found the stale freeze. The named
 /// interleavings are forced one by one, on every store, in <c>ContentAuthoringStoreConformance.TwoRunners</c>.
 /// </summary>
 public sealed class ContentUpgradeConcurrencyTests

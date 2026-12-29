@@ -238,10 +238,14 @@ sealed partial class ContentUpgradeRun
         {
             ContentUpgradeDefinition definition = pending[i];
             var standOff = new ContentUpgradeStandOff();
+            // Only the first attempt of a run follows straight after the gates read the ledger.
+            bool ledgerIsFresh = i == 0;
             bool settled = false;
             while (!settled)
             {
-                settled = await AttemptAsync(definition, standOff).ConfigureAwait(false);
+                settled = (!ledgerIsFresh && await AdoptLandedAsync(definition).ConfigureAwait(false))
+                    || await AttemptAsync(definition, standOff).ConfigureAwait(false);
+                ledgerIsFresh = false;
             }
 
             if (_stopped is ContentUpgradeOutcome stopped)

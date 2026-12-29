@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Catalog;
 using KhaozEngine.Catalog.Authoring;
@@ -27,7 +29,7 @@ public abstract partial class ContentAuthoringStoreConformance
         Assert.Equal(1, (await DraftAsync(store)).FrozenForBaseVersion);
     }
 
-    /// <summary>#1311: a row-only commit never publishes over an edit that replaced one of its own.</summary>
+    /// <summary>A row-only commit never publishes over an edit that replaced one of its own.</summary>
     [Fact]
     public virtual async Task ARowOnlyCommitRefusesADraftThatWasEditedUnderIt()
     {
@@ -94,13 +96,14 @@ public abstract partial class ContentAuthoringStoreConformance
         return refused;
     }
 
-    /// <summary>#1813: an ordinary publish that fails during an import leaves the import's draft closed, on either publish route.</summary>
+    /// <summary>An ordinary publish that fails or is cancelled during an import leaves the import's draft closed, on either publish route.</summary>
     [Fact]
     public virtual async Task AFailedOrdinaryPublishLeavesARunningImportsDraftClosed()
     {
         IContentAuthoringStore store = await ResetToEmptyAsync();
         ContentAuthoringException? publish = null;
         ContentAuthoringException? rowOnlyPublish = null;
+        Exception? cancelled = null;
         ContentAuthoringException? edit = null;
         bool ran = false;
         var view = new RowOnlyStoreView(store);
@@ -112,6 +115,8 @@ public abstract partial class ContentAuthoringStoreConformance
                 ran = true;
                 publish = Refusal(() => store.PublishAsync(RejectedRequest(0)));
                 rowOnlyPublish = Refusal(() => rowOnly.PublishAsync(RejectedRequest(0)));
+                cancelled = Record.Exception(
+                    () => store.PublishAsync(RejectedRequest(0), new CancellationToken(canceled: true)).GetAwaiter().GetResult());
                 edit = Refusal(() => ApplyAsync(
                     store, ContentEdit.Add(Thing, new ContentKey("rival"), CatalogFixtures.Fields(99))));
             }
@@ -121,6 +126,7 @@ public abstract partial class ContentAuthoringStoreConformance
 
         Assert.Equal(ContentAuthoringRefusal.CandidateRejected, publish?.Refusal);
         Assert.Equal(ContentAuthoringRefusal.CandidateRejected, rowOnlyPublish?.Refusal);
+        Assert.NotNull(cancelled);
         AssertImportHeldDraft(edit, nameof(IContentAuthoringStore.ApplyEditsAsync));
         Assert.Equal(["forty", "forty_one"], Keys(await RowsAsync(store, includeRetired: true)));
         Assert.Null(await store.GetOpenDraftAsync());

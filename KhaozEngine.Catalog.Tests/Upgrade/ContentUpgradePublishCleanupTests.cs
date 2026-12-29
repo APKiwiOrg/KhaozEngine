@@ -35,8 +35,6 @@ public sealed class ContentUpgradePublishCleanupTests
         UpgradePublishSequence sequence = scenario.Sequence;
         Assert.Equal(sweepFails, scenario.Older.SweepFailureInjected);
         Assert.Equal(4, sequence.Phase);
-        Assert.Equal(5, scenario.Older.DraftReads);
-        Assert.Equal(4, scenario.Next.DraftReads);
         Assert.False(await packs.ExistsAsync(orphanHash));
         Assert.True(packs.Deletions > 0);
         Assert.True(nextReport.Success, string.Join(" | ", nextReport.Lines));

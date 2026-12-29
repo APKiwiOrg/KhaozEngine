@@ -10,6 +10,9 @@ namespace KhaozEngine.Tests.Catalog;
 /// <summary>The points at which a race case stops one upgrade runner.</summary>
 public enum UpgradeRunnerStep
 {
+    /// <summary>The runner has read the active version.</summary>
+    VersionRead,
+
     /// <summary>The runner has read the upgrade ledger.</summary>
     LedgerRead,
 
@@ -27,6 +30,9 @@ public enum UpgradeRunnerStep
 
     /// <summary>The version is committed and nothing after it has run.</summary>
     Committed,
+
+    /// <summary>The runner is about to discard a draft.</summary>
+    Discard,
 }
 
 /// <summary>One pause that a case arms, awaits and lifts, so an interleaving is forced instead of hoped for.</summary>
@@ -109,6 +115,13 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         }
     }
 
+    public override async Task<int> GetActiveVersionAsync(CancellationToken cancellationToken = default)
+    {
+        int active = await base.GetActiveVersionAsync(cancellationToken);
+        await AtAsync(UpgradeRunnerStep.VersionRead);
+        return active;
+    }
+
     public override async Task<ContentDraft> ApplyEditsAsync(
         IReadOnlyList<ContentEdit> edits,
         string actor,
@@ -183,9 +196,12 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         int versionNumber, CancellationToken cancellationToken = default)
         => Text.ReadTextSnapshotAsync(versionNumber, cancellationToken);
 
-    public Task<bool> TryDiscardChangesAsync(
+    public async Task<bool> TryDiscardChangesAsync(
         ContentDraft expected, string actor, string operatorId, CancellationToken cancellationToken = default)
-        => Text.TryDiscardChangesAsync(expected, actor, operatorId, cancellationToken);
+    {
+        await AtAsync(UpgradeRunnerStep.Discard);
+        return await Text.TryDiscardChangesAsync(expected, actor, operatorId, cancellationToken);
+    }
 
     public Task<ContentPublishResult> ImportTextBundleAsync(
         ContentBundle bundle, string actor, string operatorId, string note, CancellationToken cancellationToken = default)

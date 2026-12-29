@@ -139,7 +139,8 @@ ordinals.
    definition as `baseline`. A crash between the two is safe: the next run finds each definition satisfied and
    records it as `adopted`.
 3. A ledger id the shipped set does not know means the catalog is ahead of this build. Outcome
-   `CatalogAheadOfBuild`, nothing changed.
+   `CatalogAheadOfBuild`, nothing changed. The active version is read again after the ledger, and the gates start
+   over when it moved, so no upgrade is planned on a version older than the ledger knows.
 4. Pending means shipped and not in the ledger. None pending gives `UpToDate` with zero writes. No draft, no
    version, no audit row.
 5. An open draft is the runner's own only when the actor matches, the note names a pending upgrade AND the

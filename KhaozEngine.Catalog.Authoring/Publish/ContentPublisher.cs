@@ -71,10 +71,18 @@ public sealed class ContentPublisher
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ContentAuthoringException">No draft is open, the base version moved, or an edit names something the registry or the base version does not carry.</exception>
-    public async Task<ContentPublishPlan> PrepareAsync(
+    public Task<ContentPublishPlan> PrepareAsync(
         ContentPublishRequest request,
         ContentPublishBaseline baseline,
         CancellationToken cancellationToken = default)
+        => PrepareForCommitAsync(request, baseline, null, cancellationToken);
+
+    /// <summary>The same steps for a commit that has to know what its freeze found.</summary>
+    internal async Task<ContentPublishPlan> PrepareForCommitAsync(
+        ContentPublishRequest request,
+        ContentPublishBaseline baseline,
+        ContentDraftFreezeRelease? release,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(baseline);
@@ -83,7 +91,7 @@ public sealed class ContentPublisher
         // refuses every draft write until it is cleared, so the change set read here is the one the commit
         // will delete.
         ContentDraft draft = await ContentPublishDraftFreeze
-            .FreezeAsync(_store, request, baseline, cancellationToken).ConfigureAwait(false);
+            .FreezeAsync(_store, request, baseline, release, cancellationToken).ConfigureAwait(false);
         ContentPublishRowPhase rows = await PrepareRowsAsync(request, baseline, draft, cancellationToken)
             .ConfigureAwait(false);
 

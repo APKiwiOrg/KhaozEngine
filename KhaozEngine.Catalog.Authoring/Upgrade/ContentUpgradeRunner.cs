@@ -137,6 +137,15 @@ public static partial class ContentUpgradeRunner
         IReadOnlyList<ContentUpgradeRecord> recorded = await ledger
             .ListUpgradesAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        // A ledger that knows a newer version than the one read would let a later upgrade be planned without
+        // the content of the one before it.
+        run.Operation = "read the active version";
+        if (await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false) != active)
+        {
+            return null;
+        }
+
         var held = new HashSet<string>(StringComparer.Ordinal);
         var unknown = new List<string>();
         for (int i = 0; i < recorded.Count; i++)

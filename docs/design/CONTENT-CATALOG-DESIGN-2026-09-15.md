@@ -2106,8 +2106,8 @@ The sweep never deletes a file referenced by ANY version, not just the active on
 
 It reads the file list first, then the open draft, then the versions, and it deletes nothing while the draft is
 frozen. A publish freezes before step 9 writes and step 10 removes the marker and adds the version at once, so a
-listed file of a running publish is covered by one of the two. A publish that starts later and reuses an orphan
-file already on the list is not covered.
+listed file of a running publish is covered by one of the two. Not covered are a publish that starts later and
+reuses an orphan file already on the list, and one whose shared marker another failing publish released.
 
 ### 6.13 Rollback is a publish
 

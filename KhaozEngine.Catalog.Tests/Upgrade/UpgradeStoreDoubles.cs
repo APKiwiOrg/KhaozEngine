@@ -332,13 +332,15 @@ internal sealed class FakeDbException(string message, bool transient) : DbExcept
 /// <param name="transient">Whether the fault reports itself as transient.</param>
 /// <param name="faults">How many calls fault before the double lets them through, or 0 for all of them.</param>
 /// <param name="fault">What to throw instead of a provider fault, or null.</param>
+/// <param name="onDiscard">Whether the draft discard faults.</param>
 internal sealed class DatabaseFaultStore(
     InMemoryContentAuthoringStore inner,
     bool onExport,
     bool onPublish,
     bool transient = false,
     int faults = 0,
-    Exception? fault = null)
+    Exception? fault = null,
+    bool onDiscard = false)
     : ForwardingContentAuthoringStore(inner), IContentUpgradeLedger
 {
     int _raised;
@@ -367,6 +369,16 @@ internal sealed class DatabaseFaultStore(
         Publishes++;
         Raise(onPublish);
         return await base.PublishAsync(request, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override async Task DiscardDraftAsync(
+        string actor,
+        string operatorId,
+        CancellationToken cancellationToken = default)
+    {
+        Raise(onDiscard);
+        await base.DiscardDraftAsync(actor, operatorId, cancellationToken);
     }
 
     /// <inheritdoc />

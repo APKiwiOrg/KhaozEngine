@@ -973,10 +973,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
   are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
 - Two catalog upgrade runs at the same time no longer block each other. Every pending upgrade is published once and
-  both runs succeed. The work of a run whose process died is finished by the next one without a person. A run that
-  had fallen behind could take the draft away from one that was already publishing a later version, and both ended with
-  `KECU0009` or `KECU0007`. The catalog schema stays at version 4.
-  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+  both runs succeed, unless one meets a fault of its own or an operator pin. The work of a run whose process died is
+  finished by the next one without a person. A run that had fallen behind could take the draft away from one that was
+  already publishing a later version, and both ended with `KECU0009` or `KECU0007`. The catalog schema stays at
+  version 4. [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
+  longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
+  its content ever being published.
 - **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
   expected one, without a gap, has exactly one applied ledger row with an id this build ships. The run reports each of
   them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
@@ -989,9 +992,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   froze, with `ContentAuthoringRefusal.FrozenDraftChanged` or `FrozenDraftLost` and the new reason
   `frozen-draft-changed`. It used to publish the older value and drop the newer edit. Only a store or wrapper without
   the text companion publishes on this route. [#1311](https://github.com/APKiwiOrg/KhaozEngine/issues/1311)
-- An ordinary publish that fails while a bundle import runs no longer opens the import's draft for edits. A failed
-  publish onto an empty catalog now leaves a freeze it found standing, so after a first publish that died, hand edits
-  stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The refusal names both.
+- An ordinary publish that fails or is cancelled while a bundle import runs no longer opens the import's draft for
+  edits. A failed publish onto an empty catalog now releases only a freeze it knows it set itself, so after a first
+  publish that died, hand edits stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The
+  refusal names both.
   [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
 - A publish no longer deletes pack files that another publish wrote and has not committed yet. `catalog-sweep` had the
   same gap in a shorter window. The new `ContentPackSweep.RunForStoreAsync` lists the files, then reads the draft and

@@ -57,13 +57,16 @@ public sealed class ContentUpgradeFaultTests
     /// A TRANSIENT fault is still contention and is still waited out, which is the case the blanket retry
     /// was right about and the only one it was right about.
     /// </summary>
-    [Fact]
-    public async Task ATransientFaultFromThePublishIsRetried()
+    /// <param name="onDiscard">Whether the run's own discard after the publish meets a transient fault as well.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATransientFaultFromThePublishIsRetried(bool onDiscard)
     {
         using var harness = new UpgradeHarness();
         await harness.SeedOlderCatalogAsync();
         var faulting = new DatabaseFaultStore(
-            harness.Store, onExport: false, onPublish: true, transient: true, faults: 1);
+            harness.Store, onExport: false, onPublish: true, transient: true, faults: onDiscard ? 2 : 1, onDiscard: onDiscard);
 
         ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
             faulting, harness.Registry, harness.Set, UpgradeFixtures.Apply());

@@ -143,13 +143,8 @@ public sealed class ContentPublishCommit
 
             ContentPublishBaseline baseline = await _store
                 .ReadPublishBaselineAsync(cancellationToken).ConfigureAwait(false);
-            if (baseline.IsEmpty)
-            {
-                freeze.Found(await _store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false) is { IsFrozen: true });
-            }
-
             ContentPublishPlan plan = await _publisher
-                .PrepareAsync(request, baseline, cancellationToken).ConfigureAwait(false);
+                .PrepareForCommitAsync(request, baseline, freeze, cancellationToken).ConfigureAwait(false);
             if (!plan.IsValid)
             {
                 throw Invalid(plan);
@@ -208,7 +203,7 @@ public sealed class ContentPublishCommit
     {
         ContentTextPublishSnapshot snapshot = await text
             .FreezeChangesAsync(request.ExpectedBaseVersion, cancellationToken).ConfigureAwait(false);
-        freeze.Found(snapshot.FoundFrozen);
+        freeze.Froze(snapshot.FoundFrozen);
         ContentTextPublishPlan plan = await new ContentTextPublisher(_publisher)
             .PrepareAsync(request, snapshot, cancellationToken).ConfigureAwait(false);
 

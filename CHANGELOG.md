@@ -8,6 +8,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
+  Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
+- **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy
+  can carry through unloaded regions when it already has matching payloads.
+- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Remove any code that relies on
+  saving to trim them. The files still omit all-default layers.
+- **Breaking.** Inspect `TileWorldException.SaveOutcome` when a save fails. `Refused` and `Uncertain` keep pending
+  edits dirty. Retry an uncertain save at the same destination. `SavedWithLeftovers` has committed and can be
+  cleaned up by `TileWorldFiles.FinishSave`.
+- **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
+  should stay out of the saved world.
+
 - Native opaque and shadow passes share each rigid mesh lookup and skip repeated draw bindings.
 
 - **Breaking.** Tile worlds, prefabs and tile catalogs are read from disk in C++. The files, their hashes and the loaded
@@ -27,11 +39,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.
-- **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
-  Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
-- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
-  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
-  list is null, unloaded markers are kept from the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json.Nodes;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileEdit.Tools;
 using KhaozEngine.TileWorld;
@@ -266,7 +267,7 @@ public sealed class TileEditSaveOutcomeTests
     {
         using var tmp = new TempDir();
         string path = tmp.Sub("world");
-        TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
+        TileEditTestWorld.NewSession(path, new TileEditSession());
         var disk = TileWorldFile.Load(path);
         var removed = new RegionCoord(1, 0);
         disk.GetOrCreateRegion(removed);
@@ -291,7 +292,7 @@ public sealed class TileEditSaveOutcomeTests
     internal static TileEditSession Open(TempDir tmp, ITileSaveBackend? backend = null)
     {
         string path = tmp.Sub("world");
-        TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
+        TileEditTestWorld.NewSession(path, new TileEditSession());
         var session = new TileEditSession(null, backend ?? TileNativeVersionSave.Instance);
         session.Open(path);
         return session;
@@ -318,12 +319,23 @@ public sealed class TileEditSaveOutcomeTests
 
             string stage = tmp.Sub(Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
-            var region = TileFileWriter.WriteRegion(version, Key);
             var old = previous.Rows?.Manifest.Regions.Find(row => row.Rx == Key.Rx && row.Rz == Key.Rz);
             bool writeRegion = old is null || destination.Force || destination.Replace || Array.IndexOf(changed, Key) >= 0;
-            var manifest = TileFileWriter.WriteManifest(version, !writeRegion && old is not null ? [old] : [], []);
-            File.WriteAllBytes(TileWorldFile.ManifestPath(stage), manifest.Bytes);
-            return LastPlan = new Plan(lease.AbsoluteDirectory, previous, Read(stage), region, manifest,
+            using (var stagingLease = TileSaveLock.Acquire(stage, create: true))
+            {
+                var stagingDestination = TileSaveState.Empty.Destination(stage, stage, stagingLease.Folder, force: true, replace: false);
+                using var staged = TileNativeVersionSave.Instance.Prepare(stagingLease, stagingDestination, version, [Key], create: false);
+                if (staged.Commit() != TileWorldSaveOutcome.Saved) staged.ThrowFailure();
+            }
+            byte[] region = File.ReadAllBytes(TileWorldFile.RegionPath(stage, Key));
+            string manifestPath = TileWorldFile.ManifestPath(stage);
+            if (!writeRegion && old is not null)
+            {
+                var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!;
+                manifest["regions"]![0]!["hash"] = old.Hash;
+                File.WriteAllText(manifestPath, manifest.ToJsonString());
+            }
+            return LastPlan = new Plan(lease.AbsoluteDirectory, previous, Read(stage), region, File.ReadAllBytes(manifestPath),
                 Outcome, PublishUncertain, LoseReply, OmitResidentHash, writeRegion, ChangeBeforeCommit);
         }
 
@@ -338,32 +350,32 @@ public sealed class TileEditSaveOutcomeTests
         }
 
         internal sealed class Plan(string path, TileSavedManifest before, TileSavedManifest after,
-            TileFileBytes region, TileFileBytes manifest, TileWorldSaveOutcome outcome, bool publishUncertain,
+            byte[] region, byte[] manifest, TileWorldSaveOutcome outcome, bool publishUncertain,
             bool loseReply, bool omitResidentHash, bool writeRegion, bool changeBeforeCommit) : TilePreparedSave
         {
             internal int ReleaseCount { get; private set; }
             internal override TileSavedManifest Previous => before;
             internal override TileSavedManifest Next => after;
             internal override IReadOnlyDictionary<RegionCoord, string> ResidentHashes { get; } =
-                omitResidentHash ? new Dictionary<RegionCoord, string>() : new Dictionary<RegionCoord, string> { [Key] = region.Hash };
+                omitResidentHash ? new Dictionary<RegionCoord, string>() :
+                    new Dictionary<RegionCoord, string> { [Key] = TileWorldHash.OfRegionBytes(region) };
 
             internal override TileWorldSaveOutcome Commit()
             {
                 if (changeBeforeCommit)
                 {
-                    var other = TileWorldFile.Load(path);
-                    other.DisplayName = "External edit";
-                    using var version = TileNativeWorld.Of(other).Ask().Hold();
-                    File.WriteAllBytes(TileWorldFile.ManifestPath(path),
-                        TileFileWriter.WriteManifest(version, [], []).Bytes);
+                    string manifestPath = TileWorldFile.ManifestPath(path);
+                    var other = JsonNode.Parse(File.ReadAllText(manifestPath))!;
+                    other["displayName"] = "External edit";
+                    File.WriteAllText(manifestPath, other.ToJsonString());
                     return TileWorldSaveOutcome.Refused;
                 }
                 if (outcome is TileWorldSaveOutcome.Saved or TileWorldSaveOutcome.SavedWithLeftovers ||
                     (outcome == TileWorldSaveOutcome.Uncertain && publishUncertain) || loseReply)
                 {
                     Directory.CreateDirectory(Path.Combine(path, TileWorldFile.RegionsDirectoryName));
-                    if (writeRegion) TileWorldFile.WriteAtomic(TileWorldFile.RegionPath(path, Key), region.Bytes);
-                    TileWorldFile.WriteAtomic(TileWorldFile.ManifestPath(path), manifest.Bytes);
+                    if (writeRegion) TileWorldFile.WriteAtomic(TileWorldFile.RegionPath(path, Key), region);
+                    TileWorldFile.WriteAtomic(TileWorldFile.ManifestPath(path), manifest);
                 }
                 if (loseReply) throw new IOException("The commit reply was lost.");
                 return outcome;

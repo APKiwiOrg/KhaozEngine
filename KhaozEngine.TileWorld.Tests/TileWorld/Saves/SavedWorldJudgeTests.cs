@@ -14,7 +14,6 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
 {
     static readonly string Fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures", "SavedWorlds");
-    static readonly string Wanted = Path.Combine(Fixtures, "wanted.tsv");
 
     public static TheoryData<string> Groups => [.. SaveScripts.Groups];
 
@@ -23,26 +22,14 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
     public void Every_save_leaves_the_files_that_the_frozen_engine_leaves(string group)
     {
         using var scratch = new TempDir();
-        var receipt = new SaveReceipt();
-        SaveScripts.Run(group, receipt, scratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1"));
-
-        foreach (string open in receipt.Unavailable) output.WriteLine($"open on this system: {open}");
-        Assert.Equal(OpenCases().Where(key => key.StartsWith(group + "/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), receipt.Unavailable.Order(StringComparer.Ordinal));
-        Assert.Empty(SaveReceipt.Stopped(receipt.Answers));
-
-        (Dictionary<string, string> rows, SaveDifference[] files) = SaveComparison.TakeWantedFiles(receipt.Answers, receipt.WorldSaves, SaveComparison.ReadWantedFiles(Wanted));
-        SaveDifference[] differences = [.. files, .. SaveComparison.Between(SaveComparison.ReadAnswers(Path.Combine(Fixtures, group + ".tsv")), SaveReceipt.ForFixture(rows),
-            SaveComparison.ReadWanted(Wanted).Where(one => one.Key.StartsWith(group + "/", StringComparison.Ordinal)), receipt.Unavailable)];
-        if (group == "walks" && differences.Length > 0)
-            foreach (var row in receipt.Answers.Where(row => $"{row.Key}/".StartsWith($"{differences[0].Key}/", StringComparison.Ordinal))) output.WriteLine($"{row.Key}\t{row.Value}");
-        Assert.True(differences.Length == 0, $"{differences.Length} rows differ, the first:\n{string.Join('\n', differences.Take(5))}");
-
-        using var nativeScratch = new TempDir();
-        var witness = new VersionedSaveWitness(receipt.Answers);
+        var frozen = new FrozenSaveAnswers(Fixtures, group);
+        var witness = new VersionedSaveWitness(frozen.WitnessAnswers(), condensed: group == "walks");
         var native = new SaveReceipt { Observer = witness.Watch, RecordUnreadableManifest = true };
-        TilePendingSave.WithVersionWriterForTests(() =>
-            SaveScripts.Run(group, native, nativeScratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1")));
-        VersionedSaveJudge.Compare(group, receipt, native, witness, new(Fixtures, group));
+        SaveScripts.Run(group, native, scratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1"));
+
+        foreach (string open in native.Unavailable) output.WriteLine($"open on this system: {open}");
+        Assert.Equal(OpenCases().Where(key => key.StartsWith(group + "/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), native.Unavailable.Order(StringComparer.Ordinal));
+        VersionedSaveJudge.Compare(group, native, witness, frozen);
     }
 
     // What this system cannot build, said without asking the scripts: a case that drops out by mistake is a fault.
@@ -67,7 +54,9 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
         TileWorldFile.Save(SaveWorlds.Small(), scratch.Sub("world"));
         TilePrefabFile.Save(SaveWorlds.SmallPrefab(), scratch.Sub("prefab.json"));
 
-        Assert.Equal(File.ReadAllText(Path.Combine(Fixtures, "small", file)), File.ReadAllText(scratch.Sub(file)));
+        byte[] frozen = File.ReadAllBytes(Path.Combine(Fixtures, "small", file));
+        Assert.Equal(frozen, File.ReadAllBytes(scratch.Sub(file)));
+        Assert.Equal(frozen, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "NativeSavedWorlds", "small", file)));
     }
 
     [Fact]

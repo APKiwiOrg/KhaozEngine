@@ -1,7 +1,6 @@
 # Native tile world reads
 
-Status: implemented and tested. Only tests use it. A native version shares the layers of the document, and a read after
-a change hands over only what changed. The next step is to switch public queries, where native is as fast.
+Status: production file reads and saves use native versions. Public queries in the comparison tables still run in C#.
 
 `khaoz_native` can answer what a tile world derives from its document: heights, drawn ground, placement, collision,
 movement, paths, rays, clearance and water. It can also build the tables from which a renderer draws a region. This
@@ -16,8 +15,8 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 | Queries of one tile, one step, one path, one ray | Yes | Comparison tests |
 | Ground mesh, water, bake, rebake, clearance check | Yes | Comparison tests |
 | Ten tables of a region, the world description, the interiors of the world and an indoor fill (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
-| Storage of the document | The layers of a region. With a native version also packed rows of the objects and markers, which stay C# objects in the document | Every document has the layers, only tests ask for a version |
-| Load, save and edit | C#. Native readers exist for `world.json`, regions and catalogs, native writers for `world.json`, regions and prefabs. A writer gives the bytes of a file, for a region also their hash, and opens none | Tests call the native ones |
+| Storage of the document | The layers of a region. With a native version also packed rows of the objects and markers, which stay C# objects in the document | Saves hold a version while the native planner prepares its files |
+| Load, save and edit | Native readers load worlds, regions, prefabs and catalogs. The native save planner and publisher write worlds and prefabs | C# owns the editing session and acknowledges committed receipts |
 
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
 in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-products), for example a rebake that is refused.

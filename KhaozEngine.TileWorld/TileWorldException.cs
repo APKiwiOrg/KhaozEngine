@@ -115,7 +115,7 @@ public sealed class TileWorldException : Exception
     /// <summary>The size or count found by a bounded file operation.</summary>
     public long? Actual { get; init; }
 
-    /// <summary>The supplied world directory refused because it already holds a world manifest.</summary>
+    /// <summary>The destination directory of a refused or incomplete save, when known.</summary>
     public string? WorldDirectory { get; init; }
 
     /// <summary>The region hash recorded in the manifest for <see cref="TileWorldRefusal.RegionHashMismatch"/>.</summary>

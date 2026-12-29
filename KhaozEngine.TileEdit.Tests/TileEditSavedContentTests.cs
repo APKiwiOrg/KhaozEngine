@@ -100,25 +100,6 @@ public sealed class TileEditSavedContentTests
     }
 
     [Fact]
-    public void Legacy_save_keeps_history_based_dirty_and_leaves_unmarked_regions_alone()
-    {
-        using var tmp = new TempDir();
-        string path = tmp.Sub("world");
-        var session = TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
-        session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
-        session.Save();
-        var doc = session.Editing!.Document;
-        string regionPath = TileWorldFile.RegionPath(path, new RegionCoord(0, 0));
-        byte[] before = System.IO.File.ReadAllBytes(regionPath);
-        doc.FindMarker("m")!.X = 6;
-
-        Assert.False(session.Summary().Dirty);
-        session.Save();
-
-        Assert.Equal(before, System.IO.File.ReadAllBytes(regionPath));
-    }
-
-    [Fact]
     public void Wrapping_the_same_world_again_and_marking_history_cannot_acknowledge_an_unsaved_home_edit()
     {
         using var tmp = new TempDir();
@@ -153,7 +134,7 @@ public sealed class TileEditSavedContentTests
         var session = TileEditTestWorld.NewSession(path);
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
         session.Save();
-        var source = TileWorldSource.OpenCore(path, null, trackSaveState: true);
+        var source = TileWorldSource.Open(path);
         source.EnsureLoaded(new RegionCoord(0, 0));
         if (edit) source.Document.FindMarker("m")!.X = 6;
 

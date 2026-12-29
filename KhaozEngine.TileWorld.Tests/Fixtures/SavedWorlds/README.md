@@ -61,11 +61,14 @@ The comparison removes the checked rows before calculating walk digests.
 Never write a `<group>.tsv` with the engine of this checkout. A new script needs an answer of the frozen engine, so the
 scripts use only what both engines have in public: they compile in the test project of that commit too.
 
-The versioned writer runs the same scripts after the C# answers pass the frozen comparison. Its separate
-`versioned-wanted/` tables record the validated C# answer, the versioned answer and the reason for each row.
-The judge independently checks changed world files against a forced C# save in an empty folder and rejects
-rewrites of verified, unchanged regions in a save without force. A reused hand-formatted region keeps its
-raw bytes. An unreadable manifest left by a refused save is recorded as `left unreadable`.
+The judge runs the save scripts against the native writer. The `versioned-wanted/` tables record the
+pre-switch answer, the native answer and the reason for each difference. The Windows overrides are in
+`versioned-wanted-windows/`. Applying the pre-switch answers to the observed rows must still yield
+the frozen digests and the recorded pre-switch allowances.
+
+A test-only C# encoder independently checks changed world files. The judge rejects rewrites of verified,
+unchanged regions in a save without force. A reused hand-formatted region keeps its raw bytes. An unreadable
+manifest left by a refused save is recorded as `left unreadable`.
 
 Set `KE_P3B_JUDGE_ROWS` to a diagnostics folder to export the observed deltas for each group. The export leaves
 the comparisons and the frozen fixtures in place.

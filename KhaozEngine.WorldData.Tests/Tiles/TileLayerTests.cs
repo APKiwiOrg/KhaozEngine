@@ -222,7 +222,7 @@ public sealed class TileLayerTests
         _ = new TileLayer<byte>(0);
         plane.OverlayShape = new(Count);
         plane.Trim(0);
-        _ = TileRegionFile.Parse(TileRegionFile.WriteCanonical(document.GetRegion(default)!), default, 2, "layers");
+        _ = TileRegionFile.Parse(TileRegionFile.PreviewCanonical(document.GetRegion(default)!), default, 2, "layers");
         return TileNativeBlock.UsageForTests().Buffers;
     }
 

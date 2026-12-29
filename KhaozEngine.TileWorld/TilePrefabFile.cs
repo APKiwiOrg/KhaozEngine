@@ -37,36 +37,7 @@ public static class TilePrefabFile
     {
         ArgumentNullException.ThrowIfNull(prefab);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string destination = Path.GetFullPath(path);
-        if (TilePendingSave.Backend is not null)
-        {
-            TileNativePrefabSave.Save(prefab, path, destination);
-            return;
-        }
-        CheckWriteLimits(prefab, path);
-        bool check = TileWriteBudget.Prefab(prefab).NeedsExact(TileWriteBudget.PrefabBytes);
-        var dto = new PrefabDto
-        {
-            Name = prefab.Name,
-            Width = prefab.Width,
-            Height = prefab.Height,
-            PlaneCount = prefab.PlaneCount,
-            Objects = prefab.Objects,
-            Markers = prefab.Markers,
-            Planes = prefab.Planes.Select(p => p is null ? null : new PlaneDto
-            {
-                HeightsRelative = p.HeightsRelative is null ? null : TileLayerCodec.Encode(p.HeightsRelative),
-                Underlay = p.Underlay is null ? null : TileLayerCodec.Encode(p.Underlay),
-                Overlay = p.Overlay is null ? null : TileLayerCodec.Encode(p.Overlay),
-                OverlayShape = p.OverlayShape is null ? null : TileLayerCodec.Encode(p.OverlayShape),
-                OverlayRotation = p.OverlayRotation is null ? null : TileLayerCodec.Encode(p.OverlayRotation),
-                Settings = p.Settings is null ? null : TileLayerCodec.Encode(p.Settings),
-            }).ToList(),
-        };
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(dto, TileWorldJson.Manifest);
-        if (check) TileWriteBudget.Check(bytes, TileWriteBudget.PrefabBytes, path);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        TileWorldFile.WriteAtomic(destination, bytes, shortScratchName: true);
+        TileNativePrefabSave.Save(prefab, path, Path.GetFullPath(path));
     }
 
     internal static void CheckWriteLimits(TilePrefab prefab, string path)

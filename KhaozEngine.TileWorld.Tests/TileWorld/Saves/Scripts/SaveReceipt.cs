@@ -25,22 +25,15 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 
     readonly SortedDictionary<string, string> _answers = new(StringComparer.Ordinal);
     readonly List<string> _unavailable = [];
-    readonly ConcurrentQueue<string> _saves = new();
     readonly ConcurrentQueue<ObservedWorldSave> _worldSaves = new();
 
     public IReadOnlyDictionary<string, string> Answers => _answers;
-
-    public IEnumerable<string> RefusedSaves => _saves.Where(key => _answers[key].StartsWith("refused ", StringComparison.Ordinal));
 
     public IEnumerable<ObservedWorldSave> WorldSaves => _worldSaves.OrderBy(save => save.Folder, StringComparer.Ordinal);
 
     public void ObserveWorld(ObservedWorldSave save) => _worldSaves.Enqueue(save);
 
-    public Action<Exception?>? StartSave(StartedSave save)
-    {
-        _saves.Enqueue(Escape(save.Key));
-        return Observer?.Invoke(save);
-    }
+    public Action<Exception?>? StartSave(StartedSave save) => Observer?.Invoke(save);
 
     /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
     public Func<StartedSave, Action<Exception?>>? Observer { get; init; }

@@ -35,7 +35,7 @@ public sealed class TileEditSaveDestinationTests
         if (replaceFolder)
         {
             Directory.Move(path, tmp.Sub("previous"));
-            TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
+            TileEditTestWorld.NewSession(path, new TileEditSession());
         }
 
         backend.Outcome = TileWorldSaveOutcome.Saved;
@@ -145,7 +145,7 @@ public sealed class TileEditSaveDestinationTests
             string path = tmp.Sub("world");
             var disk = TileWorldFile.Load(path);
             disk.SetMarker("m", 7, 5, 0);
-            TileWorldFile.SaveWithLock(disk, path, force: false);
+            TileWorldFile.Save(disk, path);
         }
         Assert.Equal(TileWorldSaveOutcome.Uncertain,
             Assert.Throws<TileWorldException>(() => session.Save(replace: changeDisk)).SaveOutcome);
@@ -174,7 +174,7 @@ public sealed class TileEditSaveDestinationTests
         string home = tmp.Sub("world");
         TileEditTestWorld.NewSession(home);
         bool partial = reason == TileWorldRefusal.WorldSaveRequiresLoadedRegions;
-        var source = TileWorldSource.OpenCore(home, null, trackSaveState: true);
+        var source = TileWorldSource.Open(home);
         var doc = source.Document;
         if (!partial) source.EnsureLoaded(Key);
         doc.DisplayName = "In memory";

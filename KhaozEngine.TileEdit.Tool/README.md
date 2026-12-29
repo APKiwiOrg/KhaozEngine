@@ -179,7 +179,8 @@ hands its rows straight to `height_set` without flipping the terrain.
 |---|---|
 | `world_open(path, contentRoot?)` | Opens the world in a directory, replacing any open world. Returns the path, identity and a full summary. |
 | `world_create(path, id, displayName, catalogPaths, planeCount = 4, tileSize = 1, contentRoot?)` | Creates a world with one empty region at (0, 0) and keeps it open. Checks whether the directory already holds a world under the save lock. |
-| `world_save()` | Validates, checks the clearance rules against the meshes on disk, then writes the world back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Returns the directory and the world hash of what landed. |
+| `world_save(replace = false)` | Validates the world and clearance, then commits a revision at home. Returns its directory and hash. A changed destination is refused unless the fully loaded world explicitly replaces it. |
+| `world_save_copy(path)` | Saves a copy while preserving the open world's home, history and saved point. |
 | `world_finish_save(path)` | Completes a staged save and verifies its region files under the save lock. Reports promoted regions, removed staging files and leftover scratch files. Works without an open world. |
 | `world_summary()` | Id, display name, directory, plane count, tile size, region/object/marker counts, world hash, dirty flag, undo and redo depths with their labels, and the manifest's catalog paths. |
 | `world_validate()` | Every validator issue, then every clearance issue, as `[code] message` rather than a failed call. Returns a valid flag and the list. |
@@ -259,6 +260,11 @@ carries any obstacle tag, allowing `tolerance` metres of depth. The waiver tag i
 obstacle, at its deepest point), `clearance.mesh` (a matched archetype with no `meshRef`, a mesh that cannot be
 read, or a mesh root that is not a directory) and `clearance.rule` (a rule whose tags match no archetype). The
 block, the solid model and its limit are in the [`KhaozEngine.TileWorld` README](../KhaozEngine.TileWorld/README.md#clearance).
+
+A changed world on disk reports `WorldChangedOnDisk` with the changed regions when available. Reopen it,
+save a copy, or use `world_save(replace: true)` to overwrite it with a fully loaded document. A refused or
+uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination. A save with
+leftovers has committed. Run `world_finish_save` to finish promotion and cleanup.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator
 passes. In-process callers inspect `SessionClearanceFailed` through `McpException.InnerException`.

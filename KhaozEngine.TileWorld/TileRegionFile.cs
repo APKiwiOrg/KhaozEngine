@@ -7,15 +7,7 @@ namespace KhaozEngine.TileWorld;
 /// <summary>Region file bytes: canonical write (compact, sorted content) and checked parse.</summary>
 internal static class TileRegionFile
 {
-    public static byte[] WriteCanonical(TileRegion region)
-    {
-        region.Trim();
-        return Write(region, omitZeros: false);
-    }
-
-    internal static byte[] PreviewCanonical(TileRegion region) => Write(region, omitZeros: true);
-
-    private static byte[] Write(TileRegion region, bool omitZeros)
+    internal static byte[] PreviewCanonical(TileRegion region)
     {
         var dto = new TileRegionFileDto { Rx = region.Coord.Rx, Rz = region.Coord.Rz };
         for (int i = 0; i < region.Planes.Length; i++)
@@ -28,12 +20,12 @@ internal static class TileRegionFile
             }
             var plane = new TileRegionPlaneDto
             {
-                Heights = TileLayerCodec.Encode(Keep(p.Heights, omitZeros && i == 0)),
-                Underlay = TileLayerCodec.Encode(Keep(p.Underlay, omitZeros)),
-                Overlay = TileLayerCodec.Encode(Keep(p.Overlay, omitZeros)),
-                OverlayShape = TileLayerCodec.Encode(Keep(p.OverlayShape, omitZeros)),
-                OverlayRotation = TileLayerCodec.Encode(Keep(p.OverlayRotation, omitZeros)),
-                Settings = TileLayerCodec.Encode(Keep(p.Settings, omitZeros)),
+                Heights = TileLayerCodec.Encode(Keep(p.Heights, i == 0)),
+                Underlay = TileLayerCodec.Encode(Keep(p.Underlay)),
+                Overlay = TileLayerCodec.Encode(Keep(p.Overlay)),
+                OverlayShape = TileLayerCodec.Encode(Keep(p.OverlayShape)),
+                OverlayRotation = TileLayerCodec.Encode(Keep(p.OverlayRotation)),
+                Settings = TileLayerCodec.Encode(Keep(p.Settings)),
             };
             dto.Planes.Add(plane is { Heights: null, Underlay: null, Overlay: null, OverlayShape: null, OverlayRotation: null, Settings: null }
                 ? null : plane);
@@ -49,7 +41,7 @@ internal static class TileRegionFile
         return JsonSerializer.SerializeToUtf8Bytes(dto, TileWorldJson.Region);
     }
 
-    private static TileLayer<T>? Keep<T>(TileLayer<T>? layer, bool omitZeros) where T : unmanaged, IEquatable<T> =>
+    private static TileLayer<T>? Keep<T>(TileLayer<T>? layer, bool omitZeros = true) where T : unmanaged, IEquatable<T> =>
         omitZeros && layer is not null && TilePlaneData.IsAllZero(layer) ? null : layer;
 
     public static TileRegion Parse(ReadOnlySpan<byte> bytes, RegionCoord expected, int planeCount, string sourceName)

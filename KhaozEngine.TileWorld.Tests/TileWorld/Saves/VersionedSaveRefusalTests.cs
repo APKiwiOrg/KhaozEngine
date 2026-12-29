@@ -19,53 +19,50 @@ public sealed class VersionedSaveRefusalTests
         using var tmp = new TempDir();
         string path = tmp.Sub("world");
         var key = new RegionCoord(1, 0);
-        TilePendingSave.WithVersionWriterForTests(() =>
+        var doc = new TileWorldDocument { Id = "retry", PlaneCount = 1 };
+        TileRegion region = doc.GetOrCreateRegion(key);
+        var marker = doc.SetMarker("anchor", key.OriginX, 1, 0);
+        var editing = new TileEditingDocument(doc, new TileWorldCatalogs());
+        var command = new SetMarkerCommand("second", key.OriginX + 1, 1, 0);
+        editing.Execute(command);
+        TileWorldFile.Save(doc, path);
+        editing.MarkSaved();
+        var saved = doc.SaveState;
+        string manifest = TileWorldFile.ManifestPath(path), payload = TileWorldFile.RegionPath(path, key);
+        byte[] beforeManifest = File.ReadAllBytes(manifest), beforePayload = File.ReadAllBytes(payload);
+
+        doc.DisplayName = "Edited";
+        switch (invalid)
         {
-            var doc = new TileWorldDocument { Id = "retry", PlaneCount = 1 };
-            TileRegion region = doc.GetOrCreateRegion(key);
-            var marker = doc.SetMarker("anchor", key.OriginX, 1, 0);
-            var editing = new TileEditingDocument(doc, new TileWorldCatalogs());
-            var command = new SetMarkerCommand("second", key.OriginX + 1, 1, 0);
-            editing.Execute(command);
-            TileWorldFile.Save(doc, path);
-            editing.MarkSaved();
-            var saved = doc.SaveState;
-            string manifest = TileWorldFile.ManifestPath(path), payload = TileWorldFile.RegionPath(path, key);
-            byte[] beforeManifest = File.ReadAllBytes(manifest), beforePayload = File.ReadAllBytes(payload);
+            case "tileSize": doc.TileSize = float.NaN; break;
+            case "planeHeight": doc.PlaneHeight = float.PositiveInfinity; break;
+            case "marker": marker.Name = null!; break;
+            case "planes": doc.PlaneCount = 0; break;
+        }
+        region.Dirty = true;
 
-            doc.DisplayName = "Edited";
-            switch (invalid)
-            {
-                case "tileSize": doc.TileSize = float.NaN; break;
-                case "planeHeight": doc.PlaneHeight = float.PositiveInfinity; break;
-                case "marker": marker.Name = null!; break;
-                case "planes": doc.PlaneCount = 0; break;
-            }
-            region.Dirty = true;
+        var error = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, path));
+        Assert.Equal(reason, error.Reason);
+        Assert.Equal(TileWorldSaveOutcome.Refused, error.SaveOutcome);
+        Assert.Equal(path, error.WorldDirectory);
+        Assert.Equal(field, error.Field);
+        Assert.Equal(hasRegion ? key : (RegionCoord?)null, error.Region);
+        Assert.Same(saved, doc.SaveState);
+        Assert.Same(region, doc.GetRegion(key));
+        Assert.True(editing.IsDirty);
+        Assert.True(region.Dirty);
+        Assert.Same(command, editing.History.PeekUndo());
+        Assert.Equal(beforeManifest, File.ReadAllBytes(manifest));
+        Assert.Equal(beforePayload, File.ReadAllBytes(payload));
 
-            var error = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, path));
-            Assert.Equal(reason, error.Reason);
-            Assert.Equal(TileWorldSaveOutcome.Refused, error.SaveOutcome);
-            Assert.Equal(path, error.WorldDirectory);
-            Assert.Equal(field, error.Field);
-            Assert.Equal(hasRegion ? key : (RegionCoord?)null, error.Region);
-            Assert.Same(saved, doc.SaveState);
-            Assert.Same(region, doc.GetRegion(key));
-            Assert.True(editing.IsDirty);
-            Assert.True(region.Dirty);
-            Assert.Same(command, editing.History.PeekUndo());
-            Assert.Equal(beforeManifest, File.ReadAllBytes(manifest));
-            Assert.Equal(beforePayload, File.ReadAllBytes(payload));
+        doc.TileSize = 1;
+        doc.PlaneHeight = 3;
+        doc.PlaneCount = 1;
+        marker.Name = "anchor";
+        TileWorldFile.Save(doc, path);
 
-            doc.TileSize = 1;
-            doc.PlaneHeight = 3;
-            doc.PlaneCount = 1;
-            marker.Name = "anchor";
-            TileWorldFile.Save(doc, path);
-
-            Assert.False(editing.IsDirty);
-            Assert.Equal("Edited", TileWorldFile.Load(path).DisplayName);
-        });
+        Assert.False(editing.IsDirty);
+        Assert.Equal("Edited", TileWorldFile.Load(path).DisplayName);
     }
 
     [Theory]
@@ -97,15 +94,12 @@ public sealed class VersionedSaveRefusalTests
 
         TilePrefabFile.Save(valid, path);
         byte[] before = File.ReadAllBytes(path);
-        TilePendingSave.WithVersionWriterForTests(() =>
-        {
-            var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Save(draft, path));
-            Assert.Equal(reason, error.Reason);
-            Assert.Equal(TileWorldSaveOutcome.Refused, error.SaveOutcome);
-            Assert.Equal(tmp.Path, error.WorldDirectory);
-            Assert.Equal(path, error.SourceName);
-            Assert.Equal(field, error.Field);
-            Assert.Equal(before, File.ReadAllBytes(path));
-        });
+        var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Save(draft, path));
+        Assert.Equal(reason, error.Reason);
+        Assert.Equal(TileWorldSaveOutcome.Refused, error.SaveOutcome);
+        Assert.Equal(tmp.Path, error.WorldDirectory);
+        Assert.Equal(path, error.SourceName);
+        Assert.Equal(field, error.Field);
+        Assert.Equal(before, File.ReadAllBytes(path));
     }
 }

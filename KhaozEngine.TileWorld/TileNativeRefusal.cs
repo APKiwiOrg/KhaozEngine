@@ -116,7 +116,7 @@ internal static class TileNativeRefusal
         if (writingFile && value.family == (byte)KHAOZ_TILES_FAMILY_WRITE)
         {
             var fields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
-            throw new TileWriteRefusedException(KHAOZ_TILES_FAMILY_WRITE, value.reason)
+            throw new TileWriteRefusedException(value.reason)
             {
                 Region = Has(value, KHAOZ_TILES_HAS_REGION) ? new RegionCoord(value.rx, value.rz) : null,
                 Plane = Has(value, KHAOZ_TILES_HAS_PLANE) ? value.plane : null,

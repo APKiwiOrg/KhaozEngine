@@ -22,10 +22,7 @@ public sealed class VersionedPrefabAndHashTests
         TilePrefabFile.Save(a, fileA);
         TilePrefabFile.Save(b, fileB);
         string target = scratch.Sub("target.json");
-        Task[]? writers = null;
-        TilePendingSave.WithVersionWriterForTests(() =>
-            writers = [Task.Run(() => TilePrefabFile.Save(a, target)), Task.Run(() => TilePrefabFile.Save(b, target))]);
-        await Task.WhenAll(writers!);
+        await Task.WhenAll(Task.Run(() => TilePrefabFile.Save(a, target)), Task.Run(() => TilePrefabFile.Save(b, target)));
 
         byte[] actual = File.ReadAllBytes(target);
         Assert.True(actual.AsSpan().SequenceEqual(File.ReadAllBytes(fileA)) ||
@@ -40,9 +37,9 @@ public sealed class VersionedPrefabAndHashTests
         RegionCoord key = new(0, 0);
         var legacy = Region(key);
         var native = Region(key);
-        string expected = TileWorldHash.OfRegion(legacy);
+        string expected = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(legacy));
 
-        TilePendingSave.WithVersionWriterForTests(() => Assert.Equal(expected, TileWorldHash.OfRegion(native)));
+        Assert.Equal(expected, TileWorldHash.OfRegion(native));
 
         Assert.Null(native.Plane(0).Overlay);
         Assert.NotNull(native.Plane(1).Heights);
@@ -53,25 +50,22 @@ public sealed class VersionedPrefabAndHashTests
     {
         using var scratch = new TempDir();
         string path = scratch.Sub("world");
-        TilePendingSave.WithVersionWriterForTests(() =>
-        {
-            var doc = new TileWorldDocument { Id = "layers" };
-            var key = new RegionCoord(0, 0);
-            var region = doc.GetOrCreateRegion(key);
-            var editing = new TileEditingDocument(doc, SaveWorlds.Catalogs());
-            TileWorldFile.Save(doc, path);
-            var layer = new TileLayer<ushort>(TileRegion.TileCount);
-            region.Plane(0).Overlay = layer;
-            doc.SetUnderlay(1, 1, 0, 2);
-            Assert.True(editing.IsDirty);
+        var doc = new TileWorldDocument { Id = "layers" };
+        var key = new RegionCoord(0, 0);
+        var region = doc.GetOrCreateRegion(key);
+        var editing = new TileEditingDocument(doc, SaveWorlds.Catalogs());
+        TileWorldFile.Save(doc, path);
+        var layer = new TileLayer<ushort>(TileRegion.TileCount);
+        region.Plane(0).Overlay = layer;
+        doc.SetUnderlay(1, 1, 0, 2);
+        Assert.True(editing.IsDirty);
 
-            TileWorldFile.Save(doc, path);
+        TileWorldFile.Save(doc, path);
 
-            Assert.Same(layer, region.Plane(0).Overlay);
-            Assert.False(editing.IsDirty);
-            using var bytes = JsonDocument.Parse(TileWorldFiles.Open(path).ReadRegionFile(key)!);
-            Assert.False(bytes.RootElement.GetProperty("planes")[0].TryGetProperty("overlay", out _));
-        });
+        Assert.Same(layer, region.Plane(0).Overlay);
+        Assert.False(editing.IsDirty);
+        using var bytes = JsonDocument.Parse(TileWorldFiles.Open(path).ReadRegionFile(key)!);
+        Assert.False(bytes.RootElement.GetProperty("planes")[0].TryGetProperty("overlay", out _));
     }
 
     private static TileRegion Region(RegionCoord coord)

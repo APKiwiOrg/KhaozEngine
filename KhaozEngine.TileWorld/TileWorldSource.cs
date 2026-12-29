@@ -94,15 +94,12 @@ public sealed class TileWorldSource
         name is not null && _markers.TryGetValue(name, out TileMarker? m) ? m.Copy() : null;
 
     /// <summary>Reads the manifest (migrating it when needed) and returns a source with no region loaded yet.</summary>
-    public static TileWorldSource Open(string directory, TileWorldLoadOptions? options = null) =>
-        OpenCore(directory, options, trackSaveState: TilePendingSave.Backend is not null);
-
-    internal static TileWorldSource OpenCore(string directory, TileWorldLoadOptions? options, bool trackSaveState)
+    public static TileWorldSource Open(string directory, TileWorldLoadOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         string absoluteDirectory = Path.GetFullPath(directory);
         using var capture = TileManifestCapture.Read(directory, absoluteDirectory);
-        var opened = capture.Open(options, trackSaveState);
+        var opened = capture.Open(options, trackSaveState: true);
         var source = FromRows(directory, opened.Rows, [], absoluteDirectory);
         source.TrackOpenedManifest(opened);
         return source;
@@ -207,15 +204,13 @@ public sealed class TileWorldSource
         TileRegion? r = Document.GetRegion(c);
         if (r is null) return false;
         var state = Document.SaveState;
-        bool tracked = state.Home is not null;
         string? savedHash = AcknowledgedHash(c);
-        if (r.Dirty || (tracked && (savedHash is null || r.EditedAt > state.SavedAt ||
-            state.UnsettledHomeBaseline?.BothContainAcknowledgedHash(c, savedHash) == false)))
+        if (r.Dirty || savedHash is null || r.EditedAt > state.SavedAt ||
+            state.UnsettledHomeBaseline?.BothContainAcknowledgedHash(c, savedHash) == false)
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
         // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
-        string hash = tracked ? savedHash! : TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
         var stale = IndexedMarkerNames(c);
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
@@ -226,10 +221,9 @@ public sealed class TileWorldSource
         Document.UnloadedRegionHashes.ReserveKnown();
         Document.UnloadedRegionHashes.ReserveDeparture();
 
-        r.Trim();
         Document.DetachRegion(c);
-        Document.UnloadedRegionHashes[c] = hash;
-        _known[c] = hash;
+        Document.UnloadedRegionHashes[c] = savedHash;
+        _known[c] = savedHash;
         if (indexChanged)
         {
             foreach (string name in stale) _markers.Remove(name);

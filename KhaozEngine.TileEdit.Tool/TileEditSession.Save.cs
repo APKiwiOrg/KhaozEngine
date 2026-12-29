@@ -8,8 +8,6 @@ namespace KhaozEngine.TileEdit;
 
 public sealed partial class TileEditSession
 {
-    internal bool UsesVersionWriter => _saveBackend is not null;
-
     /// <summary>Saves a copy without moving the editor's home save point.</summary>
     public SaveResult SaveCopy(string path)
     {
@@ -17,8 +15,7 @@ public sealed partial class TileEditSession
         lock (_lock)
         {
             TileEditingDocument editing = RequireOpenLocked();
-            var backend = _saveBackend ?? throw new NotSupportedException("Saving a copy requires the new save writer.");
-            return SaveVersionLocked(editing, path, backend, replace: false, copy: true);
+            return SaveVersionLocked(editing, path, _saveBackend, replace: false, copy: true);
         }
     }
 

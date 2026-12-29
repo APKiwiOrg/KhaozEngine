@@ -180,24 +180,24 @@ public class TileWorldSourceTests
                 entry["hash"] = digest;
         File.WriteAllText(manifestPath, manifest.ToJsonString());
 
-        TilePendingSave.WithVersionWriterForTests(() =>
-        {
-            var source = TileWorldSource.Open(path);
-            var region = source.EnsureLoaded(coord)!;
-            Assert.NotEqual(digest, TileWorldHash.OfRegion(region));
-            Assert.True(source.Unload(coord));
-            TileWorldFile.Save(source.Document, path);
-            Assert.Equal(digest, source.Document.UnloadedRegionHashes[coord]);
-            Assert.Equal(raw, TileWorldFiles.Open(path).ReadRegionFile(coord));
+        var source = TileWorldSource.Open(path);
+        var region = source.EnsureLoaded(coord)!;
+        Assert.NotEqual(digest, TileWorldHash.OfRegion(region));
+        Assert.True(source.Unload(coord));
+        TileWorldFile.Save(source.Document, path);
+        Assert.Equal(digest, source.Document.UnloadedRegionHashes[coord]);
+        Assert.Equal(raw, TileWorldFiles.Open(path).ReadRegionFile(coord));
 
-            source.EnsureLoaded(coord);
-            source.Document.SetUnderlay(1, 1, 0, 2);
-            TileWorldFile.Save(source.Document, path);
-            Assert.True(source.Unload(coord));
-            Assert.NotEqual(digest, source.Document.UnloadedRegionHashes[coord]);
-            source.EnsureLoaded(coord);
-            Assert.Equal(2, source.Document.GetUnderlay(1, 1, 0));
-        });
+        var reloaded = source.EnsureLoaded(coord)!;
+        var heldDefault = new TileLayer<ushort>(TileRegion.TileCount);
+        reloaded.Plane(0).Overlay = heldDefault;
+        source.Document.SetUnderlay(1, 1, 0, 2);
+        TileWorldFile.Save(source.Document, path);
+        Assert.True(source.Unload(coord));
+        Assert.Same(heldDefault, reloaded.Plane(0).Overlay);
+        Assert.NotEqual(digest, source.Document.UnloadedRegionHashes[coord]);
+        source.EnsureLoaded(coord);
+        Assert.Equal(2, source.Document.GetUnderlay(1, 1, 0));
     }
 
     [Fact]

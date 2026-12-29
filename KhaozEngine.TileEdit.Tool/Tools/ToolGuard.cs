@@ -33,9 +33,8 @@ internal static class ToolGuard
         }
     }
 
-    internal static T Save<T>(TileEditSession session, Func<T> save, bool create = false)
+    internal static T Save<T>(Func<T> save, bool create = false)
     {
-        if (!session.UsesVersionWriter) return Guard(save);
         try { return save(); }
         catch (Exception error) when (error is not McpException)
         {

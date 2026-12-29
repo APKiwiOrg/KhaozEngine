@@ -53,7 +53,7 @@ counterpart has moved on, and it can be read from any thread.
 
 The document counts the time of each change, on the region that changed or on one of its other parts: the header, the
 foliage layers, the clearance settings and the marker index of the source. Layer writes, list edits and edits of an
-object or a marker count whether or not anything is marked dirty. Dirty flags only say what a save has to write.
+object or a marker count whether or not anything is marked dirty. The writer tests changes against the last committed revision.
 
 A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
 the document since then and the catalog when the selection has other values. The first one sends everything. A region
@@ -360,7 +360,7 @@ can be assigned elsewhere. Null tag entries stay valid. The prefab types keep th
 The first edit to an object or marker list after it is marked advances its region's change time. Field writes and
 tag edits count, including assigning a field its current value. Assigning the same tag list back or making a
 list operation with no item or order change leaves the clock alone. A load marks both lists. Direct writes leave
-`Dirty` alone. Use the document's editing methods or set `Dirty` before a normal save.
+`Dirty` alone. A save tracks authored changes independently of the dirty flag.
 
 ### Layers
 
@@ -384,7 +384,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 - A layer belongs to one slot at a time. Replacing or clearing the slot frees its previous layer. Use `Copy()`
   to place the same values in another slot. Assigning the same layer or plane to its own slot changes nothing.
   Layer equality is by reference. Compare values with `SequenceEqual`.
-- Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` before a normal save.
+- Direct writes leave `Dirty` alone. A save tracks authored changes independently of the dirty flag.
 - One thread writes a layer. A reader on another thread may read one value during a write and sees the old or the
   new value. Use `Copy()` on the writing thread for a stable view of the whole layer, or `ToArray()` for a managed copy.
   Live document queries still require the document to stay unchanged while they run.
@@ -415,30 +415,30 @@ Three objects keep that safe:
 
 ## File form
 
-One on-disk form, a directory: `world.json` plus `regions/r_<rx>_<rz>.json`, dense layers as base64
-little-endian arrays. `TileWorldFile.Save(doc, directory, force = false)` writes dirty regions (all of them
-under `force`), deletes the files of regions the document no longer has, then the manifest LAST, each file
-through a tmp plus rename, and clears `Dirty` only once the manifest naming those exact bytes has landed.
-The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes recoverable work from a previous
-save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
-and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
-directory or a region file. Copy the world to a separate folder using regular files before saving it there.
-If the previous manifest cannot be read after recovery, or its marker list is null, the writer checks every
-unloaded region against its carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
-The writer keeps those regions' marker index entries from the document's source and refuses the save if it
-needs those entries and has no source. It prepares the manifest and marker index before replacing any region,
-so a non-finite header value or a marker without a name cannot leave the world half saved.
-Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
-Close older writers before a save and leave the empty lock file out of version control.
-`Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
-`RegionPath`, `ManifestPath`, `Exists`, `CurrentFormatVersion`, `SchemaUri` and
-`TileWorldLoadOptions.RegisterMigration` complete the surface. Region file names are invariant-culture and
-strictly canonical, so `r_+1_2.json` is not region (1, 2) and the stale sweep will not delete a file the
-manifest never named. A torn write is DETECTED, not rolled back: bytes are replaced in place, so an interrupted
-save leaves what it already wrote, and the next load refuses the world with `RegionHashMismatch`.
-On Windows, the same process serializes file replacement so concurrent writers can publish complete files.
-`TileWorldException.SourceName` identifies the first disagreeing file, `Region` identifies its coordinate,
-and `ExpectedHash` and `ActualHash` carry the manifest and file-byte hashes.
+One on-disk form, a directory with `world.json` and `regions/r_<rx>_<rz>.json`. Dense layers use base64
+little-endian arrays. `TileWorldFile.Save(doc, directory, force: false)` prepares a complete revision under
+the nonwaiting native lock in `.tileworld-save.lock`. It checks the destination and the new file contents
+before staging changes. The writer publishes the manifest after the changed regions are durable under
+hash-qualified `.new` names. It then promotes those files and removes regions the previous manifest named
+and the new revision omits. A load reads the payload selected by each manifest hash, including staged
+payloads after an interrupted save. Leave the empty lock file in place and out of version control.
+
+The first committed save establishes home. Later copies maintain their own destination baselines. A save
+that encounters a changed tracked destination reports `WorldChangedOnDisk` with the manifest hashes and
+the region differences when available. Reopen the world, save to another directory, or explicitly replace
+the destination with `Save(doc, directory, force: false, replace: true)`. Replacement overwrites that
+destination with the fully loaded document. Load every region before saving to an empty copy destination.
+A partly loaded copy can carry an unloaded region only when the target already has its matching payload.
+
+The writer finds authored changes even when `Dirty` is clear. `force: true` rewrites all loaded regions and
+still checks the destination revision. Saving preserves the instances and values of live layers, and
+omits all-default layers from the files. `TileWorldHash.OfRegion` and `OfWorld` still trim their input regions.
+
+A failed save reports `TileWorldException.SaveOutcome`. `Refused` leaves the previous revision selected.
+`Uncertain` leaves the document dirty and keeps both candidate revisions. Retry the same save to settle
+the destination. `SavedWithLeftovers` means the revision committed and promotion or cleanup could not
+finish. A committed home save clears the dirty marks covered by that revision, including on
+`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` before copying a folder with staged data.
 
 Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
 captures and admits the manifest once. Registered migrations run on that capture in version order, and an

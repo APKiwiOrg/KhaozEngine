@@ -3946,13 +3946,10 @@ for what no file can hold, such as a number that is not finite, whose field name
 the next load would refuse, such as an object outside its region, has the reason and the
 identifiers of that load. A refused write leaves the sizes zero.
 
-[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
-publishes the document after every save of the judge's scripts, writes each region, the manifest
-and each prefab, and compares them with the files of the save. Its diagnostic does the same with
-every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
-holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
-world of those tests, because native builds do not see the managed fixtures. A managed test keeps
-both equal.
+[SavedWorldJudgeTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldJudgeTests.cs)
+compares saves of worlds and prefabs with the frozen fixtures and their recorded allowances. It
+also checks changed world bytes against an independent C# encoder. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+checks the encoder rules on every platform.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
@@ -4801,6 +4798,12 @@ and publication reuses an existing matching product if another caller publishes 
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 #### Versions that nobody else sees yet
+
+Tile world saves take a held tile version and a native folder lock. The planner verifies the destination
+revision, checks carried regions, encodes the next manifest and region files and reads them back before
+writing. Commit durably stages changed regions by digest, publishes the manifest, then promotes region
+files and cleans up. Readers verify the hash selected by the captured manifest and can load a matching
+staged payload. A committed outcome is acknowledged by C# before cleanup errors reach the caller.
 
 A writer of the internal C++ store can build a version, check it and only then show it, or throw it away.
 

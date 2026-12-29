@@ -66,7 +66,7 @@ public sealed class TileSaveStateTests
         using var tmp = new TempDir();
         string path = tmp.Sub("home");
         TileWorldFile.Save(TileWorldTestData.FlatWorld(), path);
-        var source = TileWorldSource.OpenCore(path, null, trackSaveState: true);
+        var source = TileWorldSource.Open(path);
         var state = source.Document.SaveState;
         string alias = tmp.Sub("alias");
         Directory.CreateSymbolicLink(alias, path);

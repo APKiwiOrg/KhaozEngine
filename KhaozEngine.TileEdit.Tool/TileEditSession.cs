@@ -13,7 +13,7 @@ public sealed partial class TileEditSession
 {
     readonly object _lock = new();
     readonly string? _defaultContentRoot;
-    readonly ITileSaveBackend? _saveBackend;
+    readonly ITileSaveBackend _saveBackend;
 
     TileEditingDocument? _editing;
     string? _openedPath;
@@ -31,10 +31,10 @@ public sealed partial class TileEditSession
     public TileEditSession(string? contentRoot = null)
     {
         _defaultContentRoot = contentRoot is null ? null : Path.GetFullPath(contentRoot);
-        _saveBackend = TilePendingSave.Backend;
+        _saveBackend = TileNativeVersionSave.Instance;
     }
 
-    internal TileEditSession(string? contentRoot, ITileSaveBackend? backend) : this(contentRoot) => _saveBackend = backend;
+    internal TileEditSession(string? contentRoot, ITileSaveBackend backend) : this(contentRoot) => _saveBackend = backend;
 
     /// <summary>Opens a world and resolves its catalogs within the selected content root.</summary>
     public OpenResult Open(string path, string? contentRoot = null)
@@ -47,8 +47,7 @@ public sealed partial class TileEditSession
             try
             {
                 absolutePath = Path.GetFullPath(path);
-                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath,
-                    trackSaveState: _saveBackend is not null);
+                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath);
             }
             catch (Exception ex) when (ex is not TileWorldException)
             {
@@ -80,8 +79,7 @@ public sealed partial class TileEditSession
             throw new ArgumentOutOfRangeException(nameof(tileSize), tileSize, "tileSize must be finite and positive.");
         lock (_lock)
         {
-            using var lease = UsesVersionWriter
-                ? TileSaveLock.AcquireForSave(path, create: true) : TileSaveLock.Acquire(path, create: true);
+            using var lease = TileSaveLock.AcquireForSave(path, create: true);
             WarnIfUnlocked(path, lease.Exclusive);
             if (ManifestEntryExists(lease.AbsoluteDirectory))
                 throw new TileWorldException(TileWorldRefusal.SessionWorldExists,
@@ -89,7 +87,7 @@ public sealed partial class TileEditSession
                     "choose a different directory.")
                 {
                     WorldDirectory = path, SourceName = TileWorldFile.ManifestPath(path),
-                    SaveOutcome = UsesVersionWriter ? TileWorldSaveOutcome.Refused : null,
+                    SaveOutcome = TileWorldSaveOutcome.Refused,
                 };
 
             var doc = new TileWorldDocument
@@ -109,15 +107,8 @@ public sealed partial class TileEditSession
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
-            var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
-            if (_saveBackend is { } backend)
-                return CreateVersionLocked(editing, lease, explicitRoot, resolved, backend);
-
-            string absolutePath = lease.AbsoluteDirectory;
-            var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
-            TileWorldFile.SaveLocked(doc, lease, force: true);
-            InstallOpen(editing, absolutePath, explicitRoot, resolved);
-            return opened;
+            var editing = new TileEditingDocument(doc, catalogs);
+            return CreateVersionLocked(editing, lease, explicitRoot, resolved, _saveBackend);
         }
     }
 
@@ -131,29 +122,10 @@ public sealed partial class TileEditSession
     /// <summary>Saves the home world and optionally replaces a conflicting revision when fully loaded.</summary>
     public SaveResult Save(bool replace)
     {
-        if (_saveBackend is { } backend)
-        {
-            lock (_lock)
-            {
-                var editing = RequireOpenLocked();
-                return SaveVersionLocked(editing, CurrentPath!, backend, replace, copy: false);
-            }
-        }
-        if (replace) throw new NotSupportedException("Replacing a changed world requires the new save writer.");
-        return Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
-    }
-
-    internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
-    {
         lock (_lock)
         {
-            TileEditingDocument e = RequireOpenLocked();
-            ValidateSaveLocked(e);
-            string path = CurrentPath!;
-            bool exclusive = write(e.Document, path);
-            e.MarkSaved();
-            WarnIfUnlocked(path, exclusive);
-            return new SaveResult(path, TileWorldHash.OfWorld(e.Document));
+            var editing = RequireOpenLocked();
+            return SaveVersionLocked(editing, CurrentPath!, _saveBackend, replace, copy: false);
         }
     }
 
@@ -487,7 +459,7 @@ public sealed partial class TileEditSession
     OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
         string? explicitRoot, IReadOnlyList<string> resolved)
     {
-        var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
+        var editing = new TileEditingDocument(doc, catalogs);
         var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
         InstallOpen(editing, absolutePath, explicitRoot, resolved);
         return opened;

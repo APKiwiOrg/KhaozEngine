@@ -31,7 +31,7 @@ internal static class VersionedSaveJudge
         }
     }
 
-    internal static void Compare(string group, SaveReceipt legacy, SaveReceipt native, VersionedSaveWitness witness,
+    internal static void Compare(string group, SaveReceipt native, VersionedSaveWitness witness,
         FrozenSaveAnswers frozen)
     {
         var candidate = new Dictionary<string, string>(native.Answers, StringComparer.Ordinal);
@@ -42,20 +42,21 @@ internal static class VersionedSaveJudge
             candidate[barePrefab] = Regex.Replace(refusal, "saves-[0-9a-f]{32}\\.json", "saves-file.json")
                 .Replace(SaveReceipt.Escape(Path.TrimEndingDirectorySeparator(Directory.GetCurrentDirectory())),
                     "/current", StringComparison.Ordinal);
+        var legacy = frozen.Verify(candidate, native);
         if (Environment.GetEnvironmentVariable("KE_P3B_JUDGE_ROWS") is { Length: > 0 } folder)
         {
             Directory.CreateDirectory(folder);
             File.WriteAllLines(Path.Combine(folder, group + ".tsv"),
-                SaveComparison.Between(legacy.Answers, candidate, [], legacy.Unavailable)
+                SaveComparison.Between(legacy, candidate, [], native.Unavailable)
                     .Select(row => $"{row.Key}\t{row.Control}\t{row.Candidate}"));
         }
         Assert.Empty(SaveReceipt.Stopped(native.Answers));
         string[] failures = [.. witness.Failures];
         Assert.True(failures.Length == 0, string.Join('\n', failures.Take(20)));
-        var completed = legacy.WorldSaves.Where(save => legacy.Answers[save.Key] == "saved" &&
+        var completed = native.WorldSaves.Where(save => legacy.GetValueOrDefault(save.Key) == "saved" &&
             native.Answers.GetValueOrDefault(save.Key) == "saved").Select(save => save.Key).ToHashSet(StringComparer.Ordinal);
         var changedBytes = new List<SaveDifference>();
-        foreach (var (key, left) in legacy.Answers)
+        foreach (var (key, left) in legacy)
         {
             string? right = native.Answers.GetValueOrDefault(key);
             if (right is null) continue;
@@ -69,10 +70,9 @@ internal static class VersionedSaveJudge
         Assert.True(changedBytes.Count == 0,
             $"{changedBytes.Count} finished files differ in bytes:\n{string.Join('\n', changedBytes.Take(20))}");
 
-        var differences = SaveComparison.Between(legacy.Answers, candidate, frozen.Wanted, legacy.Unavailable);
+        var differences = SaveComparison.Between(legacy, candidate, frozen.Wanted, native.Unavailable);
         Assert.True(differences.Length == 0,
             $"{differences.Length} versioned save rows differ:\n{string.Join('\n', differences.Take(30))}");
-        frozen.Verify(candidate, native);
     }
 
     private static bool CompletedWorldFile(string key, HashSet<string> completed)
@@ -83,12 +83,14 @@ internal static class VersionedSaveJudge
         return cut >= 0 && completed.Contains(key[..cut]);
     }
 
-    private static bool CompletedPrefab(string key, string answer, SaveReceipt legacy, SaveReceipt native)
+    private static bool CompletedPrefab(string key, string answer, IReadOnlyDictionary<string, string> legacy, SaveReceipt native)
     {
         if (!key.StartsWith("prefabs/", StringComparison.Ordinal) ||
             (!answer.StartsWith("written ", StringComparison.Ordinal) && !answer.StartsWith("new ", StringComparison.Ordinal)))
             return false;
-        string step = NativeWriterCheck.StepOf(legacy.Answers, key);
-        return legacy.Answers[step] == "saved" && native.Answers.GetValueOrDefault(step) == "saved";
+        string step = key[..key.LastIndexOf('/')];
+        while (!native.Answers.ContainsKey(step))
+            step = step[..step.LastIndexOf('/')];
+        return legacy.GetValueOrDefault(step) == "saved" && native.Answers.GetValueOrDefault(step) == "saved";
     }
 }

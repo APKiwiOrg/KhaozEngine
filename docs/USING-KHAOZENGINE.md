@@ -14994,6 +14994,11 @@ string identity = TileWorldHash.OfWorld(reloaded);       // the world alone
 string gate = TileWorldHash.OfWorldAndCatalogs(reloaded, catalogs);
 ```
 
+A save prepares a complete revision, stages the changed regions by hash and publishes the manifest before
+promoting the staged files. A load resolves the bytes selected by its manifest. Call
+`TileWorldFiles.FinishSave(directory)` before copying or committing a folder with staged data. See the
+[save and migration rules](#migrate-tile-world-files).
+
 **Authored ground cover is optional cosmetic document data.** A `TileFoliageLayer` stores a world-metre
 density raster separately from `TileObject`, so it creates no gameplay object, collision, pick target or
 replication state. X advances within each density row. Row 0 starts at `OriginZ` and later rows advance along
@@ -15486,7 +15491,11 @@ before load with the same values, and code that opens its own worlds with its ow
 | An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
 | Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
 | Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
-| Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
+| Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again |
+| The tracked destination changed | Save refuses with `WorldChangedOnDisk`. Reopen, save a copy, or load every region and pass `replace: true` to overwrite the destination |
+| Saving a copy or replacing a world | Load every region for a new copy or a replacement. An existing copy can carry through a region whose matching file is already there |
+| Direct edits and live layers | Changes count even when `Dirty` is clear. Saving keeps live layer instances and values. The hash APIs still trim their inputs |
+| A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision and can be finished with `TileWorldFiles.FinishSave` |
 | `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
 | A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
 | Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |

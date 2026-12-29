@@ -28,6 +28,7 @@ struct room_domain {
     std::vector<bounds> extents;
     std::size_t largest = 0;
     membership_rect extent{};
+    bool world_rings = false;
 };
 
 struct convex_piece {
@@ -47,7 +48,8 @@ struct convex_piece {
 void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_domain& room, arithmetic& math,
                     std::pmr::memory_resource& storage);
 [[nodiscard]] std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair_budget& work,
-                                                     workspace::charge& bytes);
+                                                     workspace::charge& bytes, const room_domain& room,
+                                                     std::size_t piece);
 [[nodiscard]] vertical_bounds room_heights(const fp::FpScope& fp, const map_effective_view& view,
                                            const room_domain& room);
 

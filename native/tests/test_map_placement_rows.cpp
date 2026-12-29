@@ -90,6 +90,75 @@ std::string placement_geometry(const map::scoped_scene& scene, std::span<const s
     return numbers(std::get<map::placement_render_geometry>(result));
 }
 
+void check_stamped_fields(const map::asset_graph& graph, const map::placement_render_row& sample) {
+    const auto* descriptor = graph.find_asset(sample.asset);
+    REQUIRE(descriptor != nullptr);
+    std::string_view alternative_resource;
+    for (std::size_t i = 0; i < graph.resource_count(); ++i) {
+        const auto& reference = graph.resource_at(i).declaration().reference;
+        if (reference.id != descriptor->mesh_resource_id) {
+            alternative_resource = reference.id;
+            break;
+        }
+    }
+    REQUIRE_FALSE(alternative_resource.empty());
+    auto asset = *descriptor;
+    asset.lod_resource_ids = {asset.mesh_resource_id};
+    asset.material_resource_ids = {asset.mesh_resource_id};
+    auto row = sample;
+    row.number = 7;
+    row.cell = map::placement_cell_key{"layer", 1, 2, 3, 4};
+    const auto stamp = map::placement_row_stamp(graph, asset, row);
+    const auto changed = [&](std::string_view field, auto edit) {
+        CAPTURE(field);
+        auto changed_row = row;
+        auto changed_asset = asset;
+        edit(changed_row, changed_asset);
+        CHECK(map::placement_row_stamp(graph, changed_asset, changed_row) != stamp);
+    };
+    changed("ID", [](auto& value, auto&) { value.id = "changed"; });
+    changed("asset", [](auto& value, auto&) { value.asset = "changed"; });
+    changed("roof", [](auto& value, auto&) { value.roof = !value.roof; });
+    changed("number", [](auto& value, auto&) { value.number = 8; });
+    changed("no number", [](auto& value, auto&) { value.number.reset(); });
+    changed("no cell", [](auto& value, auto&) { value.cell.reset(); });
+    for (const auto axis : {&map::submission_anchor::x, &map::submission_anchor::y, &map::submission_anchor::z})
+        changed("anchor axis", [&](auto& value, auto&) { ++(value.geometry.anchor.*axis); });
+    for (std::size_t i = 0; i < row.geometry.matrix.size(); ++i) {
+        CAPTURE(i);
+        changed("matrix element", [&](auto& value, auto&) { value.geometry.matrix[i] += 1.0F; });
+    }
+    changed("cell layer", [](auto& value, auto&) {
+        if (value.cell)
+            value.cell->layer = "changed";
+    });
+    for (const auto key : {&map::placement_cell_key::x, &map::placement_cell_key::z, &map::placement_cell_key::plane,
+                           &map::placement_cell_key::cohort})
+        changed("cell coordinate", [&](auto& value, auto&) {
+            if (value.cell)
+                ++((*value.cell).*key);
+        });
+    for (const auto bound : {&map::scene_box::min_x, &map::scene_box::min_y, &map::scene_box::min_z,
+                             &map::scene_box::max_x, &map::scene_box::max_y, &map::scene_box::max_z})
+        changed("bound", [&](auto& value, auto&) { value.geometry.bounds.*bound += 1.0; });
+    changed("source unit", [](auto&, auto& value) { value.source_units_to_metres += 1.0F; });
+    changed("mesh resource", [&](auto&, auto& value) { value.mesh_resource_id = alternative_resource; });
+    changed("LOD resource", [&](auto&, auto& value) { value.lod_resource_ids.front() = alternative_resource; });
+    changed("material resource",
+            [&](auto&, auto& value) { value.material_resource_ids.front() = alternative_resource; });
+    changed("LOD count", [](auto&, auto& value) { value.lod_resource_ids.clear(); });
+    changed("material count", [](auto&, auto& value) { value.material_resource_ids.clear(); });
+
+    asset.source_units_to_metres = 1;
+    asset.render_bounds = {{0, 0, 0}, {1, 1, 1}};
+    asset.lod_bounds = map::asset_bounds{{0, 0, 0}, {1, 3, 1}};
+    asset.light_bounds.reset();
+    const auto geometry = map::make_placement_geometry(asset, {0, 0, 0, 0, 1});
+    const auto* result = std::get_if<map::placement_render_geometry>(&geometry);
+    REQUIRE(result != nullptr);
+    CHECK(result->bounds.max_y >= 3.0);
+}
+
 } // namespace
 
 TEST_CASE("placement anchors, finished matrices and bounds match managed numeric bits" *
@@ -162,6 +231,7 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
         }
         REQUIRE_FALSE(rows.empty());
         CHECK(map::managed_cluster_stamp(graph.hash(), rows) == fields[2]);
+        check_stamped_fields(graph, rows.front());
         ++count;
     }
     CHECK(count > 0);

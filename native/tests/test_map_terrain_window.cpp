@@ -22,11 +22,15 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
+static_assert(!std::is_copy_constructible_v<terrain_canonical>);
+static_assert(!std::is_copy_assignable_v<terrain_canonical>);
 using map_terrain_mesh_trace::mesh_digest;
 
 template <typename T> T accepted(std::variant<T, refusal> result) {
@@ -282,6 +286,148 @@ TEST_CASE("terrain stamps reuse an overlapping part and reflect dependent edits"
     CHECK(first.parts[0].dependency_stamp != nearby.parts[0].dependency_stamp);
     CHECK(first.parts[0].content_stamp != edited.parts[0].content_stamp);
     CHECK(first.parts[0].dependency_stamp != edited.parts[0].dependency_stamp);
+
+    auto normal = accepted(prepare_terrain_window(original.view(), {}));
+    REQUIRE_FALSE(normal.canonical.chunks.empty());
+    REQUIRE_FALSE(normal.canonical.chunks.front().empty());
+    normal.canonical.chunks.front().front().normal.x = 0.5F;
+    const auto amended = accepted(mesh_terrain_window(normal));
+    REQUIRE_FALSE(amended.parts.empty());
+    CHECK(amended.parts.front().content_stamp != first.parts.front().content_stamp);
+    CHECK(amended.parts.front().dependency_stamp == first.parts.front().dependency_stamp);
+
+    auto redigested_view = original.view();
+    auto reads = std::vector(redigested_view.reads.begin(), redigested_view.reads.end());
+    REQUIRE_FALSE(reads.empty());
+    reads.front().digest = "another-patch-digest";
+    redigested_view.reads = reads;
+    const auto redigested = prepare(redigested_view);
+    REQUIRE_FALSE(redigested.parts.empty());
+    CHECK(redigested.parts.front().content_stamp == first.parts.front().content_stamp);
+    CHECK(redigested.parts.front().dependency_stamp != first.parts.front().dependency_stamp);
+
+    const window_fixture painted(5);
+    auto paint_view = painted.view();
+    auto surfaces = std::vector(paint_view.surfaces.begin(), paint_view.surfaces.end());
+    for (auto& surface : surfaces)
+        if (surface.paint_target)
+            surface.pose = space_pose{0, 0, 0, 0, 1};
+    paint_view.surfaces = surfaces;
+    const auto posed = prepare(paint_view);
+    REQUIRE(posed.parts.size() == first.parts.size());
+    for (std::size_t i = 0; i < posed.parts.size(); ++i)
+        CHECK(posed.parts[i].content_stamp == first.parts[i].content_stamp);
+}
+
+TEST_CASE("terrain part stamps include each mesh row and exact source field" *
+          doctest::test_suite("map_terrain_window")) {
+    const window_fixture fixture(0);
+    auto input = accepted(prepare_terrain_window(fixture.view(), {}));
+    auto mesh = accepted(mesh_terrain_window(input));
+    REQUIRE_FALSE(mesh.parts.empty());
+    REQUIRE_FALSE(mesh.mesh.vertices.empty());
+    REQUIRE_FALSE(mesh.mesh.indices.empty());
+    REQUIRE_FALSE(mesh.mesh.triangles.empty());
+    auto anchor = mesh.parts.front().anchor;
+    const auto content = [&] { return terrain_part_content_stamp(mesh.mesh, anchor); };
+    auto exact = [](std::int64_t value) {
+        exact_value result;
+        REQUIRE(exact_value::make(value, 1, result) == exact_status::ok);
+        return result;
+    };
+    const auto changes = [](auto stamp) {
+        const auto original = stamp();
+        return [stamp, original](std::string_view field, auto& value, auto replacement) {
+            CAPTURE(field);
+            const auto saved = std::exchange(value, replacement);
+            CHECK(stamp() != original);
+            value = saved;
+        };
+    };
+    const auto mesh_field = changes(content);
+    auto& vertex = mesh.mesh.vertices.front();
+    auto& triangle = mesh.mesh.triangles.front();
+    auto& face = triangle.face;
+    if (!face.patch) {
+        FAIL("the first mesh face belongs to a patch");
+        return;
+    }
+    auto& patch = *face.patch;
+    mesh_field("anchor X", anchor.x, anchor.x + 1);
+    mesh_field("anchor Y", anchor.y, anchor.y + 1);
+    mesh_field("anchor Z", anchor.z, anchor.z + 1);
+    for (const auto axis : {&float3::x, &float3::y, &float3::z}) {
+        mesh_field("position", vertex.position.*axis, vertex.position.*axis + 1.0F);
+        mesh_field("normal", vertex.normal.*axis, vertex.normal.*axis + 1.0F);
+    }
+    mesh_field("blend", vertex.blend, vertex.blend + 1.0F);
+    mesh_field("index", mesh.mesh.indices.front(), mesh.mesh.indices.front() + 1U);
+    mesh_field("owner", face.owner, "another");
+    mesh_field("patch surface", patch.surface_id, "another");
+    mesh_field("patch X", patch.slot_x, patch.slot_x + 1);
+    mesh_field("patch Z", patch.slot_z, patch.slot_z - 1);
+    mesh_field("patch presence", face.patch, std::nullopt);
+    mesh_field("primitive", face.primitive, face.primitive + 1);
+    mesh_field("parent", face.parent, static_cast<std::uint16_t>(face.parent + 1U));
+    mesh_field("child", face.child, static_cast<std::uint16_t>(face.child + 1U));
+    mesh_field("side", face.side, boundary_side::back);
+    mesh_field("underlay", triangle.underlay, static_cast<std::uint16_t>(triangle.underlay + 1U));
+    mesh_field("overlay", triangle.overlay, static_cast<std::uint16_t>(triangle.overlay + 1U));
+
+    auto check_row_count = [&](std::string_view field, auto& rows) {
+        CAPTURE(field);
+        const auto stamp = content();
+        const auto saved = rows.back();
+        rows.pop_back();
+        CHECK(content() != stamp);
+        rows.push_back(saved);
+    };
+    check_row_count("vertices", mesh.mesh.vertices);
+    check_row_count("indices", mesh.mesh.indices);
+    check_row_count("triangles", mesh.mesh.triangles);
+
+    REQUIRE_FALSE(input.coverage.empty());
+    auto& partition = input.coverage.front().partition;
+    REQUIRE_FALSE(partition.polygon.empty());
+    const auto* source_face = input.canonical.rows[input.coverage.front().canonical];
+    partition.material = {10, 11, true, true};
+    partition.source = {"paint", 5, true};
+    terrain_outlines outlines{};
+    const std::array order{terrain_drawable_row{0, 1}};
+    const auto dependency = [&] {
+        const terrain_mesh_view view(input.canonical.rows, input.coverage, order);
+        const auto hashes = terrain_outline_stamps(outlines, *std::pmr::get_default_resource());
+        return terrain_part_dependency_stamp(input, view, order, outlines, hashes);
+    };
+    const auto dependency_field = changes(dependency);
+    dependency_field("source presence", partition.source.present, false);
+    dependency_field("source ID", partition.source.id, "another");
+    dependency_field("source priority", partition.source.priority, 6);
+    dependency_field("source underlay", partition.material.underlay, std::uint16_t{12});
+    dependency_field("source overlay", partition.material.overlay, std::uint16_t{12});
+    dependency_field("covers", partition.material.overlay_covers, false);
+    dependency_field("feather", partition.material.feather, false);
+    auto& point = partition.polygon.front();
+    dependency_field("source X", point.x, exact(250));
+    dependency_field("source Y", point.y, exact(250));
+    dependency_field("source Z", point.z, exact(250));
+    outlines.bindings.push_back({terrain_feather_key({source_face->key, partition.material, partition.polygon}), 0});
+    outlines.edges.emplace_back().push_back({{exact(0), exact(0)}, {exact(1), exact(1)}});
+    auto& edge = outlines.edges.front().front();
+    const auto outline_field = changes(dependency);
+    outline_field("outline start X", edge.a.x, exact(2));
+    outline_field("outline start Z", edge.a.z, exact(2));
+    outline_field("outline end X", edge.b.x, exact(2));
+    outline_field("outline end Z", edge.b.z, exact(2));
+
+    const auto check_dependency_count = [&](std::string_view field, auto& rows) {
+        CAPTURE(field);
+        const auto stamp = dependency();
+        rows.pop_back();
+        CHECK(dependency() != stamp);
+    };
+    check_dependency_count("outline edges", outlines.edges.front());
+    check_dependency_count("source corners", partition.polygon);
 }
 
 TEST_CASE("terrain uses the acquisition allowance before and after adapter preflight" *

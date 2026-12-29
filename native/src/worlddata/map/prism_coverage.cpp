@@ -248,7 +248,8 @@ void coverage_checks::parents(const fp::FpScope& fp, const map_effective_view& v
                               std::span<const room_domain> rooms) {
     for (const auto& room : rooms) {
         const auto heights = room_heights(fp, view, room);
-        for (const auto& ring : room.rings) {
+        for (std::size_t piece = 0; piece < room.rings.size(); ++piece) {
+            const auto& ring = room.rings[piece];
             std::pmr::monotonic_buffer_resource pieces;
             workspace::charge piece_bytes(bytes_);
             std::vector<convex_piece> parts;
@@ -256,7 +257,7 @@ void coverage_checks::parents(const fp::FpScope& fp, const map_effective_view& v
                 workspace::charge triangulation(bytes_);
                 triangulation.kernel(room.largest);
                 arithmetic split(pieces);
-                parts = convex_parts(split, ring, work_, piece_bytes);
+                parts = convex_parts(split, ring, work_, piece_bytes, room, piece);
             }
             for (const auto& part : parts)
                 check_part(room, heights, part);
@@ -316,21 +317,6 @@ bool ancestor(const membership_space_index& spaces, owner_relationship owners) {
     return false;
 }
 
-bool overlaps_height(const occupied_piece& a, const occupied_piece& b) {
-    std::pmr::monotonic_buffer_resource scratch;
-    arithmetic math(scratch);
-    auto overlap = paint::intersect(math, {a.points, b.points}, scratch);
-    if (paint::area_sign(math, overlap) == 0)
-        return false;
-    if (a.vertical.upper)
-        overlap = clip_height(math, overlap, {*a.vertical.upper, b.vertical.lower}, scratch);
-    if (b.vertical.upper)
-        overlap = clip_height(math, overlap, {*b.vertical.upper, a.vertical.lower}, scratch);
-    return paint::area_sign(math, overlap) != 0 &&
-           (!a.vertical.upper || strictly_above(math, overlap, {*a.vertical.upper, b.vertical.lower})) &&
-           (!b.vertical.upper || strictly_above(math, overlap, {*b.vertical.upper, a.vertical.lower}));
-}
-
 void coverage_checks::peers(const membership_space_index& spaces) {
     const auto pieces = geometry_.pieces();
     workspace::charge index_bytes(bytes_);
@@ -349,7 +335,7 @@ void coverage_checks::peers(const membership_space_index& spaces) {
                 continue;
             const auto& a = pieces[i];
             const auto& b = pieces[j];
-            if (a.owner == b.owner || ancestor(spaces, {a.owner, b.owner}) || ancestor(spaces, {b.owner, a.owner}))
+            if (!prism_peer_owners(spaces, a.owner, b.owner))
                 continue;
             work_.charge();
             workspace::charge clipping(bytes_);
@@ -398,6 +384,11 @@ std::optional<space_refusal> build_partition(partition& geometry, const source_r
 
 } // namespace
 } // namespace prism_coverage
+
+bool prism_peer_owners(const membership_space_index& spaces, std::size_t first, std::size_t second) {
+    return first != second && !prism_coverage::ancestor(spaces, {first, second}) &&
+           !prism_coverage::ancestor(spaces, {second, first});
+}
 
 std::optional<space_refusal> validate_prism_coverage(const fp::FpScope& fp, const membership_preparation& preparation,
                                                      roof_preparation_counts& counts, std::size_t available,

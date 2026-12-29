@@ -75,8 +75,12 @@ class capture {
         const auto bytes = terrain_published_bytes(admission_);
         auto ownership = publish_terrain(admission_);
         const auto counts = scene_.counts();
-        return {std::move(ownership), std::move(chunks_),    std::move(order), bytes,
-                counts.peak_bytes,    counts.prepared_faces, wall_source_walks};
+        terrain_canonical result(std::move(ownership), std::move(chunks_), std::move(order));
+        result.retained_bytes = bytes;
+        result.peak_bytes = counts.peak_bytes;
+        result.prepared_faces = counts.prepared_faces;
+        result.wall_source_walks = wall_source_walks;
+        return result;
     }
 
   private:
@@ -322,12 +326,12 @@ terrain_canonical_result capture_terrain(const map_effective_view& view, const s
     try {
         if (!terrain) {
             const auto counts = admission.counts();
-            return terrain_canonical{{},
+            terrain_canonical result{{},
                                      std::pmr::vector<std::pmr::vector<terrain_canonical_face>>(&memory),
-                                     std::pmr::vector<const terrain_canonical_face*>(&memory),
-                                     0,
-                                     counts.peak_bytes,
-                                     counts.prepared_faces};
+                                     std::pmr::vector<const terrain_canonical_face*>(&memory)};
+            result.peak_bytes = counts.peak_bytes;
+            result.prepared_faces = counts.prepared_faces;
+            return result;
         }
         if (!view.witness.complete)
             return refusal(reason::reference_missing);

@@ -31,6 +31,8 @@ struct occupied_piece {
     vertical_bounds vertical;
 };
 
+[[nodiscard]] bool overlaps_height(const occupied_piece& first, const occupied_piece& second);
+
 [[nodiscard]] wide_rational at(arithmetic& math, const height& plane, wide_xz point);
 [[nodiscard]] wide_rational twice_area(arithmetic& math, polygon_view points);
 [[nodiscard]] polygon copy_polygon(polygon_view points, std::pmr::memory_resource& storage);

@@ -131,4 +131,19 @@ void bounds_index::build(arithmetic& math, std::size_t first, std::size_t last, 
     build(math, middle, last, !split_x);
 }
 
+bool overlaps_height(const occupied_piece& a, const occupied_piece& b) {
+    std::pmr::monotonic_buffer_resource scratch;
+    arithmetic math(scratch);
+    auto overlap = paint::intersect(math, {a.points, b.points}, scratch);
+    if (paint::area_sign(math, overlap) == 0)
+        return false;
+    if (a.vertical.upper)
+        overlap = clip_height(math, overlap, {*a.vertical.upper, b.vertical.lower}, scratch);
+    if (b.vertical.upper)
+        overlap = clip_height(math, overlap, {*b.vertical.upper, a.vertical.lower}, scratch);
+    return paint::area_sign(math, overlap) != 0 &&
+           (!a.vertical.upper || strictly_above(math, overlap, {*a.vertical.upper, b.vertical.lower})) &&
+           (!b.vertical.upper || strictly_above(math, overlap, {*b.vertical.upper, a.vertical.lower}));
+}
+
 } // namespace khaoz::worlddata::map::prism_coverage

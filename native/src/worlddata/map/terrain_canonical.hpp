@@ -11,6 +11,7 @@
 #include <memory_resource>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -42,13 +43,31 @@ struct terrain_canonical_face {
     submission_anchor anchor;
 };
 
-struct terrain_canonical {
+struct terrain_canonical final {
+    terrain_canonical() = default;
+    terrain_canonical(std::shared_ptr<const scene_acquisition_admission::retention> held,
+                      std::pmr::vector<std::pmr::vector<terrain_canonical_face>> storage,
+                      std::pmr::vector<const terrain_canonical_face*> ordered) noexcept
+        : ownership(std::move(held)), chunks(std::move(storage)), rows(std::move(ordered)) {}
+
+    terrain_canonical(const terrain_canonical&) = delete;
+    terrain_canonical& operator=(const terrain_canonical&) = delete;
+    terrain_canonical(terrain_canonical&&) noexcept = default;
+    terrain_canonical& operator=(terrain_canonical&& other) noexcept {
+        if (this != &other) {
+            // Steal the owning vectors together even when the destinations use a different resource.
+            std::destroy_at(this);
+            std::construct_at(this, std::move(other));
+        }
+        return *this;
+    }
+
     std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::pmr::vector<std::pmr::vector<terrain_canonical_face>> chunks;
     std::pmr::vector<const terrain_canonical_face*> rows;
-    std::uint64_t retained_bytes;
-    std::uint64_t peak_bytes;
-    std::uint64_t prepared_faces;
+    std::uint64_t retained_bytes = 0;
+    std::uint64_t peak_bytes = 0;
+    std::uint64_t prepared_faces = 0;
     std::size_t wall_source_walks = 0;
 };
 

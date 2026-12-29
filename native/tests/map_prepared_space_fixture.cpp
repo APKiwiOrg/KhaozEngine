@@ -461,7 +461,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                                     1.25F,
                                                     1.75F}});
         }
-        if (fault == "nested-room" || fault == "deep-rooms") {
+        if (fault == "nested-room" || fault == "nested-equal-room" || fault == "deep-rooms") {
             const auto inner = floor_ref("e-room");
             static constexpr std::array<std::string_view, 1> tags{"inner"};
             floor->records.push_back(
@@ -474,8 +474,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                    "",
                                    "storey",
                                    {frame.lattice, {}, std::span<const map::water_ring>{rings_}.first(1)},
-                                   1.25F,
-                                   1.75F}});
+                                   fault == "nested-equal-room" ? 1.0F : 1.25F,
+                                   fault == "nested-equal-room" ? 2.0F : 1.75F}});
         }
     }
     if (fault == "pose-prism-later-record")

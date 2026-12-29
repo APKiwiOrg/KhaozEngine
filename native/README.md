@@ -4780,8 +4780,11 @@ It charges the scoped validation workspace, checks vertical separation, and chec
 for positive-volume overlap. The overlap query counts its 32-bit candidate rows before allocation.
 Convex rings and the first uncovered fragment borrow the existing polygon. Validation and membership
 construction spend one face allowance.
-The first refusal includes faces already admitted and the producer's geometry identifiers. Temporary
-validation storage is released before membership rows are built.
+Prism validation checks all local rings before checking the transformed rings. Ring geometry
+refusals name the piece kind, field path and index. The footprint planning pass defers cell
+geometry refusals to emission order. The first refusal includes faces already admitted and the
+producer's geometry identifiers. Temporary validation storage is released before membership rows
+are built.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state

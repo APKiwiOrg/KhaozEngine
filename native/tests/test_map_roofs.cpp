@@ -5,6 +5,10 @@
 #include "map_trace_environment.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
+#include "worlddata/map/prism_coverage.hpp"
+#include "worlddata/map/prism_coverage_domain.hpp"
+#include "worlddata/map/prism_coverage_refinement.hpp"
+#include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_acquisition_admission.hpp"
 
@@ -411,6 +415,120 @@ TEST_SUITE("map_roofs") {
         const auto digests = read_rows("fixtures/map/roof-groups.tsv");
         REQUIRE(digests.size() == 2);
         CHECK(groups.row("roof", static_cast<long long>(inputs.size() - 1)) == digests[1]);
+    }
+
+    TEST_CASE("prism boundaries retain exact peer, shared height and partial upper checks") {
+        namespace prism = map::prism_coverage;
+        const auto number = [](std::int64_t n) {
+            map::exact_value value;
+            REQUIRE(map::exact_value::make(n, 1, value) == map::exact_status::ok);
+            return value;
+        };
+        const auto point = [&](std::int64_t x, std::int64_t y, std::int64_t z) -> map::exact_point {
+            return {number(x), number(y), number(z)};
+        };
+        std::pmr::monotonic_buffer_resource memory;
+        prism::arithmetic math(memory);
+        const map::cell_polygon cell{
+            {{number(0), number(0)}, {number(2), number(0)}, {number(2), number(2)}, {number(0), number(2)}}};
+        prism::polygon box(&memory);
+        for (const auto corner : cell)
+            box.push_back(map::wide_xz::from(corner));
+        const auto extent = map::paint::polygon_bounds(math, box);
+        const prism::occupied_piece above{
+            0, prism::polygon(box, &memory), extent, {number(0), prism::height(number(2))}};
+        const prism::occupied_piece below{
+            1, prism::polygon(box, &memory), extent, {number(-1), prism::height(number(0))}};
+        CHECK_FALSE(prism::overlaps_height(above, below));
+        CHECK_FALSE(prism::overlaps_height(below, above));
+
+        const std::array lower{map::surface_triangle{point(0, 0, 0), point(2, 0, 0), point(2, 0, 2)},
+                               map::surface_triangle{point(0, 0, 0), point(2, 0, 2), point(0, 0, 2)}};
+        const std::array<map::surface_triangle, 1> upper{
+            map::surface_triangle{point(0, 2, 0), point(2, 2, 0), point(2, 2, 2)}};
+        const auto refined = prism::refine(math, {cell, lower, upper}, {}, memory);
+        CHECK(refined.complete_lower);
+        CHECK_FALSE(refined.complete_upper);
+
+        const map_space_tests::prepared_roof_fixture nested(6, "nested-room"), equal(6, "nested-equal-room");
+        const auto shape = [](const auto& fixture) {
+            const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+            return map::roof_evaluation_buffer::prepare(scene, true);
+        };
+        const auto clipped = shape(nested);
+        const auto coincident = shape(equal);
+        REQUIRE(clipped.counts);
+        REQUIRE(coincident.counts);
+        CHECK(clipped.status() == map::roof_prepare_status::complete_for_scope);
+        CHECK(coincident.status() == map::roof_prepare_status::complete_for_scope);
+        CHECK(map::filled(clipped.counts).validation_raw_pieces ==
+              map::filled(coincident.counts).validation_raw_pieces);
+
+        const auto& view = nested.spaces.view;
+        std::vector<const map::topology_record*> records;
+        for (const auto& witnessed : view.records) {
+            const auto found = view.record(witnessed.reference);
+            REQUIRE(found.record != nullptr);
+            records.push_back(found.record);
+        }
+        const map::membership_space_index spaces(view, records);
+        const auto parent = spaces.find("d-room"), child = spaces.find("e-room");
+        REQUIRE(parent < spaces.spaces().size());
+        REQUIRE(child < spaces.spaces().size());
+        CHECK_FALSE(map::prism_peer_owners(spaces, parent, child));
+        CHECK_FALSE(map::prism_peer_owners(spaces, child, parent));
+    }
+
+    TEST_CASE("prism ring refusals keep the verified phase and authored piece") {
+        namespace prism = map::prism_coverage;
+        constexpr std::array rects{map::water_rect{0, 0, 2, 2}};
+        constexpr std::array addresses{map::lattice_address{0, 0, 1}, map::lattice_address{3, 2, 1},
+                                       map::lattice_address{0, 2, 1}, map::lattice_address{2, 0, 1}};
+        const std::array rings{map::water_ring(addresses)};
+        const map::lattice_frame frame{{1, 1}, {1, 100}, map::row_direction::positive_z};
+        const map::topology_record record{"prism", map::prism_domain{{}, {}, {}, {}, {frame, rects, rings}, 0, 1}};
+        const std::array witnessed{
+            map::space_record_read{{"prism", {"floor", 0, 0}}, map::space_pose{0, 0, 0, 0, 1e-9}}};
+        map::map_effective_view view{};
+        view.records = witnessed;
+        std::pmr::monotonic_buffer_resource memory;
+        prism::arithmetic math(memory);
+        const khaoz::fp::FpScope scope;
+        prism::room_domain room{&record, &std::get<map::prism_domain>(record.value), 0, 0, 0, {}, {}};
+        try {
+            prism::compile_domain(scope, view, room, math, memory);
+            FAIL("the authored ring crosses itself");
+        } catch (const map::refusal_error& failure) {
+            CHECK(failure.detail.reason == map::refusal_reason::water_domain_self_intersects);
+            CHECK(failure.detail.field_path().view() == "Rings[0]");
+            CHECK(failure.detail.subject_kind().view() == "ring");
+            CHECK(failure.detail.has(map::refusal_field::index));
+            CHECK(failure.detail.index() == 0);
+        }
+
+        const auto exact = [](std::int64_t n) {
+            map::exact_value value;
+            REQUIRE(map::exact_value::make(n, 1, value) == map::exact_status::ok);
+            return value;
+        };
+        prism::polygon clockwise(&memory);
+        for (const auto point : {map::exact_xz{exact(0), exact(0)}, map::exact_xz{exact(0), exact(1)},
+                                 map::exact_xz{exact(1), exact(1)}, map::exact_xz{exact(1), exact(0)}})
+            clockwise.push_back(map::wide_xz::from(point));
+        map::membership_byte_refusal refusal;
+        prism::workspace space(32'768, refusal);
+        prism::workspace::charge charge(space);
+        prism::pair_budget work(32);
+        try {
+            (void)prism::convex_parts(math, clockwise, work, charge, room, 1);
+            FAIL("the triangulator cannot emit a counter-clockwise ear");
+        } catch (const map::refusal_error& failure) {
+            CHECK(failure.detail.reason == map::refusal_reason::water_domain_triangulation_failed);
+            CHECK(failure.detail.field_path().view() == "Rings[0]");
+            CHECK(failure.detail.subject_kind().view() == "ring");
+            CHECK(failure.detail.has(map::refusal_field::index));
+            CHECK(failure.detail.index() == 0);
+        }
     }
 
     TEST_CASE("a prepared roof buffer keeps two workers' rows independent") {

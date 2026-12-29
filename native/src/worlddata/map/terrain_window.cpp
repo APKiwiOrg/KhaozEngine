@@ -114,12 +114,14 @@ class part_stamp {
     sha256_stream stream_;
 };
 
-digest256 content_stamp(const terrain_mesh_rows& rows, const group_key& key) {
+} // namespace
+
+digest256 terrain_part_content_stamp(const terrain_mesh_rows& rows, submission_anchor anchor) {
     part_stamp stamp;
     stamp.text("kemap/terrain-window/1");
-    stamp.integer(static_cast<std::uint64_t>(key.anchor.x));
-    stamp.integer(static_cast<std::uint64_t>(key.anchor.y));
-    stamp.integer(static_cast<std::uint64_t>(key.anchor.z));
+    stamp.integer(static_cast<std::uint64_t>(anchor.x));
+    stamp.integer(static_cast<std::uint64_t>(anchor.y));
+    stamp.integer(static_cast<std::uint64_t>(anchor.z));
     stamp.integer(rows.vertices.size());
     for (const auto& vertex : rows.vertices) {
         stamp.floats(vertex.position);
@@ -138,7 +140,8 @@ digest256 content_stamp(const terrain_mesh_rows& rows, const group_key& key) {
     return stamp.digest();
 }
 
-std::pmr::vector<digest256> outline_stamps(const terrain_outlines& outlines, std::pmr::memory_resource& memory) {
+std::pmr::vector<digest256> terrain_outline_stamps(const terrain_outlines& outlines,
+                                                   std::pmr::memory_resource& memory) {
     std::pmr::vector<digest256> result(&memory);
     result.reserve(outlines.edges.size());
     for (const auto& edges : outlines.edges) {
@@ -155,9 +158,9 @@ std::pmr::vector<digest256> outline_stamps(const terrain_outlines& outlines, std
     return result;
 }
 
-digest256 dependency_stamp(const terrain_window_input& window, terrain_mesh_view inputs,
-                           std::span<const terrain_drawable_row> order, const terrain_outlines& outlines,
-                           std::span<const digest256> outline_hashes) {
+digest256 terrain_part_dependency_stamp(const terrain_window_input& window, terrain_mesh_view inputs,
+                                        std::span<const terrain_drawable_row> order, const terrain_outlines& outlines,
+                                        std::span<const digest256> outline_hashes) {
     const auto& view = window.acquired;
     part_stamp stamp;
     stamp.text("kemap/terrain-dependencies/2");
@@ -198,6 +201,7 @@ digest256 dependency_stamp(const terrain_window_input& window, terrain_mesh_view
     }
     return stamp.digest();
 }
+namespace {
 
 class optional_indices {
   public:
@@ -427,7 +431,7 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, con
             result.mesh.indices.reserve(static_cast<std::size_t>(3U * total));
             result.mesh.triangles.reserve(static_cast<std::size_t>(total));
             workspace.reserve(outlines.edges.size() * 32U);
-            const auto outline_hashes = outline_stamps(outlines, memory);
+            const auto outline_hashes = terrain_outline_stamps(outlines, memory);
             optional_indices optional(outlines, scene, workspace, memory);
             for (const auto& group : groups) {
                 const auto order = std::span(ordered).subspan(group.first, group.size);
@@ -457,8 +461,8 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, con
                 const auto bounds = part_bounds(mesh.vertices, key.anchor);
                 result.parts.push_back({key.sheet, key.anchor, bounds, result.mesh.vertices.size(),
                                         mesh.vertices.size(), result.mesh.triangles.size(), mesh.triangles.size(),
-                                        content_stamp(mesh, key),
-                                        dependency_stamp(input, inputs, order, outlines, outline_hashes)});
+                                        terrain_part_content_stamp(mesh, key.anchor),
+                                        terrain_part_dependency_stamp(input, inputs, order, outlines, outline_hashes)});
                 result.mesh.vertices.insert(result.mesh.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
                 result.mesh.indices.insert(result.mesh.indices.end(), mesh.indices.begin(), mesh.indices.end());
                 result.mesh.triangles.insert(result.mesh.triangles.end(), mesh.triangles.begin(), mesh.triangles.end());

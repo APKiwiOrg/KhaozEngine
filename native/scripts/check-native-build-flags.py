@@ -8,8 +8,8 @@ from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
 from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
-                              read_compile_commands)
-from native_fp_exceptions import documented_fp_options
+                               read_compile_commands)
+from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
 from native_sub_builds import SUB_BUILDS
 
 
@@ -19,6 +19,8 @@ class DomainTargets(NamedTuple):
 
 
 CORE_MATH = "khaoz_core_math.dir"
+MATRIX_INVERSE = "khaoz_native_matrix_inverse_objects.dir"
+SHARED_RENDER_WORLDDATA_TARGETS = {MATRIX_INVERSE, "khaoz_yyjson.dir", "khaoz_native_json_objects.dir"}
 TERRAIN_CHUNK_TESTS = "khaoz_native_terrain_chunk_tests.dir"
 TILES_ALLOCATION_TESTS = "khaoz_native_tiles_allocation_tests.dir"
 DOMAINS = {
@@ -34,7 +36,7 @@ DOMAINS = {
         }),
     ),
     "worlddata": DomainTargets(
-        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
+        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH}),
         frozenset({
             "khaoz_native_worlddata_tests.dir",
             TERRAIN_CHUNK_TESTS,
@@ -157,6 +159,10 @@ def audit_release_fp(rid, entries, domains=None):
         includes_jolt = DETERMINISM in definitions
         clang_cl = sub_build_compiler(rid, entry)
         verify_vptr_scope(source, options)
+        if name in SHARED_RENDER_WORLDDATA_TARGETS:
+            verify_release_options(rid, source, options, definitions, clang_cl)
+            counts[name] += 1
+            continue
         if file := pose_pass(source):
             verify_release_options(rid, source, options, definitions, clang_cl)
             counts[name] += 1
@@ -178,8 +184,17 @@ def audit_release_fp(rid, entries, domains=None):
         counts[name] += 1
         found.add(domain)
 
-    selected = (found or {"physics"}) if domains is None else set(domains)
+    if domains is None:
+        if counts.keys() & SHARED_RENDER_WORLDDATA_TARGETS:
+            found.add("render")
+        selected = found or {"physics"}
+    else:
+        selected = set(domains)
     required = {target for domain in selected & DOMAINS.keys() for target in DOMAINS[domain].required}
+    if selected & SHARED_RENDER_WORLDDATA_DOMAINS:
+        required.update(SHARED_RENDER_WORLDDATA_TARGETS)
+    if counts[MATRIX_INVERSE] > 1:
+        raise ValueError("the shared matrix inverse must be compiled once")
     if missing := required - counts.keys():
         raise ValueError(f"compilation database is missing targets: {', '.join(sorted(missing))}")
     if "render" in (domains or ()) and (missing := set(POSE_PASSES) - passes):
@@ -214,7 +229,9 @@ def main():
         if args.test_compile_commands is not None:
             database = args.test_compile_commands
             test_entries = read_compile_commands(database.read_bytes())
-            test_domains = {TARGET_DOMAIN[target] for target in counts} if domains is None else domains
+            test_domains = {TARGET_DOMAIN[target] for target in counts if target in TARGET_DOMAIN}
+            if domains is not None:
+                test_domains = domains
             counts.update(audit_release_test_fp(args.rid, test_entries, test_domains))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.exit(1, f"{database}: {exc}\n")

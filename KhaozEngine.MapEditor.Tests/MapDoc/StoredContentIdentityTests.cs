@@ -157,6 +157,25 @@ public sealed class StoredContentIdentityTests
     });
 
     [Fact]
+    public void StoredContent_TileFileBeyondItsByteLimitRefusesCorruptByItsLength() => TiledDocFixture.InDirectory(directory =>
+    {
+        MapDocumentFile.SaveTiled(Content(), directory);
+        MapStoredSurfaceSource source = MapStoredSurfaceSource.Open(directory);
+        MapTileCoord coord = PinnedTileHolding(directory, "\"tree-2\"").Coord;
+        using (FileStream stream = File.OpenWrite(TileFileHolding(directory, "\"tree-2\""))) stream.SetLength(MapDocumentLimits.MaxTileBytes + 1);
+
+        var error = Assert.Throws<MapDocumentException>(() =>
+            MapAuthoredIdentityV2.Compute(source, SurfaceStorageFixtures.Assets(), V2));
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+        Assert.Equal(MapPatchStatus.Corrupt, error.PatchStatus);
+        Assert.Equal(coord, error.Tile);
+        Assert.Equal("MaxTileBytes", error.Budget);
+        Assert.Equal(MapDocumentLimits.MaxTileBytes + 1, error.ActualByteCount);
+        Assert.Equal(MapDocumentLimits.MaxTileBytes, error.Limit);
+        AssertNamesNoPathOrFile(error.Message, directory);
+    });
+
+    [Fact]
     public void StoredContent_RemovedTileFileRefusesMissing() => TiledDocFixture.InDirectory(directory =>
     {
         MapDocumentFile.SaveTiled(Content(), directory);

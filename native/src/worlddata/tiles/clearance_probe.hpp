@@ -1,6 +1,7 @@
 #pragma once
 
 #include "clearance_solid.hpp"
+#include "common/matrix_inverse.hpp"
 #include "placement.hpp"
 
 #include <cstdint>
@@ -8,13 +9,8 @@
 
 namespace khaoz::worlddata::tiles {
 
-/// Which managed arithmetic to repeat. The caller finds it, and W7 removes it with the managed check and the SSE form.
-struct runtime_math {
-    /// Whether a vector multiply-add rounds once.
-    bool fused_steps;
-    /// Whether Matrix4x4.Invert takes its SSE form instead of the cofactor form.
-    bool sse_inverse;
-};
+/// The caller selects fused steps and the inverse algorithm to match managed clearance and glTF loading.
+using fp::runtime_math;
 
 /// In world metres. The managed bounds hold z as Y.
 struct planar_bounds {

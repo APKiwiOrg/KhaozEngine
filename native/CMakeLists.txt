@@ -67,7 +67,9 @@ if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS OR "render" IN_LIST KHAOZ_NATIVE_DOMAINS)
+if("render" IN_LIST KHAOZ_NATIVE_DOMAINS OR "worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Json.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MatrixInverse.cmake")
     include(src/worlddata/math/core-math.cmake)
 endif()
 

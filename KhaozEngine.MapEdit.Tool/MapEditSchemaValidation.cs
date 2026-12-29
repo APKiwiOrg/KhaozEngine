@@ -21,7 +21,7 @@ internal static class MapEditSchemaValidation
     {
         string schema = MapDocumentSchema.GetJson();
         if (doc.Tiles is null)
-            return JsonSchemaValidator.Validate(MapDocumentFile.SaveText(doc, registry), schema);
+            return JsonSchemaValidator.Validate(MapDocumentFile.WholeText(doc, registry), schema);
 
         // The tiled document has no embedded patch array. Validate its roots and each bounded payload separately.
         MapSurfaceSaveGuard.Whole(doc.Surfaces);

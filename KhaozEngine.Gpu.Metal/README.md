@@ -139,13 +139,14 @@ requests at the present boundary. The swapchain extent starts at the host's back
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
 render into a private target and submit. Only the present is skipped. That holds while AppKit reports the
-window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window, and
-nothing but the frame cap paces the loop.
+window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window. Such a
+frame skips the wait for the display, so `AppWindow` holds the loop to the refresh rate, and a host with a loop of its
+own has to pace it.
 Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
-owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
-During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
-after definitive Cocoa close returns the lease and the window is destroyed.
+owner a retryable close outcome. A lost device fails neither the drain nor the close. The log and
+`Diagnostics.DeviceLossReason` name the loss. During window disposal, `AppWindow` saves any other failure of the drain
+ahead of managed cleanup and reports it once after definitive Cocoa close returns the lease and the window is destroyed.
 `IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. An
 `AppWindow` on the SDL host passes its platform window token, and the device leases that
 window with its content view. The borrowed Cocoa path instead acquires the content-view
@@ -161,9 +162,15 @@ the recorded and current sequences. Dispose the windowed context on AppKit main 
 window remains alive. Close drains render work and the matching drawable retirements before
 returning the lease. Core Animation can keep the drawables of a window that is on screen for seconds. A close
 right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
-[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). A foreign host
-must likewise order its window out, keep it alive, process events and retry on the owner thread. A definitive close
-reports any device fault after releasing the lease.
+[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). It hides the
+window only when every submitted frame is done, because macOS does not give back the drawable of a frame that
+finishes in a hidden window. The close of a lost device waits for no drawable, so that window is hidden at once. A
+foreign host cannot read from the failure whether a frame is still open
+([#2402](https://github.com/APKiwiOrg/KhaozEngine/issues/2402)). It stops presenting on every thread and calls
+`WaitForIdle` while its window is on screen, so that the close has only the last present to wait for. While the close
+is inconclusive, it keeps the window alive, processes events and retries on the owner thread. It orders the window out
+only after the time that this present can still take. A present that finishes later keeps its drawable, and the window
+can then no longer be closed.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

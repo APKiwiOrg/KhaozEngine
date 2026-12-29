@@ -28,6 +28,7 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
     rows_.clear();
 
     if (sources.empty()) {
+        casters.forget_classifications();
         history_.slots.release_unrequested(history_.frame);
         return;
     }
@@ -37,8 +38,10 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
         requests_.back().touches_skinned = std::ranges::find(skinned_lights, source.index) != skinned_lights.end();
         history_.static_requests += static_cast<uint32_t>(requests_.back().is_static());
     }
-    if (history_.slots.size() == 0)
+    if (history_.slots.size() == 0) {
+        casters.forget_classifications();
         return;
+    }
 
     std::ranges::sort(requests_, point_request_less);
     work_.assign(requests_.size(), point_base_work::none);

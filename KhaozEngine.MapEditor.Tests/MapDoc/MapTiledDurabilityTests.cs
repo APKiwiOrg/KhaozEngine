@@ -246,22 +246,20 @@ namespace KhaozEngine.Tests.MapDoc
         }
 
         [Fact]
-        public void SaveTo_DoesNotBufferTheDocument()
+        public void SaveTo_WritesALargeDocumentInSmallPiecesAndKeepsNone()
         {
-            // The measured failure was a contiguous-buffer element count, not a memory wall: Serialize wrote
-            // UTF-8 into one pooled array that grew by doubling and then transcoded the whole thing to a
-            // string. This writes a document far past any sane buffer straight through the writer.
-            MapDocument doc = BigSculptDoc(tileCount: 18_000);
+            MapDocument doc = BigSculptDoc(tileCount: 8_000);
 
             var sink = new CountingStream();
             long before = GC.GetTotalMemory(forceFullCollection: true);
             MapDocumentFile.SaveTo(doc, sink);
             long after = GC.GetTotalMemory(forceFullCollection: true);
 
-            Assert.True(sink.Written > 200L * 1024 * 1024,
-                        $"the fixture must exceed 200 MB serialized to be a real test, wrote {sink.Written} bytes.");
+            Assert.True(sink.Written > 100L * 1024 * 1024,
+                        $"the map must be over 100 MiB, three times the memory a write may keep, wrote {sink.Written} bytes.");
             Assert.True(after - before < 32L * 1024 * 1024,
                         $"the write retained {after - before} bytes for a {sink.Written}-byte document.");
+            Assert.True(sink.Largest < 1024 * 1024, $"one piece had {sink.Largest} bytes.");
             GC.KeepAlive(doc);
         }
 
@@ -322,7 +320,7 @@ namespace KhaozEngine.Tests.MapDoc
             return (phase, allocated, bytes, tileCount);
         }
 
-        /// <summary>A document whose serialized form is hundreds of megabytes: one sculpt tile per 16 m span
+        /// <summary>A document whose serialized form is over a hundred megabytes: one sculpt tile per 16 m span
         /// in a long row, every delta a three-character number so the line count is the size.</summary>
         static MapDocument BigSculptDoc(int tileCount)
         {

@@ -108,6 +108,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/membership_preflight.cpp
     map/membership_prepared_view.cpp
     map/roof_evaluation.cpp
+    map/placement_cells.cpp
     map/roof_intent.cpp
     map/roof_intent_index.cpp
     map/membership_prism.cpp
@@ -313,7 +314,7 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/paint_regions.cpp map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp map/membership_prepared_view.cpp
-    map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/support_selection.cpp
+    map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/placement_cells.cpp map/support_selection.cpp
     map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp" map/membership_demands.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
@@ -557,6 +558,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roofs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_placement_cells.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_proof.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_edges.cpp"
@@ -665,6 +667,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 7 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapPlacementCells 2 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlants 9 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
@@ -718,7 +721,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen
         worlddata.MapAbi worlddata.MapPrefabBlocks worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces
-        worlddata.MapRoofs worlddata.MapPlants worlddata.MapPayloads worlddata.MapPayloadSeeds
+        worlddata.MapRoofs worlddata.MapPlacementCells worlddata.MapPlants worlddata.MapPayloads worlddata.MapPayloadSeeds
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds worlddata.MapPrefabSeeds
         worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds
         worlddata.MapIncidenceSeeds worlddata.MapIdentitySeeds worlddata.MapGroundSeeds worlddata.MapPlantSeeds
@@ -738,7 +741,7 @@ if(BUILD_TESTING)
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
             space-refusal-fields.tsv space-point-refusals.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
-            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv
+            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
@@ -1360,7 +1363,9 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/scene_acquisition.cpp map/scene_effective_input.cpp
     map/scene_witness.cpp map/scoped_scene.cpp)
-set_property(SOURCE map/scene_acquisition.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/placement_cell_scene.cpp)
+set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEND PROPERTY COMPILE_OPTIONS
+    ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE

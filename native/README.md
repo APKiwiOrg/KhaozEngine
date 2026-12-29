@@ -4595,6 +4595,13 @@ uses the storage accounting of each runtime and compares the refusal kind.
 `worlddata.MapRoofAllocations` checks the first query, scratch reuse across a change of membership and
 complete-policy recovery after failed allocations.
 
+Placement cells divide each 64-tile region into equal half-open cells no wider than 1,024 metres.
+Discovery keeps the binary64 boundaries. Each local cell rectangle is relative to a whole-metre
+anchor. A roof cell reacquires physical coverage from its required resource metadata, then extends
+it to encompass any acquired prism. The replacement keeps the previous scene alive until it succeeds.
+`worlddata.MapPlacementCells` compares 111 grid cases and 12 acquisitions with the managed reader,
+including the scope frame, patch witnesses and candidate-patch refusals.
+
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the

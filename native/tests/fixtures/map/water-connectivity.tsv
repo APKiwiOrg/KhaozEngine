@@ -3,6 +3,7 @@ at-level	0	-	-	0	1	2	-
 alias-owner	1	-	-	0	1	2	-
 missing-aperture	0	125	-	1	1	0	portal 'aperture' (missing geometry: record 'lower' MapPatchKey { SurfaceId = floor, SlotX = 0, SlotZ = 0 } (Missing))
 open-cave-top	0	-	159	0	1	0	water body 'basin': portal 'aperture' is invalid (invalid open top: portal 'aperture')
+first-aperture-by-id	0	125	-	1	2	0	portal 'a-aperture' (missing geometry: record 'lost-a' MapPatchKey { SurfaceId = floor, SlotX = 1, SlotZ = 0 } (Missing))
 covered-floor	1	-	1	18
 covered-no-floor	1	263	0	0
 covered-alias	1	262	0	0

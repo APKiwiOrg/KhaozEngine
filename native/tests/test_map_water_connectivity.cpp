@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -51,8 +52,15 @@ void add_cover(std::ostream& rows, std::string_view name, const khaoz::fp::FpSco
     rows << '\t' << meter.work().footprint_cells << '\t' << meter.work().pair_checks << '\n';
 }
 
-void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias, bool unavailable, bool cave,
-         std::optional<record_ref> cover = std::nullopt) {
+struct input_case {
+    bool alias = false;
+    bool unavailable = false;
+    bool cave = false;
+    bool order = false;
+    std::optional<record_ref> cover = {};
+};
+
+void add(std::ostream& rows, std::string_view name, std::int32_t cm, input_case input = {}) {
     static constexpr ground_frame frame{{{1, 1}, {1, 100}, row_direction::positive_z}};
     static constexpr patch_key_view floor{"floor", 0, 0};
     static constexpr record_ref sea{"sea", floor};
@@ -66,8 +74,8 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias,
     static constexpr std::array<std::int32_t, 1> slots{0};
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 
-    const std::array records{
-        topology_record{"aperture", cave_portal{alias ? sea_alias : sea, sink, interval, lower, {}}},
+    std::vector records{
+        topology_record{"aperture", cave_portal{input.alias ? sea_alias : sea, sink, interval, lower, {}}},
         topology_record{"lower", boundary_chain{chain_kind::authored, {}, vertices}},
         topology_record{"sea", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
         topology_record{"sea-alias", space_record{space_kind::exterior, {}, sea, {}, {}, {}, {}}},
@@ -75,9 +83,21 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias,
             "sea-footprint",
             space_footprint{
                 sea, floor, slots, {bound_kind::support_floor, "floor", {}}, {bound_kind::open_top, {}, {}}}},
-        topology_record{"sink", space_record{cave ? space_kind::cave : space_kind::exterior, {}, {}, {}, {}, {}, {}}},
+        topology_record{"sink",
+                        space_record{input.cave ? space_kind::cave : space_kind::exterior, {}, {}, {}, {}, {}, {}}},
     };
-    const std::array reads{space_patch_read{floor, surface_patch_status::present, nullptr, {}}};
+    const patch_key_view later{"floor", 1, 0};
+    if (input.order) {
+        records.front() = {"z-aperture", cave_portal{sea, sink, interval, {"lost-z", floor}, {}}};
+        records.push_back({"a-aperture", cave_portal{sea, sink, interval, {"lost-a", later}, {}}});
+        std::ranges::sort(records, [](const auto& a, const auto& b) {
+            if (a.id == "a-aperture" || b.id == "a-aperture")
+                return a.id != "a-aperture" && b.id == "a-aperture";
+            return ordinal_compare(a.id, b.id) < 0;
+        });
+    }
+    const std::array reads{space_patch_read{floor, surface_patch_status::present, nullptr, {}},
+                           space_patch_read{later, surface_patch_status::present, nullptr, {}}};
     const std::array surfaces{effective_surface{ground_surface{"floor", frame}, {}, {}}};
     const std::array<std::string_view, 2> covered{"sea", "sink"};
     std::vector<space_indexed_record> indexed;
@@ -85,10 +105,11 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias,
     indexed.reserve(records.size());
     witness.reserve(records.size());
     for (const auto& record : records) {
-        if (unavailable && record.id == "lower")
+        if (input.unavailable && record.id == "lower")
             continue;
-        indexed.push_back({floor, &record});
-        witness.push_back({{record.id, floor}, {}});
+        const auto anchor = record.id == "a-aperture" ? later : floor;
+        indexed.push_back({anchor, &record});
+        witness.push_back({{record.id, anchor}, {}});
     }
     map_effective_view view{};
     view.scope.roles = roles;
@@ -104,7 +125,7 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias,
     water_connectivity graph(view);
     exact_value level;
     REQUIRE(exact_value::make(cm, 100, level) == exact_status::ok);
-    if (cover) {
+    if (const auto& cover = input.cover; cover) {
         add_cover(rows, name, scope, view, frame, *cover, level);
         return;
     }
@@ -137,18 +158,19 @@ void add(std::ostream& rows, std::string_view name, std::int32_t cm, bool alias,
 
 std::string trace() {
     std::ostringstream rows;
-    add(rows, "lower-than-level", -99, false, false, false);
-    add(rows, "at-level", -100, false, false, false);
-    add(rows, "alias-owner", -99, true, false, false);
-    add(rows, "missing-aperture", -99, false, true, false);
-    add(rows, "open-cave-top", -99, false, false, true);
+    add(rows, "lower-than-level", -99);
+    add(rows, "at-level", -100);
+    add(rows, "alias-owner", -99, {.alias = true});
+    add(rows, "missing-aperture", -99, {.unavailable = true});
+    add(rows, "open-cave-top", -99, {.cave = true});
+    add(rows, "first-aperture-by-id", -99, {.order = true});
     constexpr patch_key_view floor{"floor", 0, 0};
-    add(rows, "covered-floor", -99, false, false, false, record_ref{"sea", floor});
-    add(rows, "covered-no-floor", -99, false, false, false, record_ref{"sink", floor});
-    add(rows, "covered-alias", -99, false, false, false, record_ref{"sea-alias", floor});
-    add(rows, "covered-other-kind", -99, false, false, false, record_ref{"sea-footprint", floor});
-    add(rows, "covered-missing", -99, false, false, false, record_ref{"lost", floor});
-    add(rows, "covered-unloaded", -99, false, false, false, record_ref{"lost", {"floor", 5, 0}});
+    add(rows, "covered-floor", -99, {.cover = record_ref{"sea", floor}});
+    add(rows, "covered-no-floor", -99, {.cover = record_ref{"sink", floor}});
+    add(rows, "covered-alias", -99, {.cover = record_ref{"sea-alias", floor}});
+    add(rows, "covered-other-kind", -99, {.cover = record_ref{"sea-footprint", floor}});
+    add(rows, "covered-missing", -99, {.cover = record_ref{"lost", floor}});
+    add(rows, "covered-unloaded", -99, {.cover = record_ref{"lost", {"floor", 5, 0}}});
     return rows.str();
 }
 

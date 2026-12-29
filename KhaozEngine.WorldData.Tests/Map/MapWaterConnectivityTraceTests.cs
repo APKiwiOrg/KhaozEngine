@@ -25,6 +25,7 @@ public sealed class MapWaterConnectivityTraceTests
         Add("alias-owner", -99, true, false, false);
         Add("missing-aperture", -99, false, true, false);
         Add("open-cave-top", -99, false, false, true);
+        Add("first-aperture-by-id", -99, false, false, false, order: true);
         var floor = new MapPatchKey("floor", 0, 0);
         AddCover("covered-floor", new("sea", floor));
         AddCover("covered-no-floor", new("sink", floor));
@@ -57,9 +58,9 @@ public sealed class MapWaterConnectivityTraceTests
                 MapWaterFootprints.Of(view, space, domain.Min, domain.Max, out complete, out _, out _, meter);
         }
 
-        void Add(string name, int cm, bool alias, bool unavailable, bool cave)
+        void Add(string name, int cm, bool alias, bool unavailable, bool cave, bool order = false)
         {
-            var view = View(alias, unavailable, cave);
+            var view = View(alias, unavailable, cave, order);
             var graph = new MapWaterConnectivity(view);
             var details = new List<string>();
             var findings = new List<MapDocumentFinding>();
@@ -76,7 +77,7 @@ public sealed class MapWaterConnectivityTraceTests
         }
     }
 
-    static MapScopedSurfaces View(bool alias, bool unavailable, bool cave)
+    static MapScopedSurfaces View(bool alias, bool unavailable, bool cave, bool order = false)
     {
         var key = new MapPatchKey("floor", 0, 0);
         var set = new MapSurfaceSet();
@@ -96,7 +97,16 @@ public sealed class MapWaterConnectivityTraceTests
             patch.Records.Add(new MapBoundaryChain("lower", MapChainKind.Authored, null, [new(a, -100), new(b, -50)]));
         patch.Records.Add(new MapSpaceFootprint("sea-footprint", sea, key, [0],
             new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.OpenTop, null, null)));
-        patch.Records.Add(new MapCavePortal("aperture", alias ? source : sea, sink, [a, b], lower, null));
+        if (order)
+        {
+            var later = key with { SlotX = 1 };
+            var second = new MapSurfacePatch { Key = later, Width = 1, Depth = 1, Heights = new int[4], Cells = new MapSurfaceCell[1], Presence = [1] };
+            patch.Records.Add(new MapCavePortal("z-aperture", sea, sink, [a, b], new("lost-z", key), null));
+            second.Records.Add(new MapCavePortal("a-aperture", sea, sink, [a, b], new("lost-a", later), null));
+            set.Patches.Add(later, second);
+        }
+        else
+            patch.Records.Add(new MapCavePortal("aperture", alias ? source : sea, sink, [a, b], lower, null));
         set.Patches.Add(key, patch);
         return MapScopedSurfaces.CompleteView(set);
     }

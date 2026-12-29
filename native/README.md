@@ -3957,7 +3957,7 @@ merge sequences and four scoped reads against C#.
 Water containment reads cover records in their authored order. Hydraulic connectivity follows
 alias owners to the canonical apertures and joins only where the exact aperture bottom is below
 the level. Unavailable and invalid apertures preserve their order and read facts.
-`worlddata.MapWaterConnectivity` compares five aperture and six cover cases against C#.
+`worlddata.MapWaterConnectivity` compares six aperture and six cover cases against C#.
 
 Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
 coverage areas and separation. It checks source faces before clipping, charges candidate pairs

@@ -40,7 +40,10 @@ water_connectivity::water_connectivity(const map_effective_view& view) {
     records.reserve(view.records.size());
     for (const auto& read : view.records)
         records.push_back(read.reference);
-    std::ranges::sort(records, record_reference_less{});
+    std::ranges::sort(records, [](record_ref a, record_ref b) {
+        const auto ids = ordinal_compare(a.id, b.id);
+        return ids == 0 ? key_compare(a.anchor, b.anchor) < 0 : ids < 0;
+    });
     for (const auto reference : records) {
         const auto found = view.record(reference);
         if (found.record == nullptr)

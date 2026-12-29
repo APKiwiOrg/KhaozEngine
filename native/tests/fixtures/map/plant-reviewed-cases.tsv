@@ -18,3 +18,6 @@ tag-ignore-case	0	0/0/1=48 0/7/1=16	36e3b1f6fc8b085f5039c54d55eb18e798546dd8f70a
 rule-limit	5	-	f13ee6ed54ea2aae9fc49a9faeb5da6e8ddef0e12ed5d30d35a624ae813e0485
 posed-participant	0	0/0/1=48 0/7/1=16	36e3b1f6fc8b085f5039c54d55eb18e798546dd8f70a88afcece7c5a93cbf7c8
 posed-floor	0	0/0/1=38 0/7/1=26	e72e588e543f9699cb955071d940a88eb77a6b4e0d0aa7f02bb1d8597d0ba658
+band-no-candidates	6	-	af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc
+band-missing-density	6	-	af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc
+band-ordinary	6	-	af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc

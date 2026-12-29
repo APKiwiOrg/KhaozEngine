@@ -547,6 +547,14 @@ TEST_SUITE("map_plants") {
         std::vector<std::string> rows{"scene\tstatus\ttally\tsha256"};
         for (const auto name : map_plant_tests::reviewed_scenes) {
             const map_plant_tests::reviewed_case made(name);
+            if (name.starts_with("band-")) {
+                const auto batch = map::plant_instances(scope, made.view);
+                map_ground_tests::words words;
+                words.add(static_cast<int>(batch.instances.size()));
+                rows.push_back(std::string(name) + "\t" + std::to_string(static_cast<int>(batch.status)) + "\t-\t" +
+                               words.digest());
+                continue;
+            }
             const auto prepared = map::plant_ground::prepare(scope, made.view);
             const auto cleared = prepare_clearing(scope, prepared);
             const auto* refusal = std::get_if<map::plant_failure>(&cleared);

@@ -62,6 +62,8 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
             alias = map::record_ref{"gone", {id, 0, 0}};
         storage->records.push_back({"room", map::space_record{map::space_kind::room, {}, alias, {}, {}, {}, {}}});
     }
+    if (id == "floor" && scene.starts_with("band-"))
+        storage->records.push_back({"room", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
     if (id == "floor" && (scene == "opening-elsewhere" || scene == "opening-after-budget"))
         storage->records.push_back({"opening", map::horizontal_opening{{"gone", 0, 0}, {&opening_slot, 1}}});
     patches_.push_back(map::patch_storage::finish(std::move(storage)));
@@ -110,10 +112,14 @@ reviewed_case::reviewed_case(std::string_view scene) {
     layer_.support = {foliage::support_kind::surface, "floor"};
     if (scene == "bound-after-budget" || scene == "bound-alias-after-budget")
         layer_.support = {foliage::support_kind::space, "room", 1.0F, 2.0F, 1.0F};
+    if (scene.starts_with("band-"))
+        layer_.support = {foliage::support_kind::space, "room", 1e-9F, 4096.0F, 1.0F};
     layer_.origin_x = layer_.origin_z = origin;
     layer_.cell_size = 0.125F;
     layer_.width = layer_.depth = 33;
-    layer_.spacing = 1.0F;
+    layer_.spacing = scene == "band-no-candidates" ? 100.0F : 1.0F;
+    layer_.scale_min = layer_.scale_max = 1.0F;
+    layer_.models.push_back({"tuft", 1.0F});
     layer_.seed = 7;
     layer_.materials = {{1, "g", foliage::material_kind::ordinary}, {3, "g", foliage::material_kind::water}};
     layer_.sampling = {"legacy-tile", 1, 0.0F};
@@ -122,7 +128,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     for (std::int32_t z = 0; z < 2; ++z)
         for (std::int32_t x = 0; x < 2; ++x)
             layer_.chunks.push_back({{x, z}, {}, layer_.chunks.size()});
-    resident_.assign(layer_.chunks.size(), &full_);
+    resident_.assign(layer_.chunks.size(), scene == "band-missing-density" ? nullptr : &full_);
     foliage::rect footprint{-1.0F, -1.0F, 1.0F, 1.0F};
     if (scene == "tiny-footprint")
         footprint = {1.2246468e-16F, -1.0F, 2.0F, 1.0F};

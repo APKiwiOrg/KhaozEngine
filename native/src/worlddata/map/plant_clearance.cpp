@@ -266,6 +266,15 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
         return status;
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
+    if (!made.entries_.empty() && layer.support.kind == foliage::support_kind::space) {
+        exact_value reference, below, above, low, high;
+        if (exact_value::from_single(layer.support.reference_y, reference) != exact_status::ok ||
+            exact_value::from_single(layer.support.search_below, below) != exact_status::ok ||
+            reference.subtract(below, low) != exact_status::ok ||
+            exact_value::from_single(layer.support.search_above, above) != exact_status::ok ||
+            reference.add(above, high) != exact_status::ok)
+            return plant_status::not_representable;
+    }
     std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());

@@ -26,6 +26,7 @@ public sealed class MapPlantReviewedSceneTests
         "opening-elsewhere",
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
+        "band-no-candidates", "band-missing-density", "band-ordinary",
     ];
 
     [Fact]
@@ -38,6 +39,7 @@ public sealed class MapPlantReviewedSceneTests
 
     private static string Run(string scene)
     {
+        bool band = scene.StartsWith("band-", StringComparison.Ordinal);
         var set = new MapSurfaceSet();
         set.Refs.Add(new("floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
         var floor = Patch("floor", 16, 1);
@@ -65,6 +67,7 @@ public sealed class MapPlantReviewedSceneTests
         if (scene is "room-without-alias" or "bound-after-budget" or "bound-alias-after-budget")
             floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Room, null,
                 scene == "bound-after-budget" ? null : new MapRecordRef("gone", floor.Key), [], [], [], []));
+        if (band) floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Exterior, null, null, [], [], [], []));
         if (scene is "opening-elsewhere" or "opening-after-budget")
             floor.Records.Add(new MapHorizontalOpening("opening", new("gone", 0, 0), [5 * 64 + 5]));
         if (scene == "paint-over-face-limit") AddPaint(set, 24, checkered: true);
@@ -94,19 +97,30 @@ public sealed class MapPlantReviewedSceneTests
         var binding = scene is "bound-after-budget" or "bound-alias-after-budget"
             ? new MapSupportBinding(MapSupportBindingKind.Space, null, "room", 1f, 2f, 1f)
             : new MapSupportBinding(MapSupportBindingKind.Surface, "floor", null, null, null, null);
+        if (band) binding = new(MapSupportBindingKind.Space, null, "room", 1e-9f, 4096f, 1f);
         var rule = new MapFoliageClearanceRule("r", "house", scene == "tag-ignore-case" ? "café" : null,
             MapFoliageClearanceKind.Solid, footprint);
         MapFoliageClearanceRule[] rules = scene == "rule-limit" ? [rule, rule with { Id = "second" }] : [rule];
-        var layer = new MapFoliageLayer(1, "grass", binding, origin, origin, 0.125f, 33, 33, MapRowDirection.PositiveZ, 7, 1f,
+        var layer = new MapFoliageLayer(1, "grass", binding, origin, origin, 0.125f, 33, 33, MapRowDirection.PositiveZ, 7,
+            scene == "band-no-candidates" ? 100f : 1f,
             1f, 1f, 0f, [new("tuft", 1f)], [],
             [new(1, "g", MapFoliageMaterialKind.Ordinary), new(3, "g", MapFoliageMaterialKind.Water)],
             new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
             rules, masks, [], chunks);
+        if (scene == "band-missing-density")
+            layer = MapFoliageLayer.FromStorage(layer, layer.ChunkDigests, []);
         var limits = scene == "rule-limit" ? new MapFoliageLimits(MaxRuleCandidates: 1) : new MapFoliageLimits();
         // The floor grid takes 128 faces. The shared context also counts the second surface.
         if (scene.EndsWith("-after-budget", StringComparison.Ordinal))
             limits = limits with { MaxFaces = 150 };
         var inputs = new Inputs(set, layer, new(origin + 2, scene == "high-pose" ? 2e6 : 0, origin + 2, 0, 1), scene);
+        if (band)
+        {
+            var batch = MapFoliageDistribution.GenerateInstances(inputs, layer.Id, new(0, 0), limits, null, null);
+            var batchWords = new MapGroundWords();
+            batchWords.Add(batch.Count);
+            return FormattableString.Invariant($"{scene}\t{(int)batch.Status}\t-\t{batchWords.Digest()}");
+        }
         var made = MapFoliageClearance.Prepare(inputs, layer, new(0, 0), limits);
 
         var tally = new SortedDictionary<(int Status, int Reason, int Material), int>();

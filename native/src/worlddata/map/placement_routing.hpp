@@ -1,6 +1,7 @@
 #pragma once
 
 #include "effective_seats.hpp"
+#include "scene_acquisition_admission.hpp"
 
 #include <cstdint>
 #include <span>
@@ -33,8 +34,12 @@ struct routed_placement {
     bool roof;
 };
 
+inline constexpr std::size_t routed_placement_bytes = 24;
+static_assert(sizeof(routed_placement) <= routed_placement_bytes);
+
 /// Rows borrow from the scene and policy and retain scene placement order.
 [[nodiscard]] std::variant<std::vector<routed_placement>, refusal>
-route_placements(const scoped_scene& scene, placement_routing_policy policy) noexcept;
+route_placements(const scoped_scene& scene, placement_routing_policy policy,
+                 scene_acquisition_admission::workspace* memory = nullptr);
 
 } // namespace khaoz::worlddata::map

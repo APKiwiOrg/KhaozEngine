@@ -4,6 +4,8 @@
 #include "prism_coverage_geometry.hpp"
 #include "prism_coverage_workspace.hpp"
 
+#include <array>
+
 namespace khaoz::worlddata::map::prism_coverage {
 
 class pair_budget {
@@ -29,16 +31,23 @@ struct room_domain {
 };
 
 struct convex_piece {
-    polygon points;
+    using triangle = std::array<wide_xz, 3>;
+
+    std::variant<polygon_view, triangle> geometry;
     bounds extent;
+
+    [[nodiscard]] polygon_view points() const noexcept {
+        if (const auto* ring = std::get_if<polygon_view>(&geometry))
+            return *ring;
+        return *std::get_if<triangle>(&geometry);
+    }
 };
 
 [[nodiscard]] std::size_t domain_bytes(const prism_domain& prism);
-[[nodiscard]] std::size_t convex_bytes(arithmetic& math, const room_domain& room);
 void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_domain& room, arithmetic& math,
                     std::pmr::memory_resource& storage);
 [[nodiscard]] std::vector<convex_piece> convex_parts(arithmetic& math, polygon_view ring, pair_budget& work,
-                                                     std::pmr::memory_resource& storage);
+                                                     workspace::charge& bytes);
 [[nodiscard]] vertical_bounds room_heights(const fp::FpScope& fp, const map_effective_view& view,
                                            const room_domain& room);
 

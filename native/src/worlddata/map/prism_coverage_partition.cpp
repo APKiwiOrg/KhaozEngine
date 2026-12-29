@@ -2,6 +2,7 @@
 
 #include "filled.hpp"
 #include "map_text.hpp"
+#include "membership_byte_sizes.hpp"
 #include "membership_prism.hpp"
 #include "paint_work.hpp"
 #include "prism_coverage_refinement.hpp"
@@ -35,12 +36,12 @@ void plan_footprints(const fp::FpScope& fp, const map_effective_view& view, cons
             workspace::charge temporary(bytes);
             context.validate_cell(*row, slot, temporary);
             const auto extent = extent_of(corners(fp, view, {*row, slot}));
-            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
+            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true}, temporary);
             if (lower.refusal)
                 continue;
             const auto upper = footprint.upper.kind == bound_kind::open_top
                                    ? bound_plan{}
-                                   : context.plan({*row, footprint, footprint.upper, extent, false});
+                                   : context.plan({*row, footprint, footprint.upper, extent, false}, temporary);
             if (upper.refusal || !overlaps_open(extent, input.extent))
                 continue;
             context.admit(lower.requests);
@@ -102,14 +103,15 @@ void partition::build_footprints(const source_rooms& input) {
             const auto extent = extent_of(polygon);
             if (!overlaps_open(extent, input.extent))
                 continue;
-            auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
+            auto lower = context.plan({*row, footprint, footprint.lower, extent, true}, cell_workspace);
             const bool bounded = footprint.upper.kind != bound_kind::open_top;
-            auto upper = bounded ? context.plan({*row, footprint, footprint.upper, extent, false}) : bound_plan{};
+            auto upper = bounded ? context.plan({*row, footprint, footprint.upper, extent, false}, cell_workspace)
+                                 : bound_plan{};
             require_bound(lower);
             require_bound(upper);
             std::ranges::sort(lower.requests, {}, &membership_bound_request::cell);
             std::ranges::sort(upper.requests, {}, &membership_bound_request::cell);
-            const auto floor = context.faces(lower), ceiling = context.faces(upper);
+            const auto floor = context.faces(lower, cell_workspace), ceiling = context.faces(upper, cell_workspace);
             const auto limit = static_cast<std::size_t>(std::max(limits_.faces, 0));
             const auto rows = std::min(limit, floor.size() * (bounded ? ceiling.size() : 1));
             workspace::charge kernel(bytes_);
@@ -168,25 +170,29 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
     arithmetic room_math(room_memory);
     auto& parents = owners_[room.parent];
     prepare_index(room_math, parents, bytes_);
-    {
-        workspace::charge planning(bytes_);
-        planning.kernel(room.largest, parents.rows.size());
-        if (!parents.rows.empty())
-            domain_charge.reserve(convex_bytes(room_math, room));
-    }
+    workspace::charge domains(bytes_);
     std::vector<std::vector<convex_piece>> parts;
-    if (!parents.rows.empty())
-        for (const auto& ring : room.rings)
-            parts.push_back(convex_parts(room_math, ring, work, room_memory));
+    if (!parents.rows.empty()) {
+        constexpr std::size_t vector_bytes = 32;
+        static_assert(!membership_byte_sizes::release_container_layout ||
+                      sizeof(std::vector<convex_piece>) <= vector_bytes);
+        domains.reserve(room.rings.size(), vector_bytes);
+        parts.reserve(room.rings.size());
+        for (const auto& ring : room.rings) {
+            workspace::charge triangulation(bytes_);
+            triangulation.kernel(ring.size());
+            parts.push_back(convex_parts(room_math, ring, work, domains));
+        }
+    }
     workspace::charge candidates_index(bytes_);
     if (!parents.rows.empty())
         candidates_index.reserve(512 + 512 * room.rings.size());
     const bounds_index near(room_math, parents.rows.empty() ? std::span<const bounds>{} : room.extents);
     for (std::size_t i = 0; i < parents.rows.size(); ++i) {
         workspace::charge candidates(bytes_);
-        candidates.candidates(room.rings.size());
-        const auto ranks = near.overlapping(room_math, parents.boxes[i], [&] { candidates.reserve(16); });
-        candidates.keep(ranks.empty() ? 0 : 4 * std::bit_ceil(std::max(std::size_t{4}, ranks.size())));
+        const auto ranks = near.overlapping(room_math, parents.boxes[i], [&](std::size_t count, std::size_t stride) {
+            candidates.reserve(count, stride);
+        });
         counts_.peak_validation_candidates = std::max(counts_.peak_validation_candidates, ranks.size());
         for (const auto part : ranks)
             for (const auto& convex : parts[part]) {
@@ -195,11 +201,11 @@ void partition::build_room(room_visit visit, std::span<const room_domain> rooms,
                 const auto& parent = pieces_[parents.rows[i]];
                 const auto parent_vertical = parent.vertical;
                 workspace::charge kernel(bytes_);
-                kernel.kernel(parent.points.size() + convex.points.size() + 4);
+                kernel.kernel(parent.points.size() + convex.points().size() + 4);
                 work.charge();
                 std::pmr::monotonic_buffer_resource scratch;
                 arithmetic math(scratch);
-                const auto points = paint::intersect(math, {parent.points, convex.points}, scratch);
+                const auto points = paint::intersect(math, {parent.points, convex.points()}, scratch);
                 if (paint::area_sign(math, points) != 0)
                     add_room({room, vertical, parent_vertical, points}, math, scratch);
             }

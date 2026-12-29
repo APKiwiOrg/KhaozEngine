@@ -1,6 +1,7 @@
 #include "placement_render_rows.hpp"
 
 #include "common/fp_scope.hpp"
+#include "effective_annotation_geometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -82,13 +83,9 @@ scene_box extents(const asset_descriptor& asset, const effective_transform& pose
 
 } // namespace
 
-effective_transform placement_pose(const effective_annotation_frames& frames,
-                                   const effective_resolved_placement& placement) {
-    if (const auto* pose = frames.find("Placement", placement.id))
-        return *pose;
-    const auto& presentation = placement.presentation;
-    return {presentation.position.x, presentation.position.y, presentation.position.z, presentation.yaw_radians,
-            presentation.scale};
+effective_transform placement_pose(std::span<const standalone_transform> frames,
+                                   const effective_resolved_placement& placement) noexcept {
+    return frames[placement.transform_rank].pose;
 }
 
 std::variant<placement_render_geometry, refusal> make_placement_geometry(const asset_descriptor& asset,

@@ -23,6 +23,7 @@ struct effective_resolved_placement {
     std::optional<std::int64_t> number;
     prefab_transform presentation;
     std::span<const std::string_view> tags;
+    std::size_t transform_rank;
 };
 
 struct effective_placement_support {

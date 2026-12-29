@@ -74,6 +74,7 @@ class membership_preparation {
                         measurement = measurement::membership) = delete;
 
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
+    [[nodiscard]] std::size_t planning_bytes() const noexcept { return demands_.retained_bytes(); }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
     [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
     [[nodiscard]] map_effective_view indexed_view() const noexcept { return records_.bind(*source_); }

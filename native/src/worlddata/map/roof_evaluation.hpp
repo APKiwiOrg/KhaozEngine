@@ -47,7 +47,6 @@ struct roof_preparation_counts : membership_geometry_counts {
     std::size_t peak_validation_uncovered = 0;
     std::size_t validation_fragment_steps = 0;
     std::size_t retained_bytes = 0;
-    std::size_t peak_bytes = 0;
 };
 
 enum class roof_prepare_status : std::uint8_t {
@@ -81,7 +80,8 @@ struct roof_observation {
 /// Shared immutable geometry and links. The captured acquisition and authored ids outlive the buffer.
 class roof_evaluation_buffer {
   public:
-    [[nodiscard]] static roof_prepare_result prepare(const roof_scene& scene, bool require_complete_policy = false);
+    [[nodiscard]] static roof_prepare_result prepare(const roof_scene& scene, bool require_complete_policy = false,
+                                                     scene_acquisition_admission::workspace* memory = nullptr);
 
     [[nodiscard]] roof_observation evaluate(membership_frame_point point, roof_mode mode,
                                             roof_evaluation_scratch& scratch) const;

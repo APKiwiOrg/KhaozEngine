@@ -3,7 +3,6 @@
 #include "membership_byte_request.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <exception>
 
@@ -23,23 +22,30 @@ class workspace {
         explicit charge(workspace& owner) noexcept : owner_(owner) {}
         charge(const charge&) = delete;
         charge& operator=(const charge&) = delete;
-        ~charge() { owner_.remaining_ += bytes_; }
+        ~charge() { release(bytes_); }
 
         void reserve(std::size_t count, std::size_t stride = 1) {
-            if (!reserve_membership_bytes(count, stride, owner_.remaining_, &owner_.refusal_))
+            if (!try_reserve(count, stride))
                 throw exhausted_workspace{};
+        }
+
+        [[nodiscard]] bool try_reserve(std::size_t count, std::size_t stride = 1) noexcept {
+            if (!reserve_membership_bytes(count, stride, owner_.remaining_, &owner_.refusal_))
+                return false;
             bytes_ += count * stride;
             owner_.peak_ = std::max(owner_.peak_, owner_.initial_ - owner_.remaining_);
+            return true;
         }
 
-        void keep(std::size_t bytes) noexcept {
-            owner_.remaining_ += bytes_ - bytes;
-            bytes_ = bytes;
+        void release(std::size_t bytes) noexcept {
+            owner_.remaining_ += bytes;
+            owner_.refusal_.refund(bytes);
+            bytes_ -= bytes;
         }
+
+        void keep(std::size_t bytes) noexcept { release(bytes_ - bytes); }
 
         void kernel(std::size_t vertices, std::size_t rows = 0) { reserve(4096 + 4096 * vertices + 256 * rows); }
-
-        void candidates(std::size_t rows) { reserve(128 + 64 * std::bit_width(std::max(std::size_t{1}, rows))); }
 
       private:
         workspace& owner_;

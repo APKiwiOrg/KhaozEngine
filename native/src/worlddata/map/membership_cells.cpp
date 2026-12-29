@@ -197,10 +197,20 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             return capacity;
         ground_compile_storage storage{limits.bytes};
         ground_compile request{demand.cells};
+        const bool tracked = limits.byte_refusal != nullptr && limits.byte_refusal->tracks_scene();
         if (limits.byte_refusal != nullptr)
             request.storage = &storage;
+        if (tracked) {
+            storage.owner = &limits;
+            storage.admit = [](void* context, std::size_t bytes) noexcept {
+                auto& budget = *static_cast<membership_prepare_limits*>(context);
+                return reserve_membership_bytes(bytes, 1, budget.bytes, budget.byte_refusal);
+            };
+        }
         auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
+            if (tracked && *limits.byte_refusal)
+                return capacity;
             if (limits.byte_refusal != nullptr && storage.requested > storage.limit &&
                 error->reason != refusal_reason::out_of_memory) {
                 *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
@@ -213,7 +223,9 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         result.patches_[read] = std::make_unique<membership_patch_product>();
         auto& patch = *result.patches_[read];
         auto& compiled = std::get<ground_shape>(shape);
-        if (limits.byte_refusal != nullptr)
+        if (tracked)
+            limits.bytes += storage.requested - storage.retained;
+        else if (limits.byte_refusal != nullptr)
             limits.bytes -= storage.retained;
         patch.validated = validated;
         patch.physical.emplace(std::move(compiled));

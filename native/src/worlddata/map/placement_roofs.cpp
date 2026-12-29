@@ -6,7 +6,6 @@
 #include "refusal_error.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <new>
 #include <numeric>
 #include <stdexcept>
@@ -33,35 +32,21 @@ prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits
     if (!scene.scene)
         return roof_prepare_result{{roof_prepare_status::invalid}, {}, {}, {}};
     std::optional<scene_acquisition_admission::workspace> workspace;
-    std::uint64_t occupied = 0;
     if (shared) {
         workspace.emplace(shared->begin());
         workspace->reserve(roof_view_bytes);
-        const auto usage = shared->counts();
-        occupied = usage.retained_bytes + usage.transient_bytes;
-        limits.prepared_bytes = static_cast<std::uint64_t>(shared->limits().demand.prepared_bytes) - occupied;
+        limits.prepared_bytes = static_cast<std::uint64_t>(shared->limits().demand.prepared_bytes);
     }
     auto view = std::make_unique<const map_effective_view>(scene.scene->surface_view());
     const auto intent = scene.scene->product().roofs().intent;
     auto answer = roof_evaluation_buffer::prepare(
         {*view, intent, limits, scene.witness.complete_for_scope, scene.witness.whole_world_complete, shared},
-        complete_policy);
-    if (!answer.buffer) {
-        if (workspace && answer.capacity && answer.capacity->limit == roof_capacity_limit::prepared_bytes) {
-            auto& capacity = *answer.capacity;
-            workspace->reserve(capacity.used);
-            capacity.allowance += occupied;
-            capacity.used += occupied;
-            capacity.demand += std::min(occupied, std::numeric_limits<std::uint64_t>::max() - capacity.demand);
-        }
+        complete_policy, workspace ? &*workspace : nullptr);
+    if (!answer.buffer)
         return answer;
-    }
     const auto& counts = filled(answer.counts);
-    if (workspace) {
-        workspace->reserve(counts.peak_bytes);
-        workspace->keep(roof_view_bytes + counts.retained_bytes);
+    if (workspace)
         workspace->reserve(intent.roofs.size() * (sizeof(std::string_view) + sizeof(std::size_t)));
-    }
     std::vector<std::string_view> ids;
     ids.reserve(intent.roofs.size());
     for (const auto& roof : intent.roofs)

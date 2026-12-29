@@ -256,6 +256,10 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     if (!rooms)
         return capacity;
     result.room_failure_ = *rooms;
+    if (available.byte_refusal != nullptr && available.byte_refusal->tracks_scene()) {
+        available.bytes += demands_.retained_bytes();
+        demands_ = {};
+    }
     if (remaining_bytes != nullptr)
         *remaining_bytes = available.bytes + (available.byte_refusal == nullptr ? 0 : ordered_bytes);
     return result;

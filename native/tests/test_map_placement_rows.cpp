@@ -69,7 +69,7 @@ std::string placement_geometry(const map::scoped_scene& scene, std::span<const s
         const auto& placements = scene.product().seating().placements;
         const auto found = std::ranges::find(placements, fields[1], &map::effective_resolved_placement::id);
         REQUIRE(found != placements.end());
-        const map::effective_annotation_frames poses(scene.product().transforms());
+        const auto poses = scene.product().transforms();
         pose = map::placement_pose(poses, *found);
         const auto expected = input(fields[3]);
         CHECK(std::bit_cast<std::uint64_t>(pose.x) == std::bit_cast<std::uint64_t>(expected.x));
@@ -123,7 +123,7 @@ TEST_CASE("placement content retains the managed cluster stamp and its own roof 
         const auto& scene = *window.scene;
         const auto& placements = scene.product().seating().placements;
         const auto& graph = scene.generation().assets().graph();
-        const map::effective_annotation_frames frames(scene.product().transforms());
+        const auto frames = scene.product().transforms();
         auto prepared = map::prepare_placement_roofs(window, {}, false);
         REQUIRE(std::holds_alternative<map::placement_roof_product>(prepared));
         const auto& roof = std::get<map::placement_roof_product>(prepared);

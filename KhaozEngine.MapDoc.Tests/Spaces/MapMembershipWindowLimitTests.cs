@@ -15,9 +15,9 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapMembershipWindowLimitTests
 {
     [Theory]
-    [InlineData(64, 4096, null, 0, 0)]
-    [InlineData(65, 4096, "MaxRecordReads", 65, 64)]
-    [InlineData(68, 4096, "MaxRecordReads", 68, 64)]
+    [InlineData(256, 4096, null, 0, 0)]
+    [InlineData(257, 4096, "MaxMembershipRooms", 257, 256)]
+    [InlineData(257, 3, "MaxMembershipRooms", 257, 256)]
     [InlineData(1, 3, "MaxInspectedFaces", 4, 3)]
     public void PreparedWindowDefersTheRoomLimitToAnInScopeQuestion(int rooms, int cornerLimit,
         string? budget, long actual, long limit)
@@ -36,14 +36,21 @@ public sealed class MapMembershipWindowLimitTests
                 MapSpaceDoc { Kind: MapSpaceKind.Room } room => room with { Parent = parent },
                 var record => record
             };
-        var view = MapOccupiedPartitionRefusalTests.View(surfaces, new MapQueryLimits(MaxInspectedFaces: cornerLimit));
+        var view = MapOccupiedPartitionRefusalTests.View(surfaces, new MapQueryLimits(MaxInspectedFaces: cornerLimit, MaxRecordReads: 0));
         var scene = new MapScopedScene(original.Source, original.Scope, original.Witness, original.Product, view, null);
         var prepared = MapRoofEvaluationBuffer.Prepare(scene);
         var buffer = Assert.IsType<MapRoofEvaluationBuffer>(prepared.Buffer);
-        buffer.Evaluate(new(view.Scope.Frame, new(0.5f, 2, 0.5f)), MapRoofMode.Auto);
+        var point = new MapFramePoint(view.Scope.Frame, new(0.5f, 2, 0.5f));
+        var cold = new MapSpaceMembership(view);
+        var asked = cold.Query(point);
+        var column = cold.Column(point, out var parts);
+        buffer.Evaluate(point, MapRoofMode.Auto);
         if (budget is null)
         {
             Assert.Equal(MapMembershipStatus.Resolved, buffer.Status);
+            Assert.Equal(buffer.Status, asked.Status);
+            Assert.Equal(MapMembershipStatus.Resolved, column.Status);
+            Assert.NotEmpty(parts);
             Assert.True(prepared.Counts!.Polygons > 0);
             return;
         }
@@ -53,6 +60,13 @@ public sealed class MapMembershipWindowLimitTests
         Assert.Equal(budget, finding.Budget);
         Assert.Equal(actual, finding.ActualCount);
         Assert.Equal(limit, finding.Limit);
+        Assert.Equal(buffer.Status, asked.Status);
+        Assert.Equal(buffer.Status, column.Status);
+        Assert.Equal((finding.Budget, finding.ActualCount, finding.Limit),
+            (asked.Finding?.Budget, asked.Finding?.ActualCount, asked.Finding?.Limit));
+        Assert.Equal((finding.Budget, finding.ActualCount, finding.Limit),
+            (column.Finding?.Budget, column.Finding?.ActualCount, column.Finding?.Limit));
+        Assert.Empty(parts);
         Assert.Equal(0, prepared.Counts!.Polygons);
         Assert.Equal(0, prepared.Counts.PhysicalFaces);
         Assert.Equal(0, prepared.Counts.PlannerBytes);

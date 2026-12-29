@@ -74,7 +74,8 @@ public sealed class MapColdSpaceTraceTests
             var fixture = MapPreparedSpaceFixture.Make(seed, fault,
                 scenario == 49 || fault == "deep-rooms" ? new(MaxRecordDepth: 0) :
                 fault == "tight-reads" ? new(MaxRecordReads: 0) :
-                fault.StartsWith("tight-", StringComparison.Ordinal) ? new(MaxInspectedFaces: fault[^1] - '0') : null);
+                fault.StartsWith("tight-", StringComparison.Ordinal) ? new(MaxInspectedFaces: fault[^1] - '0') : null,
+                overRoomLimit: fault == "tight-reads");
             var view = fixture.View;
             MapPatchStatus? changed = fault switch
             {

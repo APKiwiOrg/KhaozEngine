@@ -13773,13 +13773,14 @@ Bound geometry reads outside their prepared demand set throw `MapBoundContextExc
 Preparation keeps `MapDocumentException` and distinguishes missing references, unavailable patches,
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
-with `Budget` `MaxRecordReads`, `ActualCount` and inclusive `Limit`.
+with `Budget` `MaxMembershipRooms`, `ActualCount` and inclusive `Limit`.
 Room queries use the following inclusive work budgets.
 
 | Budget | Limit | Work counted |
 | --- | ---: | --- |
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
-| `MaxRecordReads` | 64 by default | Acquired prisms |
+| `MaxMembershipRooms` | 256 | Acquired prisms per window |
+| `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 | `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 

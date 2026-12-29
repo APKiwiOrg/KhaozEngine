@@ -142,7 +142,8 @@ internal sealed class MapRoomGrowthScene
                 break;
             case "limited":
                 _limits = new(MaxRecordReads: 0);
-                Room("room", [new(0, 0, 1, 1)], []);
+                for (int i = 0; i <= MapMembershipWorkLimit.Rooms; i++)
+                    Room(Name("limited", i), [new(0, 0, 1, 1)], []);
                 for (int i = 0; i < count; i++)
                 {
                     _surfaces.Refs.Add(Surface(Name("s", i), Unit));

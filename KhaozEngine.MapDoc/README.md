@@ -2883,12 +2883,12 @@ Context preparation keeps the finding for its first selected capacity refusal wh
 footprints. Later per-cell budget failures retain their own findings without replacing that context.
 Missing occupied lower or upper geometry uses `PatchUnavailable` with `SpaceId`, boundary `OwnerId`
 and `FieldPath` `Lower` or `Upper`. Prism record-count refusal uses `WorkCapacityExceeded` with
-`Budget` `MaxRecordReads`, the measured `ActualCount` and inclusive `Limit`.
+`Budget` `MaxMembershipRooms` (256), the measured `ActualCount` and inclusive `Limit`.
 Prism parent traversal distinguishes a non-Room space (`ReferenceKindMismatch`, with `EnumType` and
 `ActualInteger`), a differing parent (`SpacePrismParentMismatch`), a parent cycle
 (`SpacePrismParentCycle`) and missing parent occupied geometry (`SpacePrismParentFootprintMissing`).
 Depth and geometry work refusals retain the actual `Budget`, `ActualCount` and inclusive `Limit`.
-These budgets are `MaxRecordDepth`, `MaxRecordReads`, `MaxInspectedFaces`, `MaxRefinementFaces` and
+These budgets are `MaxRecordDepth`, `MaxMembershipRooms`, `MaxInspectedFaces`, `MaxRefinementFaces` and
 `MaxRefinementVertices`. An incomplete occupied acquisition carries `AcquisitionIncomplete` and
 `AcquireStatus`. Wide partition status results retain an available original typed `Finding` through
 narrowing. Their status and prose remain unchanged. Throwing adapters preserve the concrete producer

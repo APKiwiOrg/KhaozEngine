@@ -234,7 +234,7 @@ TEST_SUITE("map_spaces") {
 
     TEST_CASE("the room record limit is answered after a window has prepared") {
         const khaoz::fp::FpScope fp;
-        constexpr std::array cases{std::pair{64U, 4096}, std::pair{65U, 4096}, std::pair{68U, 4096}, std::pair{1U, 3}};
+        constexpr std::array cases{std::pair{256U, 4096}, std::pair{257U, 4096}, std::pair{257U, 3}, std::pair{1U, 3}};
         for (const auto& [rooms, corner_limit] : cases) {
             CAPTURE(rooms);
             CAPTURE(corner_limit);
@@ -250,13 +250,14 @@ TEST_SUITE("map_spaces") {
                 }
             });
             scene.view.scope.limits.inspected_faces = corner_limit;
+            scene.view.scope.limits.record_reads = 0;
             const auto built = map::membership_prepared_view::build(scene.view);
             REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
             const auto& view = std::get<map::membership_prepared_view>(built);
             map::membership_observer observer(view);
             const auto answer =
                 observer.query(scene.view, map::cold_presentation(fp, scene.view.scope, scene.centre()));
-            if (rooms == 64U) {
+            if (rooms == 256U) {
                 CHECK(view.prisms().size() == rooms);
                 CHECK(answer.status != map::membership_status::capacity_exceeded);
             } else {
@@ -265,9 +266,9 @@ TEST_SUITE("map_spaces") {
                 CHECK(answer.status == map::membership_status::capacity_exceeded);
                 REQUIRE(answer.work_refusal.has_value());
                 const bool vertices = rooms == 1;
-                const std::string_view budget = vertices ? "MaxInspectedFaces" : "MaxRecordReads";
+                const std::string_view budget = vertices ? "MaxInspectedFaces" : "MaxMembershipRooms";
                 const auto actual = vertices ? 4 : static_cast<std::int64_t>(rooms);
-                const auto limit = vertices ? corner_limit : 64;
+                const auto limit = vertices ? corner_limit : 256;
                 const auto& refusal = map::filled(answer.work_refusal);
                 CHECK(refusal.budget == budget);
                 CHECK(refusal.actual == actual);
@@ -337,16 +338,15 @@ TEST_SUITE("map_spaces") {
     TEST_CASE("the part limit does not hide the first missing prism owner") {
         map::map_effective_view view{};
         view.witness.complete = true;
-        view.scope.limits.record_reads = 50'000;
         const map::topology_record footprint{"footprint", map::space_footprint{}};
         map::prism_domain domain{};
         domain.upper_y = 1;
         const map::topology_record prism{"prism", domain};
-        constexpr std::size_t side = 46341;
-        std::vector<const map::topology_record*> records(side, &footprint);
-        records.resize(2 * side - 1, &prism);
+        std::vector<const map::topology_record*> records(map::max_membership_parts, &footprint);
+        records.push_back(&prism);
         const map::membership_space_index spaces(view, records);
         const auto result = map::measure_membership(view, records, spaces, map::count_membership(view, records));
+        REQUIRE(std::holds_alternative<map::membership_prepare_failure>(result));
         CHECK(std::get<map::membership_prepare_failure>(result).status() == map::membership_prepare_status::invalid);
     }
 

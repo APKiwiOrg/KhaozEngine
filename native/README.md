@@ -4197,7 +4197,9 @@ an opening below a separately named ceiling, each with 384 distant one-cell patc
 check the last refused byte and the first accepted byte. The native test also tries the managed limit.
 `room-byte-growth.tsv` records the header and both minima of scenes in which one thing stands at two counts.
 `MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
-native minimum grows by exactly the lines of its things.
+native minimum grows by exactly the lines of its things. The rooms row includes 256 prisms.
+Room membership allows 256 prisms per window under `MaxMembershipRooms`. Additional record-anchor patch
+reads use the scope's `MaxRecordReads`, which defaults to 64. The fixed room limit is absent from the scope digest.
 `worlddata.MapRoofAllocations` checks that the masks and their charge are released together, that a growing
 scene takes no more memory than it counts, plus the first query and scratch reuse across a change of membership.
 

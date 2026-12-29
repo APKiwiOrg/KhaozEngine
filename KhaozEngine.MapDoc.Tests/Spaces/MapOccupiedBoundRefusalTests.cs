@@ -43,12 +43,12 @@ public sealed class MapOccupiedBoundRefusalTests
         var resolved = PrefabFixtures.Effective(PrefabFixtures.Create());
         MapScopedSurfaces view = resolved.CompleteView();
         MapPrismDomain prism = MapSpaceGeometry.Records(view).OfType<MapPrismDomain>().Single();
-        int limit = view.Scope.Limits.MaxRecordReads;
+        int limit = MapMembershipWorkLimit.Rooms;
         MapPrismDomain[] prisms = Enumerable.Repeat(prism, limit + 1).ToArray();
         var outside = new MapExactXz(new(100, 1), new(100, 1));
         MapDocumentException error = Assert.Throws<MapDocumentException>(() => MapOccupiedPartitions.At(view, outside, [], prisms));
         Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
-        Assert.Equal("MaxRecordReads", error.Budget);
+        Assert.Equal("MaxMembershipRooms", error.Budget);
         Assert.Equal(limit + 1L, error.ActualCount);
         Assert.Equal(limit, error.Limit);
         // Repeated domain observations are deduplicated by the existing partition traversal.

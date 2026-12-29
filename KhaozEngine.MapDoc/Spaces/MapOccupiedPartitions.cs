@@ -84,9 +84,10 @@ internal static class MapOccupiedPartitions
         IReadOnlyList<MapSpaceBoundsPart> canonical, MapPrismDomain[] prisms, MapPreparedPointMembership? prepared = null,
         int existingColumnParts = 0, MapMembershipQueryRecords? query = null)
     {
-        int prismCount = prisms.Length, maxRecordReads = view.Scope.Limits.MaxRecordReads;
-        if (DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxRecordReads.1", "MaxRecordReads", 0, prismCount, maxRecordReads, prismCount > maxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records")
-        { Budget = "MaxRecordReads", ActualCount = prismCount, Limit = maxRecordReads };
+        int prismCount = prisms.Length;
+        const int roomLimit = MapMembershipWorkLimit.Rooms;
+        if (DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxMembershipRooms.1", MapMembershipWorkLimit.RoomsBudget, 0, prismCount, roomLimit, prismCount > roomLimit, CapacityDemandLifetime.Cumulative)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records")
+        { Budget = MapMembershipWorkLimit.RoomsBudget, ActualCount = prismCount, Limit = roomLimit };
         var raw = canonical.Select(p => Identify(view, p, prepared, query: query)).ToList();
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var done = new HashSet<string>(StringComparer.Ordinal);
@@ -215,8 +216,10 @@ internal static class MapOccupiedPartitions
         var records = MapSpaceGeometry.Records(view).ToArray();
         var domains = records.OfType<MapPrismDomain>().ToArray();
         long domainVertices = 0;
-        bool refused = DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxRecordReads.2", "MaxRecordReads", 0,
-            domains.Length, view.Scope.Limits.MaxRecordReads, domains.Length > view.Scope.Limits.MaxRecordReads, allowanceSource: view.Scope.Limits);
+        const int roomLimit = MapMembershipWorkLimit.Rooms;
+        bool roomRefusal = DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxMembershipRooms.2", MapMembershipWorkLimit.RoomsBudget, 0,
+            domains.Length, roomLimit, domains.Length > roomLimit, CapacityDemandLifetime.Cumulative);
+        bool refused = roomRefusal;
         if (!refused)
         {
             domainVertices = domains.Sum(MapPrismGeometry.Cost);
@@ -225,9 +228,9 @@ internal static class MapOccupiedPartitions
         }
         if (refused) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records or vertices")
         {
-            Budget = domains.Length > view.Scope.Limits.MaxRecordReads ? "MaxRecordReads" : "MaxRefinementVertices",
-            ActualCount = domains.Length > view.Scope.Limits.MaxRecordReads ? domains.Length : domainVertices,
-            Limit = domains.Length > view.Scope.Limits.MaxRecordReads ? view.Scope.Limits.MaxRecordReads : limits.MaxRefinementVertices
+            Budget = roomRefusal ? MapMembershipWorkLimit.RoomsBudget : "MaxRefinementVertices",
+            ActualCount = roomRefusal ? domains.Length : domainVertices,
+            Limit = roomRefusal ? roomLimit : limits.MaxRefinementVertices
         };
         var footprints = records.OfType<MapSpaceFootprint>().ToArray();
         using var contextPreparation = MapPrismValidationWorkspace.Admission?.BeginPreparation();

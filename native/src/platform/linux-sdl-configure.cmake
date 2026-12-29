@@ -7,6 +7,16 @@ function(khaoz_sdl_replace variable before after)
     set(${variable} "${result}" PARENT_SCOPE)
 endfunction()
 
+# No wayland-scanner knows "frozen", and "deprecated-since" came after the 1.21 of the build image.
+# Neither changes the generated code.
+function(khaoz_sdl_copy_protocol vendored copy)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vendored}")
+    file(READ "${vendored}" protocol)
+    string(REGEX REPLACE "[ \t]*(frozen|deprecated-since)=\"[^\"]*\"" "" protocol "${protocol}")
+    file(WRITE "${copy}.new" "${protocol}")
+    file(COPY_FILE "${copy}.new" "${copy}" ONLY_IF_DIFFERENT)
+endfunction()
+
 function(khaoz_sdl_prepare_linux_configure result)
     set(adapted "${CMAKE_CURRENT_BINARY_DIR}/sdl-configure")
     set(root_config "${sdl_source}/CMakeLists.txt")
@@ -40,6 +50,12 @@ include("${khaoz_sdl_package_checks}")
     endif()]=] [=[
     khaoz_sdl_pkg_check_modules(PC_WAYLAND IMPORTED_TARGET ${WAYLAND_PKG_CONFIG_SPEC})]=])
     khaoz_sdl_replace(checks "PkgConfig::PC_WAYLAND" "khaoz_sdl_wayland_headers")
+    khaoz_sdl_replace(checks "ARGS client-header" "ARGS --strict client-header")
+    khaoz_sdl_replace(checks [=[ARGS "${_CODE_MODE}"]=] [=[ARGS --strict "${_CODE_MODE}"]=])
+    khaoz_sdl_replace(checks [=[
+        WaylandProtocolGen("${WAYLAND_SCANNER}" "${WAYLAND_SCANNER_CODE_MODE}" "${SDL3_SOURCE_DIR}/wayland-protocols/${_XML}" "${_PROTL}")]=] [=[
+        khaoz_sdl_copy_protocol("${SDL3_SOURCE_DIR}/wayland-protocols/${_XML}" "${SDL3_BINARY_DIR}/wayland-protocols/${_XML}")
+        WaylandProtocolGen("${WAYLAND_SCANNER}" "${WAYLAND_SCANNER_CODE_MODE}" "${SDL3_BINARY_DIR}/wayland-protocols/${_XML}" "${_PROTL}")]=])
 
     file(WRITE "${adapted}/CMakeLists.txt" "# KhaozEngine adaptation of SDL's Linux package checks.\n${root}")
     file(WRITE "${adapted}/sdlchecks.cmake" "# KhaozEngine adaptation of SDL's Wayland package check.\n${checks}")

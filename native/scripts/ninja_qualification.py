@@ -11,6 +11,11 @@ from compile_commands import read_compile_commands, windows_tokens
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
 COMPILE_EVIDENCE = "qualified-compile-commands.json"
+REMOVED_PROTOCOL_ATTRIBUTES = re.compile(rb'[ \t]*(?:frozen|deprecated-since)="[^"]*"')
+
+
+def is_protocol_copy(copy, vendored):
+    return copy.is_file() and copy.read_bytes() == REMOVED_PROTOCOL_ATTRIBUTES.sub(b"", vendored.read_bytes())
 
 
 def wayland_generation_commands(build):
@@ -22,9 +27,10 @@ def wayland_generation_commands(build):
     protocols = build / "source/native/third_party/sdl3/wayland-protocols"
     command = ("cd", str(sdl_build), "&&", "/usr/bin/wayland-scanner")
     generated = sdl_build / "wayland-generated-protocols"
+    copies = sdl_build / "wayland-protocols"
     return {
-        (*command, mode, str(xml), str(generated / f"{xml.stem}-{suffix}"))
-        for xml in protocols.glob("*.xml")
+        (*command, "--strict", mode, str(copies / xml.name), str(generated / f"{xml.stem}-{suffix}"))
+        for xml in protocols.glob("*.xml") if is_protocol_copy(copies / xml.name, xml)
         for mode, suffix in (("client-header", "client-protocol.h"), ("private-code", "protocol.c"))
     }
 

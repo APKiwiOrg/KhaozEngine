@@ -1087,6 +1087,7 @@ jobs:
         with:
           stage: ${{ env.PHYSICS_STAGE_AVAILABLE == 'true' && format('{0}/suite-physics-stage', runner.temp) || '' }}
           world-data: 'true'
+          render: 'true'
       - uses: ./.github/actions/physics-test-stage
         if: inputs.pr-stage-source != ''
         with:
@@ -1094,6 +1095,7 @@ jobs:
           rid: ${{ matrix.rid }}
           attest: 'true'
           world-data: 'true'
+          render: 'true'
 
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release

@@ -370,6 +370,7 @@ jobs:
       - uses: ./.github/actions/physics-test-stage
         with:
           world-data: 'true'
+          render: 'true'
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -498,6 +499,7 @@ jobs:
       suite: renderer
       ref: ${{ needs.legs.outputs.authorization-sha }}
       trusted-ref: ${{ github.workflow_sha }}
+      pr-stage-source: hosted
 
   renderer-bench:
     needs: [legs, renderer-tooling-validation]
@@ -506,6 +508,9 @@ jobs:
     # The trusted matrix binds paid caps and every software rehearsal schedule, including all controls.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.jobMinutes }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
@@ -532,7 +537,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
       - name: Checkout trusted renderer admission implementation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -724,6 +731,12 @@ jobs:
           VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" vulkaninfo --summary 2>&1 | grep -E "deviceName|deviceType" || true
 
 
+      - uses: ./renderer-perf-trusted/.github/actions/physics-test-stage
+        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        with:
+          checkout: ${{ github.workspace }}
+          world-data: 'true'
+          render: 'true'
       - name: Lock paid renderer GPU graphics clock
         if: matrix.executionClass == 'performance'
         shell: pwsh

@@ -257,7 +257,8 @@ jobs:
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
             echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
-            jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
+            jq -r '(.native_test_rids + .pr_physics_rids + .pr_tooling_rids +
+              (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
           if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group || "$SCOPE_EVENT" == push ]]; then

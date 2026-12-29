@@ -972,17 +972,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
   round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
   are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
-- Two catalog upgrade runs at the same time no longer block each other. Every pending upgrade is published once and
-  both runs succeed, unless one meets a fault of its own or an operator pin. The work of a run whose process died is
-  finished by the next one without a person. A run that had fallen behind could take the draft away from one that was
-  already publishing a later version, and both ended with `KECU0009` or `KECU0007`. The catalog schema stays at
-  version 4. [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade run that has fallen behind no longer takes the draft away from a run that is already publishing a
+  later version. Both used to end with `KECU0009` or `KECU0007`. Two runs at the same time now normally publish every
+  pending upgrade once and both succeed. The work of a run whose process died is finished by the next one without a
+  person. A few narrow cases in which a run still stops are in
+  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
+  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.
 - **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
-  expected one, without a gap, has exactly one applied ledger row with an id this build ships. The run reports each of
-  them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
+  expected one, without a gap, has exactly one applied ledger row with an id this build ships. A run with upgrades left
+  to publish reports each of them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
   `KECU0007`, and the message names the first one no shipped upgrade published. This relies on a shipped definition
   never changing its content, so a correction is a new id.
 - **Breaking.** `IContentAuthoringStore.FreezeDraftAsync` refuses a base version that is not the active one with

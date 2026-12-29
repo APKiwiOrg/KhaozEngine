@@ -247,8 +247,8 @@ sealed partial class ContentUpgradeRun
 
     /// <summary>
     /// What became of a complete draft the atomic discard left standing because it changed or froze after the
-    /// proof: gone is a clear way, frozen is a live publisher, known plans alone are a rival's next draft, and
-    /// anything else is read by whether any of it is this run's own work.
+    /// proof: gone is a clear way, frozen is a live publisher, and anything else is read the way a changed
+    /// draft always is, by whether any of it is this run's own work.
     /// </summary>
     async Task<ContentUpgradeDraftDisposal> ChangedUnderDiscardAsync()
     {
@@ -259,7 +259,7 @@ sealed partial class ContentUpgradeRun
             return ContentUpgradeDraftDisposal.Discarded;
         }
 
-        if (now.IsFrozen || _known.Holds(now))
+        if (now.IsFrozen)
         {
             return ContentUpgradeDraftDisposal.RivalHoldsIt;
         }

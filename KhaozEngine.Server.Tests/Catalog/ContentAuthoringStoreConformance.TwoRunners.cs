@@ -122,14 +122,14 @@ public abstract partial class ContentAuthoringStoreConformance
     {
         IContentAuthoringStore store = await RaceCatalogAsync();
         await using var race = new RunnerRace(this, store, DependentRaceSet(), 1);
-        RunnerHold afterLedger = race.Hold();
+        RunnerHold beforeDraft = race.Hold();
         RunnerHold halfway = race.Hold();
-        race.Second.Once(UpgradeRunnerStep.LedgerRead, afterLedger.PauseAsync);
+        OnSecond(race.Second, UpgradeRunnerStep.VersionRead, beforeDraft.PauseAsync);
         race.First.Once(UpgradeRunnerStep.Commit, halfway.PauseAsync, RaceSecondId);
 
-        await race.StartSecondUntilAsync(afterLedger);
+        await race.StartSecondUntilAsync(beforeDraft);
         await race.StartFirstUntilAsync(halfway);
-        afterLedger.Lift();
+        beforeDraft.Lift();
         ContentUpgradeReport second = await race.SecondReportAsync();
         halfway.Lift();
         ContentUpgradeReport first = await race.FirstReportAsync();
@@ -219,43 +219,6 @@ public abstract partial class ContentAuthoringStoreConformance
 
         Assert.True(first.Success, Lines(first));
         Assert.True(second.Success, Lines(second));
-        await AssertRaceSetPublishedOnceAsync(store);
-    }
-
-    /// <summary>A rival that puts its next upgrade in the place of a draft this run is about to discard is no operator.</summary>
-    [Fact]
-    public virtual async Task ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody()
-    {
-        IContentAuthoringStore store = await RaceCatalogAsync();
-        await using var race = new RunnerRace(this, store, RaceSet(), null);
-        RunnerHold beforeWrite = race.Hold();
-        RunnerHold published = race.Hold();
-        RunnerHold lateDraft = race.Hold();
-        RunnerHold nextDraft = race.Hold();
-        OnSecond(race.First, UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
-        race.First.Once(UpgradeRunnerStep.DraftWritten, () =>
-        {
-            race.First.Once(UpgradeRunnerStep.DraftWritten, nextDraft.PauseAsync);
-            return lateDraft.PauseAsync();
-        });
-        race.Second.Once(UpgradeRunnerStep.Committed, published.PauseAsync, RaceFirstId);
-        race.Second.Once(UpgradeRunnerStep.Discard, () =>
-        {
-            lateDraft.Lift();
-            return race.FirstReachesAsync(nextDraft);
-        });
-
-        await race.StartFirstUntilAsync(beforeWrite);
-        await race.StartSecondUntilAsync(published);
-        beforeWrite.Lift();
-        await race.FirstReachesAsync(lateDraft);
-        published.Lift();
-        ContentUpgradeReport second = await race.SecondReportAsync();
-        nextDraft.Lift();
-        ContentUpgradeReport first = await race.FirstReportAsync();
-
-        Assert.True(second.Success, Lines(second));
-        Assert.True(first.Success, Lines(first));
         await AssertRaceSetPublishedOnceAsync(store);
     }
 

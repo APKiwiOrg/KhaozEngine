@@ -1123,8 +1123,8 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    that named the expected version listed exactly those upgrades. Each one is named in the report under
    `KECU0011`. Anything else is `BaselineMoved` (`KECU0007`), and the message names the first version that has no
    such row. An `Adopted` or `Baseline` row published nothing, so it accounts for no version. The rule is the
-   same at the start of a run and at EVERY later re-read of the active version, so it does not depend on timing
-   whether the second of two runners succeeds.
+   same at the start of a run and at EVERY later re-read of the active version, so a second runner is judged
+   alike whenever it starts. A run with nothing left to publish has already ended at step 4.
 8. Each pending definition runs in ascending order, after any definition whose draft step 5 recovered, and
    publishes as its OWN version, so history shows each
    upgrade separately and an interruption between two of them resumes at the second. The planner is handed a
@@ -1230,11 +1230,16 @@ upgrade that did land cannot be published a second time, and carried ids make tw
 definition identical so the commit's version confirmation lets exactly one win. A frozen draft that is gone or
 changed when the commit looks at it is contention too, because only another publisher can have done that. Every
 attempt after the first asks the ledger before it plans, so an upgrade that landed during a wait is adopted instead
-of planned against its own result. So with two runners of one build every pending upgrade is published once and both
-runs succeed, unless a run meets a fault of its own or a pin (step 6). A runner whose process died is finished by the
-next one without a wait.
+of planned against its own result. So two runners of one build normally publish every pending upgrade once and both
+succeed. A run still ends early when it meets a fault of its own or a pin (step 6). A runner whose process died is
+finished by the next one without a wait.
 
-A deadlock in the run's own discard is such a fault. The run ends with `KECU0009` and its draft stays open. The next run
+A run knows a draft only by its edits, so a few narrow moments are left. When a rival's next upgrade takes the place of
+a draft right before its discard, the run can take that for an operator's work and end with `KECU0004`. When the edits of
+two upgrades meet in one draft and equal the plan of a third, both runs wait and end with `KECU0009`. No upgrade is
+published twice. In the second case somebody has to discard the draft before the next run.
+
+A deadlock in the discard after a failed publish ends the run with `KECU0009` and its draft stays open. The next run
 publishes that draft when its upgrade is still pending. When another run has published the upgrade in the meantime, the
 draft stays until somebody discards it, and a later upgrade stops at it with `KECU0004`.
 

@@ -483,11 +483,6 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
-    public override Task ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody()
-        => base.ARivalsNextDraftInThePlaceOfADiscardedOneStopsNobody();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
     public override Task ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft()
         => base.ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft();
 

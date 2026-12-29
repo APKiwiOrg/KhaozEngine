@@ -34,38 +34,61 @@ double elapsed_ns(clock_type::time_point from) {
     return std::chrono::duration<double, std::nano>(clock_type::now() - from).count();
 }
 
+using query_views = std::map<uint32_t, std::shared_ptr<const view>>;
+
+void measure_segments(const nav_corpus::corpus& corpus, const query_views& views) {
+    struct timed_segment {
+        const view* source;
+        khaoz_nav_segment ends;
+    };
+    for (bool walk : {false, true}) {
+        std::vector<timed_segment> probes;
+        std::size_t expected = 0;
+        for (const auto& probe : corpus.segments)
+            if ((probe.kind == nav_corpus::question_kind::walk) == walk) {
+                probes.push_back({views.at(probe.exclusions).get(), probe.segment});
+                expected += static_cast<std::size_t>(probe.allowed);
+            }
+        REQUIRE(!probes.empty());
+        std::size_t accepted = 0;
+        const auto start = clock_type::now();
+        for (const auto& probe : probes) {
+            segment_request request(*probe.source, probe.ends, walk);
+            request.advance();
+            accepted += static_cast<std::size_t>(request.accepted());
+        }
+        const double ns = elapsed_ns(start);
+        CHECK(accepted == expected);
+        std::cout << "KENC native " << (walk ? "walk" : "footprint") << " count=" << probes.size()
+                  << " ns_per_segment=" << ns / static_cast<double>(probes.size()) << '\n';
+    }
+}
+
+double measure_view(const nav_test::token& map_token, uint32_t areas) {
+    nav_test::token token;
+    const auto start = clock_type::now();
+    REQUIRE(khaoz_nav_map_exclude(map_token.value, areas, &token.value) == KHAOZ_OK);
+    return elapsed_ns(start);
+}
+
 std::size_t check_segments(const nav_corpus::corpus& corpus, khaoz_worldstore_token map_token, bool measure) {
-    std::map<uint32_t, std::shared_ptr<const view>> views;
-    double area4_ns = 0.0;
+    query_views views;
     for (const auto& probe : corpus.segments) {
         if (views.contains(probe.exclusions))
             continue;
         nav_test::token view_token;
-        const auto start = clock_type::now();
         REQUIRE(khaoz_nav_map_exclude(map_token, probe.exclusions, &view_token.value) == KHAOZ_OK);
-        if (probe.exclusions == 4)
-            area4_ns = elapsed_ns(start);
         views.emplace(probe.exclusions, view_token.hold());
     }
-    if (measure && !views.contains(4)) {
-        nav_test::token view_token;
-        const auto start = clock_type::now();
-        REQUIRE(khaoz_nav_map_exclude(map_token, 4, &view_token.value) == KHAOZ_OK);
-        area4_ns = elapsed_ns(start);
-    }
 
-    double check_ns = 0.0;
     std::size_t tested = 0;
     for (const auto& probe : corpus.segments) {
         const auto& view = *views.at(probe.exclusions);
         const bool walk = probe.kind == nav_corpus::question_kind::walk;
         CAPTURE(tested);
         CAPTURE(probe.exclusions);
-        const auto start = clock_type::now();
         segment_request direct(view, probe.segment, walk);
         const auto total = direct.advance();
-        if (measure)
-            check_ns += elapsed_ns(start);
         CHECK(direct.accepted() == probe.allowed);
         if (!measure) {
             segment_request sliced(view, probe.segment, walk);
@@ -82,8 +105,7 @@ std::size_t check_segments(const nav_corpus::corpus& corpus, khaoz_worldstore_to
         ++tested;
     }
     if (measure)
-        std::cout << "KENC segments=" << tested << " mean_segment_ns=" << check_ns / static_cast<double>(tested)
-                  << " area4_ns=" << area4_ns << '\n';
+        measure_segments(corpus, views);
     return tested;
 }
 
@@ -154,7 +176,6 @@ TEST_SUITE("nav_corpus") {
             for (unsigned bit = 0; bit < 32; ++bit)
                 check_planes(token.value, uint32_t{1} << bit);
             check_planes(token.value, 5);
-            check_planes(token.value, 0x80000000u);
         }
         CHECK(tested > 0);
         std::cout << "KENC fixture_segments=" << tested << '\n';
@@ -162,34 +183,38 @@ TEST_SUITE("nav_corpus") {
         if (const auto path = environment("KHAOZ_GROUND_CORPUS_NATIVE_REAL"); !path.empty()) {
             auto corpus = nav_corpus::read(path);
             const auto input = corpus.descriptor();
-            nav_test::token token;
-            const auto start = clock_type::now();
-            REQUIRE(khaoz_nav_map_create(&input, &token.value) == KHAOZ_OK);
-            const double create_ns = elapsed_ns(start);
-            const auto view = token.hold();
-            std::cout << "KENC create_ns=" << create_ns << " map_storage_bytes=" << view->owner->storage_bytes()
-                      << " pages=" << view->owner->page_count << '\n';
-            const auto known = view->owner->known_areas;
-            const auto unknown = ~known;
-            const auto absent = unknown & (0u - unknown);
-            if (absent) {
-                nav_test::token intrinsic_view;
-                const auto intrinsic_start = clock_type::now();
-                REQUIRE(khaoz_nav_map_exclude(token.value, absent, &intrinsic_view.value) == KHAOZ_OK);
-                std::cout << "KENC intrinsic_ns=" << elapsed_ns(intrinsic_start) << '\n';
+            {
+                nav_test::token token;
+                const auto start = clock_type::now();
+                REQUIRE(khaoz_nav_map_create(&input, &token.value) == KHAOZ_OK);
+                const double create_ns = elapsed_ns(start);
+                const auto view = token.hold();
+                std::cout << "KENC create_ns=" << create_ns << " map_storage_bytes=" << view->owner->storage_bytes()
+                          << " pages=" << view->owner->page_count << '\n';
+                const auto known = view->owner->known_areas;
+                const auto unknown = ~known;
+                const auto absent = unknown & (0u - unknown);
+                if (absent)
+                    std::cout << "KENC intrinsic_ns=" << measure_view(token, absent) << '\n';
+                std::cout << "KENC area4_ns=" << measure_view(token, 4) << '\n';
+                CHECK(check_segments(corpus, token.value, true) > 0);
+                for (uint32_t bits = known; bits; bits &= bits - 1)
+                    check_planes(token.value, bits & (0u - bits));
+                if (absent)
+                    check_planes(token.value, absent);
+                const auto first = known & (0u - known);
+                const auto remaining = known & ~first;
+                const auto second = remaining ? remaining & (0u - remaining) : absent;
+                if (first && second)
+                    check_planes(token.value, first | second);
+                std::cout << "KENC verified_present_areas=" << known << " verified_absent_area=" << absent
+                          << " verified_combined_areas=" << (first | second) << '\n';
             }
-            CHECK(check_segments(corpus, token.value, true) > 0);
-            for (uint32_t bits = known; bits; bits &= bits - 1)
-                check_planes(token.value, bits & (0u - bits));
-            if (absent)
-                check_planes(token.value, absent);
-            const auto first = known & (0u - known);
-            const auto remaining = known & ~first;
-            const auto second = remaining ? remaining & (0u - remaining) : absent;
-            if (first && second)
-                check_planes(token.value, first | second);
-            std::cout << "KENC verified_present_areas=" << known << " verified_absent_area=" << absent
-                      << " verified_combined_areas=" << (first | second) << '\n';
+            nav_test::token cold;
+            REQUIRE(khaoz_nav_map_create(&input, &cold.value) == KHAOZ_OK);
+            const double first_ns = measure_view(cold, 4);
+            const double second_ns = measure_view(cold, 4);
+            std::cout << "KENC area4_api_first_ns=" << first_ns << " area4_api_second_ns=" << second_ns << '\n';
         }
     }
 

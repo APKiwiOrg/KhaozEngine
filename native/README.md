@@ -2943,7 +2943,8 @@ exits and the order of its outgoing links. Release the opaque map token with
 `khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
 shares the map and holds its own token. The first view to request an area builds its refusal bits
 once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges
-where the captured footprint is missing.
+where the captured footprint is missing. An integral image over the captured columns clears
+unaffected cells and exits before the exact footprint check.
 
 `khaoz_nav_check_segments` checks a swept capsule footprint against the captured surface bands.
 Its walk rule also resolves both endpoints and follows the directed exits or a cross-layer stair.

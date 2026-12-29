@@ -31,6 +31,4 @@ class exclusion_cache {
     std::array<plane, 33> planes_;
 };
 
-[[nodiscard]] bool link_allows(const map& owner, const khaoz_nav_link& link, uint32_t areas) noexcept;
-
 } // namespace khaoz::worlddata::nav

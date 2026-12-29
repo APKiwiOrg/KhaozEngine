@@ -1,4 +1,5 @@
 #include "exclusions.hpp"
+#include "column_interest.hpp"
 #include "footprint.hpp"
 
 #include <bit>
@@ -34,8 +35,21 @@ const refusal_page* intrinsic_page(const page& source) noexcept {
     return nullptr;
 }
 
+bool link_allows(const map& owner, const khaoz_nav_link& link, uint32_t areas,
+                 const column_interest& interest) noexcept {
+    const auto from = owner.layers[static_cast<std::size_t>(link.from_layer)].feet(link.from_x, link.from_z);
+    const auto to = owner.layers[static_cast<std::size_t>(link.to_layer)].feet(link.to_x, link.to_z);
+    const auto allowed = [&](khaoz_nav_segment segment) {
+        return !interest.may_refuse(segment, owner.body.radius) || allows(owner, segment.from, segment.to, areas);
+    };
+    if (!link.terrain)
+        return allowed({from, to});
+    return (link.areas & areas) == 0 && allowed({from, from}) && allowed({to, to});
+}
+
 std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, const page& source, direction first,
-                                           uint64_t mask) {
+                                           uint64_t mask, const column_interest& columns,
+                                           const layer_interest& interest) {
     const auto areas = static_cast<uint32_t>(mask);
     const auto* base = areas ? intrinsic_page(source) : nullptr;
     std::unique_ptr<refusal_page> refused;
@@ -54,6 +68,8 @@ std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, 
                 continue;
             const int x = first.x + dx;
             const int z = first.z + dz;
+            if (!interest.may_refuse({x, z}))
+                continue;
             const auto from = grid.feet(x, z, cell);
             if (!(base && base->cells[at]) && !allows(owner, from, from, areas))
                 payload().cells.set(at);
@@ -62,7 +78,7 @@ std::unique_ptr<refusal_page> compute_page(const map& owner, const layer& grid, 
                 payload().exits[at] = exits;
         }
     for (std::size_t i = 0; i < source.links.size(); ++i) {
-        if ((base && base->refuses_link(i)) || link_allows(owner, source.links[i], areas))
+        if ((base && base->refuses_link(i)) || link_allows(owner, source.links[i], areas, columns))
             continue;
         auto& bits = payload().links;
         if (bits.empty())
@@ -82,14 +98,6 @@ void publish(const page& source, refusal_page& refused) noexcept {
 
 } // namespace
 
-bool link_allows(const map& owner, const khaoz_nav_link& link, uint32_t areas) noexcept {
-    const auto from = owner.layers[static_cast<std::size_t>(link.from_layer)].feet(link.from_x, link.from_z);
-    const auto to = owner.layers[static_cast<std::size_t>(link.to_layer)].feet(link.to_x, link.to_z);
-    if (!link.terrain)
-        return allows(owner, from, to, areas);
-    return (link.areas & areas) == 0 && allows(owner, from, from, areas) && allows(owner, to, to, areas);
-}
-
 void exclusion_cache::prepare(const map& owner, uint32_t areas) {
     if (!areas)
         return;
@@ -102,16 +110,20 @@ void exclusion_cache::prepare_plane(const map& owner, unsigned bit) {
     auto& target = planes_[bit];
     std::call_once(target.ready, [&] {
         std::vector<std::pair<const page*, std::unique_ptr<refusal_page>>> pending;
-        for (const auto& grid : owner.layers)
+        const auto mask = uint64_t{1} << bit;
+        const column_interest columns(owner.columns, static_cast<uint32_t>(mask));
+        for (const auto& grid : owner.layers) {
+            const layer_interest interest(columns, grid, owner.columns, owner.body.radius);
             for (std::size_t i = 0; i < grid.pages.size(); ++i) {
                 const auto* source = grid.pages[i].get();
                 if (!source)
                     continue;
                 const auto x = static_cast<int>((i % grid.page_width) * page_side);
                 const auto z = static_cast<int>((i / grid.page_width) * page_side);
-                if (auto refused = compute_page(owner, grid, *source, {x, z}, uint64_t{1} << bit))
+                if (auto refused = compute_page(owner, grid, *source, {x, z}, mask, columns, interest))
                     pending.emplace_back(source, std::move(refused));
             }
+        }
         target.pages.reserve(pending.size());
         for (auto& [source, refused] : pending) {
             publish(*source, *refused);

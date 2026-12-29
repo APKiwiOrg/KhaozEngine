@@ -10,13 +10,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
-- A full tile collision bake without a ground rule of the game writes flags directly to each region plane. On 36
-  regions the median fell from 1.29 ms to 0.23 ms on Apple silicon.
-- Tile ground picking reuses four corner positions per tile. An oblique pick takes 1.52 to 1.64 µs before and 0.66 to 0.71 µs after across 4 and 36 regions.
-- Tile water collection reads layer rows in bulk. Collecting four region-planes fell from 0.514 ms to 0.154 ms.
-- Bilinear tile heights read four corners together. A batch of 32 samples fell from 0.91 to 0.40 µs in a four-region world.
-- Tile ground meshes reuse the corner lattice and allocate exact output arrays. Four region-planes fell from 4.08 to 1.41 ms and from 1.20 to 0.415 MB allocated per region-plane.
-
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
@@ -32,17 +25,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
   heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
   the local brush centre to preserve the brush's shape at large coordinates.
-- Movement ground capture reads tile layers in bulk and buffers its invariant fingerprint records. A synthetic
-  36-region capture went from 191.36 ms to 62.35 ms on Apple M2 Max with the same fingerprint.
-- Tile collider hashing streams ground mesh data and encodes boxes in a fixed buffer. A synthetic 36-region
-  collider list went from 27.46 ms to 6.88 ms on Apple M2 Max with the same hash.
+- Questions about a tile world are faster and answer the same. Medians for 36 regions on Apple silicon, before and after:
+  - A ray to the ground 1.67 to 0.69 us, 32 bilinear heights 0.98 to 0.33 us
+  - The water bodies of all regions 4.33 to 1.22 ms, their ground meshes 32.1 to 10.2 ms with a third of the memory
+  - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
+  - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
+    to 0.59 ms
+  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
+    the same, so a navigation bake stays valid
+- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
-- An edit with many objects close together rebakes collision once over all their tiles. The rebake for the 7,275
-  objects of a 256 by 256 tile scatter fell from 49.3 ms to 0.60 ms on Apple silicon.
-- `TileCollisionBaker.Rebake` writes the ground by rows. A 64 by 64 tile rect fell from 62 us to 6.4 us on
-  Apple silicon. A call that is refused because the document lacks the plane no longer clears the rect first.
 - **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
   map refuse with `StepRunning` inside a command. Schedule them after the command returns.
 - **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.

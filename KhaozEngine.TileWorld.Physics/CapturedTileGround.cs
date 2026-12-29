@@ -87,7 +87,9 @@ internal sealed class CapturedTileGround
                 {
                     TileLatticeTriangle t = layout[i];
                     triangles[i] = new(t.A, t.B, t.C,
-                        Position(corners, t.A), Position(corners, t.B), Position(corners, t.C));
+                        TileGroundTriangles.LatticePositionFromCorners(corners, t.A),
+                        TileGroundTriangles.LatticePositionFromCorners(corners, t.B),
+                        TileGroundTriangles.LatticePositionFromCorners(corners, t.C));
                 }
                 _cells.Add((worldX, worldZ), triangles);
             }
@@ -101,12 +103,6 @@ internal sealed class CapturedTileGround
 
     static bool IsDrawable(ushort underlay, ReadOnlySpan<byte> settings, int index) =>
         underlay != 0 && ((TileSettings)At(settings, index) & TileSettings.NoDraw) == 0;
-
-    static Vector3 Position(ReadOnlySpan<Vector3> corners, TileLatticePoint point)
-    {
-        TileTriangulation.Ends(point, out TileLatticePoint a, out TileLatticePoint b);
-        return a == b ? corners[(int)a] : TileGroundTriangles.MidEdgePosition(corners[(int)a], corners[(int)b]);
-    }
 
     string ComputeFingerprint(RegionCoord[] regions)
     {

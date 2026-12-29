@@ -32,7 +32,7 @@ public static class MapRoofPolicy
         if (prepared.Buffer is not { } buffer)
             return new(prepared.Status == MapSceneStatus.CapacityExceeded ? MapMembershipStatus.CapacityExceeded :
                 prepared.Status == MapSceneStatus.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.Invalid,
-                null, Array.Empty<MapRoofIntent>(), scene.SurfaceView.ReadWitness) { Finding = prepared.Capacity?.Finding };
+                null, Array.Empty<MapRoofIntent>(), scene.SurfaceView.ReadWitness) { Finding = prepared.Finding };
         buffer.Evaluate(observer, mode);
         return buffer.Detach();
     }

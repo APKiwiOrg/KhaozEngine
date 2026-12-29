@@ -12,6 +12,8 @@ namespace khaoz::worlddata::map {
 
 inline constexpr std::size_t max_membership_parts = 4096;
 inline constexpr std::string_view membership_parts_budget = "MaxMembershipParts";
+inline constexpr std::int64_t max_membership_cell_tests = 8'388'608;
+inline constexpr std::string_view membership_cell_tests_budget = "MaxMembershipCellTests";
 
 struct membership_count_refusal {
     std::string_view budget;
@@ -35,6 +37,12 @@ inline void check_membership_part(std::size_t existing) {
     if (existing >= max_membership_parts)
         throw membership_work_stopped{{membership_parts_budget, static_cast<std::int64_t>(existing) + 1,
                                        max_membership_parts}};
+}
+
+[[nodiscard]] inline std::optional<membership_count_refusal> charge_membership_cell_test(std::int64_t& tested) noexcept {
+    if (++tested > max_membership_cell_tests)
+        return membership_count_refusal{membership_cell_tests_budget, tested, max_membership_cell_tests};
+    return std::nullopt;
 }
 
 [[nodiscard]] inline std::optional<membership_count_refusal>

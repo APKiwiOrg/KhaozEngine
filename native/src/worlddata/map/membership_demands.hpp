@@ -97,6 +97,7 @@ struct membership_demands {
     portal_prism_spaces prisms;
     std::size_t cells = 0;
     std::size_t associations = 0;
+    std::int64_t tested_cells = 0;
     std::size_t extra_faces = 0;
     std::size_t chart_faces = 0;
 

@@ -11,6 +11,7 @@
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
 #include "worlddata/map/membership_prism.hpp"
+#include "worlddata/map/roof_evaluation.hpp"
 
 #include <doctest/doctest.h>
 
@@ -233,9 +234,11 @@ TEST_SUITE("map_spaces") {
 
     TEST_CASE("the room record limit is answered after a window has prepared") {
         const khaoz::fp::FpScope fp;
-        for (const auto rooms : {64U, 65U, 68U}) {
-            CAPTURE(rooms);
-            const map_space_tests::grown_scene scene(6, [rooms](auto& records, auto& grown) {
+        constexpr std::array cases{std::pair{64U, 4096}, std::pair{65U, 4096}, std::pair{68U, 4096},
+                                   std::pair{1U, 3}};
+        for (const auto& [rooms, corner_limit] : cases) {
+            CAPTURE(rooms, corner_limit);
+            map_space_tests::grown_scene scene(6, [rooms](auto& records, auto& grown) {
                 const auto first = std::get<map::prism_domain>(grown.find(records, "room-prism").value);
                 const auto room = std::get<map::space_record>(grown.find(records, first.space.id).value);
                 for (std::size_t i = 1; i < rooms; ++i) {
@@ -246,6 +249,7 @@ TEST_SUITE("map_spaces") {
                     records.push_back({grown.name(map_space_tests::numbered("other-prism-", i)), prism});
                 }
             });
+            scene.view.scope.limits.inspected_faces = corner_limit;
             const auto built = map::membership_prepared_view::build(scene.view);
             REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
             const auto& view = std::get<map::membership_prepared_view>(built);
@@ -259,9 +263,20 @@ TEST_SUITE("map_spaces") {
                 CHECK(view.cells().rows().empty());
                 CHECK(answer.status == map::membership_status::capacity_exceeded);
                 REQUIRE(answer.work_refusal.has_value());
-                CHECK(answer.work_refusal->budget == "MaxRecordReads");
-                CHECK(answer.work_refusal->actual == static_cast<std::int64_t>(rooms));
-                CHECK(answer.work_refusal->limit == 64);
+                const bool vertices = rooms == 1;
+                const std::string_view budget = vertices ? "MaxInspectedFaces" : "MaxRecordReads";
+                const auto actual = vertices ? 4 : static_cast<std::int64_t>(rooms);
+                const auto limit = vertices ? corner_limit : 64;
+                CHECK(answer.work_refusal->budget == budget);
+                CHECK(answer.work_refusal->actual == actual);
+                CHECK(answer.work_refusal->limit == limit);
+                const auto strict = map::roof_evaluation_buffer::prepare({scene.view, {}, {}, true, false}, true);
+                CHECK(strict.status() == map::roof_prepare_status::capacity_exceeded);
+                CHECK_FALSE(strict.buffer);
+                REQUIRE(strict.reason());
+                CHECK(strict.reason()->detail.budget().view() == budget);
+                CHECK(strict.reason()->detail.actual_count() == actual);
+                CHECK(strict.reason()->detail.limit() == limit);
             }
         }
     }

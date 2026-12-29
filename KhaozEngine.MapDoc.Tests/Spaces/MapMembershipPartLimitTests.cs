@@ -7,6 +7,27 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapMembershipPartLimitTests
 {
     [Theory]
+    [InlineData(8_388_607, true)]
+    [InlineData(8_388_608, false)]
+    [InlineData(8_388_612, false)]
+    public void CellTestAdmissionIsInclusive(long tested, bool admitted)
+    {
+        if (admitted)
+        {
+            MapMembershipWorkLimit.ChargeCellTest(ref tested);
+            Assert.Equal(8_388_608, tested);
+            return;
+        }
+
+        long next = tested + 1;
+        var failure = Assert.Throws<MapDocumentException>(() => MapMembershipWorkLimit.ChargeCellTest(ref tested));
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, failure.Reason);
+        Assert.Equal("MaxMembershipCellTests", failure.Budget);
+        Assert.Equal(next, failure.ActualCount);
+        Assert.Equal(8_388_608L, failure.Limit);
+    }
+
+    [Theory]
     [InlineData(4095, true)]
     [InlineData(4096, false)]
     [InlineData(4100, false)]

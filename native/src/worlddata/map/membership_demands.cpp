@@ -7,6 +7,7 @@
 #include "map_text.hpp"
 #include "membership_chain.hpp"
 #include "membership_patch_geometry.hpp"
+#include "membership_work_limit.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -120,16 +121,18 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
             for (auto z = std::max(closed.min_z, cells->min_z); z < std::min(closed.max_z, cells->max_z); ++z)
                 for (auto x = std::max(closed.min_x, cells->min_x); x < std::min(closed.max_x, cells->max_x); ++x) {
                     const auto cell = slot_cell(x, z);
-                    const auto previous = selected.lower_bound(index);
-                    const bool known = previous != selected.end() && previous->first == index;
-                    if (known && previous->second.contains(cell))
-                        continue;
+                    if (const auto stopped = charge_membership_cell_test(plan.tested_cells))
+                        return membership_prepare_failure{capacity_exceeded, stopped->finding()};
                     const auto target = authored_cell(scope, *surface, patch.key, cell);
                     const auto* quad = prepared_geometry_value(target);
                     if (quad == nullptr)
                         return precision;
                     if (!extent.touches(polygon_extent(*quad)) ||
                         ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
+                        continue;
+                    const auto previous = selected.lower_bound(index);
+                    const bool known = previous != selected.end() && previous->first == index;
+                    if (known && previous->second.contains(cell))
                         continue;
                     if (!reserve_membership_bytes(1, charge::cell_demand, remaining, byte_refusal))
                         return capacity;

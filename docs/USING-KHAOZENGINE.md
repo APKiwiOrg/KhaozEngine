@@ -13774,9 +13774,11 @@ Room queries use the following inclusive work budgets.
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
 | `MaxRecordReads` | 64 by default | Acquired prisms |
 | `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
+| `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
 
-Above a room query limit the window is drawn and its roofs do not open in automatic mode. A placement
-cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
+Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
+cell test budget applies during preparation. Use a smaller window if it is exceeded. A placement cell
+is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
 
 Prism ancestry distinguishes non-Room references, mismatched parents, parent cycles and missing
 parent footprints, retaining the prism `RecordId`, `SpaceId` and `RelatedRecordId`.

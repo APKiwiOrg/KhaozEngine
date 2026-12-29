@@ -115,6 +115,24 @@ map::membership_bound_context context_of(const wide_floor& floor, std::span<cons
 
 TEST_SUITE("map_space_growth") {
 
+    TEST_CASE("cell test admission is inclusive") {
+        for (const auto existing : {8'388'607LL, 8'388'608LL, 8'388'612LL}) {
+            auto tested = static_cast<std::int64_t>(existing);
+            const auto refusal = map::charge_membership_cell_test(tested);
+            CHECK(tested == existing + 1);
+            if (existing == 8'388'607LL) {
+                CHECK_FALSE(refusal);
+            } else {
+                REQUIRE(refusal);
+                const auto finding = refusal->finding();
+                CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
+                CHECK(finding.detail.budget().view() == "MaxMembershipCellTests");
+                CHECK(finding.detail.actual_count() == existing + 1);
+                CHECK(finding.detail.limit() == 8'388'608);
+            }
+        }
+    }
+
     TEST_CASE("point work cannot grow past the part limit") {
         map::membership_point_work below(4095, 0, 0, true);
         CHECK(below.grow());

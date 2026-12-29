@@ -13,6 +13,8 @@ public sealed record MapRoofEvaluationBufferResult(MapSceneStatus Status, MapRoo
 {
     public MapSceneCapacity? Capacity { get; init; }
     public MapRoofPreparationCounts? Counts { get; init; }
+    /// <summary>The counted refusal when preparation exceeds a room work budget.</summary>
+    public MapDocumentFinding? Finding { get; init; }
 }
 
 /// <summary>Prepared scoped membership and reusable roof intent. Roofs is a live read-only view.</summary>
@@ -82,7 +84,8 @@ public sealed class MapRoofEvaluationBuffer
             using var dependency = sceneOwner is null ? null : preparation.WorkspaceOwner.Borrow(sceneOwner);
             long sceneInventoryBytes = sceneOwner?.Bytes ?? 0;
             if (requireCompletePolicy && demand.QueryRefusal is { } refusal)
-                return Refused(new MapSceneCapacity(refusal.Budget!, refusal.ActualCount!.Value, refusal.Limit!.Value), counts);
+                return Refused(new MapSceneCapacity(refusal.Budget!, refusal.ActualCount!.Value, refusal.Limit!.Value), counts)
+                    with { Finding = refusal };
             if (demand.QueryRefusal is not null)
             {
                 var limited = new MapRoofEvaluationBuffer(scene, demand, 0, null) { Counts = counts };
@@ -125,6 +128,12 @@ public sealed class MapRoofEvaluationBuffer
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException) { return Refused(MapSceneStatus.NotRepresentable, counts); }
         catch (MapSceneCapacityException error) { return Refused(error.Capacity, counts); }
+        catch (MapDocumentException error) when (error is
+            { Reason: MapDocumentRefusal.WorkCapacityExceeded, Budget: MapMembershipWorkLimit.CellTestsBudget })
+        {
+            return Refused(new MapSceneCapacity(error.Budget!, error.ActualCount!.Value, error.Limit!.Value), counts)
+                with { Finding = MapDocumentFinding.FromException(error) };
+        }
     }
     static MapRoofEvaluationBufferResult Refused(MapSceneCapacity capacity, MapRoofPreparationCounts? counts = null) =>
         new(MapSceneStatus.CapacityExceeded, null, capacity.Message) { Capacity = capacity, Counts = counts };

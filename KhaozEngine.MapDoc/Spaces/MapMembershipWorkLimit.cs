@@ -7,6 +7,13 @@ internal static class MapMembershipWorkLimit
 {
     internal const int Parts = 4096;
     internal const string PartsBudget = "MaxMembershipParts";
+    internal const int CellTests = 8_388_608;
+    internal const string CellTestsBudget = "MaxMembershipCellTests";
+
+    internal static void ChargeCellTest(ref long tested)
+    {
+        if (++tested > CellTests) throw Refusal(CellTestsBudget, tested, CellTests);
+    }
 
     internal static void CheckPart(int existing)
     {

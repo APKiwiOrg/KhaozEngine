@@ -110,6 +110,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MapRoofPolicy.Evaluate` can now report `CapacityExceeded` where one of those checks reported
   `Invalid`, `NotRepresentable` or a preparation capacity refusal. Use a smaller window.
   Placement-cell preparation still requires complete room policy.
+- **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
+  A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
+  Prepare smaller windows.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,

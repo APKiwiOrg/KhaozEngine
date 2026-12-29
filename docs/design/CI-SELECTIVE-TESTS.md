@@ -325,8 +325,11 @@ because Vulkan is the backend a Windows game opens. The FXC check of the shaders
 device. It has its own job beside the first Windows leg of a run, so neither waits for the other, and the full
 Windows suites leave its tests out. `CI passed` needs the whole called GPU workflow, so every job in it is
 required, and a new one needs no list entry. Each merge-group shard is required by the Metal `full suite`
-summary. See the
-[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
+summary. In a full merge group, `Build: Metal test output` runs on Linux alongside native staging and
+supplies the managed Release archives for all four Metal shards. `CI passed` requires that build whenever
+the group selects it. The macOS jobs restore their shard solutions and stage the verified host library.
+The Linux checkout matches the macOS checkout path so test fixture lookup through `CallerFilePath` works.
+See the [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
 
 GitHub Actions runs data for 165 runs from 2026-12-07 18:00 through 2026-12-09 01:30 UTC measured a
 median 168 macOS runner minutes and 6.5 macOS jobs per passing Product CI pull request. The Metal job
@@ -410,8 +413,9 @@ Product CI's Scope looks the run up before planning. When one vouches and the ro
 tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
 output and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
-full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
-selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
+full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. Each shard
+compiles on its Mac so the reused group can start Metal as soon as Scope finishes. A selected renderer
+suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
 are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
 jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because

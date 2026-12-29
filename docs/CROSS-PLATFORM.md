@@ -2499,8 +2499,18 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   with every remaining shard name preserved. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
 
-Each shard restores and builds a solution containing only its assigned test projects and their project
-references ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
+Each shard restores a solution containing only its assigned test projects and their project references.
+Stock Metal shards in a full merge group or standalone full GPU run share one Linux Release build.
+It compiles the union of the shard build solutions under the hosted macOS checkout path, so tests that
+locate source fixtures with `CallerFilePath` find them on the Mac. The build archives the managed output in
+three parts. Both Render shards share one archive with the Jolt canary, while `rest` and `projects-1` each
+take their own. Each Mac restores its shard to recover the test-project metadata, then stages the verified
+`osx-arm64` library and runs the canary and suite from that output. The Linux build leaves host-native
+libraries for the Mac to select.
+
+PR jobs, reused merge groups, provider comparisons and the native renderer job compile on their own runners.
+For jobs that compile locally, the shard solution keeps the build scoped
+([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
 test projects. The `rest` shard of `vulkan-native` also builds `Render.Tests` for its shader-cache check.
 Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both

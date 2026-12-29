@@ -896,7 +896,7 @@ def check_linux_check_jobs():
         for key in ('matrix', 'physics-matrix'):
             run.values[f'needs.scope.outputs.native-{key}'] = values[key]
         skipped = {name for name, job in jobs.items() if not run.holds(run.condition(job.get('if', True)))}
-        assert skipped == (platform_jobs if linux_only else set()), (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else set()) | {'metal-test-output'}, (linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -917,7 +917,9 @@ def check_linux_check_jobs():
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
-        assert set(json.loads(run.value(finish['allow-skipped-always']))) == calls | {jobs[name]['name'] for name in calls}
+        assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
+            calls | {jobs[name]['name'] for name in calls} | {'metal-test-output', jobs['metal-test-output']['name']}
+        )
 
 
 def check_native_gpu_verdict():
@@ -1329,16 +1331,14 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         'docs/examples/EquipmentCoverageConsumer.cs',
     ))
     selector, golden = workflow.split('\n  gpu-golden:\n', 1)
-    gate, matrix_steps = golden.split('    steps:\n', 1)
+    _, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
-    assert re.findall(r'^    if: (.+)$', gate, re.M) == [
-        "${{ !cancelled() && needs.legs.result == 'success' }}"]
     for name in ('cross-platform-gpu', 'terrain-format', 'tooling-validation'):
         triggers = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\non:\n', 1)[1]
         assert re.search(r'^  workflow_call:', triggers, re.M) and not re.search(r'^  push:', triggers, re.M), name
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
-    legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
+    legs_job = selector.split('\n  metal-test-output:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
     for event, metal_shards in (
@@ -1366,6 +1366,88 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
             ['metal-native'] if event == 'merge_group' else []), event
         assert values['sync'] == '[]' and values['candidate'] == 'false'
         assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
+
+
+def check_metal_test_output(matcher, scratch):
+    producer = "metal-test-output"
+    product = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text()).read()["jobs"]
+    workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
+    gpu = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
+    routes = runpy.run_path(str(ROOT / "scripts/ci_product_pr_routes.py"))
+    finish = runpy.run_path(str(Path(matcher.__file__).resolve().parent.parent / "ci-finish/finish.py"))
+    verdict = finish["verdict"]
+    finish_inputs, = [step["with"] for step in product["ci-passed"]["steps"] if "allow-skipped" in step.get("with", {})]
+    assert product[producer]["needs"] == "scope" and producer in product["ci-passed"]["needs"]
+    assert producer in product["gpu-pr"]["needs"] and producer in gpu["gpu-golden"]["needs"]
+    assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
+    selected = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
+
+    def matrix(event, source, carried, use_output, plan_for, provider, renderer, expected):
+        output = scratch / "metal-gpu-plan"
+        output.write_text("")
+        subprocess.run(["bash", "-c", pick], cwd=ROOT, check=True, capture_output=True, env={
+            **os.environ, "EVENT": event, "WANT": "metal-native", "PLAN_FOR": plan_for, "RENDERER": renderer,
+            "METAL_IMPLEMENTATION": provider, "VULKAN_IMPLEMENTATION": "stock", "BAKE": "false",
+            "RENDER_FILTER": "", "GITHUB_OUTPUT": str(output),
+        })
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        context = ScopedRun({
+            "inputs.pr-stage-source": source, "inputs.metal-test-output": use_output, "needs.legs.result": "success",
+            "needs.legs.outputs.metal_test_output": values["metal_test_output"],
+        })
+        standalone = context.holds(context.condition(gpu[producer]["if"]))
+        assert standalone == (bool(expected) and not source), (event, carried, provider)
+        for result in ("success", "failure", "cancelled", "skipped") if standalone else ("skipped",):
+            context.values[f"needs.{producer}.result"] = result
+            assert context.holds(context.condition(gpu["gpu-golden"]["if"])) == (
+                not standalone or result == "success"
+            ), (event, result)
+        actual = {}
+        for row in json.loads(values["matrix"])["include"]:
+            context.values["matrix.metalOutput"] = row.get("metalOutput")
+            if archive := context.value(gpu["gpu-golden"]["env"]["METAL_TEST_OUTPUT"]):
+                assert row["provider"] == "stock" and not row.get("nativeRenderer") and not row["metalEvidence"], row
+                actual[row["shard"]] = archive
+        assert actual == expected, (event, carried, provider, renderer, actual)
+
+    for case in (
+        ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
+        ("push", "retained", False, False, "", "stock", "ordinary", {}),
+        ("merge_group", "current", False, True, "", "stock", "ordinary", selected),
+        ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
+        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", selected),
+        ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
+        ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
+        ("schedule", "", False, False, "", "stock", "both", selected),
+    ):
+        matrix(*case)
+
+    for event, carried, gpu_selected, full in (
+        ("merge_group", False, True, True), ("merge_group", True, True, False),
+        ("merge_group", False, False, False), ("pull_request", False, True, True),
+        ("pull_request", False, True, False), ("push", False, True, True),
+        ("workflow_dispatch", False, False, True), ("schedule", False, False, True),
+    ):
+        required = event == "merge_group" and gpu_selected and not carried
+        for result in ("success", "failure", "cancelled", "skipped") if required else ("skipped",):
+            run = ScopedRun({
+                "github.event_name": event,
+                "needs.scope.result": "success", "needs.scope.outputs.reuse": "false",
+                "needs.scope.outputs.group-reuse": str(carried).lower(), "needs.scope.outputs.native": "false",
+                "needs.scope.outputs.pr-gpu": str(gpu_selected).lower(),
+                "needs.scope.outputs.pr-full": str(full).lower(),
+                "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
+                "needs.scope.outputs.segments": "[]", "steps.carried-skips.outputs.jobs": producer,
+                f"needs.{producer}.result": result,
+            })
+            assert run.holds(run.condition(product[producer]["if"])) == required
+            assert run.holds(run.condition(product["gpu-pr"]["if"])) == (gpu_selected and (not required or result == "success"))
+            assert run.value(product["gpu-pr"]["with"][producer]) == (result == "success")
+            allowed = run.text(finish_inputs["allow-skipped"]).split()
+            always = json.loads(run.text(finish_inputs["allow-skipped-always"]) or "[]")
+            passed, problems = verdict({producer: {"result": result}}, allowed, always, full)
+            assert passed == (not required or result == "success"), (event, result, problems)
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -1612,6 +1694,7 @@ def main():
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),
+        lambda scratch: check_metal_test_output(matcher, scratch),
         lambda scratch: check_native_call_sites(matcher, rules, manifest, scratch),
         lambda scratch: check_registered_native_roots(scratch),
         lambda scratch: check_test_stage_routing(matcher, rules, scratch),

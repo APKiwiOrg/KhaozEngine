@@ -1231,7 +1231,7 @@ jobs:
       - name: Build the shard in Release
         run: |
           if [ "$GPU_BACKEND" = vulkan-native ]; then
-            dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
+            sh scripts/print-processor-facts.sh
           fi
           if [ -n "$SHARD" ] && [ "$NATIVE_RENDERER" != true ]; then
             sh scripts/gpu-shard-build.sh "$BUILD_TARGET"

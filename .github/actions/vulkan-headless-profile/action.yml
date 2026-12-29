@@ -51,5 +51,5 @@ runs:
     - name: Record the pinned profile inputs
       shell: bash
       run: |
-        dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
+        sh scripts/print-processor-facts.sh
         "${VULKAN_SUITE_PYTHON:-python3}" -B scripts/vulkan-headless-evidence.py profile TestResults/profile.json

@@ -411,6 +411,30 @@ TEST_SUITE("worlddata_json") {
         CHECK(counted.size() == 6);
     }
 
+    TEST_CASE("StreamingWriterCountsBytesAlreadyEmitted") {
+        const std::string large(16'384, 'a');
+        std::string received;
+        std::size_t written = 0;
+        writer::write_to(
+            {},
+            [&](writer& output) {
+                output.begin_array();
+                output.value(large);
+                CHECK(output.bytes_written() == large.size() + 3);
+                output.value(large);
+                REQUIRE_FALSE(received.empty());
+                CHECK(output.bytes_written() == large.size() * 2 + 6);
+                output.value("end");
+                output.end_array();
+                written = output.bytes_written();
+            },
+            [&](std::string_view chunk) { received.append(chunk); });
+        CHECK(written == received.size());
+        std::string expected = "[\"";
+        expected.append(large).append("\",\"").append(large).append("\",\"end\"]");
+        CHECK(received == expected);
+    }
+
     TEST_CASE("FloatParseNeverDoubleRounds") {
         const khaoz::fp::FpScope scope;
         struct midpoint_row {

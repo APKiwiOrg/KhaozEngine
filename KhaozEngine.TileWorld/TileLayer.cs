@@ -91,6 +91,8 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
     /// <summary>Marks and hands out the current block so the next write copies it first.</summary>
     internal TileNativeBlock Lend() => _block.MarkShared();
 
+    internal void PutBack(TileNativeBlock block) => _block = block;
+
     private static TileNativeBlock Make(ReadOnlySpan<T> values)
     {
         fixed (T* data = values) return Make(values.Length, data);

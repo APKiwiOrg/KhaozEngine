@@ -22,6 +22,12 @@ checkout and compares every file of every save with them.
 - `refused by the system` stands for a failed write or delete. Windows and Unix throw different types for the same
   obstacle, and the writer treats them the same.
 - `walks.tsv` has one digest for each step of a walk, over all its rows.
+- `walk-divergences.tsv` records the first step where each affected walk leaves the frozen answers.
+  Every earlier step matches its frozen digest and the listed step must differ. That step must be a
+  confirmed undo, redo or refusal. For every step of every walk, a separate state list checks replay
+  and refusals against the remembered stack position. It uses canonical C# region content and ignores
+  the manifest's advancing allocator. From the listed step onward the C# witness verifies every
+  finished region and manifest.
 - A script that breaks off answers `script stopped`, which fails the test even where the frozen engine said the same.
 
 ## Open cases
@@ -60,3 +66,16 @@ The comparison removes the checked rows before calculating walk digests.
 
 Never write a `<group>.tsv` with the engine of this checkout. A new script needs an answer of the frozen engine, so the
 scripts use only what both engines have in public: they compile in the test project of that commit too.
+
+The judge runs the save scripts against the native writer. The `versioned-wanted/` tables record the
+pre-switch answer, the native answer and the reason for each difference. The Windows overrides are in
+`versioned-wanted-windows/`. Applying the pre-switch answers to the observed rows must still yield
+the frozen digests and the recorded pre-switch allowances.
+
+A test-only C# encoder checks changed world files and retained regions that differ from the frozen answer.
+The judge rejects rewrites of verified, unchanged regions in a save without force. A reused hand-formatted
+region keeps its raw bytes and is checked by its canonical content. An unreadable manifest left by a
+refused save is recorded as `left unreadable`.
+
+Set `KE_P3B_JUDGE_ROWS` to a diagnostics folder to export the observed deltas for each group. The export leaves
+the comparisons and the frozen fixtures in place.

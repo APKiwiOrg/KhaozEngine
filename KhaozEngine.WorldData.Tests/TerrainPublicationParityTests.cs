@@ -1,6 +1,5 @@
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using Terrain = KhaozEngine.Terrain;
@@ -45,52 +44,48 @@ public sealed partial class TerrainParityTests
     }
 
     [NativeFact]
-    public async Task RepairCannotReachAReadBeforeItsManagedPublication()
+    public void RepairCannotReachAReadBeforeItsManagedPublication()
     {
         var (config, _) = FlatConfig(1);
         var field = new Terrain.TerrainField(config, new Terrain.TerrainSculpt(1, [new(0, 0, TileDeltas(0, 1))]));
         var malformed = new Terrain.TerrainSculpt(1, [default]);
         var repaired = new Terrain.TerrainSculpt(1, [new(0, 0, TileDeltas(0, 3))]);
 
-        var routeChosen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var nativeRepairReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var routeChosen = new ManualResetEventSlim();
+        using var nativeRepairReady = new ManualResetEventSlim();
         using var sample = new ManualResetEventSlim();
         using var publishRepair = new ManualResetEventSlim();
-        TimeSpan watchdog = TimeSpan.FromSeconds(15);
-        Task<float> first = Task.Run(() => field.SampleHeight(0, 0, () =>
+        float firstHeight = 0;
+        var first = TestOwnedThread.Start(() => firstHeight = field.SampleHeight(0, 0, () =>
         {
-            routeChosen.SetResult();
+            routeChosen.Set();
             sample.Wait();
         }));
 
-        Task? repair = null;
-        Task<float>? second = null;
+        TestOwnedThread? repair = null, second = null;
         try
         {
-            await routeChosen.Task.WaitAsync(watchdog);
+            TestOwnedThread.Await(routeChosen);
             field.SetSculpt(malformed);
-            repair = Task.Run(() => field.View.SetSculpt(repaired, afterNativePublication: () =>
+            repair = TestOwnedThread.Start(() => field.View.SetSculpt(repaired, afterNativePublication: () =>
             {
-                nativeRepairReady.SetResult();
+                nativeRepairReady.Set();
                 publishRepair.Wait();
             }));
-            await nativeRepairReady.Task.WaitAsync(watchdog);
+            TestOwnedThread.Await(nativeRepairReady);
 
             sample.Set();
-            float firstHeight = await first.WaitAsync(watchdog);
-            second = Task.Run(() => field.SampleHeight(0, 0));
-            await Assert.ThrowsAsync<NullReferenceException>(() => second.WaitAsync(watchdog));
+            first.Join();
+            second = TestOwnedThread.Start(() => field.SampleHeight(0, 0));
+            Assert.Throws<NullReferenceException>(second.Join);
             Bits(2, firstHeight);
         }
         finally
         {
             sample.Set();
             publishRepair.Set();
-            if (repair is not null)
-                await repair.WaitAsync(watchdog);
-            await first.WaitAsync(watchdog);
-            if (second is not null)
-                await Task.WhenAny(second).WaitAsync(watchdog);
+            repair?.Join();
+            first.Join();
         }
 
         Bits(4, field.SampleHeight(0, 0));

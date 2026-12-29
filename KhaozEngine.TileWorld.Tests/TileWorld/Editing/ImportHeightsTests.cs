@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using KhaozEngine.Imaging;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using Xunit;
@@ -23,6 +24,21 @@ public class ImportHeightsTests
     // A 3 by 2 image whose maxval is 200 and which is imported over 0..200 cm, so every sample IS its height in
     // centimetres and the test reads as the orientation check it is meant to be.
     static PgmImage ThreeByTwo() => new(3, 2, 200, new ushort[] { 10, 20, 30, 40, 50, 60 });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Import_refuses_an_unrepresentable_destination_after_validating_the_image(bool png)
+    {
+        var rect = new TileRect(0, 0, 65536, 65536);
+
+        if (png)
+            Assert.Throws<ArgumentOutOfRangeException>("cornerRect", () =>
+                TileEditOps.ImportHeights(new PngImage(1, 1, 1, 8, [128]), rect, 0, 0, 100));
+        else
+            Assert.Throws<ArgumentOutOfRangeException>("cornerRect", () =>
+                TileEditOps.ImportHeights(ThreeByTwo(), rect, 0, 0, 100));
+    }
 
     [Theory]
     [InlineData(0, 200, new[] { 40, 50, 60, 10, 20, 30 })]

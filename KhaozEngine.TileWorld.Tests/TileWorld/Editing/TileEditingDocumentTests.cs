@@ -173,13 +173,13 @@ public class TileEditingDocumentTests
         TileEditingDocument ed = Editing(out _);
         Assert.False(ed.IsDirty);
 
-        ed.Execute(new PlaceTreeCommand(10, 10, 0));
+        ed.Execute(new SetUnderlayCommand(10, 10, 0, 3));
         Assert.True(ed.IsDirty);
 
         ed.MarkSaved();
         Assert.False(ed.IsDirty);
 
-        ed.Execute(new PlaceTreeCommand(12, 12, 0));
+        ed.Execute(new SetUnderlayCommand(12, 12, 0, 3));
         Assert.True(ed.IsDirty);
 
         Assert.True(ed.Undo());                            // back to the saved point
@@ -344,6 +344,22 @@ public class TileEditingDocumentTests
 
         Assert.True(ed.Redo());
         Assert.Equal(2, ed.PendingRebuilds.Count);
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Ground_undo_rebuilds_a_floor_that_now_follows_it()
+    {
+        var doc = TileWorldTestData.FlatWorld(2);
+        doc.SetCornerHeightCm(8, 8, 1, 600);
+        var editor = new TileEditingDocument(doc, TileWorldCatalogs.Greybox());
+        editor.Execute(new SetCornerHeightsCommand(new(8, 8, 1, 1), 0, [20]));
+        editor.AcknowledgeRebuilds();
+        doc.GetRegion(default)!.Plane(1).Heights = null;
+
+        Assert.True(editor.Undo());
+
+        Assert.Contains(editor.PendingRebuilds, area => area.Plane == 1 && area.Rect.Contains(8, 8));
     }
 
     [Fact]

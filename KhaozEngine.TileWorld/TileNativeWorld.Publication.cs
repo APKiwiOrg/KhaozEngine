@@ -17,6 +17,7 @@ internal sealed unsafe partial class TileNativeWorld
     /// <summary>Shows the current world with the catalog selection of the previously shown version.</summary>
     internal TileVersion Publish()
     {
+        _document.ThrowIfStepRuns();
         var shown = Shown;
         ResetClosedOwner();
         if (Newest is { } newest && newest.Binding != (shown?.Binding ?? 0)) Abandon();
@@ -30,6 +31,7 @@ internal sealed unsafe partial class TileNativeWorld
     /// <summary>Shows the current world with the supplied catalogs.</summary>
     internal TileVersion Publish(TileWorldCatalogs catalogs)
     {
+        _document.ThrowIfStepRuns();
         PrepareCatalogSelection(catalogs);
         return Show(AskCurrent(catalogs));
     }
@@ -37,6 +39,7 @@ internal sealed unsafe partial class TileNativeWorld
     /// <summary>Shows the current world on the document thread and gives the renderer its own lease, or returns false for a null catalog entry.</summary>
     internal bool TryPublishForRenderer(TileWorldCatalogs catalogs, [NotNullWhen(true)] out TileRendererLease? lease)
     {
+        _document.ThrowIfStepRuns();
         PrepareCatalogSelection(catalogs);
         if (!TryAskCurrent(catalogs, out var version))
         {
@@ -113,6 +116,11 @@ internal sealed unsafe partial class TileNativeWorld
 
     /// <summary>Drops hidden versions and resumes from the confirmed shown version.</summary>
     internal void Abandon() => ReconcilePublication(null);
+
+    internal void AbandonAfter(ulong at)
+    {
+        if (Newest?.At > at) Abandon();
+    }
 
     private void ReconcilePublication(TileVersion? candidate)
     {

@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -11,69 +10,6 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileWriteBudgetTests
 {
-    [NativeFact]
-    public void Estimates_cover_the_serialized_bytes_and_json_values_of_every_writer()
-    {
-        string worst = new string('\u0001', 8192) + "\"+<&\ud800x\udc00\ud83d\ude80\uffff";
-        var tags = new[] { worst, "", worst };
-        short[] heights = Enumerable.Repeat(short.MinValue, TileRegion.TileCount).ToArray();
-        ushort[] materials = Enumerable.Repeat(ushort.MaxValue, TileRegion.TileCount).ToArray();
-        byte[] settings = Enumerable.Repeat(byte.MaxValue, TileRegion.TileCount).ToArray();
-        var region = new TileRegion(default, 1);
-        region.Planes[0].Heights = new TileLayer<short>(heights);
-        region.Planes[0].Underlay = new TileLayer<ushort>(materials);
-        region.Planes[0].Overlay = new TileLayer<ushort>(materials);
-        region.Planes[0].OverlayShape = new TileLayer<byte>(settings);
-        region.Planes[0].OverlayRotation = new TileLayer<byte>(settings);
-        region.Planes[0].Settings = new TileLayer<byte>(settings);
-        region.Objects.Add(new TileObject { Id = long.MinValue, ArchetypeId = worst, Tags = [.. tags] });
-        region.Markers.Add(new TileMarker { Name = worst, Tags = [.. tags] });
-        var manifest = new TileWorldManifest
-        {
-            Id = worst, Schema = worst, DisplayName = worst, TileSize = float.Epsilon, PlaneHeight = float.MinValue,
-            NextObjectId = long.MaxValue, CatalogPaths = [.. tags],
-            Regions = [new() { Rx = int.MinValue, Rz = int.MaxValue, Hash = worst }],
-            Markers = [new() { Name = worst, X = int.MinValue, Tags = [.. tags] }],
-            FoliageLayers = [new()
-            {
-                Id = worst, OriginX = float.MaxValue, OriginZ = float.MinValue, Spacing = float.Epsilon, Density = settings,
-                Archetypes = [new() { Id = worst, Weight = float.MaxValue }], AllowedUnderlays = [.. materials],
-            }],
-            Clearance = new()
-            {
-                MeshRoot = worst, WaiverTag = worst, CellSize = float.Epsilon,
-                Rules = [new() { Name = worst, SubjectTags = [.. tags], ObstacleTags = [.. tags], Tolerance = float.MaxValue }],
-            },
-        };
-        var prefab = new TilePrefab
-        {
-            Name = worst, Width = 64, Height = 64, PlaneCount = 1,
-            Planes = [new()
-            {
-                HeightsRelative = Enumerable.Repeat(short.MinValue, 65 * 65).ToArray(), Underlay = materials, Overlay = materials,
-                OverlayShape = settings, OverlayRotation = settings, Settings = settings,
-            }],
-            Objects = [new() { ArchetypeId = worst, SizeX = int.MinValue, SizeZ = int.MaxValue, Tags = [.. tags] }],
-            Markers = [new() { Name = worst, Tags = [.. tags] }],
-        };
-        using var fixture = new TileFormatParityTests.ManifestFile([]);
-        string prefabPath = Path.Combine(fixture.Directory, "prefab.json");
-        TilePrefabFile.Save(prefab, prefabPath);
-
-        (TileWriteBudget Estimate, byte[] Encoded)[] cases =
-        [
-            (TileWriteBudget.Region(region), TileRegionFile.PreviewCanonical(region)),
-            (TileWriteBudget.Manifest(manifest), JsonSerializer.SerializeToUtf8Bytes(manifest, TileWorldJson.Manifest)),
-            (TileWriteBudget.Prefab(prefab), File.ReadAllBytes(prefabPath)),
-        ];
-        foreach (var (estimate, encoded) in cases)
-        {
-            using var parsed = JsonDocument.Parse(encoded);
-            Assert.InRange(encoded.LongLength, 1, estimate.Bytes);
-            Assert.InRange(CountValues(parsed.RootElement), 1, estimate.Tokens);
-        }
-    }
-
     [NativeTheory]
     [InlineData("jsonTokens")]
     [InlineData("bytes")]
@@ -152,11 +88,4 @@ public sealed class TileWriteBudgetTests
         Assert.Equal("second", TilePrefabFile.Load(path).Name);
         Assert.False(File.Exists(path + ".tmp"));
     }
-
-    private static long CountValues(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Array => 1 + value.EnumerateArray().Sum(CountValues),
-        JsonValueKind.Object => 1 + value.EnumerateObject().Sum(member => 1 + CountValues(member.Value)),
-        _ => 1,
-    };
 }

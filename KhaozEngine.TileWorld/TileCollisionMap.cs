@@ -13,11 +13,27 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileCollisionMap
 {
     readonly Dictionary<RegionCoord, ushort[][]> _regions = new();
+    readonly TileCollisionMap? _source;
+    readonly List<TileCollisionChange>? _structure;
+    int _peakCount;
+    TileWorldDocument? _editingWorld;
+    bool _held;
+    int _draftReservation;
+    object? _mirrorStart;
     TileMapMirror? _nativeMirror;
 
     /// <summary>Null until the first comparison read, so until then an edit only tests it.</summary>
     internal TileMapMirror? NativeMirror => _nativeMirror;
-    internal TileMapMirror StartNativeMirror() => LazyInitializer.EnsureInitialized(ref _nativeMirror, () => new(this));
+    internal TileMapMirror StartNativeMirror()
+    {
+        lock (LazyInitializer.EnsureInitialized(ref _mirrorStart))
+        {
+            if (_nativeMirror is { } existing) return existing;
+            var mirror = new TileMapMirror(this);
+            mirror.ReserveChanges(_draftReservation);
+            return _nativeMirror = mirror;
+        }
+    }
 
     /// <summary>Planes each region of this map carries, fixed at construction.</summary>
     public int PlaneCount { get; }
@@ -31,16 +47,46 @@ public sealed class TileCollisionMap
         PlaneCount = planeCount;
     }
 
+    internal TileCollisionMap(TileCollisionMap source) : this(source.PlaneCount)
+    {
+        _source = source;
+        _structure = [];
+        _regions = new(source._regions);
+        _peakCount = _regions.Count;
+    }
+
+    internal void BindEditingWorld(TileWorldDocument document) => _editingWorld = document;
+
+    internal void Hold(bool held)
+    {
+        _held = held;
+        if (!held) _draftReservation = 0;
+    }
+
+    internal void ThrowIfHeld()
+    {
+        if (_held)
+            throw new TileWorldException(TileWorldRefusal.StepRunning,
+                "Cannot write into the collision map while an edit step is running.");
+        _editingWorld?.ThrowIfStepRuns();
+    }
+
     /// <summary>True when this region has storage (an absent one reads as blocked).</summary>
     public bool HasRegion(RegionCoord c) => _regions.ContainsKey(c);
 
     /// <summary>Allocates zeroed storage for the region, or leaves it alone when it already has some.</summary>
     public void EnsureRegion(RegionCoord c)
     {
+        ThrowIfHeld();
         if (_regions.ContainsKey(c)) return;
         ushort[][] planes = NewStorage();
         _nativeMirror?.Record(c);
         _regions.Add(c, planes);
+        if (_structure is not null)
+        {
+            _structure.Add(new(c, planes));
+            _peakCount = Math.Max(_peakCount, _regions.Count);
+        }
     }
 
     /// <summary>Zeroed flags for one region of this map, not stored yet.</summary>
@@ -54,8 +100,9 @@ public sealed class TileCollisionMap
     /// <summary>Drops the region's storage, so its tiles read as blocked again.</summary>
     public void RemoveRegion(RegionCoord c)
     {
+        ThrowIfHeld();
         if (_nativeMirror is { } mirror && _regions.ContainsKey(c)) mirror.Record(c);
-        _regions.Remove(c);
+        if (_regions.Remove(c)) _structure?.Add(new(c, null));
     }
 
     /// <summary>Applies a batch that was prepared on this map, or throws before any region or mark changes.</summary>
@@ -63,9 +110,32 @@ public sealed class TileCollisionMap
     {
         _nativeMirror?.Reserve(batch);
         _regions.EnsureCapacity(batch.PeakCount);
-        // Nothing below allocates or can fail, so the batch goes in whole.
-        foreach (TileCollisionChange change in batch.Changes) _nativeMirror?.Record(change.Region);
-        foreach ((RegionCoord region, ushort[][]? planes) in batch.Changes)
+        InstallReserved(batch.Changes);
+    }
+
+    internal TileCollisionBatch DraftChanges()
+    {
+        var changes = new List<TileCollisionChange>(_structure!);
+        foreach (var (region, copy) in _regions)
+            if (_source!.Planes(region) is { } original && !ReferenceEquals(copy, original))
+                changes.Add(new(region, copy));
+        return new([.. changes], _peakCount, 0);
+    }
+
+    internal void ReserveDraft(TileCollisionBatch batch)
+    {
+        _regions.EnsureCapacity(batch.PeakCount);
+        lock (LazyInitializer.EnsureInitialized(ref _mirrorStart))
+        {
+            _nativeMirror?.ReserveChanges(batch.Changes.Length);
+            _draftReservation = batch.Changes.Length;
+        }
+    }
+
+    internal void InstallReserved(TileCollisionChange[] changes)
+    {
+        foreach (TileCollisionChange change in changes) _nativeMirror?.Record(change.Region);
+        foreach ((RegionCoord region, ushort[][]? planes) in changes)
             if (planes is null) _regions.Remove(region);
             else _regions[region] = planes;
     }
@@ -85,17 +155,22 @@ public sealed class TileCollisionMap
     /// <summary>Adds flags at this world tile, or does nothing when the region has no storage.</summary>
     public void Or(int x, int z, int plane, TileCollisionFlags flags)
     {
+        ThrowIfHeld();
         RequirePlane(plane);
         RegionCoord c = RegionCoord.Of(x, z);
         if (!_regions.TryGetValue(c, out ushort[][]? planes)) return;
-        ref ushort stored = ref planes[plane][Index(x, z)];
-        if (_nativeMirror is { } mirror && (stored | (ushort)flags) != stored) mirror.Record(c);
-        stored |= (ushort)flags;
+        int index = Index(x, z);
+        ushort stored = planes[plane][index];
+        ushort combined = (ushort)(stored | (ushort)flags);
+        if (combined == stored) return;
+        _nativeMirror?.Record(c);
+        WritablePlane(c, planes, plane)[index] = combined;
     }
 
     /// <summary>Zeroes every tile of the rect on the plane, in regions that have storage.</summary>
     public void Clear(TileRect rect, int plane)
     {
+        ThrowIfHeld();
         RequirePlane(plane);
         TileMapMirror? mirror = _nativeMirror;
         for (int z = rect.Z; z < rect.Z1; z++)
@@ -103,10 +178,19 @@ public sealed class TileCollisionMap
             {
                 RegionCoord c = RegionCoord.Of(x, z);
                 if (!_regions.TryGetValue(c, out ushort[][]? planes)) continue;
-                ref ushort stored = ref planes[plane][Index(x, z)];
-                if (mirror is not null && stored != 0) mirror.Record(c);
-                stored = 0;
+                int index = Index(x, z);
+                if (planes[plane][index] == 0) continue;
+                mirror?.Record(c);
+                WritablePlane(c, planes, plane)[index] = 0;
             }
+    }
+
+    ushort[] WritablePlane(RegionCoord region, ushort[][] planes, int plane)
+    {
+        if (_source?.Planes(region) is not { } original) return planes[plane];
+        if (ReferenceEquals(planes, original)) _regions[region] = planes = (ushort[][])original.Clone();
+        if (ReferenceEquals(planes[plane], original[plane])) planes[plane] = (ushort[])original[plane].Clone();
+        return planes[plane];
     }
 
     void RequirePlane(int plane)

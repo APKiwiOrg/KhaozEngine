@@ -152,25 +152,35 @@ public class TileFoliageLayerRefusalTests
         TileFoliageLayerDto dto = ValidDto();
         dto.Plane = 4;
         TileFoliageLayer layer = TileWorldFile.FoliageFromDto(dto);
-        var doc = new TileWorldDocument { PlaneCount = 5 };
+        var doc = new TileWorldDocument { Id = "foliage", PlaneCount = 5 };
         doc.SetFoliageLayer(layer);
         TileWorldFile.Save(doc, dir);
         string path = TileWorldFile.ManifestPath(dir);
         byte[] before = File.ReadAllBytes(path);
         if (!duringSave) doc.RemoveFoliageLayer(layer.Id);
         doc.PlaneCount = 4;
-        var ex = Assert.Throws<TileFoliageArgumentException>(() =>
+        if (duringSave)
         {
-            if (duringSave) TileWorldFile.Save(doc, dir);
-            else doc.SetFoliageLayer(layer);
-        });
-        Assert.Equal(TileWorldRefusal.FoliagePlaneOutsideWorld, ex.Reason);
-        Assert.Equal("meadow", ex.LayerId);
-        Assert.Equal(4, ex.Plane);
-        Assert.Equal(4, ex.PlaneCount);
+            var ex = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, dir));
+            Assert.Equal(TileWorldSaveOutcome.Refused, ex.SaveOutcome);
+            Check(ex.Reason, ex.LayerId, ex.Plane, ex.PlaneCount);
+            Assert.Same(layer, Assert.Single(doc.FoliageLayers));
+        }
+        else
+        {
+            var ex = Assert.Throws<TileFoliageArgumentException>(() => doc.SetFoliageLayer(layer));
+            Check(ex.Reason, ex.LayerId, ex.Plane, ex.PlaneCount);
+            Assert.Empty(doc.FoliageLayers);
+        }
         Assert.Equal(before, File.ReadAllBytes(path));
-        if (duringSave) Assert.Same(layer, Assert.Single(doc.FoliageLayers));
-        else Assert.Empty(doc.FoliageLayers);
+
+        static void Check(TileWorldRefusal? reason, string? layerId, int? plane, int? planes)
+        {
+            Assert.Equal(TileWorldRefusal.FoliagePlaneOutsideWorld, reason);
+            Assert.Equal("meadow", layerId);
+            Assert.Equal(4, plane);
+            Assert.Equal(4, planes);
+        }
     }
 
     [Theory]

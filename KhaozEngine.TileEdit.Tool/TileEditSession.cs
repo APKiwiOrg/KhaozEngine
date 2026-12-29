@@ -9,23 +9,32 @@ using KhaozEngine.TileWorld.Render3D;
 namespace KhaozEngine.TileEdit;
 
 /// <summary>Owns the open tile world, its editing history and its resolved content paths.</summary>
-public sealed class TileEditSession
+public sealed partial class TileEditSession
 {
     readonly object _lock = new();
     readonly string? _defaultContentRoot;
+    readonly ITileSaveBackend _saveBackend;
 
     TileEditingDocument? _editing;
-    string? _path;
-    string? _contentRoot;
+    string? _openedPath;
+    string? _explicitContentRoot;
     IReadOnlyList<string> _catalogPaths = Array.Empty<string>();
     // One mesh source per open world and mesh root, because each one parses every glb it is asked for and a kit
     // runs to a hundred or more. Dropped by OpenLocked and rebuilt when the resolved root moves.
     ITileMeshGeometry? _clearanceMeshes;
-    string? _clearanceMeshRoot;
+    (string ContentRoot, string MeshRoot)? _clearanceScope;
+
+    string? CurrentPath => _editing?.Document.SaveState.HomeDirectory ?? _openedPath;
+    string? CurrentContentRoot => _explicitContentRoot ?? CurrentPath;
 
     /// <summary>Creates a session with an optional default root for world content.</summary>
-    public TileEditSession(string? contentRoot = null) =>
+    public TileEditSession(string? contentRoot = null)
+    {
         _defaultContentRoot = contentRoot is null ? null : Path.GetFullPath(contentRoot);
+        _saveBackend = TileNativeVersionSave.Instance;
+    }
+
+    internal TileEditSession(string? contentRoot, ITileSaveBackend backend) : this(contentRoot) => _saveBackend = backend;
 
     /// <summary>Opens a world and resolves its catalogs within the selected content root.</summary>
     public OpenResult Open(string path, string? contentRoot = null)
@@ -46,9 +55,10 @@ public sealed class TileEditSession
                     $"{path}: cannot open world. {ex.Message}", ex)
                 { SourceName = path };
             }
-            string root = ContentRoot(absolutePath, contentRoot);
+            string? explicitRoot = ExplicitContentRoot(contentRoot);
+            string root = explicitRoot ?? absolutePath;
             IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(absolutePath, root, doc.CatalogPaths);
-            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, root, resolved);
+            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, explicitRoot, resolved);
             if (doc.Source?.UsedStagedRegion == true)
                 Warn($"{path}: loaded staged region data. Run world_finish_save before copying or committing the world.");
             return opened;
@@ -69,13 +79,16 @@ public sealed class TileEditSession
             throw new ArgumentOutOfRangeException(nameof(tileSize), tileSize, "tileSize must be finite and positive.");
         lock (_lock)
         {
-            using var lease = TileSaveLock.Acquire(path, create: true);
+            using var lease = TileSaveLock.AcquireForSave(path, create: true);
             WarnIfUnlocked(path, lease.Exclusive);
             if (ManifestEntryExists(lease.AbsoluteDirectory))
                 throw new TileWorldException(TileWorldRefusal.SessionWorldExists,
                     $"{path}: a world already exists there ({TileWorldFile.ManifestPath(path)}). Open it, or " +
                     "choose a different directory.")
-                { WorldDirectory = path, SourceName = TileWorldFile.ManifestPath(path) };
+                {
+                    WorldDirectory = path, SourceName = TileWorldFile.ManifestPath(path),
+                    SaveOutcome = TileWorldSaveOutcome.Refused,
+                };
 
             var doc = new TileWorldDocument
             {
@@ -87,15 +100,15 @@ public sealed class TileEditSession
             foreach (string entry in catalogPaths) doc.CatalogPaths.Add(entry);
             doc.GetOrCreateRegion(new RegionCoord(0, 0));
 
-            string root = ContentRoot(lease.AbsoluteDirectory, contentRoot);
+            string? explicitRoot = ExplicitContentRoot(contentRoot);
+            string root = explicitRoot ?? lease.AbsoluteDirectory;
             IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(lease.AbsoluteDirectory, root, catalogPaths);
             TileWorldCatalogs catalogs = TileWorldCatalogs.Load(resolved);
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
-            TileWorldFile.SaveLocked(doc, lease, force: true);
-
-            return OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
+            var editing = new TileEditingDocument(doc, catalogs);
+            return CreateVersionLocked(editing, lease, explicitRoot, resolved, _saveBackend);
         }
     }
 
@@ -104,33 +117,34 @@ public sealed class TileEditSession
     /// written, so the directory never holds a world this engine would refuse to load. A clearance failure throws
     /// with <see cref="TileWorldRefusal.SessionClearanceFailed"/>, the world id, total issue count, all issues,
     /// both mesh-root forms and an owned read-only overlap snapshot. The message lists every issue, one per line.</summary>
-    public SaveResult Save() =>
-        Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
+    public SaveResult Save() => Save(replace: false);
 
-    internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
+    /// <summary>Saves the home world and optionally replaces a conflicting revision when fully loaded.</summary>
+    public SaveResult Save(bool replace)
     {
         lock (_lock)
         {
-            TileEditingDocument e = RequireOpenLocked();
-            TileWorldValidator.ValidateOrThrow(e.Document, e.Catalogs);
-            IReadOnlyList<TileWorldIssue> clearance = ClearanceIssuesLocked(e);
-            if (clearance.Count > 0)
-                throw new TileWorldException(TileWorldRefusal.SessionClearanceFailed,
-                    $"world '{e.Document.Id}' has {clearance.Count} clearance {(clearance.Count == 1 ? "issue" : "issues")}:\n" +
-                    string.Join('\n', clearance.Select(i => $"[{i.Code}] {i.Message}")))
-                {
-                    WorldId = e.Document.Id,
-                    IssueCount = clearance.Count,
-                    Issues = clearance,
-                    MeshRoot = e.Document.Clearance!.MeshRoot,
-                    ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, e.Document.Clearance),
-                    Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
-                };
-            bool exclusive = write(e.Document, _path!);
-            e.MarkSaved();
-            WarnIfUnlocked(_path!, exclusive);
-            return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
+            var editing = RequireOpenLocked();
+            return SaveVersionLocked(editing, CurrentPath!, _saveBackend, replace, copy: false);
         }
+    }
+
+    void ValidateSaveLocked(TileEditingDocument editing)
+    {
+        TileWorldValidator.ValidateOrThrow(editing.Document, editing.Catalogs);
+        IReadOnlyList<TileWorldIssue> clearance = ClearanceIssuesLocked(editing);
+        if (clearance.Count == 0) return;
+        throw new TileWorldException(TileWorldRefusal.SessionClearanceFailed,
+            $"world '{editing.Document.Id}' has {clearance.Count} clearance {(clearance.Count == 1 ? "issue" : "issues")}:\n" +
+            string.Join('\n', clearance.Select(i => $"[{i.Code}] {i.Message}")))
+        {
+            WorldId = editing.Document.Id,
+            IssueCount = clearance.Count,
+            Issues = clearance,
+            MeshRoot = editing.Document.Clearance!.MeshRoot,
+            ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(CurrentPath!, editing.Document.Clearance),
+            Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
+        };
     }
 
     /// <summary>Verifies and finishes a save without opening an editing session.</summary>
@@ -162,7 +176,7 @@ public sealed class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return BuildSummary(_editing!, _path!);
+            return BuildSummary(_editing!, CurrentPath!);
         }
     }
 
@@ -202,8 +216,9 @@ public sealed class TileEditSession
     IReadOnlyList<TileWorldIssue> ClearanceIssuesLocked(TileEditingDocument e)
     {
         if (e.Document.Clearance is not { Rules.Count: > 0 } settings) return Array.Empty<TileWorldIssue>();
+        string contentRoot = CurrentContentRoot!;
         string root;
-        try { root = TileEditContentPaths.Resolve(_contentRoot!, _path!, settings.MeshRoot); }
+        try { root = TileEditContentPaths.Resolve(contentRoot, CurrentPath!, settings.MeshRoot); }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
         {
             return [new TileWorldIssue(TileWorldClearance.MeshCode, ex.Message, null, null)];
@@ -219,10 +234,10 @@ public sealed class TileEditSession
                 new TileWorldIssue(TileWorldClearance.MeshCode,
                     $"mesh root '{settings.MeshRoot}' resolves to '{root}', which is not a directory", null, null),
             };
-        if (_clearanceMeshes is null || !string.Equals(_clearanceMeshRoot, root, StringComparison.Ordinal))
+        if (_clearanceMeshes is null || _clearanceScope != (contentRoot, root))
         {
-            _clearanceMeshes = new TileEditClearanceMesh(_contentRoot!, root);
-            _clearanceMeshRoot = root;
+            _clearanceMeshes = new TileEditClearanceMesh(contentRoot, root);
+            _clearanceScope = (contentRoot, root);
         }
         return TileWorldClearance.Check(e.Document, e.Catalogs, _clearanceMeshes);
     }
@@ -292,7 +307,7 @@ public sealed class TileEditSession
 
     void ReloadCollisionHeightsLocked(TileEditingDocument e)
     {
-        TileWorldCatalogs reloaded = TileWorldCatalogs.Load(_catalogPaths);
+        TileWorldCatalogs reloaded = TileWorldCatalogs.Load(ResolvedCatalogsLocked());
         foreach (TileObjectArchetype live in e.Catalogs.Archetypes.Values)
         {
             if (reloaded.Archetype(live.Id) is { } fresh) live.CollisionHeight = fresh.CollisionHeight;
@@ -410,7 +425,7 @@ public sealed class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(_path!, path));
+            return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(CurrentPath!, path));
         }
     }
 
@@ -418,17 +433,21 @@ public sealed class TileEditSession
     public bool HasDocument { get { lock (_lock) return _editing is not null; } }
 
     /// <summary>The directory of the open world, or null when none is open.</summary>
-    public string? DocumentPath { get { lock (_lock) return _path; } }
+    public string? DocumentPath { get { lock (_lock) return CurrentPath; } }
 
     /// <summary>The catalog paths the open world resolved to, absolute, in manifest order.</summary>
-    public IReadOnlyList<string> CatalogPaths { get { lock (_lock) return _catalogPaths; } }
+    public IReadOnlyList<string> CatalogPaths { get { lock (_lock) return ResolvedCatalogsLocked(); } }
+
+    IReadOnlyList<string> ResolvedCatalogsLocked() => CurrentPath is { } home && home != _openedPath
+        ? TileEditContentPaths.Catalogs(home, CurrentContentRoot!, _editing!.Document.CatalogPaths)
+        : _catalogPaths;
 
     /// <summary>The open editing document, or null when none is open. Exposed for the tests and for the verbs
     /// that need the document's own types: everything that MUTATES still goes through <see cref="Execute"/>.</summary>
     public TileEditingDocument? Editing { get { lock (_lock) return _editing; } }
 
-    string ContentRoot(string absoluteWorldDirectory, string? supplied) =>
-        supplied is null ? _defaultContentRoot ?? absoluteWorldDirectory : Path.GetFullPath(supplied);
+    string? ExplicitContentRoot(string? supplied) =>
+        supplied is null ? _defaultContentRoot : Path.GetFullPath(supplied);
 
     static bool ManifestEntryExists(string path)
     {
@@ -438,17 +457,22 @@ public sealed class TileEditSession
     }
 
     OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
-        string contentRoot, IReadOnlyList<string> resolved)
+        string? explicitRoot, IReadOnlyList<string> resolved)
     {
         var editing = new TileEditingDocument(doc, catalogs);
         var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
+        InstallOpen(editing, absolutePath, explicitRoot, resolved);
+        return opened;
+    }
+
+    void InstallOpen(TileEditingDocument editing, string absolutePath, string? explicitRoot, IReadOnlyList<string> resolved)
+    {
         _editing = editing;
-        _path = absolutePath;
-        _contentRoot = contentRoot;
+        _openedPath = absolutePath;
+        _explicitContentRoot = explicitRoot;
         _catalogPaths = resolved;
         _clearanceMeshes = null;
-        _clearanceMeshRoot = null;
-        return opened;
+        _clearanceScope = null;
     }
 
     // The rects accumulated since the last acknowledgement, handed to the caller and cleared. Every mutation
@@ -468,12 +492,12 @@ public sealed class TileEditSession
             e.History.UndoLabel, e.History.RedoLabel, TileWorldHash.OfWorld(e.Document));
     }
 
-    static WorldSummary BuildSummary(TileEditingDocument e, string path)
+    static WorldSummary BuildSummary(TileEditingDocument e, string path, string? worldHash = null)
     {
         TileWorldDocument d = e.Document;
         return new WorldSummary(d.Id, d.DisplayName, path,
             d.PlaneCount, d.TileSize, d.Regions.Count, d.AllObjects().Count(), d.AllMarkers().Count(),
-            TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
+            worldHash ?? TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
             e.History.UndoLabel, e.History.RedoLabel, d.CatalogPaths.ToArray());
     }
 

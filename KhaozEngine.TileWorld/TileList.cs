@@ -40,10 +40,11 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             T old = this[index];
             if (ReferenceEquals(old, value)) return;
             ThrowIfCalling();
+            Keeper?.BeforeRelease(old);
             Keeper?.Take(new ReadOnlySpan<T>(in value));
             _items[index] = value;
             Keeper?.Release(old);
-            Commit();
+            Commit(index, index + 1);
         }
     }
 
@@ -57,15 +58,21 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         AddItems(Collect(items));
     }
 
-    internal void AddItems(ReadOnlySpan<T> added)
+    internal void AddItems(ReadOnlySpan<T> added) => Append(added, fresh: false);
+
+    internal void AddFreshRows(ReadOnlySpan<T> added) => Append(added, fresh: true);
+
+    private void Append(ReadOnlySpan<T> added, bool fresh)
     {
         if (added.Length == 0) return;
         ThrowIfCalling();
         MakeRoom(added.Length);
-        Keeper?.Take(added);
+        if (fresh) Keeper?.TakeFresh(added);
+        else Keeper?.Take(added);
         added.CopyTo(_items.AsSpan(_count));
+        int first = _count;
         _count += added.Length;
-        Commit();
+        Commit(first, _count);
     }
 
     /// <summary>Puts one item before the one at the index.</summary>
@@ -78,7 +85,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         Array.Copy(_items, index, _items, index + 1, _count - index);
         _items[index] = item;
         _count++;
-        Commit();
+        Commit(index, _count);
     }
 
     /// <summary>Removes the first item that equals this one. False when there is none.</summary>
@@ -95,11 +102,12 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         T old = this[index];
         ThrowIfCalling();
+        Keeper?.BeforeRelease(old);
         _count--;
         Array.Copy(_items, index + 1, _items, index, _count - index);
         _items[_count] = null!;
         Keeper?.Release(old);
-        Commit();
+        Commit(index, _count);
     }
 
     /// <summary>Removes every item that matches, after the last one was asked. Gives their number.</summary>
@@ -119,16 +127,21 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         ThrowIfCalling();
 
         T[] gone = new T[hits.Count];
+        for (int i = 0; i < hits.Count; i++)
+        {
+            gone[i] = _items[hits[i]];
+            Keeper?.BeforeRelease(gone[i]);
+        }
         int kept = hits[0], next = 0;
         for (int i = kept; i < _count; i++)
         {
-            if (next < hits.Count && hits[next] == i) gone[next++] = _items[i];
+            if (next < hits.Count && hits[next] == i) next++;
             else _items[kept++] = _items[i];
         }
         Array.Clear(_items, kept, _count - kept);
         _count = kept;
         foreach (T old in gone) Keeper?.Release(old);
-        Commit();
+        Commit(hits[0], _count);
         return gone.Length;
     }
 
@@ -138,6 +151,8 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         int count = _count;
         if (count == 0) return;
         ThrowIfCalling();
+        if (Keeper is { } keeper)
+            foreach (T item in Items) keeper.BeforeRelease(item);
         _count = 0;
         for (int i = 0; i < count; i++)
         {
@@ -145,7 +160,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             _items[i] = null!;
             Keeper?.Release(old);
         }
-        Commit();
+        Commit(0, 0);
     }
 
     /// <summary>Whether an item equals this one.</summary>
@@ -247,6 +262,18 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     /// <summary>The items as they stand, for a loop of the engine that calls nobody.</summary>
     internal ReadOnlySpan<T> Items => _items.AsSpan(0, _count);
 
+    internal void PutBack(ReadOnlySpan<T> items)
+    {
+        items.CopyTo(_items);
+        if (_count > items.Length) Array.Clear(_items, items.Length, _count - items.Length);
+        _count = items.Length;
+        _version++;
+    }
+
+    internal void SetKeeper(ITileListKeeper<T>? keeper) => Keeper = keeper;
+
+    internal void AddForRollback(T item) => _items[_count++] = item;
+
     internal void ReserveForAdd()
     {
         ThrowIfCalling();
@@ -308,16 +335,18 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (first == order.Length) return;
         ThrowIfCalling();
         order.CopyTo(_items, 0);
-        Commit();
+        Commit(first, _count);
     }
 
-    private void Commit()
+    private void Commit(int first, int end)
     {
         _version++;
-        Keeper?.Changed();
+        Keeper?.Changed(first, end);
     }
 
-    private void ThrowIfCalling()
+    internal bool IsCalling => _calling;
+
+    internal void ThrowIfCalling()
     {
         if (_calling) throw new InvalidOperationException("The list cannot change while one of its calls runs code of the caller.");
     }
@@ -395,9 +424,16 @@ internal interface ITileListKeeper<T> where T : class
     /// <summary>Gives these items their place here, all of them or none. It refuses a null and one that has a place already.</summary>
     void Take(ReadOnlySpan<T> items) { }
 
+    void TakeFresh(ReadOnlySpan<T> items) => Take(items);
+
+    /// <summary>Reserves what a running step needs before an item can leave.</summary>
+    void BeforeRelease(T item) { }
+
     /// <summary>Takes the place of one item away, which is free then. Never fails.</summary>
     void Release(T item) { }
 
     /// <summary>The list has other items or another order now. Never fails.</summary>
     void Changed();
+
+    void Changed(int first, int end) => Changed();
 }

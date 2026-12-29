@@ -133,6 +133,7 @@ internal static class TileProductFixture
         TileWorldCatalogs controlCatalogs, TileWorldCatalogs subjectCatalogs)
     {
         var asked = Questions.Of(control);
+        var controlNative = control.Native;
         RegionState[] controlState = RegionState.Of(control), subjectState = RegionState.Of(subject);
 
         // A separate document publishes the input regions for the native comparison.
@@ -143,7 +144,7 @@ internal static class TileProductFixture
         using var lifetime = TileVersionReads.Open(published);
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
-        Assert.Null(control.Native);
+        Assert.Same(controlNative, control.Native);
         RegionState.AssertKept(controlState, control);
         RegionState.AssertKept(subjectState, subject);
 

@@ -7,7 +7,14 @@ namespace KhaozEngine.TileWorld;
 public sealed partial class TileWorldDocument
 {
     /// <summary>Takes the current value of the allocator, which a file can have left at a used id, and advances it.</summary>
-    public long AllocateObjectId() => NextObjectId++;
+    public long AllocateObjectId()
+    {
+        long id = NextObjectId;
+        NextObjectId = IdAfter(id);
+        return id;
+    }
+
+    private long IdAfter(long id) => Step is null ? unchecked(id + 1) : checked(id + 1);
 
     /// <summary>Places a new object in the region holding (x, z). It takes the next id, and an id in use is refused and passed over.</summary>
     public TileObject AddObject(string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags = null) =>
@@ -52,40 +59,55 @@ public sealed partial class TileWorldDocument
             Tags = copiedTags,
         };
         region.Objects.ReserveForAdd();
-        _objectIndex.EnsureCapacity(checked(_objectIndex.Count + 1));
-        if (id >= NextObjectId) NextObjectId = id + 1;
-        region.Objects.Add(o);
-        _objectIndex.Add(id, region);
+        _objectIndex.Reserve(1);
+        if (id >= NextObjectId) NextObjectId = IdAfter(id);
+        using (IndexingObjects()) region.Objects.Add(o);
+        _objectIndex.Set(o, region, added: true);
         region.Dirty = true;
         return o;
     }
 
-    private void RequireFreeObjectId(long id, bool allocated)
+    internal void ReserveStampedObjectIds(int count) => _objectIndex.Reserve(count);
+
+    internal void RequireFreeObjectId(long id, bool allocated)
     {
-        if (!_objectIndex.ContainsKey(id)) return;
+        _ = ReadObjectIndex(id, resolve: false, out var indexedRegion, out _);
+        if (indexedRegion is null) return;
         var refusal = new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
         // A file can carry an allocator that stands behind its ids. It has to move on, or it refuses for ever.
-        if (allocated) NextObjectId = id + 1;
+        if (allocated && (Step is null || id < long.MaxValue)) NextObjectId = IdAfter(id);
         throw refusal;
     }
 
-    /// <summary>The object with this id, or null when no such object is indexed.</summary>
-    public TileObject? FindObject(long id)
+    internal void RequireFreeReplayObjectId(long id)
     {
-        if (!_objectIndex.TryGetValue(id, out TileRegion? r)) return null;
-        // No predicate, which would allocate: the tile netcode asks this for each command and each replay.
-        foreach (var item in r.Objects.Items)
-            if (item.Id == id) return item;
-        return null;
+        if (TryReadCompleteObjectIndex(id, out var indexed))
+        {
+            if (indexed is { } entry) throw TileEditConflicts.Object(entry.Region.Coord, id);
+        }
+        else
+            foreach (var region in LoadedRegions)
+                foreach (var item in region.Objects.Items)
+                    if (item.Id == id) throw TileEditConflicts.Object(region.Coord, id);
+        if (EditMemory?.Unloaded(id) is { Count: > 0 } unloaded)
+            throw TileEditConflicts.Object(unloaded.Region, id);
     }
+
+    /// <summary>The object with this id, or null when no such object is indexed.</summary>
+    public TileObject? FindObject(long id) => ReadObjectIndex(id, resolve: true, out _, out _)?.Item;
 
     /// <summary>Deletes the object. False when no such object is indexed.</summary>
     public bool RemoveObject(long id)
     {
-        if (!_objectIndex.TryGetValue(id, out TileRegion? r)) return false;
-        r.Objects.RemoveAll(o => o.Id == id);
+        _ = ReadObjectIndex(id, resolve: false, out var region, out _);
+        if (region is null) return false;
+        _objectIndex.ReserveNotes(1);
+        if (region.World == this)
+        {
+            using (IndexingObjects()) region.Objects.RemoveAll(o => o.Id == id);
+            region.Dirty = true;
+        }
         _objectIndex.Remove(id);
-        r.Dirty = true;
         return true;
     }
 
@@ -97,27 +119,30 @@ public sealed partial class TileWorldDocument
     public void MoveObject(long id, int x, int z, int plane)
     {
         RequirePlane(plane);
-        if (!_objectIndex.TryGetValue(id, out TileRegion? from))
+        var entry = ReadObjectIndex(id, resolve: true, out var indexedRegion, out _);
+        if (indexedRegion is null)
             throw new TileWorldException(TileWorldRefusal.ObjectMissing, $"object {id} does not exist") { ObjectId = id };
         TileRegion to = RequireRegion(x, z);
-        TileObject o = from.Objects.Find(candidate => candidate.Id == id)
+        TileObject o = entry?.Item
             ?? throw new TileWorldException(TileWorldRefusal.ObjectIndexStale,
-                $"object {id} is indexed to region {from.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
-            { ObjectId = id, Region = from.Coord };
+                $"object {id} is indexed to region {indexedRegion.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
+            { ObjectId = id, Region = indexedRegion.Coord };
+        TileRegion from = entry!.Value.Region;
         bool movedRegion = !ReferenceEquals(from, to);
         if (movedRegion)
         {
             to.Objects.ReserveForAdd();
-            from.Objects.Remove(o);
+            _objectIndex.ReserveNotes(1);
+            using (IndexingObjects()) from.Objects.RemoveAt(o.Slot);
         }
         o.X = x;
         o.Z = z;
         o.Plane = plane;
         if (movedRegion)
         {
-            to.Objects.Add(o);
+            using (IndexingObjects()) to.Objects.Add(o);
             to.Dirty = true;
-            _objectIndex[id] = to;
+            _objectIndex.Set(o, to, added: false);
         }
         from.Dirty = true;
     }
@@ -145,10 +170,7 @@ public sealed partial class TileWorldDocument
     /// The destination region must also exist and be loaded.</exception>
     public TileMarker SetMarker(string name, int x, int z, int plane, IEnumerable<string>? tags = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        RequirePlane(plane);
-        TileRegion region = RequireRegion(x, z);
-        RequireNameFreeInUnloadedRegions(name);
+        TileRegion region = RequireMarkerDestination(name, x, z, plane);
         var m = new TileMarker { Name = name, X = x, Z = z, Plane = plane, Tags = tags is null ? null : new TileList<string>(tags) };
         if (tags is not null)
         {
@@ -161,6 +183,15 @@ public sealed partial class TileWorldDocument
         region.Markers.Add(m);
         region.Dirty = true;
         return m;
+    }
+
+    internal TileRegion RequireMarkerDestination(string name, int x, int z, int plane)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RequirePlane(plane);
+        TileRegion region = RequireRegion(x, z);
+        RequireNameFreeInUnloadedRegions(name);
+        return region;
     }
 
     // The manifest's marker index covers every region, loaded or not, and a LOADED region outranks its row
@@ -201,8 +232,78 @@ public sealed partial class TileWorldDocument
     /// <summary>Recomputes the id index from the regions (after a bulk load or an external edit of the lists).</summary>
     public void RebuildObjectIndex()
     {
-        _objectIndex.Clear();
-        foreach (TileRegion r in LoadedRegions)
-            foreach (TileObject o in r.Objects) _objectIndex[o.Id] = r;
+        _objectIndex.Rebuild(LoadedRegions);
+        _unindexedObjects = false;
+    }
+
+    private bool _unindexedObjects;
+    private int _indexingObjects;
+
+    internal void ObjectIndexMayBeStale()
+    {
+        if (_indexingObjects == 0) _unindexedObjects = true;
+    }
+
+    internal bool CanTrustObjectIndex(long id) => TryReadCompleteObjectIndex(id, out _);
+
+    internal bool TryReadCompleteObjectIndex(long id, out TileObjectIndex.Entry? entry)
+    {
+        entry = ReadObjectIndex(id, resolve: false, out _, out bool complete);
+        return complete;
+    }
+
+    private TileObjectIndex.Entry? ReadObjectIndex(long id, bool resolve, out TileRegion? indexedRegion, out bool complete)
+    {
+        complete = !_unindexedObjects && !_objectIndex.MayHaveCopies(id);
+        if (_objectIndex.Find(id) is not { } entry)
+        {
+            indexedRegion = null;
+            return null;
+        }
+        indexedRegion = entry.Region;
+        bool valid = entry.Item.Id == id && entry.Item.Place?.Region == entry.Region && entry.Region.World == this;
+        complete &= valid;
+        if (complete || (!resolve && valid)) return entry;
+        if (!resolve) return null;
+
+        return entry.Region.World == this && FindIn(entry.Region, id) is { } local
+            ? new(entry.Region, local)
+            : null;
+    }
+
+    private static TileObject? FindIn(TileRegion region, long id)
+    {
+        foreach (var item in region.Objects.Items)
+            if (item.Id == id) return item;
+        return null;
+    }
+    internal void ReserveObjectIndex(int count) => _objectIndex.Reserve(count);
+    internal void DropObjectIndex(long id)
+    {
+        _objectIndex.ReserveNotes(1);
+        _objectIndex.Remove(id);
+    }
+
+    internal void SetObjectIndex(TileRegion region, TileObject item)
+    {
+        _objectIndex.ReserveNotes(1);
+        _objectIndex.Set(item, region, added: true);
+    }
+
+    internal void SetObjectIndexRows(TileRegion region, TileObject[] items)
+    {
+        _objectIndex.ReserveNotes(items.Length);
+        foreach (var item in items) _objectIndex.Set(item, region, added: true);
+    }
+
+    internal ObjectIndexScope IndexingObjects()
+    {
+        _indexingObjects++;
+        return new(this);
+    }
+
+    internal readonly struct ObjectIndexScope(TileWorldDocument world) : IDisposable
+    {
+        public void Dispose() => world._indexingObjects--;
     }
 }

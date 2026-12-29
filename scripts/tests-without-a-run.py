@@ -31,6 +31,8 @@ MISSING = "The result files of this landing are missing"
 PR_MISSING = "The results of this pull request run are not complete"
 SETUP = "The check for tests without a run is not set up"
 CTEST = "CTest"
+# What vstest leaves beside its results to name the last test of a crashed host.
+BLAME = "TestSequence"
 VERDICT = "CI passed"
 SECONDS = 120
 WAITS = (5, 15, 45)
@@ -127,22 +129,22 @@ class GitHub:
             sleep(wait)
 
     def pages(self, endpoint, key, *, route=None, **query):
-        count, number = 0, 1
+        found, number = set(), 1
 
         def page(content):
             answer = json.load(content)
             rows, total = list(answer[key]), int(answer["total_count"])
-            if not rows and count < total:
-                raise ValueError(f"only {count} of {total} {key} are listed")
+            if not {row["id"] for row in rows} - found and len(found) < total:
+                raise ValueError(f"only {len(found)} of {total} {key} are listed")
             return rows, total
 
         while True:
             params = urlencode(dict(per_page=PAGE, page=number, **query))
             more, total = self.ask(f"{endpoint}/{route or key}?{params}", page)
             yield more
-            count += len(more)
+            found.update(row["id"] for row in more)
             number += 1
-            if count >= total:
+            if len(found) >= total:
                 return
 
     def rows(self, endpoint, key):
@@ -226,6 +228,8 @@ def results(path):
         yield from trx_results(root)
     elif root.tag == "testsuite":
         yield from ctest_results(root)
+    elif root.tag != BLAME:
+        raise ValueError(f"{root.tag} is no list of test results")
 
 
 def read(folders):
@@ -467,7 +471,7 @@ def pull_request(args, entries):
         try:
             jobs = github.finished_jobs(args.run)
             missing = [f"The job {job['name']} ended as {job['conclusion']}." for job in jobs
-                       if job["name"] != VERDICT and job["conclusion"] in ("failure", "cancelled")]
+                       if job["name"] != VERDICT and job["conclusion"] not in ("success", "skipped")]
             if not missing:
                 fetch(github, args.run, own, True, jobs=jobs)
                 current, missing = read([own])

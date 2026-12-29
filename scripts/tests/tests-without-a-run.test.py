@@ -312,7 +312,7 @@ def short_listing(key, total, *rows):
 
 
 def job(name, *steps, conclusion="success"):
-    return dict(name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
+    return dict(id=name, name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
 
 
 LINUX = job("Linux", (RULE.KEEP + "linux", "success"), (RULE.KEEP + "other", "skipped"))
@@ -322,8 +322,9 @@ MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T
 LANDINGS = "workflows/product-ci.yml/runs"
 
 
-def results(**outcomes):
-    return archive(**{"tests.trx": trx(**outcomes), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+def results(second=None, **outcomes):
+    more = {"second.xml": second} if second else {}
+    return archive(**{"tests.trx": trx(**outcomes), RULE.NAMES: f"{PROJECT}\t{RUNS}\n", **more})
 
 
 GOOD = results(**{RUNS: None})
@@ -431,12 +432,14 @@ class DownloadTests(unittest.TestCase):
         }))
 
     def test_a_landing_that_cannot_be_read_warns_and_cannot_fail_a_pr(self):
-        gone = {"artifacts/2/zip": results(**{RUNS: None})}
+        gone, broken = {"artifacts/2/zip": results(**{RUNS: None})}, results(b"<broken/>", **{RUNS: None})
         self.assertEqual(1, self.pull_request(gone))
         for label, answers in (
                 ("no landing", {LANDINGS: listing("workflow_runs")}),
                 ("unreadable jobs", {"runs/8/jobs": refused(403)}),
                 ("a job is not listed", {"runs/8/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
+                ("a job is listed twice", {"runs/8/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, LINUX)]}),
+                ("broken file beside a good one", {"artifacts/2/zip": broken}),
                 ("missing archive", {"runs/8/artifacts": listing("artifacts", MARKER)}),
                 ("no results kept", {"runs/8/jobs": listing("jobs", job("Linux"), VERDICT)})):
             with self.subTest(label):
@@ -444,12 +447,17 @@ class DownloadTests(unittest.TestCase):
                 self.assertIn("::warning ", self.output.getvalue())
 
     def test_incomplete_results_of_the_pr_itself_are_an_error(self):
+        sequence, broken = (results(second=second, **{RUNS: None, LATER: "needs a window"}) for second in (b"<TestSequence/>", b"<broken/>"))
         self.assertEqual(0, self.pull_request({}))
+        self.assertEqual(0, self.pull_request({"artifacts/1/zip": sequence}))
         for label, answers in (
                 ("unfinished job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion=None))}),
                 ("cancelled job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
                 ("failed job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))}),
+                ("job over its time", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="timed_out"))}),
                 ("a job is not listed", {"runs/7/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
+                ("a job is listed twice", {"runs/7/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, LINUX)]}),
+                ("broken file beside a good one", {"artifacts/1/zip": broken}),
                 ("unreadable jobs", {"runs/7/jobs": refused(403)}),
                 ("missing archive", {"runs/7/artifacts": listing("artifacts")}),
                 ("damaged archive", {"artifacts/1/zip": DAMAGED}),

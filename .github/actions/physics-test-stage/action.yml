@@ -81,6 +81,9 @@ runs:
               export KHAOZ_NATIVE_STAGE="$STAGE_DOWNLOAD"
             fi ;;
           hosted) export KHAOZ_NATIVE_STAGE="$STAGE_ROOT" ;;
+          unavailable)
+            echo '::error::Product CI native stage is unavailable. Check the native build job.'
+            exit 22 ;;
           *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
         esac
         if [[ "$WORLD_DATA" == true ]]; then args+=(--world-data); fi

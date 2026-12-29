@@ -148,12 +148,17 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert world_data['physics_rids'] == []
         assert world_data['native_test_rids'] == ['linux-x64']
     assert plan(False, ['compile-map-doc-oracle-harness'], plan_work)['native_test_rids'] == ['linux-x64']
+    for part in ([], ['--test-part', '1/1']):
+        floating_point = planned(['false', '["floating-point"]', '--include-candidate-gate', *part])
+        assert floating_point['physics_rids'] == floating_point['world_data_tests'] == []
+        assert floating_point['native_test_rids'] == ['linux-x64']
 
     fake = scratch / 'physics-resolver'
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid linux-x64 --world-data") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
+        '|"--host --rid linux-x64 --world-data") ;;\n'
         '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -198,6 +203,56 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert json.loads(result.stdout)['native'] == (retained == 'no')
         found = {path.parent.name for path in destination.glob('*/inventory.json')}
         assert found == ({'linux-x64', 'osx-arm64'} if retained == 'yes' else set())
+
+    module, _ = planner()
+    event = scratch / 'tooling-pr.json'
+    event.write_text('{"action":"synchronize","pull_request":{"labels":[]}}')
+    head = head_commit()
+    for suite, changed, expected in (
+        ('renderer', 'tools/Renderer.Perf.Tooling.Tests/Fixture.cs', {'linux-x64', 'osx-arm64', 'win-x64'}),
+        ('coverage', 'tools/Coverage.Verify.Tests/Fixture.cs', {'linux-x64'}),
+        ('items', 'tools/Items.Benchmark.Tests/Fixture.cs', set()),
+    ):
+        with patch.object(module, 'changed_paths', return_value=[changed]):
+            tooling = planned(['false', '[]', '--native-base', head, '--pr-event-file', str(event)])
+        assert tooling['pr_tooling_suites'] == [suite] and not tooling['pr_physics_rids'], tooling
+        destination = scratch / f'tooling-{suite}'
+        result = subprocess.run(
+            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+            input=json.dumps(tooling), text=True, capture_output=True, cwd=ROOT,
+            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': 'yes'},
+        )
+        assert result.returncode == 0, result.stderr
+        assert {path.parent.name for path in destination.glob('*/inventory.json')} == expected, suite
+        assert not (destination / 'qualification').exists(), suite
+        if suite == 'renderer':
+            reducer = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['group_reuse']
+            reduced = reducer(tooling, dict(routes=['tooling'], url='', attempt=1, tree=head))
+            assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
+
+    check_tooling_stage_handoff(scratch)
+
+
+def check_tooling_stage_handoff(scratch):
+    workflow = ROOT / '.github/workflows/tooling-validation.yml'
+    jobs = Document(workflow.name, workflow.read_text()).read()['jobs']
+    for name, runner_os, rid in (('renderer', 'Linux', 'linux-x64'), ('renderer', 'macOS', 'osx-arm64'),
+                                 ('renderer', 'Windows', 'win-x64'), ('coverage', 'Linux', 'linux-x64')):
+        stage, = [step['with'] for step in jobs[name]['steps']
+                  if step.get('uses') == './.github/actions/physics-test-stage']
+        for source in ('', 'hosted', 'current', 'retained', 'unavailable'):
+            run = ScopedRun({'inputs.pr-stage-source': source, 'runner.os': runner_os})
+            assert run.value(stage['source']) == (source or 'hosted')
+            assert run.value(stage['rid']) == rid
+            assert run.value(stage['allow-host-build']) is (source == '')
+
+    action = (ROOT / '.github/actions/physics-test-stage/action.yml').read_text()
+    command = textwrap.dedent(action.split('      run: |\n', 1)[1])
+    result = subprocess.run(['bash', '-c', command], cwd=scratch, capture_output=True, text=True,
+                            env={**os.environ, 'STAGE_SOURCE': 'unavailable', 'STAGE_RID': 'linux-x64',
+                                 'RUNNER_OS': 'Linux', 'STAGE_CHECKOUT': '', 'STAGE_QUALIFICATION': str(scratch)})
+    assert result.returncode == 22, result
 
 
 def check_pr_physics_routes():

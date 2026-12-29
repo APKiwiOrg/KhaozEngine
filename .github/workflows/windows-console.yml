@@ -138,6 +138,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           world-data: 'true'
+          render: 'true'
           allow-host-build: 'true'
       - name: 'Build: managed tests'
         id: build

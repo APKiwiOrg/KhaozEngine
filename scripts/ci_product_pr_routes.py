@@ -92,6 +92,12 @@ def plan_routes(full, segments, event_path, paths):
     return routes, reasons, rids, action != 'unlabeled', full_pr_verdict(full, action, labels), suites
 
 
+def tooling_stage_rids(suites):
+    if 'renderer' in suites:
+        return ['linux-x64', 'osx-arm64', 'win-x64']
+    return ['linux-x64'] if 'coverage' in suites else []
+
+
 def group_reuse(plan, vouch):
     """Reduce a merge group plan to the per-landing extras its vouching PR run did not run."""
     routes = sorted(name for name, selected in plan['pr_routes'].items() if selected)
@@ -102,6 +108,7 @@ def group_reuse(plan, vouch):
     required = ['test-secrets', *(['gpu-pr'] if metal else []), *(['tooling-pr'] if tooling else [])]
     return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
             'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
+            'pr_tooling_rids': ['osx-arm64'] if tooling else [],
             'group_reuse': {key: vouch[key] for key in ('url', 'attempt', 'tree')} | dict(
                 metal=metal, tooling=tooling, required=required)}
 

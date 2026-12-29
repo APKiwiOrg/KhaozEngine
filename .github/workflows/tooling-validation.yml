@@ -31,7 +31,7 @@ on:
         type: string
         default: '[]'
       pr-stage-source:
-        description: Current or retained Product CI navigation stage.
+        description: Product CI stage source or hosted lookup for tooling.
         type: string
         default: ''
       renderer-platforms:
@@ -128,6 +128,9 @@ jobs:
     if: needs.select.outputs.renderer == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
@@ -140,6 +143,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.ref }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -167,6 +172,14 @@ jobs:
           test -n "$icd" && test -f "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/physics-test-stage
+        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        with:
+          source: ${{ inputs.pr-stage-source || 'hosted' }}
+          rid: ${{ runner.os == 'macOS' && 'osx-arm64' || runner.os == 'Windows' && 'win-x64' || 'linux-x64' }}
+          world-data: 'true'
+          render: 'true'
+          allow-host-build: ${{ inputs.pr-stage-source == '' }}
       - name: Build
         shell: bash
         run: |
@@ -395,6 +408,9 @@ jobs:
     if: needs.select.outputs.coverage == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.coverage-matrix) }}
@@ -405,6 +421,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.ref }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -413,6 +431,14 @@ jobs:
         if: hashFiles('.github/actions/slangc-cache/action.yml') != ''
       - uses: ./.github/actions/shader-stage-cache
         if: hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
+      - uses: ./.github/actions/physics-test-stage
+        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        with:
+          source: ${{ inputs.pr-stage-source || 'hosted' }}
+          rid: linux-x64
+          world-data: 'true'
+          render: 'true'
+          allow-host-build: ${{ inputs.pr-stage-source == '' }}
       - name: Build
         shell: bash
         run: |

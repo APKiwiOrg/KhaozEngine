@@ -21,7 +21,8 @@ from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shi
 PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0|OFF|NO|FALSE|N)?$)", re.M | re.I)
 
 
-def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None):
+def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None,
+                    library_only=False):
     source = source_identity(native)
     if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
         raise ValueError("MSVC environment options are absent from the Ninja compile commands")
@@ -53,7 +54,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
     flags = audit_target_flags(rid, commands, clang_cl=clang_cl)
-    subprocess.run([cmake, "--build", str(build)], cwd=snapshot, check=True)
+    target_only = ["--target", "khaoz_native"] if library_only else []
+    subprocess.run([cmake, "--build", str(build), *target_only], cwd=snapshot, check=True)
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, sub_builds=sub_builds) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
@@ -90,10 +92,12 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
     parser.add_argument("--archive-cache", type=Path)
+    parser.add_argument("--library-only", action="store_true", help="Leave the native test programs unbuilt")
     args = parser.parse_args()
     try:
         build_qualified(args.rid, args.preset, args.build, domain_set(args.domains),
-                        cmake=args.cmake, ninja=args.ninja, archive_cache=args.archive_cache)
+                        cmake=args.cmake, ninja=args.ninja, archive_cache=args.archive_cache,
+                        library_only=args.library_only)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

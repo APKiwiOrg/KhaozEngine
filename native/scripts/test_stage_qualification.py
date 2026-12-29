@@ -160,6 +160,23 @@ class StageQualificationTests(unittest.TestCase):
             self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
                                 for command in commands))
 
+    def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            with (native / "CMakeLists.txt").open("a") as project:
+                project.write("add_executable(fixture_tests check.c)\n")
+            (native / "check.c").write_text("int main(void) { return 0; }\n")
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "test program")
+            BUILD(rid, "fixture", root / "all", [], native)
+            BUILD(rid, "fixture", root / "library", [], native, library_only=True)
+            self.assertTrue((root / "all/fixture_tests").is_file())
+            self.assertFalse((root / "library/fixture_tests").exists())
+            libraries = [(root / name / LIBRARIES[rid]).read_bytes() for name in ("all", "library")]
+            self.assertEqual(*libraries)
+            verify_build(root / "library", rid, [], pack_source_identity(native))
+
     def test_refuses_a_linked_vendor_hidden_from_the_cmake_database(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

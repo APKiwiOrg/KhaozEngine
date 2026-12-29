@@ -380,7 +380,7 @@ require the `physics` domain. Test projects that reach Terrain, TileWorld or Map
 references also require `worlddata`. Test projects that reach Render3D require `render` for CPU operations
 such as preparing rigid meshes. The `render` domain depends on `gpu`. Use the wrapper or set
 `KhaozNativeLibPath` to a verified host library directory for a direct build. A qualified local fallback
-builds the required domains.
+builds the required domains and only the library, not the native test programs.
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 

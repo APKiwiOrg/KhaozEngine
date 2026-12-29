@@ -64,9 +64,13 @@ def require_tools(rid):
 def host_build_command(rid, recipe, native, work, build, domains, archive_cache):
     target = recipe["shipping"][rid]
     preset = target["preset"]
-    builder = str(native / "scripts/build-qualified.py")
+    script = native / "scripts/build-qualified.py"
+    builder = str(script)
     domain_list = ";".join(domains)
-    command = [sys.executable, "-B", builder, rid, preset, str(build), f"--domains={domain_list}"]
+    # A tested checkout can predate the option, and then builds its test programs too.
+    library_only = "--library-only" in script.read_text(encoding="utf-8")
+    command = [sys.executable, "-B", builder, rid, preset, str(build), f"--domains={domain_list}",
+               *(["--library-only"] if library_only else [])]
     if archive_cache is None:
         require_tools(rid)
         return command
@@ -80,7 +84,7 @@ def host_build_command(rid, recipe, native, work, build, domains, archive_cache)
         return ["pwsh", "-NoProfile", "-File", str(setup),
                 sys.executable, builder, rid, preset, str(build), domain_list, cmake, ninja,
                 str(archive_cache), target["msvc_component"], target["msvc_arch"],
-                target["msvc_toolset"]]
+                target["msvc_toolset"], "library" if library_only else "all"]
     return [*command, "--cmake", cmake, "--ninja", ninja, "--archive-cache", str(archive_cache)]
 
 

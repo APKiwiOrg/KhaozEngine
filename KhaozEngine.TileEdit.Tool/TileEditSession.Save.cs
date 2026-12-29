@@ -22,6 +22,7 @@ public sealed partial class TileEditSession
     private SaveResult SaveVersionLocked(TileEditingDocument editing, string path, ITileSaveBackend backend,
         bool replace, bool copy)
     {
+        if (editing.Document.Step is not null) editing.Document.ThrowIfStepRuns();
         bool create = copy || editing.Document.SaveState.Home is null;
         if (!create && !Directory.Exists(path))
             throw new TileWorldException(TileWorldRefusal.WorldSaveLockUnavailable,

@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <bit>
 #include <ostream>
 namespace map_patch_tests {
 namespace {
@@ -43,6 +44,18 @@ void append(std::string& result, const refusal_versions& input) {
 void append(std::string& result, const lattice_address& input) {
     result.append(std::to_string(input.x)).append(",").append(std::to_string(input.z));
     result.append(",").append(std::to_string(input.denominator));
+}
+
+void append(std::string& result, const refusal_pose& input) {
+    for (const auto part : {input.x, input.y, input.z, input.yaw_radians, input.scale})
+        result.append(std::to_string(std::bit_cast<std::int64_t>(part))).append(",");
+}
+
+void append(std::string& result, const refusal_names& input) {
+    for (const auto& name : *input) {
+        append_hex(result, std::as_bytes(std::span(name.data(), name.size())));
+        result += ',';
+    }
 }
 
 template <typename Integer> void append(std::string& result, Integer input) { result.append(std::to_string(input)); }

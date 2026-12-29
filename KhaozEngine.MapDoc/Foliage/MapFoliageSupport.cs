@@ -322,15 +322,15 @@ public sealed class MapPreparedFoliageSupport
             return Decide(exact, worldX, worldZ, density);
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException) { return Refusal(MapFoliageStatus.NotRepresentable); }
-        catch (MapDocumentException error)
-        {
-            return Refusal(MapCommonRefinement.NotRepresentable(error) ? MapFoliageStatus.NotRepresentable
-                : MapGeometryRefusals.Invalid(error) ? MapFoliageStatus.Invalid : MapFoliageStatus.Unavailable);
-        }
+        catch (MapDocumentException error) { return Refusal(ClassifySample(error)); }
         // Only a demand outside the prepared chunk context: this point's facts were not prepared.
         catch (MapBoundContextException error) when (error.Reason == MapDocumentRefusal.ContextDemandUnprepared)
         { return Refusal(MapFoliageStatus.Unavailable); }
     }
+
+    internal static MapFoliageStatus ClassifySample(MapDocumentException error) =>
+        MapCommonRefinement.NotRepresentable(error) ? MapFoliageStatus.NotRepresentable
+            : MapGeometryRefusals.Invalid(error) ? MapFoliageStatus.Invalid : MapFoliageStatus.Unavailable;
 
     MapFoliageSurfacePoint Decide(MapExactXz exact, float worldX, float worldZ, float density)
     {

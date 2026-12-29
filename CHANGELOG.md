@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
+  edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
 
@@ -108,8 +111,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,
-  surface pages and patches. It answers as `KhaozEngine.MapDoc` does, digests and refusals included. Nothing calls it
-  yet and it adds no export, so the public MapDoc methods stay managed.
+  surface pages and patches. It also builds the ground of a patch, turned and scaled surfaces included, and tells which
+  rooms a point or a column is in and which floor or roof stands over or under it. It answers as `KhaozEngine.MapDoc`
+  does, digests and refusals included. Nothing calls it yet and it adds no export, so the public MapDoc methods stay
+  managed.
 - **Breaking.** The layers of a tile region are `TileLayer<T>` instead of arrays. `TilePlaneData.Heights`, `Underlay`,
   `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings` keep their values in native memory. Compile a game again,
   because an assembly built against the arrays does not load. Reading and writing by index, `foreach` and LINQ stay.

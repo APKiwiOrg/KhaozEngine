@@ -9,8 +9,10 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -71,7 +73,31 @@ struct refusal_key {
     refusal_key(patch_key_view key) noexcept : surface_id(key.surface_id), slot_x(key.slot_x), slot_z(key.slot_z) {}
 };
 
-using refusal_versions = std::array<std::int32_t, 1>;
+/// The versions that a reader takes. No reader of a map takes more than two.
+class refusal_versions {
+  public:
+    constexpr refusal_versions() = default;
+    constexpr refusal_versions(std::int32_t only) noexcept : values_{only, 0}, size_(1) {}
+    constexpr refusal_versions(std::int32_t first, std::int32_t second) noexcept : values_{first, second}, size_(2) {}
+
+    [[nodiscard]] constexpr std::size_t size() const noexcept { return size_; }
+    [[nodiscard]] constexpr std::int32_t operator[](std::size_t index) const noexcept { return values_[index]; }
+
+  private:
+    std::array<std::int32_t, 2> values_{};
+    std::uint8_t size_ = 0;
+};
+
+/// Whole names in C#'s order, shared by the copies of a refusal.
+using refusal_names = std::shared_ptr<const std::vector<std::string>>;
+
+struct refusal_pose {
+    double x = 0;
+    double y = 0;
+    double z = 0;
+    double yaw_radians = 0;
+    double scale = 0;
+};
 
 struct refusal {
     explicit refusal(refusal_reason code) noexcept : reason(code) {}
@@ -102,7 +128,7 @@ struct refusal {
 
 #define KHAOZ_MAP_FIELD(type, name)                                                                                    \
     [[nodiscard]] const type& name() const noexcept { return get<type>(refusal_field::name); }                         \
-    refusal& name(type value) noexcept { return set(refusal_field::name, value); }
+    refusal& name(const type& value) noexcept { return set(refusal_field::name, value); }
 #include "refusal_fields.inc"
 #undef KHAOZ_MAP_FIELD
 
@@ -137,7 +163,7 @@ struct refusal {
     }
 
     template <typename T> [[nodiscard]] const T& get(refusal_field field) const noexcept {
-        static constexpr T absent{};
+        static const T absent{};
         const auto* entry = static_cast<const typed_entry<T>*>(find(field));
         return entry ? entry->value : absent;
     }

@@ -95,6 +95,31 @@ public sealed partial class TileWorldDocument
         return LiftedCm(region.Plane(0).Heights?[index] ?? 0, plane);
     }
 
+    internal (short Sw, short Se, short Nw, short Ne) ReadOwnedTileCorners(
+        TileRegion region, TilePlaneData rows, int plane, int index)
+    {
+        if (rows.Heights is { } heights)
+            return ReadFourCorners(heights, index);
+
+        int lift = plane * PlaneHeightCm;
+        if (region.Plane(0).Heights is not { } ground)
+        {
+            short flat = LiftByCm(0, lift);
+            return (flat, flat, flat, flat);
+        }
+
+        (short sw, short se, short nw, short ne) = ReadFourCorners(ground, index);
+        return (LiftByCm(sw, lift), LiftByCm(se, lift), LiftByCm(nw, lift), LiftByCm(ne, lift));
+    }
+
+    static (short Sw, short Se, short Nw, short Ne) ReadFourCorners(TileLayer<short> heights, int index)
+    {
+        using var read = heights.Read();
+        ReadOnlySpan<short> values = read.Values;
+        int north = index + TileRegion.Size;
+        return (values[index], values[index + 1], values[north], values[north + 1]);
+    }
+
     // The backing region decides authorship. A higher plane may resolve to the same number as its derived lift
     // after an explicit write, and that authored lattice must stay distinct from a null, derived one.
     internal bool IsCornerHeightAuthored(int x, int z, int plane)

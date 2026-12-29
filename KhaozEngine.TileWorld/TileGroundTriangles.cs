@@ -167,6 +167,13 @@ public static class TileGroundTriangles
     /// mesher.</summary>
     internal static Vector3 MidEdgePosition(Vector3 a, Vector3 b) => (a + b) * 0.5f;
 
+    internal static Vector3 LatticePositionFromCorners(ReadOnlySpan<Vector3> corners, TileLatticePoint point)
+    {
+        TileTriangulation.Ends(point, out TileLatticePoint first, out TileLatticePoint second);
+        Vector3 a = corners[(int)first];
+        return first == second ? a : MidEdgePosition(a, corners[(int)second]);
+    }
+
     /// <summary>Every full-detail ground triangle of one region-plane, in region-local positions, tile by tile with
     /// z outer and x inner, each tile's triangles in <see cref="TryDescribe"/> order and each point placed by
     /// <see cref="LatticePosition"/>.</summary>

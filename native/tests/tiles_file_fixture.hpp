@@ -105,7 +105,7 @@ template <typename Number> Number file_refusal_number(const khaoz_tiles_refusal&
     const auto field = file_refusal_field(refusal, tag);
     std::array<uint8_t, sizeof(Number)> bytes{};
     REQUIRE(field.size() == bytes.size());
-    std::ranges::copy(field, bytes.begin());
+    std::copy_n(field.begin(), bytes.size(), bytes.begin());
     return std::bit_cast<Number>(bytes);
 }
 

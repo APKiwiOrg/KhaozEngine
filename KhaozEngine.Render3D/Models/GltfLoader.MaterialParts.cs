@@ -17,7 +17,7 @@ public static partial class GltfLoader
     }
 
     internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterials(string path, string? entryId,
-        Func<GltfExternalFileRequest, bool> allow)
+        Func<GltfExternalFileRequest, string?> allow)
     {
         ArgumentNullException.ThrowIfNull(allow);
         using var document = NativeGltfDocument.OpenPath(path, entryId, allow);

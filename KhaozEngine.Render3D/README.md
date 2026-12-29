@@ -1940,6 +1940,8 @@ golden bake requires the managed renderer.
   Validation and reader limits use `GltfImportStateException`. Limit refusals carry `Found` and `Bound`.
   Missing external files still raise an I/O exception. Byte overloads require a nonblank identity, and
   strict metadata admission can refuse earlier with `GltfDecodeRefusal`.
+  External resources use bounded reads of regular files. Their image identity is the normalized
+  absolute request path, including when the request goes through a symbolic link.
   The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
   flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
   renders without it. An unavailable or incompatible native image library is not image data. Those overloads

@@ -8,8 +8,8 @@ internal readonly record struct GltfExternalFileRequest(string Model, string Pat
 
 internal static class GltfExternalFiles
 {
-    internal static string Resolve(string model, string modelPath, string relativePath, string uri, uint levelsUp,
-        Func<GltfExternalFileRequest, bool>? allow)
+    internal static (string IdentityPath, string OpenPath) Resolve(string model, string modelPath, string relativePath, string uri, uint levelsUp,
+        Func<GltfExternalFileRequest, string?>? allow)
     {
         string directory = Path.GetDirectoryName(modelPath)!;
         string path = Path.GetFullPath(relativePath, directory);
@@ -21,10 +21,10 @@ internal static class GltfExternalFiles
             ancestor = parent;
         }
 
-        path = GltfRegularFile.ResolveLinks(path);
-        if (allow is not null && !allow(new(model, path, uri, levelsUp)))
-            throw Refuse(GltfImportRefusal.ExternalFileDenied, model, path);
-        return path;
+        if (allow is null) return (path, path);
+        string openPath = allow(new(model, path, uri, levelsUp))
+            ?? throw Refuse(GltfImportRefusal.ExternalFileDenied, model, path);
+        return (path, openPath);
     }
 
     internal static ReadOnlyMemory<byte> Read(string path, string model, uint fileLimit,

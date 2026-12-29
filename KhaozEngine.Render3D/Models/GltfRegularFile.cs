@@ -8,106 +8,52 @@ namespace KhaozEngine.Render3D;
 
 internal static partial class GltfRegularFile
 {
-    const ushort TypeMask = 0xf000;
-    const ushort Regular = 0x8000;
-
-    internal static string ResolveLinks(string path)
+    internal static SafeFileHandle Open(string path, string model)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            nint result = RealPath(path, 0);
-            if (result == 0) throw UnixError(path);
-            try { return Marshal.PtrToStringUTF8(result)!; }
-            finally { Free(result); }
-        }
-
-        for (int links = 0; links < 40; links++)
-        {
-            string root = Path.GetPathRoot(path)!;
-            string current = root;
-            ReadOnlySpan<char> remaining = path.AsSpan(root.Length);
-            while (!remaining.IsEmpty)
-            {
-                int separator = remaining.IndexOf(Path.DirectorySeparatorChar);
-                bool last = separator < 0;
-                current = Path.Join(current, last ? remaining : remaining[..separator]);
-                remaining = last ? default : remaining[(separator + 1)..];
-                FileSystemInfo info = last ? new FileInfo(current) : new DirectoryInfo(current);
-                if (info.ResolveLinkTarget(returnFinalTarget: false) is not { } target) continue;
-                path = Path.GetFullPath(Path.Join(target.FullName, remaining));
-                break;
-            }
-            if (string.Equals(current, path, StringComparison.Ordinal)) return current;
-        }
-        throw new IOException($"Too many links resolving '{path}'.");
-    }
-
-    internal static SafeFileHandle Open(string path, string model) =>
-        OperatingSystem.IsWindows() ? OpenWindows(path, model) : OpenUnix(path, model);
-
-    static SafeFileHandle OpenUnix(string path, string model)
-    {
-        bool mac = OperatingSystem.IsMacOS();
-        const int currentDirectory = -100;
-        const int noFollow = 0x100;
-        const int emptyPath = 0x1000;
-        DarwinStat darwin = default;
-        LinuxStatx linux = default;
-        int result = mac ? Lstat(path, out darwin) : Statx(currentDirectory, path, noFollow, 1, out linux);
-        if (result != 0) throw UnixError(path);
-        ushort mode = mac ? darwin.Mode : linux.Mode;
-        if ((mode & TypeMask) != Regular) throw NotRegular(model, path);
-
-        // O_NONBLOCK protects against a replacement FIFO. macOS can disallow links in the whole path.
-        const int darwinNoFollowAny = 0x20000000;
-        const int darwinCloseOnExec = 0x01000000;
-        const int darwinNonblock = 4;
-        int descriptor = mac
-            ? OpenUnixFile(path, darwinNoFollowAny | darwinCloseOnExec | darwinNonblock)
-            : OpenLinuxFile(path);
-        if (descriptor < 0) throw UnixError(path);
-        var handle = new SafeFileHandle(descriptor, ownsHandle: true);
+        bool windows = OperatingSystem.IsWindows();
+        SafeFileHandle file = windows ? File.OpenHandle(path, share: FileShare.Read) : OpenUnix(path);
         try
         {
-            result = mac ? Fstat(handle, out darwin) : Statx(descriptor, "", emptyPath, 1, out linux);
-            if (result != 0) throw UnixError(path);
-            mode = mac ? darwin.Mode : linux.Mode;
-            if ((mode & TypeMask) != Regular) throw NotRegular(model, path);
-            return handle;
+            const uint disk = 1;
+            if (windows ? GetFileType(file) != disk : !IsRegularUnix(file, path))
+                throw GltfExternalFiles.Refuse(GltfImportRefusal.ExternalFileNotRegular, model, path);
+            return file;
         }
         catch
         {
-            handle.Dispose();
+            file.Dispose();
             throw;
         }
     }
 
-    static int OpenLinuxFile(string path)
+    static SafeFileHandle OpenUnix(string path)
     {
-        const int closeOnExec = 0x80000;
-        const int noFollow = 0x20000;
-        const int nonblock = 0x800;
-        const int pathOnly = 0x200000;
-        const int directory = 0x10000;
-        int parent = OpenUnixFile("/", pathOnly | directory | closeOnExec);
-        if (parent < 0) return parent;
-        string[] components = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        try
-        {
-            foreach (string component in components.AsSpan(0, components.Length - 1))
-            {
-                int next = OpenAt(parent, component, pathOnly | directory | noFollow | closeOnExec);
-                if (next < 0) return next;
-                Close(parent);
-                parent = next;
-            }
-            return OpenAt(parent, components[^1], nonblock | noFollow | closeOnExec);
-        }
-        finally { Close(parent); }
+        const int macCloseOnExec = 0x01000000;
+        const int macNonblock = 0x00000004;
+        const int linuxCloseOnExec = 0x00080000;
+        const int linuxNonblock = 0x00000800;
+        // A FIFO must not block while we open it for the handle's file type check.
+        int flags = OperatingSystem.IsMacOS() ? macCloseOnExec | macNonblock : linuxCloseOnExec | linuxNonblock;
+        int descriptor = OpenUnixFile(path, flags);
+        if (descriptor < 0) throw UnixError(path);
+        return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
-    static GltfImportStateException NotRegular(string model, string path) =>
-        GltfExternalFiles.Refuse(GltfImportRefusal.ExternalFileNotRegular, model, path);
+    static bool IsRegularUnix(SafeFileHandle file, string path)
+    {
+        const ushort typeMask = 0xf000;
+        const ushort regular = 0x8000;
+        if (OperatingSystem.IsMacOS())
+        {
+            if (Fstat(file, out var stat) != 0) throw UnixError(path);
+            return (stat.Mode & typeMask) == regular;
+        }
+
+        const int emptyPath = 0x1000;
+        const uint statxType = 1;
+        if (Statx(file, "", emptyPath, statxType, out var linux) != 0) throw UnixError(path);
+        return (linux.Mode & typeMask) == regular;
+    }
 
     static Exception UnixError(string path) => Marshal.GetLastPInvokeError() switch
     {
@@ -124,96 +70,15 @@ internal static partial class GltfRegularFile
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     struct LinuxStatx { [FieldOffset(28)] internal ushort Mode; }
 
-    [LibraryImport("libc", EntryPoint = "realpath", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial nint RealPath(string path, nint buffer);
-
-    [LibraryImport("libc", EntryPoint = "free")]
-    private static partial void Free(nint pointer);
-
     [LibraryImport("libc", EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenUnixFile(string path, int flags);
-
-    [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int OpenAt(int parent, string path, int flags);
-
-    [LibraryImport("libc", EntryPoint = "close")]
-    private static partial int Close(int descriptor);
-
-    [LibraryImport("libc", EntryPoint = "lstat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int Lstat(string path, out DarwinStat stat);
 
     [LibraryImport("libc", EntryPoint = "fstat", SetLastError = true)]
     private static partial int Fstat(SafeFileHandle file, out DarwinStat stat);
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int Statx(int directory, string path, int flags, uint mask, out LinuxStatx stat);
-
-    static SafeFileHandle OpenWindows(string path, string model)
-    {
-        const FileAttributes refused = FileAttributes.Directory | FileAttributes.Device | FileAttributes.ReparsePoint;
-        if ((File.GetAttributes(path) & refused) != 0) throw NotRegular(model, path);
-
-        const uint genericRead = 0x80000000;
-        const uint openReparsePoint = 0x00200000;
-        const uint disk = 1;
-        SafeFileHandle file = CreateFile(path, genericRead, FileShare.Read, 0, FileMode.Open, openReparsePoint, 0);
-        try
-        {
-            if (file.IsInvalid)
-            {
-                int error = Marshal.GetLastPInvokeError();
-                throw error switch
-                {
-                    2 => new FileNotFoundException($"File '{path}' was not found.", path),
-                    3 => new DirectoryNotFoundException($"Directory for '{path}' was not found."),
-                    5 => new UnauthorizedAccessException($"Access to '{path}' was denied."),
-                    _ => new IOException($"Could not open '{path}'.", new Win32Exception(error))
-                };
-            }
-            if (GetFileType(file) != disk || (File.GetAttributes(file) & refused) != 0)
-                throw NotRegular(model, path);
-            if (!string.Equals(OpenedWindowsPath(file), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
-                throw GltfExternalFiles.Refuse(GltfImportRefusal.ExternalFileDenied, model, path);
-            return file;
-        }
-        catch
-        {
-            file.Dispose();
-            throw;
-        }
-    }
-
-    static unsafe string OpenedWindowsPath(SafeFileHandle file)
-    {
-        Span<char> path = stackalloc char[512];
-        fixed (char* buffer = path)
-        {
-            uint size = GetFinalPathNameByHandle(file, buffer, (uint)path.Length, 0);
-            if (size > path.Length)
-            {
-                path = new char[size];
-                fixed (char* longBuffer = path)
-                    size = GetFinalPathNameByHandle(file, longBuffer, (uint)path.Length, 0);
-            }
-            if (size == 0 || size >= path.Length)
-                throw new IOException("Could not identify the opened glTF resource.", new Win32Exception(Marshal.GetLastPInvokeError()));
-            path = path[..(int)size];
-        }
-
-        const string dosPrefix = @"\\?\";
-        const string uncPrefix = @"\\?\UNC\";
-        if (path.StartsWith(uncPrefix, StringComparison.OrdinalIgnoreCase))
-            return @"\\" + path[uncPrefix.Length..].ToString();
-        return path.StartsWith(dosPrefix, StringComparison.Ordinal) ? path[dosPrefix.Length..].ToString() : path.ToString();
-    }
-
-    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    private static partial SafeFileHandle CreateFile(string path, uint access, FileShare share, nint security,
-        FileMode mode, uint flags, nint template);
+    private static partial int Statx(SafeFileHandle file, string path, int flags, uint mask, out LinuxStatx stat);
 
     [LibraryImport("kernel32.dll")]
     private static partial uint GetFileType(SafeFileHandle file);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
-    private static unsafe partial uint GetFinalPathNameByHandle(SafeFileHandle file, char* path, uint length, uint flags);
 }

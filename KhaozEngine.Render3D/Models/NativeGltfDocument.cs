@@ -32,11 +32,11 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
     public override bool IsInvalid => handle == 0;
 
     internal static NativeGltfDocument OpenPath(string path, string? entryId = null,
-        Func<GltfExternalFileRequest, bool>? allow = null)
+        Func<GltfExternalFileRequest, string?>? allow = null)
     {
         string modelPath = System.IO.Path.GetFullPath(path);
-        var bytes = GltfExternalFiles.Read(GltfRegularFile.ResolveLinks(modelPath), path, KHAOZ_GLTF_MAX_FILE_BYTES);
-        return Open(GltfJsonContainer.ForPath(bytes, path), path, entryId, modelPath, allow);
+        var bytes = GltfExternalFiles.Read(modelPath, path, KHAOZ_GLTF_MAX_FILE_BYTES);
+        return Open(bytes, path, entryId, modelPath, allow);
     }
 
     internal static NativeGltfDocument OpenBytes(ReadOnlyMemory<byte> bytes, string identity,
@@ -68,7 +68,7 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
     }
 
     static NativeGltfDocument Open(ReadOnlyMemory<byte> bytes, string identity, string? entryId = null,
-        string? modelPath = null, Func<GltfExternalFileRequest, bool>? allow = null)
+        string? modelPath = null, Func<GltfExternalFileRequest, string?>? allow = null)
     {
         var document = new NativeGltfDocument(bytes, identity, entryId);
         try
@@ -97,7 +97,7 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
         }
     }
 
-    void LoadExternal(string modelPath, Func<GltfExternalFileRequest, bool>? allow)
+    void LoadExternal(string modelPath, Func<GltfExternalFileRequest, string?>? allow)
     {
         using var lease = Borrow();
         khaoz_gltf_request_counts counts;
@@ -123,9 +123,9 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
         {
             var request = rows[i];
             string uri = DecodeText(text, request.uri);
-            string path = GltfExternalFiles.Resolve(identity, modelPath, DecodeText(text, request.path), uri, request.levels_up, allow);
-            paths[i] = path;
-            external[i] = GltfExternalFiles.Read(path, identity, KHAOZ_GLTF_MAX_FILE_BYTES, KHAOZ_GLTF_MAX_EXTERNAL_BYTES, total);
+            var (identityPath, openPath) = GltfExternalFiles.Resolve(identity, modelPath, DecodeText(text, request.path), uri, request.levels_up, allow);
+            paths[i] = identityPath;
+            external[i] = GltfExternalFiles.Read(openPath, identity, KHAOZ_GLTF_MAX_FILE_BYTES, KHAOZ_GLTF_MAX_EXTERNAL_BYTES, total);
             externalPins[i] = external[i].Pin();
             files[i] = new() { bytes = (byte*)externalPins[i].Pointer, length = (uint)external[i].Length };
             total += (uint)external[i].Length;

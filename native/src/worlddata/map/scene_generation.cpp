@@ -57,8 +57,8 @@ std::string resident_digest(std::string_view root, const map_picture& picture, s
 template <typename T> T metadata_value(std::variant<T, scene_metadata_failure> value) {
     if (auto* failed = std::get_if<scene_metadata_failure>(&value))
         throw scene_failure(std::move(*failed));
-    if (auto* result = std::get_if<T>(&value))
-        return std::move(*result);
+    if (auto* selected = std::get_if<T>(&value))
+        return std::move(*selected);
     reject(refusal(reason::prefab_state_unreadable));
 }
 
@@ -102,7 +102,8 @@ class scene_capture {
                                       : scene_value(scene_metadata_root_digest(root_, root_fp));
 
         auto registry = scene_value(prefab_identity_registry::start(root_));
-        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_);
+        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
+                                      output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
                                    scan_, foliage);
         capture_native(owners, *registry, world, foliage, metadata.entries());

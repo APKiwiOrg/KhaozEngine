@@ -36,6 +36,8 @@ struct membership_context_bound {
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
+    std::size_t* compiled_faces = nullptr;
+    bool admit_only = false;
 };
 
 /// The patches one plan has validated, with their number carried along.
@@ -82,6 +84,7 @@ class membership_bound_context {
     static void prepare(const map_effective_view&&, std::span<const membership_bound_request>,
                         membership_context_limits, membership_patch_validation = {}) = delete;
 
+    [[nodiscard]] std::size_t face_count() const noexcept { return face_count_; }
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const membership_patch_validation& validation() const noexcept { return validated_; }
@@ -106,6 +109,7 @@ class membership_bound_context {
     };
 
     const map_effective_view* view_ = nullptr;
+    std::size_t face_count_ = 0;
     std::vector<std::size_t> surfaces_by_id_;
     membership_patch_validation validated_;
     std::vector<patch> patches_;

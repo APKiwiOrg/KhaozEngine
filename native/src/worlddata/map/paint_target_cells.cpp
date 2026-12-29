@@ -134,20 +134,20 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
     const auto pose = pose_of(target);
     std::pmr::vector<target_face> output(&memory);
     for (const auto& row : cells) {
-        const auto start = bytes.current();
+        const auto start = bytes.mark();
         const auto& patch = acquired(*row.read);
         const auto checked = take(validate_ground(target.ground, patch));
         bytes.before_compile(checked, row.cells, preparation_bytes::subdivisions(patch));
         const auto local = take(compile_ground(checked, {.cells = row.cells}, memory));
         const auto& unposed = local.data();
         const auto inventory = preparation_bytes::compiled(unposed);
-        bytes.complete({.start = start, .retained = inventory});
-        const auto transform_start = bytes.current();
+        bytes.complete(start, inventory);
+        const auto transform_start = bytes.mark();
         if (pose && !unposed.exact.empty())
             bytes.reserve(2U * inventory);
         const auto posed = take(transform_patch(scope, unposed, pose ? &*pose : nullptr, memory));
         if (posed)
-            bytes.complete({.start = transform_start, .retained = inventory});
+            bytes.complete(transform_start, inventory);
         const auto& shape = posed ? posed->data() : unposed;
         bytes.reserve(shape.faces.size(), 512);
         for (const auto& face : shape.faces) {
@@ -159,7 +159,7 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
             const auto box = polygon_bounds(math, parent);
             output.push_back({shape.key, face, triangle, std::move(parent), box});
         }
-        bytes.complete({.start = start, .retained = 512U * shape.faces.size()});
+        bytes.complete(start, 512U * shape.faces.size());
     }
     return output;
 }
@@ -173,7 +173,7 @@ std::optional<std::pmr::vector<face_pair>> candidate_pairs(arithmetic& math, std
         return pairs;
     const auto left = faces.size();
     const auto total = left + sources.size();
-    const auto start = bytes.current();
+    const auto start = bytes.mark();
     bytes.reserve(512U + 256U * total * std::bit_width(total));
     const auto box = [&](std::size_t i) -> const bounds& { return i < left ? faces[i].box : sources[i - left].box; };
     const auto before = [&](const wide_rational& a, const wide_rational& b) { return math.compare(a, b) < 0; };
@@ -242,7 +242,7 @@ std::optional<std::pmr::vector<face_pair>> candidate_pairs(arithmetic& math, std
     }
     std::ranges::sort(pairs);
     const auto capacity = pairs.empty() ? 0U : std::bit_ceil(std::max(std::size_t{4}, pairs.size()));
-    bytes.complete({.start = start, .retained = 8U * capacity});
+    bytes.complete(start, 8U * capacity);
     return pairs;
 }
 

@@ -1,3 +1,5 @@
-seed	header	native	managed
-4	48485	124329	265389
-6	62651	141895	286563
+seed	geometry	distant	header	native	managed
+4		0	48485	123177	265389
+6		0	62651	141927	286563
+1	ceiling-other-surface	384	35909	121249	203861
+1	open-top	384	30565	111441	191733

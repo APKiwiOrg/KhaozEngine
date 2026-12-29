@@ -2,6 +2,8 @@
 
 #include "map_plant_clearance_case.hpp"
 
+#include <iosfwd>
+
 namespace map_plant_tests {
 
 /// A clearance chunk with drawn models, limits and place, as the managed driver dresses it from the same seed.
@@ -20,5 +22,9 @@ class instance_case {
   private:
     int first_model_ = 0;
 };
+
+void check_instance_boundaries(std::istream& fixture, const khaoz::fp::FpScope& scope,
+                               const khaoz::worlddata::map::space_scope& plain,
+                               const khaoz::worlddata::map::space_scope& posed);
 
 } // namespace map_plant_tests

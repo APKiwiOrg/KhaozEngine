@@ -206,6 +206,8 @@ class block final : public root_block {
     std::set<std::string, std::less<>> text_;
 };
 
+void write_layer_projection(form_writer& out, const layer& raster, std::span<const chunk* const> candidates);
+
 [[nodiscard]] std::unique_ptr<const block> read(const json_value& value, bool stored,
                                                 std::size_t section_ceiling = max_section_bytes);
 

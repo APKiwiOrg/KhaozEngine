@@ -5,6 +5,8 @@
 namespace khaoz::worlddata::map {
 
 struct membership_geometry_counts {
+    std::size_t ceiling_read_writes = 0;
+    std::size_t ceiling_validations = 0;
     std::size_t failed_bound_associations = 0;
     std::size_t unique_cell_products = 0;
     std::size_t unique_footprint_polygons = 0;

@@ -112,7 +112,7 @@ void partition(paint_region_set& result, const target_face& face, std::span<cons
     std::uint64_t edges = 3;
     for (const auto& pair : pairs)
         edges += sources[pair.second].points.size();
-    const auto workspace = preparation_bytes::face_workspace(pairs.size(), charges.limits, edges);
+    const auto workspace = preparation_bytes::face_workspace({pairs.size(), edges}, charges.limits);
     bytes.reserve(workspace);
     arithmetic math(memory);
     std::pmr::vector<candidate> candidates(&memory);
@@ -249,7 +249,7 @@ std::pmr::vector<source_input> source_inputs(const map_effective_view& view, con
 void compile(const fp::FpScope& scope, const map_effective_view& view, const effective_surface& target,
              const paint_refs& refs, paint_region_set& result, work& charges, preparation_bytes& bytes,
              std::pmr::memory_resource& memory, std::size_t input_rows) {
-    const auto prior = bytes.current();
+    const auto prior = bytes.mark();
     bytes.reserve(512U + 128U * input_rows);
     arithmetic math(memory);
     std::int64_t paint_count{};
@@ -288,7 +288,7 @@ void compile(const fp::FpScope& scope, const map_effective_view& view, const eff
     result.retained_bytes = 128;
     for (const auto& region : result.regions)
         result.retained_bytes += preparation_bytes::region(region.polygon.size());
-    bytes.complete({.start = prior, .retained = result.retained_bytes});
+    bytes.complete(prior, result.retained_bytes);
     result.peak_bytes = bytes.peak();
 }
 

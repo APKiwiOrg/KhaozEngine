@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "map_grown_scene.hpp"
 #include "worlddata/map/filled.hpp"
+#include "worlddata/map/map_text.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/support_reach.hpp"
@@ -113,6 +114,61 @@ map::membership_bound_context context_of(const wide_floor& floor, std::span<cons
 } // namespace
 
 TEST_SUITE("map_space_growth") {
+
+    TEST_CASE("opposite ceiling rows take linear writes even when every new read comes first") {
+        const khaoz::fp::FpScope scope;
+        map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
+        auto& view = fixture.view;
+        std::vector<map::effective_surface> surfaces(view.surfaces.begin(), view.surfaces.end());
+        surfaces[0].ground.frame.lattice.rows = map::row_direction::positive_z;
+        surfaces[2].ground.frame = map::imported_metre_centimetre;
+        constexpr auto side = static_cast<std::int32_t>(many * 64);
+        surfaces.push_back({{"coarse", {{{side, 1}, {1, 100}, map::row_direction::positive_z}}}, {}, {}});
+        view.surfaces = surfaces;
+        auto& footprint = map_space_tests::edit_record<map::space_footprint>(view, "footprint");
+        constexpr std::array<std::int32_t, 1> slots{1};
+        footprint.lattice = {"coarse", 0, 0};
+        footprint.slot_cells = slots;
+
+        std::vector<map::space_patch_read> reads(view.reads.begin(), view.reads.end());
+        std::vector<map::surface_patch> patches;
+        patches.reserve(2 * many);
+        // GCC 14 copies a constant local array into a lambda that takes its address.
+        static constexpr std::array<std::int32_t, 4> heights{};
+        static constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
+        const auto add = [&](map::patch_key_view key, std::int32_t row) {
+            auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 256U);
+            storage->view = {key, {0, row, 1, 1}, heights, cells, presence, {}, {}, {}};
+            patches.push_back(map::patch_storage::finish(std::move(storage)));
+            reads.push_back({key, map::surface_patch_status::present, &patches.back(), {}});
+        };
+        constexpr auto column = static_cast<std::int64_t>(many);
+        for (std::int64_t z = 0; z < static_cast<std::int64_t>(many); ++z) {
+            add({"ceiling", column, z}, 0);
+            add({"other-ceiling", column, -z - 1}, 63);
+        }
+        std::ranges::sort(reads, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
+        view.reads = reads;
+        auto measured = map::membership_preparation::measure(view, {}, true);
+        REQUIRE(std::holds_alternative<map::membership_preparation>(measured));
+        auto& preparation = std::get<map::membership_preparation>(measured);
+        REQUIRE_FALSE(preparation.preflight(scope));
+        REQUIRE_FALSE(preparation.plan());
+        map::membership_geometry_counts counts;
+        const auto built = std::move(preparation).finish(scope, nullptr, &counts);
+        REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+        const auto& scene = std::get<map::membership_prepared_view>(built);
+        const auto footprints = scene.footprints();
+        REQUIRE(footprints.size() == 1);
+        const auto& upper = footprints.front().bounds[1].by_cell;
+        REQUIRE(upper.size() == many);
+        CHECK(std::ranges::all_of(upper,
+                                  [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
+        CHECK(counts.ceiling_validations == many);
+        CHECK(counts.ceiling_read_writes >= many);
+        CHECK(counts.ceiling_read_writes <= reads.size() + many);
+    }
 
     TEST_CASE("the bands of one point are found by an index") {
         const khaoz::fp::FpScope fp;

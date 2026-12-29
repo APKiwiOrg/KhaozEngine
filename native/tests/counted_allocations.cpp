@@ -74,7 +74,7 @@ void* operator new(std::size_t bytes) {
     throw std::bad_alloc();
 }
 
-// A stable sort takes its buffer this way. The address sanitizer has a form of its own, which no delete here matches.
+// Route nothrow allocations through the same header as delete, including under the address sanitizer.
 void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
     try {
         return ::operator new(bytes);

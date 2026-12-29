@@ -1,7 +1,5 @@
 #include "prefab_inventory_count.hpp"
 
-#include "ground_shape.hpp"
-
 #include <type_traits>
 
 namespace khaoz::worlddata::map::inventory {
@@ -129,9 +127,7 @@ void counter::patch(const surface_patch& value, bool legacy, bool references) {
     const auto& data = value.data();
     add(work.patches, 1);
     add(work.geometry_elements, length(data.heights) + length(data.cells) + length(data.edge_subdivisions));
-    ground_surface ground{};
-    ground.policy = static_cast<std::uint8_t>(legacy ? presence_policy::legacy_tile_world : presence_policy::native);
-    product(work.geometry_elements, count_leading_faces(ground, value, data.cells.size()));
+    product(work.geometry_elements, count_inventory_faces(value, legacy));
     for (const auto& edge : data.edge_subdivisions)
         product(work.geometry_elements, edge.segments - 1);
     product(work.reference_edges, length(data.corner_dependencies));

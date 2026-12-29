@@ -50,7 +50,7 @@ struct dependencies {
 std::vector<scene_dependency_key> child_dependencies(const prefab_child& child) {
     dependencies draft;
     if (auto error = scene_dependencies(child, {&draft, dependencies::visit}))
-        reject(std::move(*error));
+        reject(*error);
     if (draft.allocation_failed)
         throw std::bad_alloc();
     return std::move(draft.keys);
@@ -284,7 +284,8 @@ void scene_owner_capture::add_globals() {
                               : placed != output_.poses.end()      ? placed->second
                                                                    : identity;
             owner_rows rows(*this, id, owner);
-            rows.add(annotation("Light", light), scene_value(scene_light(light, pose)), false, pose);
+            rows.add(annotation("Light", light), scene_value(scene_light(light, pose)), false,
+                     native_pose({"Light", light.id}));
             if (light.owner)
                 lights_.push_back({{"Light", light.id}, light.owner->id, pose, light, true});
         }
@@ -314,7 +315,7 @@ void scene_owner_capture::add_globals() {
             require_prospective_scene_rows(scan_, 1);
             owner.roof_link = &link;
             owner_rows rows(*this, id, owner);
-            rows.add(annotation("RoofLink", link), {});
+            rows.add(annotation("RoofLink", link), {}, false, native_pose({"RoofLink", link.id}));
             rows.finish();
         }
         for (const auto& group : intent.roof_groups) {
@@ -322,7 +323,7 @@ void scene_owner_capture::add_globals() {
             require_prospective_scene_rows(scan_, 1);
             owner.roof_group = &group;
             owner_rows rows(*this, id, owner);
-            rows.add(annotation("RoofGroup", group), {});
+            rows.add(annotation("RoofGroup", group), {}, false, native_pose({"RoofGroup", group.id}));
             rows.finish();
         }
     }
@@ -338,7 +339,8 @@ void scene_owner_capture::add_globals() {
             const auto bytes = static_cast<std::uint64_t>(scene_value(scene_child_bytes(child)));
             require(scan_.retain(bytes + id.size() + 128U + media_bytes_, deps.size() + 1));
             owner_rows rows(*this, id, owner);
-            rows.add(child, scene_value(scene_domain(body.domain, identity)), true);
+            rows.add(child, scene_value(scene_domain(body.domain, identity)), true,
+                     native_pose({"WaterBody", body.id}));
         }
     patch_lights();
     output_.complete_edges();

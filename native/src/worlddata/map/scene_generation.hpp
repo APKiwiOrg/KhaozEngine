@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scene_foliage_metadata.hpp"
 #include "scene_metadata.hpp"
 #include "scene_owners.hpp"
 #include "scene_spatial_index.hpp"
@@ -59,6 +60,7 @@ class scene_generation {
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }
+    [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const noexcept { return foliage_; }
     [[nodiscard]] const scene_spatial_index& spatial() const noexcept { return spatial_; }
     [[nodiscard]] const scene_scan_limits& limits() const noexcept { return limits_; }
     [[nodiscard]] const std::shared_ptr<const foliage::foliage_pack_source>& foliage_source() const noexcept {
@@ -83,6 +85,7 @@ class scene_generation {
     scene_owners contents_;
     scene_native_rows native_;
     scene_spatial_index spatial_;
+    scene_foliage_metadata foliage_;
     std::vector<const scene_resource*> ordered_;
     std::string root_digest_;
     std::string digest_;

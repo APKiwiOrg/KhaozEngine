@@ -1,14 +1,18 @@
 #include "plant_ground.hpp"
 
+#include "plant_dependencies.hpp"
+
 #include "ground_query.hpp"
 #include "map_text.hpp"
 #include "plant_raster.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <tuple>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -41,7 +45,7 @@ struct found_cell {
 struct plant_ground::builder {
     const fp::FpScope& scope;
     const plant_chunk_view& chunk;
-    std::int64_t faces = 0;
+    std::int64_t& faces;
     /// The faces of logical fallback cells, which no membership context holds.
     std::int64_t fallback_faces = 0;
 
@@ -213,9 +217,8 @@ struct plant_ground::builder {
         std::vector<found_cell> found;
         if (const auto status = find(surface, cells, found); status != plant_status::complete)
             return status;
-        std::ranges::stable_sort(found, [](const found_cell& a, const found_cell& b) {
-            return a.slot_z != b.slot_z ? a.slot_z < b.slot_z : a.slot_x < b.slot_x;
-        });
+        std::ranges::sort(found, {},
+                          [](const found_cell& cell) { return std::tie(cell.slot_z, cell.slot_x, cell.z, cell.x); });
         const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;
@@ -227,6 +230,13 @@ struct plant_ground::builder {
                 return status;
             first = last;
         }
+        if (chunk.dependencies != nullptr)
+            for (const auto& [slot, payload] : lattice.slots()) {
+                const patch_key_view key{surface.ground.id, slot.first, slot.second};
+                const auto* read = chunk.effective->read(key);
+                chunk.dependencies->add("normal-slot", plant_patch_part(key),
+                                        payload != nullptr && read != nullptr ? read->digest : "absent");
+            }
         return plant_status::complete;
     }
 };
@@ -263,13 +273,17 @@ plant_surface_point plant_refused(plant_failure failure) noexcept {
 }
 
 std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                                bool cache_cells) noexcept {
+                                                                bool cache_cells, plant_work* work) noexcept {
+    plant_work unused;
+    auto& meter = work != nullptr ? *work : unused;
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
-    if (chunk.densities.size() != layer.chunks.size())
+    if (chunk.kernel == nullptr && chunk.densities.size() != layer.chunks.size())
         return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
+    if (chunk.kernel == nullptr)
+        ++meter.prepare_scopes;
     switch (view.status) {
     case space_acquire_status::incomplete:
         return plant_status::unavailable;
@@ -314,10 +328,12 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
             if (wanted.minimum.x < acquired->minimum.x || wanted.minimum.z < acquired->minimum.z ||
                 wanted.maximum.x > acquired->maximum.x || wanted.maximum.z > acquired->maximum.z)
                 return plant_status::unavailable;
+            if (chunk.dependencies != nullptr)
+                chunk.dependencies->add("context-reach", std::bit_cast<std::int64_t>(reach));
         }
 
         std::vector<grid> grids;
-        builder build{scope, chunk};
+        builder build{scope, chunk, meter.faces};
         grids.reserve(floors.size());
         for (const auto* floor : floors) {
             auto& into = grids.emplace_back();
@@ -331,6 +347,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
+        meter.faces = build.fallback_faces + static_cast<std::int64_t>(ready.face_count());
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
             auto& only = grids.front();
             try {

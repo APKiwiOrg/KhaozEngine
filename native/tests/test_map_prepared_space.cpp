@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -439,7 +440,7 @@ TEST_SUITE("map_spaces") {
         CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
     }
 
-    TEST_CASE("the ceiling scratch asks for the reads it keeps") {
+    TEST_CASE("the ceiling scratch charges one stamp per acquired read before allocation") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
         const auto built = map::membership_prepared_view::build(fixture.view);
@@ -453,15 +454,16 @@ TEST_SUITE("map_spaces") {
         const auto& bounds = std::get<map::membership_demands>(planned).bounds;
         REQUIRE(bounds.size() == 1);
         const auto& cells = bounds.front().cells;
-        const auto reads = std::min(scene.cells().patch_count() + 1, cells[1].size());
+        const auto reads = view.reads.size();
         REQUIRE(reads > 1);
         namespace charge = map::membership_byte_sizes;
         const auto& footprint = std::get<map::space_footprint>(bounds.front().footprint->value);
         const auto held =
             footprint.slot_cells.size() * charge::cell_polygon + (cells[0].size() + cells[1].size()) * charge::bound;
-        const auto scratch = reads * 8;
+        const auto scratch = reads * charge::rank;
         const auto prepare = [&](std::size_t bytes, map::membership_byte_refusal& refused) {
-            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), bytes,
+            map::membership_ceiling_marks marks;
+            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), marks, bytes,
                                           &refused);
         };
         map::membership_byte_refusal refused;
@@ -525,9 +527,9 @@ TEST_SUITE("map_spaces") {
                 const auto* surface = fixture.view.surface(patch.key.surface_id);
                 REQUIRE(surface != nullptr);
                 REQUIRE(patch.payload != nullptr);
-                const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
-                const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
-                CHECK(map::count_leading_faces(surface->ground, *patch.payload, map::filled(cells)) == faces);
+                std::int64_t faces = 0;
+                static_cast<void>(map::validated_ground::for_membership(surface->ground, *patch.payload, faces));
+                CHECK(faces == (fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537));
                 if (fault == "face-limit") {
                     CHECK(refusal == nullptr);
                     if (refusal == nullptr) {

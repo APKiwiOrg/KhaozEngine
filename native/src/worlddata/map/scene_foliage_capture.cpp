@@ -8,6 +8,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace khaoz::worlddata::map {
@@ -139,18 +140,35 @@ bool scene_foliage_capture::folded_less::operator()(std::string_view left, std::
 }
 
 scene_foliage_capture::scene_foliage_capture(const foliage::block* block, const asset_graph& assets,
-                                             scene_owners& output, scene_scan& scan)
-    : block_(block), assets_(assets), output_(output), scan_(scan) {
+                                             scene_owners& output, scene_scan& scan, scene_foliage_metadata& metadata)
+    : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata) {
     if (!block_)
         return;
+    layer_bounds_.resize(block_->layers.size());
     for (std::size_t index = 0; index < block_->layers.size(); ++index) {
         const auto& layer = block_->layers[index];
+        auto& supports = metadata_.layers_[layer.id].supports;
+        const auto append = [&](foliage_owner_support& owner, const foliage::binding& binding) {
+            if (!binding.id.empty())
+                owner.dependencies.push_back(
+                    {binding.kind == foliage::support_kind::surface ? "Surface" : "Record", binding.id});
+        };
         for (const auto& rule : layer.rules)
-            clearance_[rule.asset_id][rule.placement_tag.value_or("")].insert(index);
-        for (const auto& mask : layer.masks)
-            ++masks_[{foliage::child_names[static_cast<std::size_t>(mask.owner.kind)], mask.owner.id}][index];
-        for (const auto& owner : layer.owners)
-            exceptional_.insert({foliage::child_names[static_cast<std::size_t>(owner.owner.kind)], owner.owner.id});
+            clearance_[rule.asset_id][rule.placement_tag.value_or("")][index].push_back(&rule);
+        for (const auto& row : layer.owners) {
+            const scene_dependency_key owner{foliage::child_names[static_cast<std::size_t>(row.owner.kind)],
+                                             row.owner.id};
+            auto& target = supports[owner];
+            target.has_seat = true;
+            append(target, row.support);
+            exceptional_.insert(owner);
+        }
+        for (const auto& mask : layer.masks) {
+            const scene_dependency_key owner{foliage::child_names[static_cast<std::size_t>(mask.owner.kind)],
+                                             mask.owner.id};
+            masks_[owner][index].push_back(&mask);
+            append(supports[owner], mask.support);
+        }
     }
 }
 
@@ -161,52 +179,93 @@ void scene_foliage_capture::add_floor(std::string_view id, std::uint8_t role, la
     require(scan_.retain(256U + 2U * utf16_length(id)));
     const fp::FpScope scope;
     const resource_pose world(pose);
-    for (const auto x : {cells.min_x, cells.max_x})
-        for (const auto z : {cells.min_z, cells.max_z}) {
-            exact_xz local{};
-            require(frame_world(frame, {x, z, 1}, local));
-            (void)scene_value(world.point(scope, {local.x, {}, local.z}));
-        }
+    const auto corner = [&](std::int64_t x, std::int64_t z) {
+        exact_xz local{};
+        require(frame_world(frame, {x, z, 1}, local));
+        const auto point = scene_value(world.point(scope, {local.x, {}, local.z}));
+        return exact_xz{point.x, point.z};
+    };
+    const auto first = corner(cells.min_x, cells.min_z);
+    membership_rect bounds{first, first};
+    for (const auto point :
+         {corner(cells.min_x, cells.max_z), corner(cells.max_x, cells.min_z), corner(cells.max_x, cells.max_z)}) {
+        bounds.minimum.x = std::min(bounds.minimum.x, point.x);
+        bounds.minimum.z = std::min(bounds.minimum.z, point.z);
+        bounds.maximum.x = std::max(bounds.maximum.x, point.x);
+        bounds.maximum.z = std::max(bounds.maximum.z, point.z);
+    }
+    const auto kept = output_.text(id);
+    metadata_.floors_.push_back({kept, frame});
+    floor_bounds_.push_back(foliage_envelope(scope, bounds));
+    metadata_.poses_.try_emplace(kept, pose);
 }
 
-void scene_foliage_capture::exceptional(scene_dependency_key owner) {
+void scene_foliage_capture::exceptional(scene_dependency_key owner, const effective_transform& pose) {
     if (!exceptional_.contains(owner))
         return;
     require(scan_.retain_bytes(128U + 2U * utf16_length(owner.id)));
-    if (!captured_poses_.insert(output_.key(owner)).second)
+    if (!metadata_.exceptions_.try_emplace(output_.key(owner), pose).second)
         reject(refusal(reason::identity_duplicate).entity_id(owner.id).child_kind(owner.kind));
 }
 
-void scene_foliage_capture::add_owner(scene_dependency_key owner, const prefab_placement* placed) {
-    if (!block_)
-        return;
-    layer_rows layers;
+void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency_key owner,
+                                      const prefab_placement* placed, const effective_transform& pose) {
+    layer_rows<foliage::rule> matched_rules;
+    const auto add = [](std::optional<foliage_bounds>& current, foliage_bounds next) {
+        current = current ? current->united(next) : next;
+    };
+    const auto projected = [&](std::size_t layer, foliage::clearance_kind kind, foliage::rect rectangle) {
+        const auto door =
+            kind == foliage::clearance_kind::door ? std::optional(block_->layers[layer].door_clearance) : std::nullopt;
+        return foliage_proxy(scope, pose, rectangle, door);
+    };
     if (placed && placed->asset_id) {
         const auto rules = clearance_.find(*placed->asset_id);
         if (rules != clearance_.end()) {
-            const auto include = [&](std::string_view tag) {
-                const auto found = rules->second.find(tag);
-                if (found != rules->second.end())
-                    layers.insert(found->second.begin(), found->second.end());
-            };
-            include("");
-            for (const auto tag : placed->tags)
-                include(tag);
+            std::set<std::string_view, folded_less> tags(placed->tags.begin(), placed->tags.end());
+            tags.insert("");
+            for (const auto tag : tags)
+                if (const auto match = rules->second.find(tag); match != rules->second.end())
+                    for (const auto& [layer, rows] : match->second) {
+                        auto& match_list = matched_rules[layer];
+                        match_list.insert(match_list.end(), rows.begin(), rows.end());
+                    }
         }
     }
     const auto masks = masks_.find(owner);
     if (masks != masks_.end())
-        for (const auto& [layer, count] : masks->second)
-            layers.insert(layer);
-    for (const auto index : layers) {
-        if (masks != masks_.end()) {
-            const auto count = masks->second.find(index);
-            if (count != masks->second.end())
-                for (std::size_t row = 0; row < count->second; ++row)
+        for (const auto& [layer, rows] : masks->second)
+            matched_rules.try_emplace(layer);
+    for (const auto& [index, rules] : matched_rules) {
+        std::optional<foliage_bounds> proxy;
+        for (const auto* rule : rules)
+            add(proxy, projected(index, rule->kind, rule->footprint));
+        auto& bounds = layer_bounds_[index];
+        if (masks != masks_.end())
+            if (const auto found = masks->second.find(index); found != masks->second.end())
+                for (const auto* mask : found->second) {
+                    const auto projected_mask = projected(index, mask->kind, mask->footprint);
+                    add(proxy, projected_mask);
                     require(scan_.retain(96));
-        }
+                    bounds.masks.push_back(projected_mask);
+                }
+        if (!proxy)
+            continue;
         const auto& layer = block_->layers[index];
         require(scan_.retain(192U + 2U * (utf16_length(layer.id) + utf16_length(owner.id))));
+        const auto key = output_.key(owner);
+        metadata_.layers_.find(layer.id)->second.owners.push_back(key);
+        bounds.owners.push_back(*proxy);
+        if (placed) {
+            const auto [entry, fresh] = placement_indices_.try_emplace(key, placement_bounds_.size());
+            if (fresh) {
+                metadata_.placements_.push_back(key);
+                placement_bounds_.push_back(*proxy);
+            } else {
+                auto& prior = placement_bounds_[entry->second];
+                prior = prior.united(*proxy);
+            }
+        }
     }
 }
 
@@ -233,24 +292,28 @@ void scene_foliage_capture::add_child(const prefab_child& child, const effective
     const scene_dependency_key owner{child.key.kind, child.key.key};
     const auto* placed = std::get_if<prefab_placement>(&child.value);
     const auto* marker = std::get_if<prefab_marker>(&child.value);
+    const fp::FpScope scope;
+    auto owner_pose = pose;
     if (marker) {
-        const fp::FpScope scope;
         exact_point point{};
         require(exact_value::from_single(marker->position.x, point.x));
         require(exact_value::from_single(marker->position.y, point.y));
         require(exact_value::from_single(marker->position.z, point.z));
-        (void)scene_value(resource_pose(pose).point(scope, point));
+        const auto world = scene_value(resource_pose(pose).point(scope, point));
+        owner_pose = {world.x.to_double(scope), world.y.to_double(scope), world.z.to_double(scope),
+                      pose.yaw_radians + static_cast<double>(marker->yaw_radians), pose.scale};
     }
     if ((placed && placed->y) || (marker && marker->height_mode != "Support"))
-        exceptional(owner);
-    add_owner(owner, placed);
+        exceptional(owner, owner_pose);
+    add_owner(scope, owner, placed, owner_pose);
 }
 
-void scene_foliage_capture::add_native(scene_dependency_key owner, const effective_transform&) {
+void scene_foliage_capture::add_native(scene_dependency_key owner, const effective_transform& pose) {
     if (!block_)
         return;
-    exceptional(owner);
-    add_owner(owner, nullptr);
+    const fp::FpScope scope;
+    exceptional(owner, pose);
+    add_owner(scope, owner, nullptr, pose);
 }
 
 void scene_foliage_capture::publish_rows() {
@@ -280,12 +343,21 @@ void scene_foliage_capture::publish_rows() {
 }
 
 void scene_foliage_capture::finish() {
-    if (!block_ || block_->stored)
+    if (!block_)
         return;
-    std::uint64_t bytes = 0;
-    for (const auto& layer : block_->layers)
-        bytes += 40U * layer.chunks.size();
-    require(scan_.retain_bytes(bytes));
+    if (!block_->stored) {
+        std::uint64_t bytes = 0;
+        for (const auto& layer : block_->layers)
+            bytes += 40U * layer.chunks.size();
+        require(scan_.retain_bytes(bytes));
+    }
+    metadata_.floor_index_.build(floor_bounds_);
+    metadata_.placement_index_.build(placement_bounds_);
+    for (std::size_t index = 0; index < block_->layers.size(); ++index) {
+        auto& retained = metadata_.layers_.find(block_->layers[index].id)->second;
+        retained.owner_index.build(layer_bounds_[index].owners);
+        retained.mask_index.build(layer_bounds_[index].masks);
+    }
 }
 
 } // namespace khaoz::worlddata::map

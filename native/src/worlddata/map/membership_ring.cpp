@@ -54,9 +54,7 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
     for (const auto& box : boxes) {
         const auto low = static_cast<std::size_t>(std::ranges::lower_bound(zs, box.minimum.z) - zs.begin());
         const auto high = static_cast<std::size_t>(std::ranges::lower_bound(zs, box.maximum.z) - zs.begin());
-        const edge_span span{low, high, places};
-        ring_stab_index::layout(index_size, span, places);
-        spans.push_back(span);
+        spans.push_back(ring_stab_index::layout(index_size, {low, high, 0}, places));
     }
     using low_edge = std::pair<std::size_t, std::size_t>;
     static_assert(sizeof(low_edge) <= 2 * charge::rank);

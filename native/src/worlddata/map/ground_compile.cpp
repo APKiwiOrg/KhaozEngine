@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "ground_vertices.hpp"
 #include "membership_byte_sizes.hpp"
+#include "prefab_inventory_count.hpp"
 
 #include "worlddata/tiles/vector_math.hpp"
 
@@ -502,7 +503,7 @@ ground_shape_result compile_ground(const validated_ground& ground, const ground_
     try {
         const fp::FpScope scope;
         return ground_shape_builder::compile(scope, ground, request, memory);
-    } catch (const std::exception&) {
+    } catch (...) {
         // Only an allocation can throw here, the length check of a vector included.
         return refusal(out_of_memory);
     }
@@ -553,21 +554,41 @@ count_acquired_cell_faces(const ground_surface& surface, const surface_patch_vie
     return cell_faces(patch, at, cell_segments(patch, at));
 }
 
-std::int64_t count_leading_faces(const ground_surface& surface, const surface_patch& patch,
-                                 std::size_t cells) noexcept {
+std::int64_t inventory::count_inventory_faces(const surface_patch& patch, bool legacy) noexcept {
     const auto& data = patch.data();
     const segment_table segments(data);
-    const auto width = static_cast<std::size_t>(data.rectangle.width);
-    const bool legacy = surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world);
     std::int64_t faces = 0;
-    for (std::size_t index = 0; index < cells; ++index) {
-        const auto at =
-            cell_of(data, static_cast<std::int32_t>(index % width), static_cast<std::int32_t>(index / width));
-        const auto& cell = data.cells[at.index];
-        if (present(data, at.index) && !(legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
-            faces += cell_faces(data, at, segments.at(at.index));
-    }
+    for (std::int32_t z = 0; z < data.rectangle.depth; ++z)
+        for (std::int32_t x = 0; x < data.rectangle.width; ++x) {
+            const auto at = cell_of(data, x, z);
+            const auto& cell = data.cells[at.index];
+            if (present(data, at.index) && !(legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
+                faces += cell_faces(data, at, segments.at(at.index));
+        }
     return faces;
+}
+
+std::variant<validated_ground, refusal> validated_ground::for_membership(const ground_surface& surface,
+                                                                         const surface_patch& patch,
+                                                                         std::int64_t& faces) noexcept {
+    faces = 0;
+    const auto& data = patch.data();
+    if (const auto error = check_surface(surface, data.key))
+        return *error;
+    const segment_table segments(data);
+    const validated_ground ground{surface, data};
+    for (std::int32_t z = 0; z < data.rectangle.depth; ++z)
+        for (std::int32_t x = 0; x < data.rectangle.width; ++x) {
+            const auto at = cell_of(data, x, z);
+            if (const auto error = check_cell(surface, data, at.index))
+                return *error;
+            if (!present(data, at.index) || ground.fallback(data.cells[at.index]))
+                continue;
+            faces += cell_faces(data, at, segments.at(at.index));
+            if (faces > max_faces_per_patch)
+                return refusal(work_capacity_exceeded);
+        }
+    return ground;
 }
 
 std::size_t list_fallback_cells(const validated_ground& ground, const cell_mask& cells,

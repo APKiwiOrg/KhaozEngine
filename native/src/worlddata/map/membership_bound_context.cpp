@@ -91,9 +91,10 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
 
 } // namespace
 
-std::variant<opening_surface_faces, membership_cold_failure>
-opening_surface_geometry(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot,
-                         const resource_pose* pose) {
+std::variant<opening_surface_faces, membership_cold_failure> opening_surface_geometry(const fp::FpScope& fp,
+                                                                                      const validated_ground& input,
+                                                                                      std::int32_t slot,
+                                                                                      const resource_pose* pose) {
     parents source;
     const auto parent_count = make_opening_parents(fp, input, slot, source);
     if (const auto* failure = std::get_if<membership_cold_failure>(&parent_count))
@@ -149,6 +150,7 @@ struct opening_selection {
     std::size_t read;
     cell_mask allowed;
     cell_mask selected;
+    std::size_t faces = 0;
 };
 
 class opening_sources {
@@ -301,6 +303,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
                 if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                     return *failure;
                 opening_faces = std::get<std::size_t>(measured);
+                slots.faces += opening_faces;
                 static_cast<void>(slots.selected.add(cell.slot));
                 ++opening_sets;
             }
@@ -313,10 +316,14 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return count_failure(view, cell.read, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
         static_cast<void>(mask.add(cell.slot));
     }
+    if (limits.admit_only)
+        return result;
     for (std::size_t i = 0; i < result.patches_.size(); ++i) {
         auto& patch = result.patches_[i];
         if (!std::ranges::any_of(patch.mask.rows, [](auto row) { return row != 0; }))
             continue;
+        if (limits.compiled_faces != nullptr)
+            *limits.compiled_faces += per_patch[i];
         auto shape = compile_ground(*result.validated_.find(i), {patch.mask});
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
@@ -332,8 +339,11 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return precision;
         }
     }
+    result.face_count_ = count;
     result.openings_.reserve(opening_sets);
     for (const auto& [reference, request] : opening_requests) {
+        if (limits.compiled_faces != nullptr)
+            *limits.compiled_faces += request.faces;
         const auto pose = pose_for(indexed.surface(view.reads[request.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < request.selected.rows.size(); ++row) {
             auto bits = request.selected.rows[row];

@@ -14,11 +14,13 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace khaoz::worlddata::map {
 
 static_assert(sizeof(membership_cell_demand) <= membership_byte_sizes::cell_demand);
+static_assert(sizeof(std::unique_ptr<membership_patch_demand>) <= membership_byte_sizes::rank);
 static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
 static_assert(sizeof(cell_mask) <= membership_byte_sizes::cell_mask);
 static_assert(!membership_byte_sizes::release_container_layout ||
@@ -45,10 +47,11 @@ std::optional<lattice_rect> patch_cells(const surface_patch_view& patch) noexcep
     return lattice_rect{low_int64(x0), low_int64(z0), low_int64(x1), low_int64(z1)};
 }
 
-std::optional<membership_prepare_failure>
-select_cells(const fp::FpScope& scope, const map_effective_view& view, const space_footprint& footprint,
-             const bound_ref& bound, membership_demands& plan, std::vector<membership_cell_demand>& out,
-             std::size_t association_bytes, membership_byte_refusal* byte_refusal) {
+std::optional<membership_prepare_failure> select_cells(const fp::FpScope& scope, const map_effective_view& view,
+                                                       const space_footprint& footprint, const bound_ref& bound,
+                                                       membership_demands& plan,
+                                                       std::vector<membership_cell_demand>& out, std::size_t& remaining,
+                                                       membership_byte_refusal* byte_refusal) {
     if (bound.kind == bound_kind::open_top)
         return std::nullopt;
     auto id = bound.surface_id;
@@ -70,7 +73,6 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
     const auto pose = pose_for(surface->pose);
     namespace charge = membership_byte_sizes;
     constexpr auto node_bytes = charge::rank + charge::cell_mask + charge::tree_links;
-    auto remaining = association_bytes - plan.associations * charge::cell_demand;
     if (byte_refusal != nullptr && !reserve_membership_bytes(1, node_bytes, remaining, byte_refusal))
         return capacity;
     std::map<std::size_t, cell_mask> selected;
@@ -135,8 +137,12 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
                     if (!known && byte_refusal != nullptr &&
                         !reserve_membership_bytes(1, node_bytes, remaining, byte_refusal))
                         return capacity;
+                    auto* demand = plan.touch(index, remaining, byte_refusal);
+                    if (demand == nullptr)
+                        return capacity;
                     const auto target_patch = known ? previous : selected.emplace_hint(previous, index, cell_mask{});
                     static_cast<void>(target_patch->second.add(cell));
+                    static_cast<void>(demand->cells.add(cell));
                     ++count;
                 }
         }
@@ -149,18 +155,18 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
             while (bits != 0) {
                 const auto column = static_cast<std::size_t>(std::countr_zero(bits));
                 const auto slot = static_cast<std::int32_t>(row * 64 + column);
-                static_cast<void>(plan.patches[read].cells.add(slot));
-                plan.patches[read].used = true;
                 out.push_back({read, slot});
                 bits &= bits - 1;
             }
         }
+    if (byte_refusal != nullptr)
+        remaining += (selected.size() + 1) * node_bytes;
     return std::nullopt;
 }
 
 std::optional<membership_prepare_failure> add_chain(const map_effective_view& view, record_ref reference,
-                                                    membership_demands& plan,
-                                                    std::span<cell_mask> portal_slots) noexcept {
+                                                    membership_demands& plan, bool track_portals,
+                                                    std::size_t& remaining, membership_byte_refusal* refusal) {
     const auto lookup = view.record(reference);
     const auto* chain = lookup.record == nullptr ? nullptr : std::get_if<boundary_chain>(&lookup.record->value);
     if (chain == nullptr)
@@ -170,12 +176,18 @@ std::optional<membership_prepare_failure> add_chain(const map_effective_view& vi
         return *failure;
     const auto& demand = *std::get_if<membership_chain_demand>(&result);
     if (demand.read) {
-        auto& patch = plan.patches[*demand.read];
-        patch.used = true;
-        for (std::size_t row = 0; row < patch.cells.rows.size(); ++row) {
-            patch.cells.rows[row] |= demand.cells.rows[row];
-            if (!portal_slots.empty())
-                portal_slots[*demand.read].rows[row] |= demand.cells.rows[row];
+        auto* patch = plan.touch(*demand.read, remaining, refusal);
+        if (patch == nullptr)
+            return capacity;
+        if (track_portals && !patch->portal_slots) {
+            if (!reserve_membership_bytes(1, membership_byte_sizes::cell_mask, remaining, refusal))
+                return capacity;
+            patch->portal_slots = std::make_unique<cell_mask>();
+        }
+        for (std::size_t row = 0; row < patch->cells.rows.size(); ++row) {
+            patch->cells.rows[row] |= demand.cells.rows[row];
+            if (patch->portal_slots)
+                patch->portal_slots->rows[row] |= demand.cells.rows[row];
         }
     }
     return std::nullopt;
@@ -191,14 +203,14 @@ std::size_t count_slots(const cell_mask& mask) noexcept {
 std::optional<membership_prepare_failure> count_planned_faces(const map_effective_view& view, membership_demands& plan,
                                                               membership_demand_counts& counts) {
     for (std::size_t read = 0; read < plan.patches.size(); ++read) {
-        if (!plan.patches[read].used)
+        if (!plan.patches[read])
             continue;
         const auto& acquired = view.reads[read];
         const auto* surface = view.surface(acquired.key.surface_id);
         if (surface == nullptr || acquired.payload == nullptr)
             return membership_prepare_failure{invalid, {}};
         const auto& patch = acquired.payload->data();
-        const auto& mask = plan.patches[read].cells;
+        const auto& mask = plan.patches[read]->cells;
         for (std::size_t row = 0; row < mask.rows.size(); ++row) {
             auto bits = mask.rows[row];
             while (bits != 0) {
@@ -223,12 +235,12 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
                             static_cast<std::size_t>(local.x);
                         const auto& cell = patch.cells[offset];
                         if (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)
-                            plan.patches[read].chart_faces += 4;
+                            plan.patches[read]->chart_faces += 4;
                     }
                 }
             }
         }
-        counts.chart_faces += plan.patches[read].chart_faces;
+        counts.chart_faces += plan.patches[read]->chart_faces;
     }
     plan.extra_faces = counts.span_faces + counts.chart_faces;
     plan.chart_faces = counts.chart_faces;
@@ -236,6 +248,25 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
 }
 
 } // namespace
+
+membership_patch_demand* membership_demands::touch(std::size_t read, std::size_t& remaining,
+                                                   membership_byte_refusal* refusal) {
+    auto& patch = patches[read];
+    if (!patch) {
+        if (!reserve_membership_bytes(1, membership_byte_sizes::patch_demand, remaining, refusal))
+            return nullptr;
+        patch = std::make_unique<membership_patch_demand>();
+        ++touched;
+    }
+    return patch.get();
+}
+
+std::size_t membership_demands::release_patches() {
+    const auto released = patch_bytes();
+    decltype(patches){}.swap(patches);
+    touched = 0;
+    return released;
+}
 
 bool certified_membership_range(const fp::FpScope& scope, const effective_surface& surface) noexcept {
     if (!surface.pose)
@@ -252,8 +283,7 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                  std::size_t byte_limit, membership_demand_counts* counts,
                                                  membership_byte_refusal* byte_refusal) {
     const fp::FpScope scope;
-    constexpr auto patch_size = membership_byte_sizes::patch_demand + membership_byte_sizes::cell_mask;
-    if (!reserve_membership_bytes(view.reads.size(), patch_size, byte_limit, byte_refusal))
+    if (!reserve_membership_bytes(view.reads.size(), membership_byte_sizes::rank, byte_limit, byte_refusal))
         return capacity;
     const auto count = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* record) { return std::holds_alternative<space_footprint>(record->value); }));
@@ -277,7 +307,8 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
     }
     if (counts != nullptr)
         for (const auto& patch : plan.patches)
-            measured.footprint_target_slots += count_slots(patch.cells);
+            if (patch)
+                measured.footprint_target_slots += count_slots(patch->cells);
     for (std::size_t read = 0; read < view.reads.size(); ++read) {
         const auto& row = view.reads[read];
         const auto* surface = view.surface(row.key.surface_id);
@@ -292,17 +323,18 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                static_cast<std::size_t>(x)];
                 if ((cell.flags & 2U) == 0)
                     continue;
-                static_cast<void>(plan.patches[read].cells.add(slot_cell(rect.min_x + x, rect.min_z + z)));
-                plan.patches[read].used = true;
+                auto* demand = plan.touch(read, byte_limit, byte_refusal);
+                if (demand == nullptr)
+                    return capacity;
+                static_cast<void>(demand->cells.add(slot_cell(rect.min_x + x, rect.min_z + z)));
                 if (counts != nullptr)
                     ++measured.indoor_target_slots;
             }
     }
-    std::vector<cell_mask> portal_slots(counts != nullptr ? view.reads.size() : 0);
     const bool has_portals = std::ranges::any_of(
         records, [](const auto* record) { return std::holds_alternative<cave_portal>(record->value); });
     if (has_portals) {
-        auto remaining = byte_limit - plan.associations * membership_byte_sizes::cell_demand;
+        auto remaining = byte_limit;
         if (!reserve_membership_bytes(portal_prism_spaces::count(records), membership_byte_sizes::id, remaining,
                                       byte_refusal))
             return capacity;
@@ -319,7 +351,7 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                 return capacity;
             planned_bands.emplace_hint(at, band);
             ++measured.resolved_bands;
-            return add_chain(view, band, plan, portal_slots);
+            return add_chain(view, band, plan, counts != nullptr, remaining, byte_refusal);
         };
         for (const auto* record : records) {
             const auto* portal = std::get_if<cave_portal>(&record->value);
@@ -332,13 +364,18 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                     return *failure;
         }
     }
-    for (const auto& patch : plan.patches)
-        plan.cells += count_slots(patch.cells);
+    for (const auto& patch : plan.patches) {
+        if (!patch)
+            continue;
+        plan.cells += count_slots(patch->cells);
+        if (patch->portal_slots) {
+            measured.portal_target_slots += count_slots(*patch->portal_slots);
+            patch->portal_slots.reset();
+        }
+    }
     if (const auto failure = count_planned_faces(view, plan, measured))
         return *failure;
     if (counts != nullptr) {
-        for (const auto& slots : portal_slots)
-            measured.portal_target_slots += count_slots(slots);
         measured.unique_target_slots = plan.cells;
         measured.bound_associations = plan.associations;
         *counts = measured;

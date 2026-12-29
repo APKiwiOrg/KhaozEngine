@@ -16,56 +16,50 @@ public sealed partial class TileWorldView
         _loaded.TryGetValue(region, out RegionHandles? handles) && (uint)plane < (uint)handles.Surfaces.Length
             ? handles.Surfaces[plane] : null;
 
-    // Every plane stages its own publication group. After the last upload all groups validate again, then the
-    // region and its groups publish together. A later plane can announce a source change while earlier planes
-    // are staged. Source arrivals consumed by this capture must not cause a redundant upload on the first draw.
-    void LoadGameplayRegion(RegionCoord region, TileRegionProps[]? props)
+    // Every plane becomes a change of its own and all of them publish as one, so nothing that follows can leave the
+    // region half loaded. A throw leaves nothing loaded.
+    void LoadGameplayRegion(RegionCoord region)
     {
         WaterAvailabilityChanged(region);
-        var groups = new TileWaterPublication.Group?[_planes];
-        _loaded.EnsureCapacity(_loaded.Count + 1);
-        TileRegionProps[] snapshots = props ?? new TileRegionProps[_planes];
-        IReadOnlyList<GroundCoverInstance> cover;
+        var props = new TileRegionProps[_planes];
+        var changes = new TileWaterChange[_planes];
+        var handles = new RegionHandles(new MeshHandle?[_planes], props, Array.Empty<GroundCoverInstance>(),
+            TileRegionResidencyState.Gameplay, profileManaged: false);
         try
         {
             for (int plane = 0; plane < _planes; plane++)
             {
-                TileWaterPreparation preparation = CaptureWater(region, plane);
-                TileGroundCpuBuild ground = BuildGroundCpu(region, plane);
-                groups[plane] = StageGround(region, plane, ground, preparation);
-                if (groups[plane] is null) Queue(region, plane);
-                if (props is null)
-                    snapshots[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
+                TileWaterPreparation water = CaptureWater(region, plane);
+                changes[plane] = NewChange((region, plane), BuildGroundCpu(region, plane), water);
+                props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
             }
-            cover = BuildCover(region);
+            handles.Cover = BuildCover(region);
+            // The sources that arrived for these captures are part of them already.
             for (int plane = 0; plane < _planes; plane++)
-            {
-                if (groups[plane] is not { } group) continue;
-                if (SealGround(group))
-                {
-                    if (_dirty.Remove((region, plane))) _dirtyOrder.Remove((region, plane));
-                    continue;
-                }
-                DiscardGround(group);
-                groups[plane] = null;
-                Queue(region, plane);
-            }
+                if (_dirty.Remove((region, plane))) _dirtyOrder.Remove((region, plane));
+            _loaded[region] = handles;
+            GeneratedCoverCount += handles.Cover.Count;
+            if (_planes > 0) Finish(changes);
         }
         catch
         {
-            foreach (TileWaterPublication.Group? group in groups)
-                if (group is not null) DiscardGround(group);
+            if (_loaded.Remove(region)) GeneratedCoverCount -= handles.Cover.Count;
             for (int plane = 0; plane < _planes; plane++) ReleaseWater(region, plane);
             throw;
         }
-        var handles = new RegionHandles(new MeshHandle?[_planes], snapshots, cover, TileRegionResidencyState.Gameplay,
-            profileManaged: false);
-        _loaded[region] = handles;
-        foreach (TileWaterPublication.Group? group in groups)
-            if (group is not null) CommitGround(handles, group);
-        RequestPropClusters(snapshots);
-        GeneratedCoverCount += cover.Count;
+        // A scene callback can have unloaded it during the upload.
+        if (_loaded.ContainsKey(region)) RequestPropClusters(props);
     }
+
+    // Publishes ground that was built on this thread. In a frame only ground that needs no proof comes here.
+    internal void PublishGround(RegionCoord region, int plane, TileGroundCpuBuild ground, TileWaterPreparation water)
+    {
+        if (GroundAdmitted(ground, water)) Finish([NewChange((region, plane), ground, water)]);
+        else Queue(region, plane);
+    }
+
+    internal bool GroundAdmitted(TileGroundCpuBuild ground, TileWaterPreparation water) =>
+        (ground.Surface is not null) == GroundSurfaceRequested && water.Stamp.ScaleIsCurrent(_doc);
 
     // The synchronous factory used by both initial load and flush. Legacy views skip optical work entirely.
     internal TileGroundCpuBuild BuildGroundCpu(RegionCoord region, int plane)
@@ -73,5 +67,4 @@ public sealed partial class TileWorldView
         _onCpuBuild?.Invoke(new TileWorldBuildKey(region, plane, TileWorldBuildKind.FullGround));
         return TileGroundCpuBuild.Build(_doc, _catalogs, region, plane, TileGroundLod.Full, _mesher, GroundSurfaceRequested);
     }
-
 }

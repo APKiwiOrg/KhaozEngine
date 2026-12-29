@@ -121,6 +121,8 @@ internal sealed class TileWorldWaterTopologyRecorder : ITileWorldScene, ITileWor
     public bool TryGetWaterOpticsPadding(WaterLook? look, out float padding, out WaterOpticsSurfaceFailure reason) =>
         _optics.TryGetWaterOpticsPadding(look, out padding, out reason);
 
+    public bool TryResolveWaterLook(WaterLook? look, WaterLook into) => _optics.TryResolveWaterLook(look, into);
+
     MeshHandle Remember(MeshHandle handle, GltfMesh mesh)
     {
         _meshes[(handle.Index, handle.Generation)] = mesh;

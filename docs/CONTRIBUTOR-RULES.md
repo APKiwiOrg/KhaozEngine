@@ -105,9 +105,10 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `KhaozEngine.TileWorld.Physics.FloatingPoint.Tests` holds the water kernel's changed-control tests. It is a corpus
   assembly that the water kernel differential job checks class by class, so it takes no other test.
   `KhaozEngine.FloatingPoint.Tests` holds every other one: the determinism scope's tests that start from a changed
-  rounding mode, the fan-out determinism tests and support proposal admission under changed controls. Only the floating
-  point test assemblies compile the mode half of `WaterFloatingPointEnvironment` and the `FpPoke` rounding poke, so a
-  default assembly such as `KhaozEngine.TileWorld.Physics.Tests` has no API to set a control.
+  rounding mode, the fan-out determinism tests, support proposal admission, water bed certification, exact fractions
+  and descent cell clipping under changed controls. Only the floating point test assemblies compile the mode half
+  of `WaterFloatingPointEnvironment` and the `FpPoke` rounding poke, so a default assembly such as
+  `KhaozEngine.TileWorld.Physics.Tests` has no API to set a control.
   `scripts/check-fp-control-tests.sh` keeps it that way. It fails a native control setter declared outside its
   allow-list, another half of that class outside the floating point test projects, a project other than a floating point
   test project whose directory holds a control-setting source, any other tracked file whose `Compile` item names one

@@ -33,4 +33,6 @@ public sealed class WaterOpticsSurfaceException : ArgumentException
 
     /// <summary>The stable reason the surface was refused.</summary>
     public WaterOpticsSurfaceFailure Reason { get; }
+
+    internal (int X, int Z)? CoverageBin { get; init; }
 }

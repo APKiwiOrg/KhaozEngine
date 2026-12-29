@@ -9,6 +9,10 @@ color anywhere in the engine's public API is the `Color` from here.
 Linux Consumption plan, which has no .NET 10. A `net10.0` consumer resolves the `net10.0` asset
 automatically, so this is transparent to every other package.
 
+Internal exact fractions provide the arithmetic for Movement terrain descents and Render3D triangle water
+coverage. They reduce binary32 and binary64 values from their bit patterns, keep 63-bit magnitudes inline
+and fall back to arbitrary precision for wider results.
+
 - `MalformedDataException` (namespace `KhaozEngine`) - abstract base for every engine refusal for malformed
   input data whose BCL type would have been the sealed `InvalidDataException`. Catch this base to handle
   malformed data across families. Catch a concrete family type and inspect its `Reason` to distinguish

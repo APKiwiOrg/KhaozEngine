@@ -6509,7 +6509,8 @@ the native renderer, which allocates while it records. GPU allocation failures a
     - *Triangle field*, `WaterOpticsTriangleField(size, binColumns, binRows, triangles, certifiedRectangles)`: the
       actual rendered surface as `WaterOpticsTriangle` vertices in local metres, components X, signed rest depth,
       Z, plus the `WaterOpticsRectangle` certificates the water may sample. Construction proves exact coverage of
-      every certificate, with bin axes 1 through 1024, an atlas of at most 1024 by 1024 scalars and at most 32
+      every certificate. Exact edge and containment checks avoid clipping when they can prove the result directly.
+      The field supports bin axes 1 through 1024, an atlas of at most 1024 by 1024 scalars and at most 32
       candidates per bin. A refusal is a `WaterOpticsSurfaceException` with a typed `Reason`
       (`IncompleteCoverage`, `AmbiguousSurface`, `CapacityExceeded`, `UnrepresentableSurface`), never a partial
       field. Scene upload also refuses nonzero subnormal atlas scalars and non-normal inverse extents as
@@ -6539,7 +6540,9 @@ the native renderer, which allocates while it records. GPU allocation failures a
     returns that displacement for preflight. It throws `NotSupportedException` for FFT and `ArgumentException` for a
     swell whose inputs or reach are not finite. The non-throwing `scene.TryGetWaterOpticsPadding(look, out float
     padding, out WaterOpticsSurfaceFailure reason)` returns false with zero padding and `UncertifiedDisplacement` in
-    both cases, and `reason` is meaningful only on false. Bound FFT water throws `NotSupportedException` at
+    both cases, and `reason` is meaningful only on false. `scene.ResolveWaterLook(look, into)` states every field of
+    `into` as the scene draws `look` now, for a producer that keeps a covered look while the live one changes.
+    Bound FFT water throws `NotSupportedException` at
     `DrawWater` because FFT has no certified displacement envelope. A stale, foreign or released handle throws. No
     opted-in pixel falls back to scene depth, zero or deep water. With an active render origin the scene subtracts
     the frame origin from the binding origin in the same way as it does from the plane, so rebasing changes the
@@ -6560,7 +6563,11 @@ the native renderer, which allocates while it records. GPU allocation failures a
     TileWorld opts in per view with `TileWorldViewOptions.WaterDepthMode = TileWaterDepthMode.AuthoredBed` and
     builds triangle fields from its actual ground meshes. Its scene must implement
     `ITileWorldWaterTriangleOpticsScene`, whose `LoadWaterOpticsTriangles`, `UnloadWaterOpticsField` and
-    `TryGetWaterOpticsPadding` have no default bodies. An uncertified look such as FFT does not throw there. It
+    `TryGetWaterOpticsPadding` have no default bodies. `TryResolveWaterLook` states a look as the scene draws it and
+    returns false by default. `TileWorldView.Draw` never proves a bed. An edit, a load or a wider swell goes to the
+    build worker, and the old ground, water and look stay on the screen until the proven ones replace them, so an
+    edit shows some frames later. Call `Flush` to have it at once. `LoadRegion`, `Flush`, `PrimeAround` and
+    `SettleForCapture` prove in place and may take long. An uncertified look such as FFT does not throw there. It
     withdraws the opted-in water, records one diagnostic per region-plane with water, of the kind mapped from the
     scene's `reason` (`UncertifiedDisplacement` for FFT), keeps terrain building without reading neighbour sources, and
     republishes the water once the look is certifiable. Any refusal withdraws the whole region-plane request, at every
@@ -10772,7 +10779,8 @@ No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
 synchronized certificate cache without physics and is safe for concurrent callers. First use can exceed a frame
-or tick budget. Preparation caches immutable topology only and never replaces the live preview or actual Hold.
+or tick budget. Preparation reuses clipped column geometry for the duration of the call. The persistent
+certificate cache holds immutable topology. The live preview and actual Hold still run.
 `ExcludingAreas` views share the source's current terrain ownership and prepare its shared certificate cache.
 Later terrain attachment or evidence rebinding remains visible to existing views. Terrain links retain their
 stored policy, while planning and launch preview check the view's exclusions against retained analytic face
@@ -15998,12 +16006,14 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies completed generations nearest
-first with independent caps for full ground, cover, coarse ground and HLOD. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
+then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
-coarse ground and far clusters drawing until the full ground replaces them, so a promotion neither stalls the frame
-nor shows a hole. `PrimeAround` settles synchronously only the regions it loaded from `Unloaded` straight into
-gameplay and the already gameplay ground borders its arrivals dirty. Promotions, coarse ground, HLOD and all cover
+coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
+proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
+ground and old water stay on the screen until then.
+`PrimeAround` settles synchronously the regions it loaded from `Unloaded` straight into
+gameplay and the already gameplay ground borders its arrivals dirty, including their authored beds. Promotions, coarse ground, HLOD and all cover
 stay budgeted, so arrival cover lands a few frames after its ground. Missing LOD1 retains LOD0. Flattened HLOD
 availability is decided per cluster from the archetypes it actually places. A cluster containing a missing source
 retains individual geometry in Gameplay and Decor instead of creating a hole, without disabling another cluster
@@ -16206,12 +16216,14 @@ up to `TileWorldViewOptions.MaxRebuildsPerFlush` (16), leaving the rest counted 
 `Flush(int.MaxValue)` is the settle-now form for a view without a residency profile. A region kept by a three-state
 profile is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
 gameplay region, while the previous mesh keeps drawing, so `Flush(int.MaxValue)` no longer settles profile ground.
-Only `PrimeAround` and explicit offline `SettleForCapture` calls do. Active same-plane door clearances extend
-the ground-cover reach beyond the fixed mesh margin. Streaming a region rebuilds every loaded ground mesh or cover cache affected by its border
-data, solid footprints, upper roofs or tagged doors. A dirty region is never streamed out (unloading unsaved edits
-would throw, so it stays resident and logs once), and a torn region file throws `TileWorldException` straight out of
-`Update` rather than drawing a hole. The refusal carries `TileWorldRefusal.RegionHashMismatch`, `Region`,
-`SourceName`, `ExpectedHash` and `ActualHash`.
+Only `PrimeAround` and explicit offline `SettleForCapture` calls do. With an authored water bed the next mark on
+such a region stays in `PendingRebuilds` until that ground has landed in `Draw`, so a loop that calls
+`Flush(int.MaxValue)` until nothing is pending never ends. Keep drawing, or call `SettleForCapture` offline. Active
+same-plane door clearances extend the ground-cover reach beyond the fixed mesh margin. Streaming a region rebuilds
+every loaded ground mesh or cover cache affected by its border data, solid footprints, upper roofs or tagged doors.
+A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
+a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
+carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range

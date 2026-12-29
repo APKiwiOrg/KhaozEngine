@@ -37,6 +37,7 @@ public sealed partial class TileWorldView
         // The global snapshot is validated in Draw. A split compares only the archetypes its ground list draws.
         if (split is null || !ReferenceEquals(split.Source, ground) || !split.Key.Matches(_animatedFoliageStyles))
         {
+            using var releases = _release.Enter();
             AnimatedPropSplit? replacement = selection.Count == 0 || ground.Count == 0
                 ? null : new AnimatedPropSplit(ground, props.GroundObjectIds, _animatedFoliageStyles);
             if (split is not null) ReleaseAnimatedFoliage(handles, plane);
@@ -86,7 +87,7 @@ public sealed partial class TileWorldView
     void ReleaseAnimatedFoliage(RegionHandles handles, int plane)
     {
         if (!_animatedPropSplits.TryGetValue(handles, out AnimatedPropSplit?[]? splits)) return;
-        if (splits[plane] is { Foliage.Count: > 0 } split) _scene.ReleaseGroundCover(split.Foliage);
+        if (splits[plane] is { Foliage.Count: > 0 } split) _release.Add(_scene.ReleaseGroundCover, split.Foliage);
         splits[plane] = null;
     }
 
@@ -94,7 +95,7 @@ public sealed partial class TileWorldView
     {
         if (!_animatedPropSplits.Remove(handles, out AnimatedPropSplit?[]? splits)) return;
         foreach (AnimatedPropSplit? split in splits)
-            if (split is { Foliage.Count: > 0 }) _scene.ReleaseGroundCover(split.Foliage);
+            if (split is { Foliage.Count: > 0 }) _release.Add(_scene.ReleaseGroundCover, split.Foliage);
     }
 
     sealed class AnimatedPropSplit

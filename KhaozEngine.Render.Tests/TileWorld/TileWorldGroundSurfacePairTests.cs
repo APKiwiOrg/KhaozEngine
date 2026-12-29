@@ -23,10 +23,10 @@ public sealed class TileWorldGroundSurfacePairTests
         TileGroundCpuBuild ground = TileGroundCpuBuild.Build(doc, catalogs, Origin, 0, TileGroundLod.Full,
             new TileGroundMesherOptions(), captureOpticalSurface: true);
         var water = new TileWaterPreparation([], new TileWaterSourceStamp(doc, [], null), 0, null);
-        TileWaterPublication.Group? group = view.StageGround(Origin, 0, ground, water);
-        Assert.NotNull(group);
-        Assert.Same(ground.Mesh, scene.GroundMeshes[group.Mesh!.Value.Index]);
-        view.DiscardGround(group);
+        view.LoadRegion(Origin);
+        view.PublishGround(Origin, 0, ground, water);
+        Assert.Same(ground.Surface, view.AcceptedGroundSurface(Origin, 0));
+        Assert.Same(ground.Mesh, scene.GroundMeshes[scene.MeshLoads[^1].Index]);
     }
 
     [Fact]
@@ -62,8 +62,6 @@ public sealed class TileWorldGroundSurfacePairTests
         view.LoadRegion(Origin);
         TileGroundSurfaceSnapshot first = view.AcceptedGroundSurface(Origin, 0)!;
         scene.ThrowOnMeshLoad = scene.MeshLoads.Count + 1;
-        // A border dependency requests replacement while this accepted pair remains valid. Announcing
-        // a change to its own source would correctly withdraw authored-bed ground before replacement.
         view.MarkDirty(new TileRect(64, 10, 1, 1), 0);
         Assert.Throws<InvalidOperationException>(() => view.Flush(int.MaxValue));
         Assert.Same(first, view.AcceptedGroundSurface(Origin, 0));
@@ -98,6 +96,7 @@ public sealed class TileWorldGroundSurfacePairTests
         view.Draw(Focus);
         dispatcher.RunAll();
         view.Draw(Focus);
+        view.Draw(Focus);
         TileGroundSurfaceSnapshot coarse = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(Origin, 0));
         Assert.Equal(TileGroundLod.Coarse4, coarse.Lod);
         AssertUploaded(scene, coarse);
@@ -107,6 +106,7 @@ public sealed class TileWorldGroundSurfacePairTests
         {
             view.Draw(Focus);
             dispatcher.RunAll();
+            view.Draw(Focus);
             view.Draw(Focus);
         }
         TileGroundSurfaceSnapshot full = Assert.IsType<TileGroundSurfaceSnapshot>(view.AcceptedGroundSurface(Origin, 0));

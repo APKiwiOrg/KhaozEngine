@@ -7,11 +7,11 @@ namespace KhaozEngine.Tests;
 public partial class ArchitectureTests
 {
     [Fact]
-    public void Movement_ReferencesOnlyLocomotionNavigationAndPhysics()
+    public void Movement_ReferencesOnlyLocomotionNavigationPhysicsAndPrimitives()
     {
         Project movement = LoadGraph()["KhaozEngine.Movement"];
         Assert.True(movement.IsPackableLibrary);
-        Assert.Equal(new[] { "Locomotion", "Navigation", "Physics" },
+        Assert.Equal(new[] { "Locomotion", "Navigation", "Physics", "Primitives" },
             movement.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
         Assert.DoesNotContain(movement.PackageRefs, package => !IgnoredInfraPackages.Contains(package));
     }

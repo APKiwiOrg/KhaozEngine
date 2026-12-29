@@ -6,208 +6,157 @@ using KhaozEngine.TileWorld.Render3D;
 namespace KhaozEngine.TileWorld;
 
 /// <summary>A refused optical request. Its preparation stays owned, so an awaited source arrival can retry it
-/// within that source's publication group, without a remesh.</summary>
+/// within that source's publication, without a remesh.</summary>
 internal sealed record TileWaterRefusal(TileWaterPreparation Preparation, TileWaterOpticsFailure Failure,
-    TileWaterSourceStamp? Availability);
+    TileWaterSourceStamp? Availability, long Age)
+{
+    /// <summary>The announced change its region was last queued for, so a failed rebuild is not tried in every frame.</summary>
+    internal long QueuedAt { get; set; } = -1;
+}
 
-/// <summary>Owns resident optical generations, refusals, their diagnostics and dependency metadata. A source
-/// replacement stages every dependent field against one candidate table, uploads all of them, validates again
-/// and swaps the complete group at once. Any upload failure discards the whole group.</summary>
+/// <summary>Owns resident optical generations, refusals, their diagnostics and dependency metadata. A change of
+/// ground carries every dependent field, and all of them are captured, uploaded and swapped as one.</summary>
 internal sealed class TileWaterPublication
 {
     readonly ITileWorldWaterTriangleOpticsScene? _scene;
+    readonly TileSceneRelease _release;
     readonly Dictionary<(RegionCoord Region, int Plane), TileWaterOpticsFailure> _failures = new();
     readonly List<(RegionCoord Region, int Plane)> _dependents = new();
     IReadOnlyList<TileWaterOpticsFailure> _failureSnapshot = Array.Empty<TileWaterOpticsFailure>();
 
-    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene) => _scene = scene;
+    internal TileWaterPublication(ITileWorldWaterTriangleOpticsScene? scene, TileSceneRelease release)
+    {
+        _scene = scene;
+        _release = release;
+        Validation = new TileWaterPublicationValidation(Registry);
+    }
+
+    internal TileWaterPublicationValidation Validation { get; }
 
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterGeneration> Resident { get; } = new();
     internal Dictionary<(RegionCoord Region, int Plane), TileWaterRefusal> Refused { get; } = new();
     internal TileWaterDependencyRegistry Registry { get; } = new();
     internal IReadOnlyList<TileWaterOpticsFailure> Failures => _failureSnapshot;
-    internal TileWaterOpticsFailure? FailureOf((RegionCoord Region, int Plane) key) =>
-        _failures.TryGetValue(key, out TileWaterOpticsFailure failure) ? failure : null;
     internal int FailureCount => _failures.Count;
     internal bool SweepDue { get; set; }
 
-    internal sealed class Member((RegionCoord Region, int Plane) key, TileWaterPreparation preparation, object? previous,
-        bool own)
+    internal TileWaterPreparation? PreparationOf((RegionCoord Region, int Plane) key) =>
+        Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation.Preparation
+        : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal.Preparation : null;
+
+    /// <summary>How long ago the present field or refusal was decided, the smallest number first.</summary>
+    internal long AgeOf((RegionCoord Region, int Plane) key) =>
+        Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation.Age : Refused[key].Age;
+
+    internal bool HasDependents((RegionCoord Region, int Plane) source)
     {
-        internal (RegionCoord Region, int Plane) Key { get; } = key;
-        internal TileWaterPreparation Preparation { get; } = preparation;
-        internal object? Previous { get; } = previous;
-        internal bool Own { get; } = own;
-        internal TileWaterTriangleOutcome Outcome { get; set; } = TileWaterTriangleOutcome.Empty;
-        internal TileWaterGeneration? Staged { get; set; }
-        internal bool Dropped { get; set; }
+        _dependents.Clear();
+        Registry.CollectDependents(source, _dependents);
+        return _dependents.Count > 1 || (_dependents.Count == 1 && _dependents[0] != source);
     }
 
-    /// <summary>One staged source replacement. Mesh and Ground belong to the view's half of the swap.</summary>
-    internal sealed class Group
+    /// <summary>Reads everything the proof of a change needs. The worker gets only the immutable result.</summary>
+    internal void Capture(TileWaterChange change, Func<RegionCoord, TileGroundSurfaceSnapshot?> sources,
+        in TileWaterSourceContext context, Func<(RegionCoord Region, int Plane), TileWaterPreparation> prepareDependent)
     {
-        readonly bool _changesSource;
-        readonly TileGroundSurfaceSnapshot? _candidate;
-        readonly Func<RegionCoord, int, TileGroundSurfaceSnapshot?> _accepted;
-
-        internal Group(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
-            Func<RegionCoord, int, TileGroundSurfaceSnapshot?> accepted)
+        change.Members.Clear();
+        change.Captured = true;
+        SweepDue = true;
+        if (_scene is null) return;
+        change.Members.Add(new TileWaterChange.Member(change.Key, change.Water));
+        if (change.Ground is not null)
         {
-            Region = region;
-            Plane = plane;
-            _changesSource = changesSource;
-            _candidate = candidate;
-            _accepted = accepted;
-            Table = Source;
+            var dependents = new List<(RegionCoord Region, int Plane)>();
+            Registry.CollectDependents(change.Key, dependents);
+            foreach (var dependent in dependents)
+                if (dependent != change.Key)
+                    change.Members.Add(new TileWaterChange.Member(dependent, prepareDependent(dependent)));
         }
-
-        internal RegionCoord Region { get; }
-        internal int Plane { get; }
-        internal List<Member> Members { get; } = new();
-        internal TileGroundCpuBuild? Ground { get; set; }
-        internal MeshHandle? Mesh { get; set; }
-        // The one candidate table: this transaction's candidate overlays the accepted sources.
-        internal Func<RegionCoord, TileGroundSurfaceSnapshot?> Table { get; }
-
-        TileGroundSurfaceSnapshot? Source(RegionCoord region) =>
-            _changesSource && region == Region ? _candidate : _accepted(region, Plane);
+        foreach (TileWaterChange.Member member in change.Members)
+        {
+            TileWaterPreparation water = member.Preparation;
+            member.Captured = water.Refusal is { } refusal && water.Planes.Length > 0
+                ? TileWaterTrianglePreparation.Request.Refused(refusal)
+                : TileWaterTrianglePreparation.Capture(water, member.Key.Region, member.Key.Plane, sources, context);
+        }
     }
 
-    object? Previous((RegionCoord Region, int Plane) key) =>
-        Resident.TryGetValue(key, out TileWaterGeneration? generation) ? generation
-        : Refused.TryGetValue(key, out TileWaterRefusal? refusal) ? refusal : null;
-
-    internal Group Stage(RegionCoord region, int plane, bool changesSource, TileGroundSurfaceSnapshot? candidate,
-        TileWaterPreparation? own, Func<RegionCoord, int, TileGroundSurfaceSnapshot?> accepted,
-        in TileWaterSourceContext context)
+    /// <summary>Uploads the fields of every proven member, drawn in the look of the view.</summary>
+    internal void Upload(TileWaterChange change, WaterLook? look)
     {
-        var group = new Group(region, plane, changesSource, candidate, accepted);
-        var key = (region, plane);
-        if (own is not null) group.Members.Add(new Member(key, own, Previous(key), own: true));
-        if (changesSource && _scene is not null)
+        foreach (TileWaterChange.Member member in change.Members)
         {
-            _dependents.Clear();
-            Registry.CollectDependents(key, _dependents);
-            foreach ((RegionCoord Region, int Plane) dependent in _dependents)
+            if (member.Outcome.Failure is not null) continue;
+            try
             {
-                if (dependent == key) continue;
-                if (Resident.TryGetValue(dependent, out TileWaterGeneration? generation))
-                    group.Members.Add(new Member(dependent, generation.Preparation, generation, own: false));
-                else if (Refused.TryGetValue(dependent, out TileWaterRefusal? refusal))
-                    group.Members.Add(new Member(dependent, refusal.Preparation, refusal, own: false));
+                member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene, _release) { Age = change.Age };
+                member.Staged.SetLook(look);
+            }
+            catch (TileWaterFieldRefusedException refused)
+            {
+                // The backend refused a scalar before allocating. That refuses this member, not the change.
+                member.Outcome = member.Outcome.Refused(new TileWaterOpticsFailure(member.Key.Region,
+                    member.Key.Plane, refused.Field.Level, TileWaterTrianglePreparation.Kind(refused.Reason),
+                    Domain: refused.Field.Domain));
             }
         }
-        try
-        {
-            foreach (Member member in group.Members)
-            {
-                TileWaterPreparation preparation = member.Preparation;
-                // Uncertified and latched preparations publish terrain only. Their water is the carried refusal.
-                if (preparation.Refusal is { } refusal && preparation.Planes.Length > 0)
-                    member.Outcome = TileWaterTriangleOutcome.Empty.Refused(refusal);
-                else if (_scene is not null)
-                    member.Outcome = TileWaterTrianglePreparation.Prepare(preparation, member.Key.Region,
-                        member.Key.Plane, group.Table, context);
-                if (member.Outcome.Failure is not null) continue;
-                try
-                {
-                    member.Staged = new TileWaterGeneration(member.Preparation, member.Outcome, _scene);
-                }
-                catch (TileWaterFieldRefusedException refused)
-                {
-                    // The backend refused a scalar before allocating. That refuses this member, not the group.
-                    member.Outcome = member.Outcome.Refused(new TileWaterOpticsFailure(member.Key.Region,
-                        member.Key.Plane, refused.Field.Level, TileWaterTrianglePreparation.Kind(refused.Reason),
-                        Domain: refused.Field.Domain));
-                }
-            }
-        }
-        catch
-        {
-            Discard(group);
-            throw;
-        }
-        return group;
     }
 
-    /// <summary>The second validation, after every upload and immediately before the swap.</summary>
-    internal void Revalidate(Group group, Func<TileWaterPreparation, bool> inputsCurrent, in TileWaterSourceContext context)
+    internal void Discard(TileWaterChange change)
     {
-        foreach (Member member in group.Members)
+        foreach (TileWaterChange.Member member in change.Members)
         {
-            if (member.Dropped) continue;
-            bool current = inputsCurrent(member.Preparation) &&
-                (member.Own || ReferenceEquals(Previous(member.Key), member.Previous)) &&
-                (member.Outcome.Failure is not null ||
-                    TileWaterTrianglePreparation.SourcesCurrent(member.Outcome, group.Table, context));
-            if (current) continue;
-            member.Dropped = true;
-            member.Staged?.Dispose();
+            member.Staged?.Retire(_release);
             member.Staged = null;
         }
     }
 
-    internal void Discard(Group group)
+    /// <summary>Puts every member on the screen, or its refusal in the place of what was there.</summary>
+    internal void Commit(TileWaterChange change)
     {
-        foreach (Member member in group.Members)
-        {
-            member.Staged?.Dispose();
-            member.Staged = null;
-        }
-    }
-
-    /// <summary>Swap every member at once. Retired generations are released only after all replacements are
-    /// resident. A dropped member withdraws and asks for a rebuild.</summary>
-    internal void Commit(Group group, Action<RegionCoord, int> queue)
-    {
-        var retired = new List<TileWaterGeneration>();
-        foreach (Member member in group.Members)
+        foreach (TileWaterChange.Member member in change.Members)
         {
             (RegionCoord Region, int Plane) key = member.Key;
-            if (!member.Own && !ReferenceEquals(Previous(key), member.Previous))
-            {
-                member.Staged?.Dispose();
-                continue;
-            }
-            Remove(key, retired);
-            if (member.Dropped)
-            {
-                queue(key.Region, key.Plane);
-                continue;
-            }
+            Withdraw(key);
             Registry.Register(key, member.Outcome.SourceKeys);
             if (member.Staged is { } staged)
             {
                 Resident[key] = staged;
+                member.Staged = null;
                 ForgetFailure(key);
                 continue;
             }
-            TileWaterOpticsFailure failure = member.Outcome.Failure!.Value;
-            Refused[key] = new TileWaterRefusal(member.Preparation, failure, member.Outcome.Availability);
-            RecordFailure(key, failure);
+            Refuse(key, member.Preparation, member.Outcome.Failure!.Value, member.Outcome.Availability, change.Age);
         }
-        foreach (TileWaterGeneration generation in retired) generation.Dispose();
         SweepDue = true;
     }
 
-    void Remove((RegionCoord Region, int Plane) key, List<TileWaterGeneration>? retired)
+    /// <summary>Withdraws water that needs no proof to be refused, and names the reason.</summary>
+    internal void Refuse((RegionCoord Region, int Plane) key, TileWaterPreparation water)
     {
-        if (Resident.Remove(key, out TileWaterGeneration? old))
-        {
-            if (retired is null) old.Dispose();
-            else retired.Add(old);
-        }
+        Withdraw(key);
+        Refuse(key, water, water.Refusal!.Value, null, age: 0);
+    }
+
+    void Refuse((RegionCoord Region, int Plane) key, TileWaterPreparation water, TileWaterOpticsFailure failure,
+        TileWaterSourceStamp? availability, long age)
+    {
+        Refused[key] = new TileWaterRefusal(water, failure, availability, age);
+        RecordFailure(key, failure);
+    }
+
+    /// <summary>Withdraw resident or refused water. The diagnostic remains until the rebuild decides.</summary>
+    internal void Withdraw((RegionCoord Region, int Plane) key)
+    {
+        if (Resident.Remove(key, out TileWaterGeneration? old)) old.Retire(_release);
         Refused.Remove(key);
         Registry.Unregister(key);
         SweepDue = true;
     }
 
-    /// <summary>Withdraw resident or refused water. The diagnostic remains until the rebuild decides.</summary>
-    internal void Withdraw((RegionCoord Region, int Plane) key) => Remove(key, null);
-
     internal void Release((RegionCoord Region, int Plane) key)
     {
-        Remove(key, null);
+        Withdraw(key);
         ForgetFailure(key);
     }
 
@@ -220,19 +169,19 @@ internal sealed class TileWaterPublication
         foreach ((RegionCoord Region, int Plane) dependent in _dependents)
         {
             if (!Resident.Remove(dependent, out TileWaterGeneration? generation)) continue;
-            generation.Dispose();
+            generation.Retire(_release);
             TileWaterPreparation preparation = generation.Preparation;
             var failure = new TileWaterOpticsFailure(dependent.Region, dependent.Plane,
                 preparation.Planes.Length > 0 ? preparation.Planes[0].SurfaceY : 0f,
                 TileWaterOpticsFailureKind.MissingSurfaceData, source.Region);
-            Refused[dependent] = new TileWaterRefusal(preparation, failure, generation.Availability);
+            Refused[dependent] = new TileWaterRefusal(preparation, failure, generation.Availability, generation.Age);
             RecordFailure(dependent, failure);
         }
     }
 
     internal void ReleaseAll()
     {
-        foreach (TileWaterGeneration generation in Resident.Values) generation.Dispose();
+        foreach (TileWaterGeneration generation in Resident.Values) generation.Retire(_release);
         Resident.Clear();
         Refused.Clear();
         Registry.Clear();

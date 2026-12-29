@@ -145,6 +145,33 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `RegionCoord.GetHashCode` differs from process to process, so do not store it.
 - Heights that `ke-tileedit` writes into a catalog replace the file in one step, so a stop leaves the old or the new catalog.
 
+- `TileWorldView.Draw` never proves an authored water bed. The build worker does, for residency changes, for edits of
+  directly loaded regions and for wider waves, and the scene thread swaps the ground and every field that reads it in
+  one frame.
+  - With `TileWaterDepthMode.AuthoredBed`, an edit of a directly loaded region shows some frames later. Until then the
+    old ground and its water stay on the screen. Call `Flush` after the edit to have it at once.
+  - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
+    overlaps with theirs and may take long. `Flush` takes back from the worker only what its budget lets it rebuild.
+  - With an authored bed a mark on a region of a residency profile stays in `PendingRebuilds` until the ground of the
+    mark before it has landed through `Draw`. `Flush(int.MaxValue)` does not drain it, however often it is called. `Draw`
+    does over some frames, and `SettleForCapture` does offline.
+  - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
+    `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
+    views with and without an authored bed. With an authored bed they do so during the whole `Draw`.
+  - When the scene throws while it releases a handle, the view still tries every other queued release once. When only
+    releases throw, the call completes and then throws the first of these failures. A failure of the upload of new
+    ground or water comes out instead, and so does any failure of a `LoadRegion` that no scene callback started. That
+    holds in views with and without an authored bed, but not for the merged mesh of a prop cluster that a rebuild
+    replaces.
+  - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
+    every field covers it, where water used to disappear until then. A calmer swell that the fields cover applies at
+    once and keeps them, where every field used to be proven again. The wider fields and their memory stay until their
+    ground changes.
+  - `ITileWorldWaterTriangleOpticsScene.TryResolveWaterLook` lets a scene state the look it draws. Its default body
+    returns false, and such a view hides water that wider waves outgrow until the wider proof lands, under a look that
+    widens in every frame until it stops. `Scene3D.ResolveWaterLook` and `WaterLook.CopyFrom` do it for the shipped
+    scene.
+
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
   that once.
@@ -414,6 +441,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
   footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
   by up to 57/255. Near and middle water keep the same appearance.
+
+- Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
+  bound and refusal order.
+- Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
+  bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
+  reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

@@ -364,5 +364,55 @@ namespace KhaozEngine.Render3D
 
             return scratch;
         }
+
+        /// <summary>States every field of this look from <paramref name="settings"/>, so it inherits nothing.</summary>
+        public void CopyFrom(WaterSettings settings)
+        {
+            if (settings is null) throw new ArgumentNullException(nameof(settings));
+            WaveSource = settings.WaveSource;
+            DeepColor = settings.DeepColor;
+            ShallowColor = settings.ShallowColor;
+            AbsorptionPerMetre = settings.AbsorptionPerMetre;
+            UnderwaterSunlight = settings.UnderwaterSunlight;
+            UnderwaterPenumbraPerMetre = settings.UnderwaterPenumbraPerMetre;
+            UnderwaterCaustics = settings.UnderwaterCaustics;
+            CausticStrength = settings.CausticStrength;
+            WaterColumnLight = settings.WaterColumnLight;
+            WaterColor = settings.WaterColor;
+            Clarity = settings.Clarity;
+            ShallowDepth = settings.ShallowDepth;
+            Opacity = settings.Opacity;
+            SwellAmplitude = settings.SwellAmplitude;
+            SwellWavelength = settings.SwellWavelength;
+            SwellDirectionDegrees = settings.SwellDirectionDegrees;
+            SwellSpreadDegrees = settings.SwellSpreadDegrees;
+            SwellSteepness = settings.SwellSteepness;
+            SwellSpeed = settings.SwellSpeed;
+            SwellSeed = settings.SwellSeed;
+            SwellComponents = settings.SwellComponents;
+            ShoalingStrength = settings.ShoalingStrength;
+            SurfStrength = settings.SurfStrength;
+            WaveScale = settings.WaveScale;
+            WaveSpeed = settings.WaveSpeed;
+            NormalStrength = settings.NormalStrength;
+            WaveWarpStrength = settings.WaveWarpStrength;
+            RippleComponents = settings.RippleComponents;
+            RippleLacunarity = settings.RippleLacunarity;
+            RippleGain = settings.RippleGain;
+            RippleSeed = settings.RippleSeed;
+            VarianceToRoughness = settings.VarianceToRoughness;
+            DetailFadeDistance = settings.DetailFadeDistance;
+            DistantDetailScale = settings.DistantDetailScale;
+            GlintStrength = settings.GlintStrength;
+            GlintRoughness = settings.GlintRoughness;
+            GlintDistantRoughness = settings.GlintDistantRoughness;
+            GlintExponent = settings.GlintExponent;
+            FoamColor = settings.FoamColor;
+            FoamStrength = settings.FoamStrength;
+            FoamCrestCoverage = settings.FoamCrestCoverage;
+            FoamShoreWidth = settings.FoamShoreWidth;
+            FoamPatternScale = settings.FoamPatternScale;
+            ShoreFadeDistance = settings.ShoreFadeDistance;
+        }
     }
 }

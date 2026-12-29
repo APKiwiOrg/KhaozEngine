@@ -16,6 +16,8 @@ internal static class TileWorldBuildOrder<TOutput>
 
     static int NearestFirst(TileWorldBuildResult<TOutput> a, TileWorldBuildResult<TOutput> b, RegionCoord focus)
     {
+        int provenFirst = (b.Key.Kind == TileWorldBuildKind.WaterCertification).CompareTo(a.Key.Kind == TileWorldBuildKind.WaterCertification);
+        if (provenFirst != 0) return provenFirst;
         int ad = Distance(a.Key.Region, focus);
         int bd = Distance(b.Key.Region, focus);
         if (ad != bd) return ad.CompareTo(bd);

@@ -99,7 +99,8 @@ No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
 synchronized certificate cache without physics and is safe for concurrent callers. First use can exceed a frame
-or tick budget. Preparation caches immutable topology only and never replaces the live preview or actual Hold.
+or tick budget. Preparation reuses clipped column geometry for the duration of the call. The persistent
+certificate cache holds immutable topology. The live preview and actual Hold still run.
 
 Area-exclusion views read terrain ownership through their source, including later attachment and evidence
 rebinding. Internal attach and rebind calls on a view forward to that source, so no view installs a separate

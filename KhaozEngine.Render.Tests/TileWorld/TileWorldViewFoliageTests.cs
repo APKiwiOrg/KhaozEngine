@@ -231,7 +231,7 @@ public class TileWorldViewFoliageTests
     }
 
     [Fact]
-    public void View_FreesUploadedGroundWhenCoverGenerationRejectsTheRegion()
+    public void View_UploadsNothingWhenCoverGenerationRejectsTheRegion()
     {
         TileWorldDocument doc = TileRenderTestData.HillWorld();
         doc.SetFoliageLayer(WideLayer(clearance: 0f, spacing: 0.01f));
@@ -242,8 +242,7 @@ public class TileWorldViewFoliageTests
         Assert.Throws<ArgumentException>(() => view.LoadRegion(TileRenderTestData.Region));
 
         Assert.Equal(0, view.LoadedRegionCount);
-        Assert.Single(scene.MeshLoads);
-        Assert.Single(scene.MeshUnloads);
+        Assert.Empty(scene.MeshLoads);
         Assert.Equal(before, scene.AliveMeshCount);
     }
 

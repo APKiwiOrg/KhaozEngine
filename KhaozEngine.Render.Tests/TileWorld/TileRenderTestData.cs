@@ -433,6 +433,34 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     /// plane, which is the only way to reach the half-uploaded paths a real device reaches at 3am.</summary>
     public int ThrowOnMeshLoad { get; set; }
 
+    bool _releasesThrow;
+
+    /// <summary>What releases threw inside <see cref="ReleasesThrow"/>, in their order.</summary>
+    public List<Exception> ReleaseFailures { get; } = new();
+
+    /// <summary>Until it is disposed, every release frees its handle and throws after it.</summary>
+    public IDisposable ReleasesThrow() => new ThrowingReleases(this);
+
+    sealed class ThrowingReleases : IDisposable
+    {
+        readonly RecordingTileWorldScene _scene;
+        public ThrowingReleases(RecordingTileWorldScene scene) => (_scene = scene)._releasesThrow = true;
+        public void Dispose() => _scene._releasesThrow = false;
+    }
+
+    /// <summary>Releases of a handle that was not alive any more.</summary>
+    public int StaleReleases { get; private set; }
+
+    void Released()
+    {
+        if (!_releasesThrow) return;
+        ReleaseFailures.Add(new InvalidOperationException("Refused release."));
+        throw ReleaseFailures[^1];
+    }
+
+    /// <summary>Runs before every ground-mesh upload, as a scene that calls back into the view.</summary>
+    public Action? BeforeMeshLoad { get; set; }
+
     /// <summary>The same for <see cref="LoadPropMeshes"/>, counted over archetypes rather than parts.</summary>
     public int ThrowOnPropMeshLoad { get; set; }
 
@@ -453,6 +481,7 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     /// <see cref="ThrowOnMeshLoad"/> names, which throws having uploaded nothing.</summary>
     public MeshHandle LoadMesh(GltfMesh mesh)
     {
+        BeforeMeshLoad?.Invoke();
         if (MeshLoads.Count + 1 == ThrowOnMeshLoad)
             throw new InvalidOperationException($"the fake refused ground-mesh upload {ThrowOnMeshLoad}.");
 
@@ -494,12 +523,23 @@ public sealed partial class RecordingTileWorldScene : ITileWorldScene, ITileWorl
     {
         if (handle.Generation == 0) return;
         if (!_alive.Remove(handle.Index))
+        {
+            StaleReleases++;
             throw new InvalidOperationException($"mesh {handle.Index} was already unloaded.");
+        }
         MeshUnloads.Add(handle);
+        Released();
     }
 
     /// <summary>Records one mesh draw at its world transform.</summary>
-    public void DrawMesh(MeshHandle handle, Matrix4x4 world) => Drawn.Add((handle, world));
+    public void DrawMesh(MeshHandle handle, Matrix4x4 world)
+    {
+        Drawn.Add((handle, world));
+        OnDrawMesh?.Invoke();
+    }
+
+    /// <summary>What the scene does inside a mesh draw.</summary>
+    public Action? OnDrawMesh { get; set; }
 
     /// <summary>Every silhouette draw, in submission order, with the transform, colour and width it rode.</summary>
     public List<(MeshHandle Handle, Matrix4x4 World, KhaozEngine.Primitives.Color Color, float Width)> Silhouettes { get; } = new();

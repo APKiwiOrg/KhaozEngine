@@ -40,7 +40,13 @@ internal sealed class GltfStrictImageInputs
             int length = row.GetProperty("byteLength").GetInt32();
             if (length < 0 || offset < 0 || (long)offset + length > buffers[buffer].Length)
                 throw GltfDecodeAdmission.Invalid("Buffer view exceeds its buffer.");
-            Views[i] = new(new(buffer, offset, length), GltfDecodeAdmission.Int(row, "byteStride", 0));
+            int stride = 0;
+            if (row.TryGetProperty("byteStride", out var statedStride))
+            {
+                stride = statedStride.GetInt32();
+                if (stride <= 0) throw GltfDecodeAdmission.Invalid("Buffer view stride must be positive when supplied.");
+            }
+            Views[i] = new(new(buffer, offset, length), stride);
         }
         images = new Image[tables.Images.Length];
         for (int i = 0; i < images.Length; i++)

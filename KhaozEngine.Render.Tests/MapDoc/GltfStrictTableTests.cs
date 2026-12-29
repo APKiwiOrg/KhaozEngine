@@ -28,6 +28,15 @@ public sealed class GltfStrictTableTests
     }
 
     [Fact]
+    public void A_declared_zero_stride_is_invalid()
+    {
+        var model = Model(out var binary);
+        model["bufferViews"]![0]!["byteStride"] = 0;
+        Assert.Equal(GltfDecodeStatus.Invalid, Assert.Throws<GltfDecodeRefusal>(() =>
+            GltfDecodeAdmission.Measure(NativeRenderAssetFixtures.Pack(model, binary), new(new()))).Status);
+    }
+
+    [Fact]
     public void Table_limit_reports_count_and_bound_before_reading_rows()
     {
         var model = Model(out var binary);

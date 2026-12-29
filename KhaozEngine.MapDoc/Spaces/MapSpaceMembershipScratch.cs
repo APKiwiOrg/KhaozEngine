@@ -26,6 +26,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     readonly MapMembershipPreparedView? _prepared;
     readonly MapScopedSurfaces _view;
     readonly MapDocumentFinding? _queryRefusal;
+    internal int ProducedPartsForTests => _scratch.RawCount;
     internal object BoundRowsIdentityForTests => MapTestObservationIdentity.For(_geometry.Bounds);
     MapMembershipPreparedGeometry _geometry => _prepared!.Geometry;
     MapMembershipPreparedFootprint[] _footprints => _prepared!.Footprints;
@@ -119,7 +120,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
             if (_view.Status == MapAcquireStatus.NotRepresentable) return Result(MapMembershipStatus.NotRepresentable);
             if (_view.EffectiveContext is not null && _view.Status == MapAcquireStatus.Incomplete) return Result(MapMembershipStatus.MissingGeometry);
             if (_roomFailure is not null) return Result(MapMembershipStatus.MissingGeometry);
-            if (DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxRecordReads.1", "MaxRecordReads", 0, _prismCount, scope.Limits.MaxRecordReads, _prismCount > scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits) || DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxInspectedFaces.1", "MaxInspectedFaces", 0, _prismVertices, scope.Limits.MaxInspectedFaces, _prismVertices > scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits))
+            if (DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxMembershipRooms.1", MapMembershipWorkLimit.RoomsBudget, 0, _prismCount, MapMembershipWorkLimit.Rooms, _prismCount > MapMembershipWorkLimit.Rooms, CapacityDemandLifetime.Cumulative) || DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxInspectedFaces.1", "MaxInspectedFaces", 0, _prismVertices, scope.Limits.MaxInspectedFaces, _prismVertices > scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits))
                 return Result(MapMembershipStatus.CapacityExceeded, _queryRefusal ?? MapMembershipWorkLimit.PrismRefusal(_prismCount, _prismVertices, scope.Limits));
             if (Prisms.Length != 0 && _view.Status == MapAcquireStatus.Incomplete) return Result(MapMembershipStatus.MissingGeometry);
             if (++_generation == long.MaxValue)

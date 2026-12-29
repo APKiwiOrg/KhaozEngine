@@ -77,6 +77,19 @@ public sealed class MapOccupiedPartitionRefusalTests
     }
 
     [Fact]
+    public void WidePartition_ReportsTheWindowRoomLimit()
+    {
+        var result = Build(View(Scene(257)));
+        Assert.Equal(MapRefinementStatus.CapacityExceeded, result.Status);
+        Assert.Empty(result.Pieces);
+        var finding = Assert.IsType<MapDocumentFinding>(result.Finding);
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+        Assert.Equal("MaxMembershipRooms", finding.Budget);
+        Assert.Equal(257, finding.ActualCount);
+        Assert.Equal(256, finding.Limit);
+    }
+
+    [Fact]
     public void MissingParentFootprint_NamesThePrismAndItsAuthoredParent()
     {
         var view = View(Scene(1));

@@ -1,5 +1,6 @@
 #include "common/fp_scope.hpp"
 #include "map_grown_scene.hpp"
+#include "map_room_growth_scene.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
@@ -120,6 +121,20 @@ TEST_SUITE("map_room_doors") {
         };
         SUBCASE("portal occupies the first part") { ask(true); }
         SUBCASE("without the portal the later alias is read") { ask(false); }
+    }
+
+    TEST_CASE("the default allowance prepares a carried door window") {
+        const map_space_tests::room_growth_scene window("room-window", 1536);
+        const auto scene = window.scene();
+        const auto prepared = map::roof_evaluation_buffer::prepare(scene);
+        REQUIRE(prepared.buffer);
+        const auto& buffer = map::filled(prepared.buffer);
+        map::roof_evaluation_scratch scratch(buffer);
+        const auto answer = buffer.evaluate({{0, 0}, 0.5F, 1.5F, -0.5F}, map::roof_mode::automatic, scratch);
+        CHECK(answer.status == map::membership_status::resolved);
+        REQUIRE(answer.space);
+        CHECK(map::filled(answer.space) == "room-0000");
+        CHECK(scene.view.records.size() == 1536);
     }
 
     TEST_CASE("preparation publishes the cell test refusal") {

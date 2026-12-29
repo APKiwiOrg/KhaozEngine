@@ -1,4 +1,5 @@
 #include "map_prepared_space_fixture.hpp"
+#include "worlddata/map/membership_work_limit.hpp"
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
@@ -129,7 +130,7 @@ std::vector<map::effective_surface> with_datum(const map::map_effective_view& vi
 }
 
 prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits,
-                                   bool posed) {
+                                   bool posed, bool over_room_limit) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
@@ -153,7 +154,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                     index % 2 == 0 ? map::row_direction::positive_z : map::row_direction::negative_z}};
     const map::patch_key_view floor_key{"floor", x, z}, ceiling_key{"ceiling", x, z};
     const bool crowded = fault == "far-footprints";
-    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20U : 4096,
+    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false,
+                          crowded           ? std::size_t{1} << 20U
+                          : over_room_limit ? 32768
+                                            : 4096,
                           fault == "indoor-inside" ? 1 : 2);
     if (fault == "coverage-half-room" || fault == "coverage-parent-order")
         writable<map::surface_cell>(floor->view.cells.data())->topology = 1;
@@ -419,6 +423,17 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                              : short_room                       ? 0x1p-22F
                                              : fault == "pose-prism-edge-order" ? 8.0F
                                                                                 : 2.0F}});
+        if (over_room_limit) {
+            const auto original = std::get<map::prism_domain>(floor->records.back().value);
+            floor->records.reserve(floor->records.size() + 2 * static_cast<std::size_t>(map::max_membership_rooms));
+            for (std::int64_t i = 0; i < map::max_membership_rooms; ++i) {
+                const auto extra = floor->intern("limited-room-" + std::to_string(i));
+                floor->records.push_back({extra, map::space_record{map::space_kind::room, cave, {}, {}, {}, {}, {}}});
+                auto prism = original;
+                prism.space = floor_ref(extra);
+                floor->records.push_back({floor->intern("limited-prism-" + std::to_string(i)), prism});
+            }
+        }
         const auto other_room = [&](std::string_view space, std::string_view prism, float top,
                                     std::optional<map::record_ref> alias_of) {
             floor->records.push_back({space, map::space_record{map::space_kind::room, cave, alias_of, {}, {}, {}, {}}});

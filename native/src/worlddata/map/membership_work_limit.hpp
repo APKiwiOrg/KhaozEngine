@@ -11,6 +11,8 @@
 namespace khaoz::worlddata::map {
 
 inline constexpr std::size_t max_membership_parts = 4096;
+inline constexpr std::int64_t max_membership_rooms = 256;
+inline constexpr std::string_view membership_rooms_budget = "MaxMembershipRooms";
 inline constexpr std::string_view membership_parts_budget = "MaxMembershipParts";
 inline constexpr std::int64_t max_membership_cell_tests = 8'388'608;
 inline constexpr std::string_view membership_cell_tests_budget = "MaxMembershipCellTests";
@@ -55,8 +57,8 @@ struct membership_prism_counts {
 membership_prism_refusal(membership_prism_counts work, const space_query_limits& limits) noexcept {
     const auto count = static_cast<std::int64_t>(work.records);
     const auto vertices = static_cast<std::int64_t>(work.corners);
-    if (count > limits.record_reads)
-        return membership_count_refusal{"MaxRecordReads", count, limits.record_reads};
+    if (count > max_membership_rooms)
+        return membership_count_refusal{membership_rooms_budget, count, max_membership_rooms};
     if (vertices > limits.inspected_faces)
         return membership_count_refusal{"MaxInspectedFaces", vertices, limits.inspected_faces};
     return std::nullopt;

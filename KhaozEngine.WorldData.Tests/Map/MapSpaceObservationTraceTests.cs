@@ -39,7 +39,7 @@ public sealed class MapSpaceObservationTraceTests
             if (index >= seeds + 14)
                 (seed, fault) = new[] { (2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "prism-cycle"), (6, "concave-room"), (6, "nested-room"), (6, "deep-rooms") }[index - seeds - 14];
             if (fault == "deep-rooms") limits = new(MaxRecordDepth: 0);
-            var made = MapPreparedSpaceFixture.Make(seed, fault, limits);
+            var made = MapPreparedSpaceFixture.Make(seed, fault, limits, overRoomLimit: index == 69);
             var view = made.View;
             var witness = view.ReadWitness;
             var scope = view.Scope;

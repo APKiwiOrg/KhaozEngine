@@ -20,7 +20,7 @@ internal static class MapGeometryRefusals
         error is
         {
             RefinementStatus: null, Reason: MapDocumentRefusal.WorkCapacityExceeded,
-            Budget: "MaxRecordReads" or "MaxRecordDepth" or "MaxInspectedFaces" or "MaxRefinementFaces" or
+            Budget: MapMembershipWorkLimit.RoomsBudget or "MaxRecordReads" or "MaxRecordDepth" or "MaxInspectedFaces" or "MaxRefinementFaces" or
                 "MaxRefinementVertices" or MapMembershipWorkLimit.PartsBudget
         };
 

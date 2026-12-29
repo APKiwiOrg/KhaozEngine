@@ -1,5 +1,6 @@
 #pragma once
 
+#include "worlddata/map/membership_work_limit.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/roof_evaluation.hpp"
 
@@ -34,7 +35,7 @@ class room_growth_scene {
         view_.lists_every_surface = true;
         home_.records.push_back({"cave", space(map::space_kind::cave)});
         surface("floor", unit);
-        if (thing != "limited")
+        if (thing != "limited" && thing != "room-window")
             footprint("a", home, open_top, open_top);
         grow(thing, count);
         finish();
@@ -112,6 +113,8 @@ class room_growth_scene {
         } else if (thing == "segments") {
             chain("band", count);
             portal("portal", "band", 1);
+        } else if (thing == "room-window") {
+            door_window(count);
         } else if (thing == "rooms") {
             for (int i = 0; i < count; ++i)
                 room(name("r", i), boxes(i, 1), {});
@@ -140,7 +143,8 @@ class room_growth_scene {
         } else if (thing == "limited") {
             view_.scope.limits = {};
             view_.scope.limits.record_reads = 0;
-            room("room", boxes(0, 1), {});
+            for (int i = 0; i <= map::max_membership_rooms; ++i)
+                room(name("limited", i), boxes(0, 1), {});
             for (int i = 0; i < count; ++i) {
                 surface(name("s", i), unit);
                 patches_.push_back({{"floor", 128 + i, 128}, 1, 1});
@@ -217,6 +221,52 @@ class room_growth_scene {
         for (int i = 0; i <= segments; ++i)
             line.push_back(vertex(i));
         home_.records.push_back({id, map::cave_portal{ref("cave"), ref("cave"), line, ref(band), {}}});
+    }
+    void door_window(int count) {
+        view_.scope.limits = {};
+        view_.scope.minimum = {0.F, -8.F};
+        view_.scope.maximum = {16.F, 0.F};
+        home_.width = 16;
+        home_.depth = 8;
+        auto& occupied = slots_.emplace_back();
+        for (int i = 0; i < 128; ++i)
+            occupied.push_back(i / 16 * 64 + i % 16);
+        home_.records.push_back(
+            {"room-floor", map::space_footprint{ref("cave"), home, occupied, floor_bound, open_top}});
+        storeys_.push_back({"low", {}, 1});
+        storeys_.push_back({"high", {}, 1});
+        for (int i = 0; i < 256; ++i) {
+            const auto id = name("room", i);
+            const auto bottom = name("bottom", i), top = name("top", i);
+            const int x = i % 16, z = i % 128 / 16, low = i < 128 ? 1 : 3;
+            const map::lattice_vertex start{"floor", {x, z, 1}}, end{"floor", {x + 1, z, 1}};
+            auto& rects = boxes_.emplace_back();
+            rects.push_back({x, z, x + 1, z + 1});
+            home_.records.push_back({id, space(map::space_kind::room, ref("cave"))});
+            home_.records.push_back({name("prism", i), map::prism_domain{ref(id),
+                                                                         ref("cave"),
+                                                                         "",
+                                                                         i < 128 ? "low" : "high",
+                                                                         {unit.lattice, rects, {}},
+                                                                         static_cast<float>(low),
+                                                                         static_cast<float>(low + 1)}});
+            const auto add_band = [&](std::string_view band, int height) {
+                auto& knots = knots_.emplace_back();
+                knots.push_back({start, height});
+                knots.push_back({end, height});
+                home_.records.push_back({band, map::boundary_chain{map::chain_kind::authored, {}, knots}});
+            };
+            add_band(bottom, low * 100);
+            add_band(top, (low + 1) * 100);
+            auto& line = lines_.emplace_back();
+            line.push_back(start);
+            line.push_back(end);
+            home_.records.push_back(
+                {name("door", i), map::cave_portal{ref("cave"), ref(id), line, ref(bottom), ref(top)}});
+        }
+        while (home_.records.size() < static_cast<std::size_t>(count))
+            home_.records.push_back({name("unoccupied", static_cast<int>(home_.records.size())),
+                                     space(map::space_kind::cave, ref("cave"))});
     }
     void room(std::string_view id, std::span<const map::water_rect> rects, std::span<const map::water_ring> rings) {
         if (storeys_.empty())

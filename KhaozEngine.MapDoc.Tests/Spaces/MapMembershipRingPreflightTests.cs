@@ -32,6 +32,8 @@ public sealed class MapMembershipRingPreflightTests
     [InlineData("CommonGrid", true)]
     [InlineData("PerVertex", false)]
     [InlineData("PerVertex", true)]
+    [InlineData("PerVertex256", false)]
+    [InlineData("PerVertex256", true)]
     [InlineData("Wide", false)]
     [InlineData("Wide", true)]
     [Trait("Issue", "2417")]

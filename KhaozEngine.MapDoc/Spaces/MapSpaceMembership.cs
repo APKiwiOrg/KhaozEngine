@@ -206,7 +206,7 @@ public sealed class MapSpaceMembership
             if (records.Refusal is { } refusal) return Failure(MapMembershipStatus.MissingGeometry, refusal);
             var prisms = records.Prisms;
             long prismVertices = records.PrismVertices;
-            if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxRecordReads.1", "MaxRecordReads", 0, prisms.Length, budgets.MaxRecordReads, prisms.Length > budgets.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: budgets) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
+            if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxMembershipRooms.1", MapMembershipWorkLimit.RoomsBudget, 0, prisms.Length, MapMembershipWorkLimit.Rooms, prisms.Length > MapMembershipWorkLimit.Rooms, CapacityDemandLifetime.Cumulative) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
                 return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices",
                     MapMembershipWorkLimit.PrismRefusal(prisms.Length, prismVertices, budgets));
             int remainingFaces = budgets.MaxInspectedFaces - (int)prismVertices;

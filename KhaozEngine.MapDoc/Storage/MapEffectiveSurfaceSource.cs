@@ -15,6 +15,9 @@ internal interface IMapEffectiveSurfaceContext { MapEffectiveContext EffectiveCo
 /// <summary>Pinned local descriptors indexed by their transformed world bounds. Local keys stay local.</summary>
 internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, IMapEffectiveSurfaceContext
 {
+    internal const int MaxWindowRecords = 1536;
+    internal const string WindowRecordsBudget = nameof(MaxWindowRecords);
+
     readonly IReadOnlyDictionary<MapPatchKey, MapExactRect> _bounds;
     readonly IReadOnlyList<(MapRecordRef Record, MapExactRect Bounds)> _records;
     internal int BoundCapacityForTests => ((Dictionary<MapPatchKey, MapExactRect>)_bounds).EnsureCapacity(0);
@@ -149,7 +152,13 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 }
                 return new(MapFindStatus.Complete, _scope, SnapshotId, Array.AsReadOnly(selected.Select(Serve).ToArray()), [], [], 0);
             }
-            catch (MapSurfaceCapacityException) { return new(MapFindStatus.CapacityExceeded, _scope, SnapshotId, [], [], [], 0); }
+            catch (MapSurfaceCapacityException error)
+            {
+                return new(MapFindStatus.CapacityExceeded, _scope, SnapshotId, [], [], [], 0)
+                {
+                    Capacity = error.Capacity?.LimitName == WindowRecordsBudget ? error.Capacity : null
+                };
+            }
         }
         void Reserve(MapPatchKey key)
         {
@@ -166,11 +175,14 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         MapPatchRead Serve(MapPatchKey key)
         {
             using var admitted = _scope.SceneAdmission?.Enter();
-            if (_served.Add(key) && _source.EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch))
+            if (!_served.Contains(key) && _source.EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch))
             {
                 long next = checked(_recordsCharged + patch.Records.Count);
-                if (DemandDiagnostics.Check(this, "MapEffectiveSurfaceSource.MaxRecordReads.1", "MaxRecordReads", 0, next, _scope.Limits.MaxRecordReads, next > _scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException();
+                if (DemandDiagnostics.Check(this, "MapEffectiveSurfaceSource.MaxWindowRecords.1", WindowRecordsBudget, 0,
+                    next, MaxWindowRecords, next > MaxWindowRecords, CapacityDemandLifetime.Cumulative))
+                    throw new MapSurfaceCapacityException(WindowRecordsBudget, next, MaxWindowRecords);
                 _recordsCharged = next;
+                _served.Add(key);
             }
             Scene.MapSceneAdmission.Current?.BeforePayload(0);
             MapPatchRead read = _source.ReadPatch(key);

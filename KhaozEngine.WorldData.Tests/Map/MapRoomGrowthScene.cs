@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Primitives;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -30,18 +31,23 @@ internal sealed class MapRoomGrowthScene
 
     internal MapRoomGrowthScene(MapSceneSource source, string thing, int count)
     {
-        _home = Patch(Home, 1, 1);
+        bool window = thing == "room-window";
+        _home = window ? Patch(Home, 16, 8) : Patch(Home, 1, 1);
         _home.Records.Add(Space("cave", MapSpaceKind.Cave));
         _surfaces.Refs.Add(Surface("floor", Unit));
-        if (thing != "limited")
+        if (thing is not ("limited" or "room-window"))
             Footprint("a", Home, OpenTop, OpenTop);
         Grow(thing, count);
         Add(_home);
         var context = new MapEffectiveContext(_surfaces, _poses, new string('0', 64), _storeys);
-        var view = MapScopedSurfaces.CompleteEffective(context, _limits);
+        var native = MapDocumentSurfaceSource.Capture(new MapDocument());
+        IMapSurfaceSource surfaceSource = window ? new MapComposedSurfaceSource(context, native) : native;
+        var view = window ? MapScopedSurfaces.Acquire(surfaceSource,
+            new(WorldFrame.Origin, new(0, -8), new(16, 0), null, null, [MapSurfaceRole.SupportFloor], null, new()), [])
+            : MapScopedSurfaces.CompleteEffective(context, _limits);
         var intent = new MapBuildingIntent(1, _links, _groups, [], []) { Roofs = _roofs.ToArray() };
         var placements = _roofs.Select(r => new MapResolvedPlacement(r.Id, "mesh", "roof", null, new(default, 0, 1), [])).ToArray();
-        var product = new MapEffectiveResolutionProduct(context, MapDocumentSurfaceSource.Capture(new MapDocument()),
+        var product = new MapEffectiveResolutionProduct(context, surfaceSource,
             placements, [], null, intent, new Dictionary<string, MapExactPoint>(),
             new Dictionary<string, IReadOnlyList<MapExactPoint>>(), [], [], [], view.Scope.Limits);
         Scene = new MapScopedScene(source, new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All),
@@ -116,6 +122,9 @@ internal sealed class MapRoomGrowthScene
                 Chain("band", count);
                 Portal("portal", "band", 1);
                 break;
+            case "room-window":
+                DoorWindow(count);
+                break;
             case "rooms":
                 for (int i = 0; i < count; i++) Room(Name("r", i), [new(2 * i, 0, 2 * i + 1, 1)], []);
                 break;
@@ -142,7 +151,8 @@ internal sealed class MapRoomGrowthScene
                 break;
             case "limited":
                 _limits = new(MaxRecordReads: 0);
-                Room("room", [new(0, 0, 1, 1)], []);
+                for (int i = 0; i <= MapMembershipWorkLimit.Rooms; i++)
+                    Room(Name("limited", i), [new(0, 0, 1, 1)], []);
                 for (int i = 0; i < count; i++)
                 {
                     _surfaces.Refs.Add(Surface(Name("s", i), Unit));
@@ -203,6 +213,31 @@ internal sealed class MapRoomGrowthScene
 
     void Portal(string id, string band, int segments) => _home.Records.Add(new MapCavePortal(id, Ref("cave"), Ref("cave"),
         Enumerable.Range(0, segments + 1).Select(i => Vertex(i)).ToArray(), Ref(band), null));
+
+    void DoorWindow(int records)
+    {
+        Footprint("room-floor", Home, Floor, OpenTop, Enumerable.Range(0, 128).Select(i => i / 16 * 64 + i % 16).ToArray());
+        _storeys.Add(new(1, "low", "Low", null));
+        _storeys.Add(new(1, "high", "High", null));
+        for (int i = 0; i < 256; i++)
+        {
+            string id = Name("room", i), bottom = Name("bottom", i), top = Name("top", i);
+            int x = i % 16, z = i % 128 / 16, low = i < 128 ? 1 : 3;
+            var start = new MapLatticeVertex("floor", MapLatticeAddress.Corner(x, z));
+            var end = new MapLatticeVertex("floor", MapLatticeAddress.Corner(x + 1, z));
+            _home.Records.Add(Space(id, MapSpaceKind.Room, Ref("cave")));
+            _home.Records.Add(new MapPrismDomain(Name("prism", i), 1, Ref(id), Ref("cave"), "", i < 128 ? "low" : "high",
+                new(Unit, [new(x, z, x + 1, z + 1)], []), low, low + 1));
+            AddBand(bottom, low * 100);
+            AddBand(top, (low + 1) * 100);
+            _home.Records.Add(new MapCavePortal(Name("door", i), Ref("cave"), Ref(id), [start, end], Ref(bottom), Ref(top)));
+
+            void AddBand(string name, int height) => _home.Records.Add(new MapBoundaryChain(name, MapChainKind.Authored,
+                null, [new(start, height), new(end, height)]));
+        }
+        while (_home.Records.Count < records)
+            _home.Records.Add(Space(Name("unoccupied", _home.Records.Count), MapSpaceKind.Cave, Ref("cave")));
+    }
 
     void Room(string id, MapWaterRect[] rects, MapWaterRing[] rings)
     {

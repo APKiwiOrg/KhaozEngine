@@ -4793,7 +4793,10 @@ turned room, the chart face boundary and a byte refusal before a transformed pat
 uses the storage accounting of each runtime and compares the refusal kind.
 `room-byte-growth.tsv` records the header and both minima of scenes in which one thing stands at two counts.
 `MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
-native minimum grows by exactly the lines of its things.
+native minimum grows by exactly the lines of its things. The rooms row includes 256 prisms.
+Room membership allows 256 prisms per window under `MaxMembershipRooms`. Additional record-anchor patch
+reads use the scope's `MaxRecordReads`, which defaults to 64. The composed effective-window policy allows
+1,536 carried topology records under `MaxWindowRecords`. Both fixed limits are absent from the scope digest.
 
 `roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
 an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers

@@ -724,7 +724,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
     khaoz_add_doctest(worlddata.MapSpaces 17 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
-    khaoz_add_doctest(worlddata.MapRoomDoors 3 --test-suite=map_room_doors)
+    khaoz_add_doctest(worlddata.MapRoomDoors 4 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 10 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
@@ -783,11 +783,13 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_bound_source.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterBoundSource PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_occupied.cpp")
-    khaoz_add_doctest(worlddata.MapWaterOccupied 1 --test-suite=map_water_occupied)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_occupied.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_occupied_room_limit.cpp")
+    khaoz_add_doctest(worlddata.MapWaterOccupied 2 --test-suite=map_water_occupied)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-occupied.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-occupied.tsv" COPYONLY)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_occupied.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_occupied_room_limit.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterOccupied PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_body.cpp")
@@ -1435,11 +1437,12 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 set_property(SOURCE map/effective_bound_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_records.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_memory.cpp")
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_effective_allocations)
-    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 3 --test-suite=map_effective)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 4 --test-suite=map_effective)
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_seeds)
     set_tests_properties(worlddata.MapEffectiveAcquisition worlddata.MapEffectiveAcquisitionSeeds

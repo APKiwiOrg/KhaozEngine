@@ -81,7 +81,7 @@ internal static class MapTerrainPaint
     internal static MapExactValue Narrow(MapWideRational value) => value.TryNarrow(out var exact) ? exact : throw new MapExactOverflowException();
 
     internal static IReadOnlyDictionary<FeatherKey, IReadOnlyList<Edge>> Boundaries(
-        IReadOnlyList<MapTerrainPartition> partitions, MapScopedSurfaces view, MapSceneAdmission admission)
+        IReadOnlyList<MapTerrainPartition> partitions, MapScopedSurfaces view, MapSceneAdmission admission, MapBoundarySources? sources = null)
     {
         using var preparation = admission.BeginPreparation();
         var result = new Dictionary<FeatherKey, IReadOnlyList<Edge>>();
@@ -95,7 +95,7 @@ internal static class MapTerrainPaint
         using var indexStorage = admission.Workspace();
         long indexBytes = 0, edgeBytes = 0;
         using var sheetStorage = admission.Workspace();
-        var sheets = MapTerrainSheets.Connect(partitions, view, admission, sheetStorage);
+        var sheets = MapTerrainSheets.Connect(partitions, view, admission, sheetStorage, sources);
         // A cut with another overlay cannot qualify through its uncovered underlay. Bare underlay
         // suppresses candidate overlay edges, but never supplies an outline of its own.
         foreach (var group in partitions.Where(p => p.Paint.Overlay == 0 || p.Paint.OverlayCovers)

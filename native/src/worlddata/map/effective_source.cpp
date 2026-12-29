@@ -117,6 +117,8 @@ class effective_session final : public acquisition_source {
                             reject(error.detail);
                         found = {};
                         found.status = find_status::capacity_exceeded;
+                        if (error.detail.budget().view() == "MaxWindowRecords")
+                            found.capacity = error.detail;
                     }
                     return acquisition_discovery{std::move(found), snapshot_id(), scope_digest_};
                 }),
@@ -164,13 +166,19 @@ class effective_session final : public acquisition_source {
     }
 
     patch_answer serve(patch_key_view key) {
-        if (served_.insert({std::string(key.surface_id), key.slot_x, key.slot_z}).second)
-            if (const auto* patch = data_->context_patch(key)) {
-                const auto next = records_charged_ + static_cast<std::int64_t>(patch->patch->data().records.size());
-                if (next > limits_.record_reads)
-                    generated_limit();
-                records_charged_ = next;
-            }
+        if (!served_.contains(key)) {
+            constexpr std::int64_t max_window_records = 1536;
+            auto next = records_charged_;
+            if (const auto* patch = data_->context_patch(key))
+                next += static_cast<std::int64_t>(patch->patch->data().records.size());
+            if (next > max_window_records)
+                throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
+                                        .budget("MaxWindowRecords")
+                                        .actual_count(next)
+                                        .limit(max_window_records));
+            served_.insert({std::string(key.surface_id), key.slot_x, key.slot_z});
+            records_charged_ = next;
+        }
         surface_page_key owned{std::string(key.surface_id), key.slot_x, key.slot_z};
         if (const auto* bounded = data_->patch(key))
             return {std::move(owned),

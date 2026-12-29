@@ -4,6 +4,7 @@
 #include "map_text.hpp"
 #include "membership_byte_sizes.hpp"
 #include "membership_prism.hpp"
+#include "membership_work_limit.hpp"
 #include "paint_work.hpp"
 #include "prism_coverage_refinement.hpp"
 
@@ -69,8 +70,7 @@ partition::partition(const fp::FpScope& fp, const map_effective_view& view, cons
       owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
 
 void partition::build(const source_rooms& input) {
-    paint::require_count(static_cast<std::int64_t>(input.rooms.size()), view_.scope.limits.record_reads,
-                         "MaxRecordReads");
+    paint::require_count(static_cast<std::int64_t>(input.rooms.size()), max_membership_rooms, membership_rooms_budget);
     std::int64_t vertices = 0;
     for (const auto& room : input.rooms)
         vertices += static_cast<std::int64_t>(prism_vertex_count(room.prism->footprint));

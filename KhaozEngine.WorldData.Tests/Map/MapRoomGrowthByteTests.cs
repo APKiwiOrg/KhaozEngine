@@ -14,6 +14,36 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapRoomGrowthByteTests
 {
+    [Theory]
+    [InlineData(1536, true)]
+    [InlineData(1537, false)]
+    [Trait("Issue", "2436")]
+    public void EffectiveDoorWindowAdmitsItsLastRecordWithTheDefaultAllowance(int records, bool admitted)
+    {
+        using var documents = MapDocumentSource.FromDocument(new MapDocument());
+        var captured = MapPreparedRoofFixture.Capture(documents);
+        var scene = new MapRoomGrowthScene(captured, "room-window", records).Scene;
+        var view = scene.SurfaceView;
+        if (!admitted)
+        {
+            Assert.Equal(MapAcquireStatus.CapacityExceeded, view.Status);
+            Assert.Equal(new MapSceneCapacity("MaxWindowRecords", records, 1536), view.Capacity);
+            Assert.Empty(view.Witness.Records);
+            return;
+        }
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Equal(records, view.Witness.Records.Count);
+        var admission = new MapSceneAdmission(new());
+        var prepared = MapRoofEvaluationBuffer.Prepare(scene, admission);
+        Assert.Equal(MapSceneStatus.CompleteForScope, prepared.Status);
+        var buffer = Assert.IsType<MapRoofEvaluationBuffer>(prepared.Buffer);
+        using var owned = buffer.PreparationOwnership;
+        Assert.Equal(256, view.Witness.Records.Count(r =>
+            view.TryRecord(r, out var row, out _, borrow: true) && row is MapPrismDomain));
+        buffer.Evaluate(new(view.Scope.Frame, new(.5f, 1.5f, -.5f)), MapRoofMode.Auto);
+        Assert.Equal(MapMembershipStatus.Resolved, buffer.Status);
+    }
+
     /// <summary>The smallest allowance of each growing scene, beside the native one that may never be larger.</summary>
     [Fact]
     public void EachGrowingSceneNeedsAtLeastTheNativeBytes()

@@ -48,10 +48,9 @@ public static class MapTerrainEdits
             MapNativeInvalidation invalidates = Apply(ref candidate, edit);
             RequireValid(MapTopologyReferenceValidator.ValidateFindings(candidate.Refs, candidate.Patches.Values));
             MapScopedSurfaces view = MapScopedSurfaces.CompleteView(candidate);
-            foreach (MapSurfacePatch patch in candidate.Patches.Values)
-                RequireValid(MapSeamValidator.ValidateCornerDependencyFindings(patch, view));
-            foreach (MapSurfaceSeam seam in candidate.AllRecords().OfType<MapSurfaceSeam>())
-                RequireValid(MapSeamValidator.ValidateFindings(seam, view));
+            foreach (var findings in MapSeamValidator.ValidateSources(view, candidate.AllRecords().OfType<MapSurfaceSeam>(),
+                candidate.Patches.Values, ownersFirst: true))
+                RequireValid(findings);
             return MapTerrainEditChanges.Describe(surfaces, candidate, invalidates, includeBounds, out geometry);
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException)

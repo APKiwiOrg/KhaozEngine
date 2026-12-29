@@ -1,4 +1,5 @@
 #include "water_occupied.hpp"
+#include "membership_work_limit.hpp"
 
 #include "map_text.hpp"
 #include "membership_prism.hpp"
@@ -217,12 +218,12 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (!window_holds(view, input.area))
         return missing(reason::acquisition_incomplete,
                        "missing geometry: occupied water window is not proven complete in this view", "Scope");
-    if (prisms.size() > static_cast<std::size_t>(view.scope.limits.record_reads))
+    if (prisms.size() > static_cast<std::size_t>(max_membership_rooms))
         return refuse(status::capacity_exceeded,
                       refusal(reason::work_capacity_exceeded)
-                          .budget("MaxRecordReads")
+                          .budget(membership_rooms_budget)
                           .actual_count(static_cast<std::int64_t>(prisms.size()))
-                          .limit(view.scope.limits.record_reads),
+                          .limit(max_membership_rooms),
                       "prism records or vertices");
     std::size_t vertices = 0;
     for (const auto* row : prisms)

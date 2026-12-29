@@ -16,7 +16,8 @@ internal static class MapTerrainSheets
     internal static Node Key(MapTerrainPartition partition) => new(partition.Face.OwnerId, partition.Face.Patch);
 
     internal static Dictionary<Node, Node> Connect(IReadOnlyList<MapTerrainPartition> partitions,
-        MapScopedSurfaces view, MapSceneAdmission admission, MapPreparationReservation storage)
+        MapScopedSurfaces view, MapSceneAdmission admission, MapPreparationReservation storage,
+        MapBoundarySources? sources = null)
     {
         // The per-edge allowance includes line buckets, interval sorting and the reusable active list.
         // Each acquired record also admits an authorized-pair entry, including set growth, before allocation.
@@ -46,16 +47,22 @@ internal static class MapTerrainSheets
             }
         }
         var authorized = new HashSet<(Node, Node)>();
+        if (sources is null)
+        {
+            sources = new(view);
+            sources.Plan<MapSurfaceSeam>();
+        }
+        var validator = new MapTerrainSeamValidation(view, admission, sources);
         var roles = view.Surfaces.ToDictionary(s => s.Id, s => s.Role, StringComparer.Ordinal);
         foreach (var reference in view.Witness.Records)
         {
             if (!view.TryRecord(reference, out var record, out _, borrow: true) || record is not MapSurfaceSeam seam) continue;
             var first = new Node(seam.First.Patch.SurfaceId, seam.First.Patch);
             var second = new Node(seam.Second.Patch.SurfaceId, seam.Second.Patch);
-            if (!roots.ContainsKey(first) || !roots.ContainsKey(second) ||
-                !roles.TryGetValue(first.Owner, out var role) || !roles.TryGetValue(second.Owner, out var other) || role != other ||
-                !MapTerrainSeamValidation.IsValid(seam, view, admission)) continue;
-            authorized.Add(Pair(first, second));
+            if (roots.ContainsKey(first) && roots.ContainsKey(second) &&
+                roles.TryGetValue(first.Owner, out var role) && roles.TryGetValue(second.Owner, out var other) && role == other &&
+                validator.IsValid(seam)) authorized.Add(Pair(first, second));
+            sources.Finish(seam);
         }
         var active = new List<Interval>();
         foreach (var intervals in lines.Values)

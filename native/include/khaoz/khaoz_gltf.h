@@ -196,7 +196,7 @@ enum khaoz_gltf_table {
     KHAOZ_GLTF_TABLE_SCENES = 14,
     KHAOZ_GLTF_TABLE_CAMERAS = 15,
     KHAOZ_GLTF_TABLE_ANIMATION_SAMPLERS = 16,
-    KHAOZ_GLTF_TABLE_NONE = 0xffffffffu
+    KHAOZ_GLTF_TABLE_NONE = -1
 };
 
 typedef struct khaoz_gltf_refusal {
@@ -468,25 +468,26 @@ typedef struct khaoz_gltf_buffers {
     uint8_t* text_bytes;
 } khaoz_gltf_buffers;
 
-/* Model and external buffers must be valid and unchanged from open or successful load to release.
-   Never pass a mapped file or storage that can be returned to a pool. Input and output storage must
-   have the declared extent and alignment, and writable ranges must not overlap any other argument or
-   borrowed storage. Refusal is optional. BUSY is reported with KHAOZ_ERROR_FAULTED. */
+/* Model and external buffers stay valid and unchanged from open or successful load to release. */
+/* Never pass a mapped file or storage that can be returned to a pool. */
+/* Buffers have the declared extent and alignment. Writable ranges must not overlap arguments or borrowed storage. */
+/* Refusal is optional. BUSY is reported with KHAOZ_ERROR_FAULTED. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_open(const khaoz_gltf_open_desc* desc, khaoz_gltf_token* doc,
                                                   khaoz_gltf_refusal* refusal);
 
-/* Requests are distinct by normalized path, in file order. URI, table and index describe the first
-   reference. Counts are returned even on INSUFFICIENT_CAPACITY. No row or text is written on failure. */
+/* Requests are distinct by normalized path, in file order. URI, table and index describe the first reference. */
+/* Counts are returned even on INSUFFICIENT_CAPACITY. No row or text is written on failure. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_requests(khaoz_gltf_token doc, khaoz_gltf_request* rows, uint32_t capacity,
                                                       uint8_t* text, uint32_t text_capacity,
                                                       khaoz_gltf_request_counts* counts, khaoz_gltf_refusal* refusal);
 
 /* Pass one buffer per request in request order. */
+/* A refused load keeps the document and its requests available for retry with corrected buffers. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_load(khaoz_gltf_token doc, const khaoz_gltf_file* files, uint32_t count,
                                                   khaoz_gltf_refusal* refusal);
 
-/* After load. Counts are returned even on INSUFFICIENT_CAPACITY. No row is written on failure.
-   Image URI points at the stated external URI, if any, and is valid until release. */
+/* After load. Counts are returned even on INSUFFICIENT_CAPACITY. No row is written on failure. */
+/* Image URI points at the stated external URI, if any, and is valid until release. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gltf_surfaces(khaoz_gltf_token doc, khaoz_gltf_image* images,
                                                       uint32_t image_capacity, khaoz_gltf_material* materials,
                                                       uint32_t material_capacity, khaoz_gltf_surface_counts* counts,

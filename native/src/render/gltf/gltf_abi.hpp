@@ -25,7 +25,7 @@ struct call_failure final : std::exception {
 
 [[noreturn]] inline void fail(uint32_t reason, uint64_t found = 0, uint64_t bound = 0,
                               khaoz_status status = KHAOZ_ERROR_INVALID_ARGUMENT) {
-    throw call_failure{status, {reason, KHAOZ_GLTF_TABLE_NONE, KHAOZ_GLTF_NONE, 0, found, bound, 0, 0, {}}};
+    throw call_failure{status, {reason, KHAOZ_GLTF_NONE, KHAOZ_GLTF_NONE, 0, found, bound, 0, 0, {}}};
 }
 
 template <class T> bool valid_address(const T* data, uint64_t bytes) noexcept {

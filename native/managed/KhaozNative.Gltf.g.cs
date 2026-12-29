@@ -189,7 +189,7 @@ internal enum khaoz_gltf_table
     KHAOZ_GLTF_TABLE_SCENES = 14,
     KHAOZ_GLTF_TABLE_CAMERAS = 15,
     KHAOZ_GLTF_TABLE_ANIMATION_SAMPLERS = 16,
-    KHAOZ_GLTF_TABLE_NONE = unchecked((int)(0xffffffffU)),
+    KHAOZ_GLTF_TABLE_NONE = -1,
 }
 
 internal partial struct khaoz_gltf_refusal

@@ -196,6 +196,33 @@ internal unsafe partial struct khaoz_nav_map_desc
     public uint link_count;
 }
 
+internal partial struct khaoz_nav_cell
+{
+    [NativeTypeName("int32_t")]
+    public int layer;
+
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    public khaoz_nav_vector feet;
+}
+
+internal partial struct khaoz_nav_segment
+{
+    public khaoz_nav_vector from;
+
+    public khaoz_nav_vector to;
+}
+
+internal enum khaoz_nav_segment_rule
+{
+    KHAOZ_NAV_SEGMENT_FOOTPRINT = 0,
+    KHAOZ_NAV_SEGMENT_WALK = 1,
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -205,4 +232,20 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_nav_map_release([NativeTypeName("khaoz_worldstore_token")] ulong map);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_map_exclude([NativeTypeName("khaoz_worldstore_token")] ulong map, [NativeTypeName("uint32_t")] uint areas, [NativeTypeName("khaoz_worldstore_token *")] ulong* view);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_check_segments([NativeTypeName("khaoz_worldstore_token")] ulong view, [NativeTypeName("uint32_t")] uint rule, [NativeTypeName("const khaoz_nav_segment *")] khaoz_nav_segment* segments, [NativeTypeName("uint32_t")] uint count, [NativeTypeName("uint8_t *")] byte* allowed);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_list_cells([NativeTypeName("khaoz_worldstore_token")] ulong view, khaoz_nav_vector anchor, float extent, khaoz_nav_cell* cells, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* needed);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_read_columns([NativeTypeName("khaoz_worldstore_token")] ulong view, [NativeTypeName("int32_t")] int x, [NativeTypeName("int32_t")] int z, [NativeTypeName("int32_t")] int width, [NativeTypeName("int32_t")] int height, [NativeTypeName("uint32_t *")] uint* starts, khaoz_nav_surface* surfaces, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* needed);
 }

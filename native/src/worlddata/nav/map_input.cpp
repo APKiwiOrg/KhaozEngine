@@ -78,7 +78,9 @@ bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
 bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_count, layer& dst) {
     if (!(finite(src.cell_size, src.origin_x, src.origin_z, src.yaw_radians, src.cell_yaw_cosine, src.cell_yaw_sine,
                  src.box_yaw_cosine, src.box_yaw_sine) &&
-          src.cell_size > 0.0F && src.y_min <= src.y_max))
+          src.cell_size > 0.0F && src.y_min <= src.y_max && std::abs(src.cell_yaw_cosine) <= 1.0F &&
+          std::abs(src.cell_yaw_sine) <= 1.0F && std::abs(src.box_yaw_cosine) <= 1.0 &&
+          std::abs(src.box_yaw_sine) <= 1.0))
         return false;
     dst.grid = src;
     dst.grid.clearance = nullptr;
@@ -183,8 +185,9 @@ bool valid_map_spans(const khaoz_nav_map_desc& input, output_range output) noexc
 
 khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map>& result) {
     const auto& body = input.body;
-    if (!finite(body.radius, body.height, body.surface_reach, body.step) || body.radius < 0.0 || body.height < 0.0 ||
-        body.surface_reach < 0.0 || body.step < 0.0 || body.checks_headroom > 1 || !reserved_is_zero(body.reserved))
+    if (!finite(body.radius, body.height, body.surface_reach, body.step) || body.radius < 0.0 ||
+        body.radius > std::numeric_limits<float>::max() || body.height < 0.0 || body.surface_reach < 0.0 ||
+        body.step < 0.0 || body.checks_headroom > 1 || !reserved_is_zero(body.reserved))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     auto owned = std::make_shared<map>();
     owned->body = body;
@@ -204,6 +207,10 @@ khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map
     }
     if (!copy_links(input, *owned))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    for (const auto& surface : owned->columns.surfaces)
+        owned->known_areas |= surface.areas;
+    for (const auto& link : std::span(input.links, input.link_count))
+        owned->known_areas |= link.areas;
     result = std::move(owned);
     return KHAOZ_OK;
 }

@@ -1,2 +1,6 @@
+khaoz_nav_check_segments
+khaoz_nav_list_cells
 khaoz_nav_map_create
+khaoz_nav_map_exclude
 khaoz_nav_map_release
+khaoz_nav_read_columns

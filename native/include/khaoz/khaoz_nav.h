@@ -91,6 +91,42 @@ typedef struct khaoz_nav_map_desc {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_create(const khaoz_nav_map_desc* desc, khaoz_worldstore_token* map);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_release(khaoz_worldstore_token map);
 
+/* Adds exclusions to the input view and returns an independently releasable view of the same map. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_exclude(khaoz_worldstore_token map, uint32_t areas,
+                                                        khaoz_worldstore_token* view);
+
+typedef struct khaoz_nav_cell {
+    int32_t layer;
+    int32_t x;
+    int32_t z;
+    khaoz_nav_vector feet;
+} khaoz_nav_cell;
+
+/* The rule of a body that already follows a route, and of the bake's proofs. */
+typedef struct khaoz_nav_segment {
+    khaoz_nav_vector from;
+    khaoz_nav_vector to;
+} khaoz_nav_segment;
+enum khaoz_nav_segment_rule {
+    KHAOZ_NAV_SEGMENT_FOOTPRINT = 0, /* the columns alone, a point when both ends are equal */
+    KHAOZ_NAV_SEGMENT_WALK = 1       /* the columns and each crossed step */
+};
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token view, uint32_t rule,
+                                                           const khaoz_nav_segment* segments, uint32_t count,
+                                                           uint8_t* allowed);
+
+/* Accepted cells whose feet lie in the square around the anchor, ordered by layer, Z and X.
+ * With insufficient capacity, only needed is written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_list_cells(khaoz_worldstore_token view, khaoz_nav_vector anchor,
+                                                       float extent, khaoz_nav_cell* cells, uint32_t capacity,
+                                                       uint32_t* needed);
+/* A rectangle's row-major column prefixes and surfaces. Starts holds width * height + 1 entries.
+ * Pass null buffers and zero capacity to query needed surfaces. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token view, int32_t x, int32_t z,
+                                                         int32_t width, int32_t height, uint32_t* starts,
+                                                         khaoz_nav_surface* surfaces, uint32_t capacity,
+                                                         uint32_t* needed);
+
 #ifdef __cplusplus
 }
 #endif

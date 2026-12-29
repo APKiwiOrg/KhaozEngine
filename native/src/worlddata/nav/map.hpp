@@ -3,6 +3,7 @@
 #include "khaoz/khaoz_nav.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -45,11 +46,14 @@ struct link_group {
     uint32_t first, count;
 };
 
+struct refusal_page;
+
 struct page {
     std::array<cell_state, page_cells> cells;
     std::vector<khaoz_nav_link> links;
     std::vector<link_group> groups;
     std::size_t index{};
+    mutable std::atomic<refusal_page*> exclusions{};
 
     [[nodiscard]] static constexpr std::size_t offset(int x, int z) noexcept {
         return static_cast<std::size_t>((z % page_side) * page_side + x % page_side);
@@ -93,6 +97,8 @@ struct map {
     capture columns;
     std::vector<layer> layers;
     std::size_t page_count{};
+    uint32_t known_areas{};
+    std::unique_ptr<exclusion_cache> exclusions;
     [[nodiscard]] const layer* layer_at(int32_t index) const noexcept;
     [[nodiscard]] cell_state cell(node at) const noexcept;
     [[nodiscard]] std::span<const khaoz_nav_link> links(node at) const noexcept;
@@ -104,12 +110,19 @@ struct refused_bits {
     uint8_t exits{};
 };
 
-struct refusal_page;
+struct page_exclusions {
+    const refusal_page* first{};
+    uint64_t mask{};
+
+    [[nodiscard]] refused_bits at(std::size_t offset) const noexcept;
+    [[nodiscard]] bool refuses_link(std::size_t offset) const noexcept;
+};
 
 struct view {
     std::shared_ptr<const map> owner;
     uint32_t areas{};
 
+    [[nodiscard]] page_exclusions refusals_at(const page& source) const noexcept;
     [[nodiscard]] refused_bits refused(const page& source, std::size_t offset) const noexcept;
     [[nodiscard]] bool refuses_link(const page& source, std::size_t offset) const noexcept;
 };

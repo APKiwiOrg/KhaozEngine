@@ -2940,7 +2940,20 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 Ground navigation maps copy row-major layer and capture data into native storage. Layers use
 64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
 exits and the order of its outgoing links. Release the opaque map token with
-`khaoz_nav_map_release` when the caller is finished.
+`khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
+shares the map and holds its own token. The first view to request an area builds its refusal bits
+once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges
+where the captured footprint is missing.
+
+`khaoz_nav_check_segments` checks a swept capsule footprint against the captured surface bands.
+Its walk rule also resolves both endpoints and follows the directed exits or a cross-layer stair.
+Within the engine the same checks can be advanced one operation at a time for quota-based work.
+`khaoz_nav_list_cells` returns admitted goal candidates in layer, Z and X order, and
+`khaoz_nav_read_columns` returns the column prefixes and surface rows for an in-bounds rectangle.
+Both report the required count before writing when capacity is insufficient. A plain grid without
+captured columns supports goal queries. Additional exclusions, segment checks and column reads
+require a capture. The native parity test reads the committed Managed GroundCorpus sets directly.
+Qualified source snapshots include those sets from the same commit.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 

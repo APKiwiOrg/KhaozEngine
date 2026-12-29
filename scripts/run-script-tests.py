@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the script tests of Product CI, or only those that name a file this branch changed."""
+"""Run named or changed script tests locally, or the full manifest in Product CI."""
 
 import argparse
 from collections import deque
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -16,6 +17,7 @@ import time
 
 TESTS = "scripts/tests"
 MANIFEST = f"{TESTS}/tooling-tests.txt"
+LINUX_CHECK = "python3 -B scripts/linux-check.py"
 RUN_ELSEWHERE = {
     "desktop-feed.test.py": "pack-local-feed.test.sh",
     "gpu-shard-build.test.sh": "gpu-test-shards.test.sh",
@@ -43,6 +45,7 @@ class Test:
     command: list[str]
     environment: dict[str, str]
     alone: bool
+    slow: bool
 
 
 def parse_test(line):
@@ -66,7 +69,9 @@ def parse_test(line):
     extension = re.escape(INTERPRETERS[interpreter])
     if not re.fullmatch(rf"{TESTS}/[\w.-]+\.test{extension}", path, re.ASCII):
         raise ValueError("expected a test file in scripts/tests for the chosen interpreter")
-    return Test(path, command, environment, line.endswith(" # serial"))
+    _, _, comment = line.rpartition(" # ")
+    marks = set(comment.split())
+    return Test(path, command, environment, "serial" in marks, "slow" in marks)
 
 
 def load_tests(root):
@@ -126,7 +131,7 @@ def select(root, tests, base):
         file = Path(path)
         names[path] = {file.name, file.name.removesuffix(".py")}
         # A test takes in a package below scripts/ by the name of its folder.
-        if file.parts[0] == "scripts" and file.parts[1] != "tests":
+        if len(file.parts) > 1 and file.parts[0] == "scripts" and file.parts[1] != "tests":
             names[path].update(file.parts[1:-1])
     selected, named = set(), set()
     for test, words in words_of(root, tests):
@@ -137,11 +142,30 @@ def select(root, tests, base):
     return selected, sorted(names.keys() - named)
 
 
-def run_test(root, test):
+def named_tests(tests, names):
+    paths = {}
+    for test in tests:
+        name = Path(test.path).name
+        for key in (test.path, name, name.rsplit(".test.", 1)[0]):
+            paths.setdefault(key, set()).add(test.path)
+    selected = set()
+    for name in names:
+        matches = paths.get(str(Path(name)), set())
+        if len(matches) != 1:
+            problem = "ambiguous" if matches else "unknown"
+            raise ValueError(f"{problem} script test: {name}")
+        selected.update(matches)
+    return selected
+
+
+def run_test(root, test, build_slot=None):
     started = time.monotonic()
+    command = test.command
+    if build_slot:
+        command = [build_slot, "--kind", "test", "--label", f"script-test:{Path(test.path).name}", "--", *command]
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as output:
         try:
-            process = subprocess.run(test.command, cwd=root, stdin=subprocess.DEVNULL,
+            process = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL,
                                      stdout=output, stderr=subprocess.STDOUT,
                                      env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **test.environment})
         except OSError as error:
@@ -167,7 +191,7 @@ def batches(tests):
         yield parallel
 
 
-def run_tests(root, tests, jobs):
+def run_ci_tests(root, tests, jobs):
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for batch in batches(tests):
             yield from pool.map(lambda test: run_test(root, test), batch)
@@ -177,26 +201,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all", action="store_true", help="run every test, as Product CI does")
     parser.add_argument("--base", default="origin/main", help="the branch this one left, default origin/main")
-    parser.add_argument("--jobs", type=int, default=4, help="maximum simultaneous tests (default: 4)")
+    parser.add_argument("--jobs", type=int, default=4, help="maximum simultaneous tests in CI (default: 4)")
+    parser.add_argument("tests", nargs="*", help="test names or paths from the tooling manifest")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    ci = "GITHUB_ACTIONS" in os.environ
+    if args.all and not ci:
+        parser.error(f"--all is available in Product CI. For hosted checks run {LINUX_CHECK}.")
+    if args.all and args.tests:
+        parser.error("use either --all or test names")
+    if not ci and os.environ.get("BUILD_SLOT_HELD"):
+        parser.error("run python3 -B scripts/run-script-tests.py directly so each test gets its own build slot")
+    build_slot = None if ci else shutil.which("build-slot")
     root = Path(__file__).resolve().parents[1]
     started = time.monotonic()
     try:
         tests = load_tests(root)
-        selected, unnamed = ({test.path for test in tests}, []) if args.all else select(root, tests, args.base)
+        unnamed = []
+        if args.all:
+            selected = {test.path for test in tests}
+        elif args.tests:
+            selected = named_tests(tests, args.tests)
+        else:
+            selected, unnamed = select(root, tests, args.base)
         if unnamed:
             print("No script test names: " + ", ".join(unnamed), flush=True)
+        slow = [test.path for test in tests if not ci and not args.tests and test.slow and test.path in selected]
+        if slow:
+            print(f"Left to Product CI (slow): {', '.join(slow)}. Hosted check: {LINUX_CHECK}", flush=True)
+            selected.difference_update(slow)
         for test in tests:
             missing = [] if args.all else [word for word in test.command if word.startswith("obj/") and not (root / word).exists()]
             if missing and test.path in selected:
                 print(f"{test.path} needs {', '.join(missing)}, which Product CI checks out", flush=True)
                 selected.remove(test.path)
-        if omitted := [test.path for test in tests if test.path not in selected]:
+        if omitted := [test.path for test in tests if test.path not in selected and test.path not in slow]:
             print("Left to Product CI: " + ", ".join(omitted), flush=True)
         failed = unable = 0
-        for name, code, seconds, tail in run_tests(root, (test for test in tests if test.path in selected), args.jobs):
+        chosen = (test for test in tests if test.path in selected)
+        results = run_ci_tests(root, chosen, args.jobs) if ci else (run_test(root, test, build_slot) for test in chosen)
+        for name, code, seconds, tail in results:
             status = "could not run" if code is None else f"exit {code}"
             print(f"{name}: {status}, {seconds:.2f}s", flush=True)
             if tail:
@@ -206,7 +251,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(2, f"Cannot run script tests: {error}\n")
     print(f"Total: {len(selected)} selected, {failed} failed, {unable} unable to run, "
-          f"{len(omitted)} omitted, {time.monotonic() - started:.2f}s", flush=True)
+          f"{len(omitted) + len(slow)} omitted, {time.monotonic() - started:.2f}s", flush=True)
     return 2 if unable else int(bool(failed))
 
 

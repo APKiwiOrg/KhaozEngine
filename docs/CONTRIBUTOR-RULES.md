@@ -470,13 +470,15 @@ No run of the gate takes the tests of the scripts. `Test: tooling` runs every li
 [`tooling-tests.txt`](../scripts/tests/tooling-tests.txt), four at a time. After a change of a script, run
 
 ```sh
-build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1
+python3 -B scripts/run-script-tests.py
 ```
 
 It runs the tests that name a file you changed since the branch left `origin/main`, itself or through a helper beside
-the test. It prints the changed files that no test names and the tests it leaves to Product CI, among them those whose
-input only Product CI checks out. That is a quick look, since a test can reach a script through another script. Do not
-run the whole list on the Mac.
+the test. Pass test names or paths to run only those tests. The runner queues each test in its own build slot when
+`build-slot` is available. Run the runner directly so it can release the slot between tests. It reports changed files
+that no test names and leaves tests marked `# slow` and tests missing a CI checkout to Product CI. Naming a slow test
+explicitly runs it locally. The change selection is a quick look, since a test can reach a script through another script.
+`--all` is reserved for Product CI.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The

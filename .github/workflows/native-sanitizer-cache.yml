@@ -100,9 +100,9 @@ jobs:
           path: ${{ runner.temp }}/native-objects
           key: ${{ env.KEY }}${{ github.run_id }}
       # The repository has 10 GB for every cache, and a job that started earlier may still read the last entry.
-      # When a build from nothing fails, no saved object counts as confirmed any more.
-      - name: Delete all but the two newest entries, or all after a failed daily run
-        if: ${{ !cancelled() && (success() || github.event_name == 'schedule') }}
+      # When a build from nothing does not pass, no saved object counts as confirmed any more.
+      - name: Delete all but the two newest entries, or all if the daily run did not pass
+        if: ${{ success() || github.event_name == 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP: ${{ job.status == 'success' && 2 || 0 }}

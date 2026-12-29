@@ -30,7 +30,11 @@ internal static class TileEditContentPaths
         string directory = Path.GetDirectoryName(model)!;
         string reference = Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/');
         try { return TileContentPath.Resolve(contentRoot, directory, reference); }
-        catch (TileWorldException) { return null; }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe) { return null; }
+        catch (TileWorldException ex) when (ex.InnerException is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new FileNotFoundException($"External glTF file '{path}' was not found.", path, ex.InnerException);
+        }
     }
 
     internal static string MeshReadError(string reference, TileWorldException refusal) =>

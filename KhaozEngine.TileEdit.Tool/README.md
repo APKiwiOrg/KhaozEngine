@@ -76,7 +76,8 @@ setting, the world directory is the root. References use relative paths with for
 when the selected root contains both directories. `world_create` stores catalog references as supplied.
 Clearance checks and height measurements resolve external glTF buffers and images relative to the model.
 Those resources must resolve inside the session's content root, including after links are followed.
-The glTF reader refuses absolute resource references. The tool names the model and the refused path.
+The tool names the model and the path when the content-root policy refuses a resource. The glTF reader
+refuses absolute resource references and reports the reason and table row.
 `world_open` replaces the open world, and `world_summary` reports unsaved changes.
 
 World directories supplied to `world_open`, `world_create` and `world_finish_save` resolve from the process
@@ -387,8 +388,8 @@ one that lists no `collisionBoxes` (each box carries its own top), and these two
 fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist.
 Choose a `kitRoot` that contains the models and give each model a `meshRef` relative to it with forward slashes.
 A model's external glTF buffers and images must resolve inside the open world's content root. Measuring uses the
-transformed geometry of each material part and preserves its weld boundaries. It needs no native image
-library. A missing or unreadable glb is an error entry, and so is a model top
+transformed geometry of each material part and preserves its weld boundaries. It requires the engine's
+native library with the `render` domain. A missing or unreadable model is an error entry, and so is a model top
 at or below 0, which the catalog loader would refuse. Those archetypes take a hand-set height. The good rows of
 the measure result pass straight into `heights`, since both carry `id` and `height`.
 

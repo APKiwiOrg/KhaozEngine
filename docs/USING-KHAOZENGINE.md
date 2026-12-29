@@ -15847,7 +15847,8 @@ LOD never changes the full authored footprint, collision, pathing, object identi
 base in metres, which [tile world physics](#physics-for-a-tile-world-khaozenginetileworldphysics) adds to the
 model's standing height for the top of a wall or footprint object box. An archetype that lists `collisionBoxes` uses
 each box's own top instead. The renderer never reads either.
-`ke-tileedit`'s `archetype_measure_heights` takes it from the glb as the highest vertex Y, so a kit piece authored
+`ke-tileedit`'s `archetype_measure_heights` requires the native `render` domain. It measures the highest vertex Y,
+so a kit piece authored
 to the contract below, its origin on its own floor, measures true. The field rules are in the
 `KhaozEngine.TileWorld` README.
 

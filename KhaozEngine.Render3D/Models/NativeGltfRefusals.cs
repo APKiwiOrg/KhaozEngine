@@ -10,7 +10,7 @@ namespace KhaozEngine.Render3D;
 internal static class NativeGltfRefusals
 {
     internal static void Check(int status, in khaoz_gltf_refusal refusal, string identity, string? entryId = null,
-        khaoz_gltf_kind kind = default, string? refusedPath = null)
+        khaoz_gltf_kind kind = default)
     {
         if (status == (int)KHAOZ_OK) return;
         if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
@@ -98,13 +98,14 @@ internal static class NativeGltfRefusals
                 { Identity = identity, Mesh = (int)refusal.index };
 
             default:
-                throw Malformed(identity, new InvalidDataException(message), refusedPath);
+                throw Malformed(identity, new InvalidDataException(
+                    $"Reader refused {reason} at table {refusal.table}, index {refusal.index}."));
         }
     }
 
-    internal static GltfImportDataException Malformed(string identity, Exception diagnostic, string? refusedPath = null) =>
-        new(GltfImportRefusal.MalformedModel, refusedPath is null ? $"glTF asset '{identity}' is malformed."
-            : $"glTF asset '{identity}' names a refused external path {refusedPath}.", diagnostic) { Identity = identity };
+    internal static GltfImportDataException Malformed(string identity, Exception diagnostic) =>
+        new(GltfImportRefusal.MalformedModel, $"glTF asset '{identity}' is malformed. {diagnostic.Message}", diagnostic)
+        { Identity = identity };
 
     internal static GltfImportStateException Limit(string identity, ulong found, ulong bound) =>
         new(GltfImportRefusal.LimitExceeded, $"glTF asset '{identity}' exceeds its reader limit of {bound} with {found}.")

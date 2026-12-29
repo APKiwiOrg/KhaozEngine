@@ -78,7 +78,7 @@ public sealed class TileModelFilePolicyTests
         foreach (string diagnostic in new[] { heightError, issue.Message })
         {
             Assert.Contains("box.gltf", diagnostic, StringComparison.Ordinal);
-            Assert.Contains(refused, diagnostic, StringComparison.Ordinal);
+            if (route != "absolute") Assert.Contains(refused, diagnostic, StringComparison.Ordinal);
         }
     }
 
@@ -91,5 +91,17 @@ public sealed class TileModelFilePolicyTests
         File.WriteAllBytes(sibling, [0]);
 
         Assert.Null(TileEditContentPaths.ResolveModelFile(root, Path.Combine(root, "model.gltf"), sibling));
+    }
+
+    [Fact]
+    public void A_missing_model_resource_reports_its_path()
+    {
+        using var temp = new TempDir();
+        string root = Directory.CreateDirectory(temp.Sub("content")).FullName;
+        string missing = Path.Combine(root, "missing.bin");
+
+        var error = Assert.Throws<FileNotFoundException>(() =>
+            TileEditContentPaths.ResolveModelFile(root, Path.Combine(root, "model.gltf"), missing));
+        Assert.Equal(missing, error.FileName);
     }
 }

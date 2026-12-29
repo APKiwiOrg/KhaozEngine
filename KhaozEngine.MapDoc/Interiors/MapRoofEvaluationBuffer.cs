@@ -28,7 +28,7 @@ public sealed class MapRoofEvaluationBuffer
     readonly MapRoofIntentRows _intent;
     MapMembershipObservation _observation;
 
-    MapRoofEvaluationBuffer(MapScopedScene scene, MapMembershipPreparation demand, long sceneInventoryBytes, MapMembershipDemandPlan plan)
+    MapRoofEvaluationBuffer(MapScopedScene scene, MapMembershipPreparation demand, long sceneInventoryBytes, MapMembershipDemandPlan? plan)
     {
         _scene = scene;
         _membership = new(scene.SurfaceView);
@@ -81,6 +81,16 @@ public sealed class MapRoofEvaluationBuffer
             var sceneOwner = requireCompletePolicy ? scene.PreparationOwnership : null;
             using var dependency = sceneOwner is null ? null : preparation.WorkspaceOwner.Borrow(sceneOwner);
             long sceneInventoryBytes = sceneOwner?.Bytes ?? 0;
+            if (requireCompletePolicy && demand.QueryRefusal is { } refusal)
+                return Refused(new MapSceneCapacity(refusal.Budget!, refusal.ActualCount!.Value, refusal.Limit!.Value), counts);
+            if (demand.QueryRefusal is not null)
+            {
+                var limited = new MapRoofEvaluationBuffer(scene, demand, 0, null) { Counts = counts };
+                counts.RetainedBytes = counts.PrivateCapacityBytes = limited.RetainedBytes;
+                limited.PreparationOwnership = preparation.Complete(limited.RetainedBytes);
+                return new(scene.Witness.WholeWorldComplete ? MapSceneStatus.WholeWorldComplete : MapSceneStatus.CompleteForScope,
+                    limited, null) { Counts = counts };
+            }
             if (requireCompletePolicy && demand.Prisms != 0)
             {
                 interval.Stage(counts.Validation);
@@ -127,6 +137,8 @@ public sealed class MapRoofEvaluationBuffer
     { Counts = counts };
     public MapMembershipStatus Status => _observation.Status;
     public string? SpaceId => _observation.SpaceId;
+    /// <summary>The counted room work refusal from the last observer question.</summary>
+    public MapDocumentFinding? Finding => _observation.Finding;
     public IReadOnlyList<MapRoofIntent> Roofs => _intent.Roofs;
 
     public void Evaluate(MapFramePoint observer, MapRoofMode mode)
@@ -136,5 +148,6 @@ public sealed class MapRoofEvaluationBuffer
         _observation = _membership.Query(observer, _scratch);
         _intent.Evaluate(_observation, mode);
     }
-    internal MapRoofIntentResult Detach() => new(Status, SpaceId, _intent.Detach(), _scene.SurfaceView.ReadWitness);
+    internal MapRoofIntentResult Detach() => new(Status, SpaceId, _intent.Detach(), _scene.SurfaceView.ReadWitness)
+    { Finding = Finding };
 }

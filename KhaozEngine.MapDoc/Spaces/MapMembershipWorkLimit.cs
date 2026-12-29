@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.MapDoc.Storage;
 
 namespace KhaozEngine.MapDoc.Spaces;
 
@@ -11,6 +12,17 @@ internal static class MapMembershipWorkLimit
     {
         if (existing >= Parts) throw Refusal(PartsBudget, (long)existing + 1, Parts);
     }
+
+    internal static MapDocumentFinding? PrismRefusal(int prisms, long corners, MapQueryLimits limits)
+    {
+        if (prisms > limits.MaxRecordReads) return Finding("MaxRecordReads", prisms, limits.MaxRecordReads);
+        if (corners > limits.MaxInspectedFaces) return Finding("MaxInspectedFaces", corners, limits.MaxInspectedFaces);
+        return null;
+    }
+
+    static MapDocumentFinding Finding(string budget, long actual, long limit) =>
+        new(MapDocumentRefusal.WorkCapacityExceeded, FormattableString.Invariant($"capacity exceeded: {budget} ({actual} > {limit})"))
+        { Budget = budget, ActualCount = actual, Limit = limit };
 
     internal static MapDocumentException Refusal(string budget, long actual, long limit) =>
         new(MapDocumentRefusal.WorkCapacityExceeded, FormattableString.Invariant($"capacity exceeded: {budget} ({actual} > {limit})"))

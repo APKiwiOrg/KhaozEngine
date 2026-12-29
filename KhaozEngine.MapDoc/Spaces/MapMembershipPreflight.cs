@@ -33,6 +33,7 @@ internal static class MapMembershipPreflight
                 if (!group) return MapSceneStatus.Invalid;
             }
         }
+        if (demand.QueryRefusal is not null) return MapSceneStatus.CompleteForScope;
         for (int i = 0; i < view.Witness.Records.Count; i++)
         {
             if (!view.TryRecord(view.Witness.Records[i], out var record, out _, borrow: true)) return MapSceneStatus.Invalid;

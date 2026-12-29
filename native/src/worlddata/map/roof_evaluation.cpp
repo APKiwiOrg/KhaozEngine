@@ -69,9 +69,12 @@ std::optional<roof_scene_header> scene_header(const roof_scene& scene, const mem
     const auto records = preparation.records();
     const auto count = records.size();
     header_charge charge;
-    if (count > header_charge::maximum / 16 || !charge.add(1, 4096 + exact_storage + 256) ||
-        !charge.add(scene.view.surfaces.size(), 512) || (count != 0 && !charge.add(count, count * 16)) ||
-        !charge.add(inventory.parts, part_stride) || !charge.add(inventory.prisms, 1))
+    if (!charge.add(1, 4096 + exact_storage + (inventory.query_refusal ? 0 : 256)))
+        return std::nullopt;
+    if (!inventory.query_refusal &&
+        (count > header_charge::maximum / 16 || !charge.add(scene.view.surfaces.size(), 512) ||
+         (count != 0 && !charge.add(count, count * 16)) || !charge.add(inventory.parts, part_stride) ||
+         !charge.add(inventory.prisms, 1)))
         return std::nullopt;
     for (const auto* record : records)
         if (record != nullptr && (!charge.add(1, 4096) || !charge.add(utf16_length(record->id), 16)))
@@ -209,8 +212,11 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (measured_storage > covered && !reserve_membership_bytes(measured_storage - covered, 1, remaining, &bytes))
         return byte_refusal(counts, filled(bytes), byte_limit);
     preparation.admit_scene_bytes(remaining, bytes);
-    if (require_complete_policy && header->prisms != 0)
+    if (require_complete_policy && header->prisms != 0) {
+        if (const auto& refusal = preparation.inventory().query_refusal)
+            return refuse(capacity_exceeded, counts, refusal->finding());
         return {{not_built}, {}, counts, {}, roof_unbuilt_stage::complete_prism_coverage};
+    }
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     membership_face_allowance face_allowance(scene.limits.prepared_faces);
@@ -249,7 +255,7 @@ roof_observation roof_evaluation_buffer::evaluate(membership_frame_point point, 
         throw std::invalid_argument("roof scratch has a different buffer");
     const auto observed = scratch.observer_.query(state_->geometry.source(), point);
     state_->intent.evaluate(observed, mode, scratch.rows_);
-    return {observed.status, observed.space, observed.witness, scratch.rows_};
+    return {observed.status, observed.space, observed.witness, scratch.rows_, observed.work_refusal};
 }
 
 roof_policy_result evaluate_roof_policy(const roof_resources& resources, const roof_acquisition& acquired,
@@ -276,7 +282,7 @@ roof_policy_result evaluate_roof_policy(const roof_scene& scene, membership_fram
         return {{project(prepared.status()), prepared.reason()}, {}, scene.view.witness, {}, prepared.status()};
     roof_evaluation_scratch scratch(*prepared.buffer);
     const auto result = prepared.buffer->evaluate(point, mode, scratch);
-    return {{result.status},
+    return {{result.status, result.work_refusal ? std::optional{result.work_refusal->finding()} : std::nullopt},
             result.space,
             result.witness,
             std::vector<roof_intent_row>(result.rows.begin(), result.rows.end()),

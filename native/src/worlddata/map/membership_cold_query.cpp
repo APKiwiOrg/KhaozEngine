@@ -48,10 +48,6 @@ membership_cold_failure missing_bound(std::string_view id) noexcept {
     return {missing_geometry, reason};
 }
 
-bool beyond(std::size_t value, std::int32_t limit) noexcept {
-    return limit < 0 || value > static_cast<std::size_t>(limit);
-}
-
 std::size_t space_for(const membership_cold_view& source, record_ref reference) {
     const auto* record = cold_value(cold_record(source.indexed(), reference, "MapSpaceDoc"));
     const auto index = source.spaces().find(record->id);
@@ -652,9 +648,8 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         if (input.room_failure() != membership_room_failure::none)
             throw missing;
         const auto& budgets = view.scope.limits;
-        if (beyond(input.prisms().size(), budgets.record_reads) ||
-            beyond(input.prism_vertices(), budgets.inspected_faces))
-            throw membership_cold_failure{capacity_exceeded, space_refusal{refusal_reason::work_capacity_exceeded}};
+        if (const auto refusal = membership_prism_refusal(input.prisms().size(), input.prism_vertices(), budgets))
+            throw membership_work_stopped{*refusal};
         if (!input.prisms().empty() && incomplete)
             throw membership_cold_failure{missing_geometry, incomplete_acquisition(view)};
         auto& plan = scratch.plan;
@@ -707,9 +702,9 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         resolve(fp, input, context, adapter, selected.part->space, query_point, scratch, out);
         adapter.materialize(*selected.part, true, into.select_part());
         out.legacy = selected.part->compatibility;
-    } catch (const membership_count_refusal& failure) {
+    } catch (const membership_work_stopped& failure) {
         unselected();
-        out.settle(capacity_exceeded, failure.finding());
+        out.settle(capacity_exceeded, failure.count.finding());
     } catch (const membership_cold_failure& failure) {
         unselected();
         out.settle(failure.status(), failure.reason());

@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <optional>
 #include <string_view>
 
 namespace khaoz::worlddata::map {
@@ -13,19 +15,37 @@ inline constexpr std::string_view membership_parts_budget = "MaxMembershipParts"
 
 struct membership_count_refusal {
     std::string_view budget;
-    std::size_t actual;
-    std::size_t limit;
+    std::int64_t actual;
+    std::int64_t limit;
 
     [[nodiscard]] space_refusal finding() const noexcept {
         space_refusal result{refusal_reason::work_capacity_exceeded};
-        result.detail.budget(budget).actual_count(static_cast<std::int64_t>(actual)).limit(static_cast<std::int64_t>(limit));
+        result.detail.budget(budget).actual_count(actual).limit(limit);
         return result;
     }
 };
 
+struct membership_work_stopped final : std::exception {
+    explicit membership_work_stopped(membership_count_refusal refusal) noexcept : count(refusal) {}
+    [[nodiscard]] const char* what() const noexcept override { return "membership work capacity exceeded"; }
+    membership_count_refusal count;
+};
+
 inline void check_membership_part(std::size_t existing) {
     if (existing >= max_membership_parts)
-        throw membership_count_refusal{membership_parts_budget, existing + 1, max_membership_parts};
+        throw membership_work_stopped{{membership_parts_budget, static_cast<std::int64_t>(existing) + 1,
+                                       max_membership_parts}};
+}
+
+[[nodiscard]] inline std::optional<membership_count_refusal>
+membership_prism_refusal(std::size_t prisms, std::size_t corners, const space_query_limits& limits) noexcept {
+    const auto count = static_cast<std::int64_t>(prisms);
+    const auto vertices = static_cast<std::int64_t>(corners);
+    if (count > limits.record_reads)
+        return membership_count_refusal{"MaxRecordReads", count, limits.record_reads};
+    if (vertices > limits.inspected_faces)
+        return membership_count_refusal{"MaxInspectedFaces", vertices, limits.inspected_faces};
+    return std::nullopt;
 }
 
 } // namespace khaoz::worlddata::map

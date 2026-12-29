@@ -39,6 +39,7 @@ public sealed class MapMembershipResult
     public IReadOnlyList<string> DomainKeys { get; }
     public MapLegacyCellTag? LowerCompatibility { get; }
     public string? Detail { get; }
+    /// <summary>The counted work refusal when the query exceeds a room budget.</summary>
     public MapDocumentFinding? Finding { get; internal init; }
     public MapReadWitness Witness { get; }
 
@@ -204,7 +205,8 @@ public sealed class MapSpaceMembership
             var prisms = records.Prisms;
             long prismVertices = records.PrismVertices;
             if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxRecordReads.1", "MaxRecordReads", 0, prisms.Length, budgets.MaxRecordReads, prisms.Length > budgets.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: budgets) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
-                return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices");
+                return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices",
+                    MapMembershipWorkLimit.PrismRefusal(prisms.Length, prismVertices, budgets));
             int remainingFaces = budgets.MaxInspectedFaces - (int)prismVertices;
             bool nested = prisms.Length != 0;
             if (nested && _view.Status == MapAcquireStatus.Incomplete) return Failure(MapMembershipStatus.MissingGeometry, Unavailable());

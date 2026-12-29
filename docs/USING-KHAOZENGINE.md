@@ -13772,6 +13772,8 @@ Room queries use the following inclusive work budgets.
 | Budget | Limit | Work counted |
 | --- | ---: | --- |
 | `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
+| `MaxRecordReads` | 64 by default | Acquired prisms |
+| `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
 
 Above a room query limit the window is drawn and its roofs do not open in automatic mode. A placement
 cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.

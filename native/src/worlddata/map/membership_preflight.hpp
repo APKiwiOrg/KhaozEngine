@@ -2,6 +2,7 @@
 
 #include "membership_demands.hpp"
 #include "membership_space_index.hpp"
+#include "membership_work_limit.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -23,6 +24,7 @@ struct membership_inventory {
     std::size_t footprints = 0;
     std::size_t prism_vertices = 0;
     std::size_t prisms = 0;
+    std::optional<membership_count_refusal> query_refusal;
 };
 
 using membership_inventory_result = std::variant<membership_inventory, membership_prepare_failure>;

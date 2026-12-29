@@ -156,12 +156,14 @@ membership_inventory_result measure_membership(const map_effective_view& view,
         result.footprints += std::holds_alternative<space_footprint>(row->value);
         has_portal |= std::holds_alternative<cave_portal>(row->value);
         if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
-            if (!std::isfinite(prism->lower_y) || !std::isfinite(prism->upper_y) || prism->lower_y >= prism->upper_y)
-                return bad;
             ++result.prisms;
             result.prism_vertices += prism_vertex_count(prism->footprint);
         }
     }
+    result.query_refusal = membership_prism_refusal(result.prisms, result.prism_vertices, view.scope.limits);
+    if (result.query_refusal)
+        return result;
+
     const auto max_parts = max_membership_parts;
     auto parts = result.footprints > max_parts / (result.prisms + 1)
                      ? max_parts
@@ -172,6 +174,8 @@ membership_inventory_result measure_membership(const map_effective_view& view,
     for (const auto* row : records)
         if (row != nullptr)
             if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
+                if (!std::isfinite(prism->lower_y) || !std::isfinite(prism->upper_y) || prism->lower_y >= prism->upper_y)
+                    return bad;
                 const auto space = spaces.anchored(view, prism->space);
                 const auto owner = space == no_space ? no_space : spaces[space].owner;
                 prism_owners.push_back(owner);
@@ -238,6 +242,9 @@ std::optional<membership_prepare_failure>
 preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
                               std::span<const topology_record* const> records, const membership_space_index& spaces,
                               const membership_inventory& inventory, membership_prepare_limits workspace) {
+    if (inventory.query_refusal)
+        return std::nullopt;
+
     namespace charge = membership_byte_sizes;
     static_assert(sizeof(record_ref) <= charge::record_reference);
     if (workspace.byte_refusal != nullptr && inventory.prisms != 0 &&

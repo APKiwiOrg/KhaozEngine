@@ -49,21 +49,26 @@ bool reserve_items(std::vector<T>& into, std::size_t count, std::size_t stride, 
 }
 
 std::optional<membership_room_failure> unresolved_rooms(const membership_space_index& spaces,
-                                                        std::span<const membership_footprint> footprints,
-                                                        std::span<const membership_prepared_prism> prisms,
+                                                        std::span<const topology_record* const> records,
                                                         membership_prepare_limits limits) {
-    for (const auto& footprint : footprints) {
-        const auto& record = std::get<space_footprint>(footprint.record->value);
-        const auto index = spaces.find(record.space.id);
-        if (index != no_space && std::get<space_record>(spaces[index].record->value).kind == space_kind::room)
-            return membership_room_failure::footprint;
+    for (const auto* row : records) {
+        const auto* footprint = row == nullptr ? nullptr : std::get_if<space_footprint>(&row->value);
+        if (footprint != nullptr) {
+            const auto index = spaces.find(footprint->space.id);
+            if (index != no_space && std::get<space_record>(spaces[index].record->value).kind == space_kind::room)
+                return membership_room_failure::footprint;
+        }
     }
     if (limits.byte_refusal != nullptr && !reserve_membership_bytes(spaces.spaces().size(), membership_byte_sizes::rank,
                                                                     limits.bytes, limits.byte_refusal))
         return std::nullopt;
     std::vector<std::size_t> counts(spaces.spaces().size());
-    for (const auto& prism : prisms)
-        ++counts[prism.space];
+    for (const auto* row : records) {
+        const auto* prism = row == nullptr ? nullptr : std::get_if<prism_domain>(&row->value);
+        if (prism != nullptr)
+            if (const auto space = spaces.find(prism->space.id); space != no_space)
+                ++counts[space];
+    }
     for (std::size_t i = 0; i < counts.size(); ++i) {
         const auto& record = std::get<space_record>(spaces[i].record->value);
         if (record.kind == space_kind::room && !record.alias_of && counts[i] != 1)
@@ -147,6 +152,8 @@ void membership_preparation::admit_scene_bytes(std::size_t bytes, membership_byt
 }
 
 std::optional<membership_prepare_failure> membership_preparation::plan(membership_demand_counts* counts) {
+    if (inventory_.query_refusal)
+        return std::nullopt;
     auto planned =
         plan_membership_demands(records_.bind(*source_), records(), limits_.bytes, counts, limits_.byte_refusal);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&planned))
@@ -160,6 +167,20 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
 std::variant<membership_prepared_view, membership_prepare_failure>
 membership_preparation::finish(const fp::FpScope& scope, membership_face_allowance* faces,
                                membership_geometry_counts* counts, std::size_t* remaining_bytes) && {
+    if (inventory_.query_refusal) {
+        const auto rooms = unresolved_rooms(spaces_, records(), limits_);
+        if (!rooms)
+            return capacity;
+        membership_prepared_view result(*source_, std::move(records_), std::move(spaces_), {});
+        result.query_limited_ = true;
+        result.parts_or_prism_count_ = inventory_.prisms;
+        result.prism_vertices_ = inventory_.prism_vertices;
+        result.room_failure_ = *rooms;
+        if (remaining_bytes != nullptr)
+            *remaining_bytes = limits_.bytes;
+        return result;
+    }
+
     auto indexed_view = records_.bind(*source_);
     if (limits_.byte_refusal == nullptr && faces != nullptr && demands_.extra_faces != 0)
         if (const auto failure = faces->reserve(demands_.extra_faces))
@@ -250,9 +271,9 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
             counts->polygons += built.pieces.size();
         result.prisms_.push_back(std::move(built));
     }
-    result.parts_ = inventory_.parts;
+    result.parts_or_prism_count_ = inventory_.parts;
     result.prism_vertices_ = inventory_.prism_vertices;
-    const auto rooms = unresolved_rooms(result.spaces_, result.footprints_, result.prisms_, available);
+    const auto rooms = unresolved_rooms(result.spaces_, witness_order, available);
     if (!rooms)
         return capacity;
     result.room_failure_ = *rooms;

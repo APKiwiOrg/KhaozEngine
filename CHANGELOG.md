@@ -8,10 +8,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
-  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
-  footprints at the same spot.
-
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
 
@@ -105,6 +101,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Loading or saving more throws `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing.
   The numbers are in `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of
   tiles, or with a smaller `TileSize`.
+- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
+  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
+  footprints at the same spot. Preparation no longer refuses a window for the possible number of parts.
+- **Breaking.** A render window above the room record or prism corner query limit prepares with its
+  automatic roofs visible. The room query reports the exceeded limit. Membership preparation skips
+  ring and patch validation, precision checks and prepared face admission for that window.
+  `MapRoofPolicy.Evaluate` can now report `CapacityExceeded` where one of those checks reported
+  `Invalid`, `NotRepresentable` or a preparation capacity refusal. Use a smaller window.
+  Placement-cell preparation still requires complete room policy.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,

@@ -40,9 +40,13 @@ class membership_prepared_view {
     [[nodiscard]] std::span<const membership_footprint> footprints() const noexcept { return footprints_; }
     [[nodiscard]] std::span<const membership_prepared_portal> portals() const noexcept { return portals_; }
     [[nodiscard]] std::span<const membership_prepared_prism> prisms() const noexcept { return prisms_; }
-    [[nodiscard]] std::size_t parts() const noexcept { return parts_; }
+    [[nodiscard]] std::size_t parts() const noexcept { return query_limited_ ? 0 : parts_or_prism_count_; }
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
+    [[nodiscard]] std::optional<membership_count_refusal> query_refusal() const noexcept {
+        return query_limited_ ? membership_prism_refusal(parts_or_prism_count_, prism_vertices_, source_->scope.limits)
+                              : std::nullopt;
+    }
 
   private:
     friend class membership_preparation;
@@ -57,9 +61,10 @@ class membership_prepared_view {
     std::vector<membership_footprint> footprints_;
     std::vector<membership_prepared_portal> portals_;
     std::vector<membership_prepared_prism> prisms_;
-    std::size_t parts_ = 0;
+    std::size_t parts_or_prism_count_ = 0;
     std::size_t prism_vertices_ = 0;
     membership_room_failure room_failure_ = membership_room_failure::none;
+    bool query_limited_ = false;
 };
 
 /// The borrowed acquisition outlives every stage and the finished view.

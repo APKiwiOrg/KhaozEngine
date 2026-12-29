@@ -4,6 +4,7 @@
 #include "worlddata/map/filled.hpp"
 
 #include "map_ground_trace.hpp"
+#include "map_grown_scene.hpp"
 #include "worlddata/map/ground_query.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
@@ -230,6 +231,41 @@ BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(),
 
 TEST_SUITE("map_spaces") {
 
+    TEST_CASE("the room record limit is answered after a window has prepared") {
+        const khaoz::fp::FpScope fp;
+        for (const auto rooms : {64U, 65U, 68U}) {
+            CAPTURE(rooms);
+            const map_space_tests::grown_scene scene(6, [rooms](auto& records, auto& grown) {
+                const auto first = std::get<map::prism_domain>(grown.find(records, "room-prism").value);
+                const auto room = std::get<map::space_record>(grown.find(records, first.space.id).value);
+                for (std::size_t i = 1; i < rooms; ++i) {
+                    const auto space = grown.name(map_space_tests::numbered("other-room-", i));
+                    auto prism = first;
+                    prism.space = grown.at(space);
+                    records.push_back({space, room});
+                    records.push_back({grown.name(map_space_tests::numbered("other-prism-", i)), prism});
+                }
+            });
+            const auto built = map::membership_prepared_view::build(scene.view);
+            REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+            const auto& view = std::get<map::membership_prepared_view>(built);
+            map::membership_observer observer(view);
+            const auto answer = observer.query(scene.view, map::cold_presentation(fp, scene.view.scope, scene.centre()));
+            if (rooms == 64U) {
+                CHECK(view.prisms().size() == rooms);
+                CHECK(answer.status != map::membership_status::capacity_exceeded);
+            } else {
+                CHECK(view.prisms().empty());
+                CHECK(view.cells().rows().empty());
+                CHECK(answer.status == map::membership_status::capacity_exceeded);
+                REQUIRE(answer.work_refusal.has_value());
+                CHECK(answer.work_refusal->budget == "MaxRecordReads");
+                CHECK(answer.work_refusal->actual == static_cast<std::int64_t>(rooms));
+                CHECK(answer.work_refusal->limit == 64);
+            }
+        }
+    }
+
     TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {
         const map_space_tests::prepared_fixture fixture(3);
         const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
@@ -256,6 +292,7 @@ TEST_SUITE("map_spaces") {
     TEST_CASE("the part limit does not hide the first missing prism owner") {
         map::map_effective_view view{};
         view.witness.complete = true;
+        view.scope.limits.record_reads = 50'000;
         const map::topology_record footprint{"footprint", map::space_footprint{}};
         map::prism_domain domain{};
         domain.upper_y = 1;
@@ -517,6 +554,8 @@ TEST_SUITE("map_spaces") {
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
             map_space_tests::prepared_fixture fixture(seed, fault);
+            if (fault == "pair-capacity")
+                fixture.view.scope.limits.inspected_faces = 8192;
             fixture.view.scope.minimum = {-1e6F, -1e6F};
             fixture.view.scope.maximum = {1e6F, 1e6F};
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");

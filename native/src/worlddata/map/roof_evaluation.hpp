@@ -69,6 +69,7 @@ struct roof_observation {
     std::optional<std::string_view> space;
     space_read_witness witness;
     std::span<const roof_intent_row> rows;
+    std::optional<membership_count_refusal> work_refusal = {};
 };
 
 /// Shared immutable geometry and links. The captured acquisition and authored ids outlive the buffer.

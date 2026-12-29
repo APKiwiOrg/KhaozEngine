@@ -21,7 +21,7 @@ public static class MapRoofPolicy
         var membership = new MapSpaceMembership(view).Query(observer);
         var intent = new MapRoofIntentRows(resources.BuildingIntent);
         intent.Evaluate(new(membership.Status, membership.SpaceId, membership.ExactPoint, membership.Witness), mode);
-        return new(membership.Status, membership.SpaceId, intent.Detach(), membership.Witness);
+        return new(membership.Status, membership.SpaceId, intent.Detach(), membership.Witness) { Finding = membership.Finding };
     }
 
     public static MapRoofIntentResult Evaluate(MapScopedScene scene, MapFramePoint observer, MapRoofMode mode)
@@ -32,7 +32,7 @@ public static class MapRoofPolicy
         if (prepared.Buffer is not { } buffer)
             return new(prepared.Status == MapSceneStatus.CapacityExceeded ? MapMembershipStatus.CapacityExceeded :
                 prepared.Status == MapSceneStatus.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.Invalid,
-                null, Array.Empty<MapRoofIntent>(), scene.SurfaceView.ReadWitness);
+                null, Array.Empty<MapRoofIntent>(), scene.SurfaceView.ReadWitness) { Finding = prepared.Capacity?.Finding };
         buffer.Evaluate(observer, mode);
         return buffer.Detach();
     }

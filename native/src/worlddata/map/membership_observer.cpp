@@ -73,9 +73,11 @@ membership_observation membership_observer::observe(const fp::FpScope& fp, membe
     const bool incomplete = indexed_.status == space_acquire_status::incomplete;
     if ((indexed_.has_effective_context && incomplete) || scene_.room_failure() != membership_room_failure::none)
         return result(missing_geometry);
-    if (above(scene_.prisms().size(), scope.limits.record_reads) ||
-        above(scene_.prism_vertices(), scope.limits.inspected_faces))
-        return result(capacity_exceeded);
+    if (const auto failure = scene_.query_refusal()) {
+        auto answer = result(capacity_exceeded);
+        answer.work_refusal = failure;
+        return answer;
+    }
     if (!scene_.prisms().empty() && incomplete)
         return result(missing_geometry);
 
@@ -94,9 +96,9 @@ membership_observation membership_observer::observe(const fp::FpScope& fp, membe
         if (const auto status = check_spans(fp, space, xz); status != resolved)
             return result(status);
         return result(resolved, scene_.spaces()[space].record->id);
-    } catch (const membership_count_refusal& failure) {
+    } catch (const membership_work_stopped& failure) {
         auto answer = result(capacity_exceeded);
-        answer.work_refusal = failure;
+        answer.work_refusal = failure.count;
         return answer;
     }
 }

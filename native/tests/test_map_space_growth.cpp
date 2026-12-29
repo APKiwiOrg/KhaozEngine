@@ -127,8 +127,8 @@ TEST_SUITE("map_space_growth") {
             try {
                 map::check_membership_part(existing);
                 FAIL("expected a part limit refusal");
-            } catch (const map::membership_count_refusal& error) {
-                const auto finding = error.finding();
+            } catch (const map::membership_work_stopped& error) {
+                const auto finding = error.count.finding();
                 CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
                 CHECK(finding.detail.budget().view() == "MaxMembershipParts");
                 CHECK(finding.detail.actual_count() == static_cast<std::int64_t>(existing + 1));

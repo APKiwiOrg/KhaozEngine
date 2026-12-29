@@ -355,10 +355,11 @@ namespace KhaozEngine.Gpu
             try { GpuDevice.Dispose(); }
             catch (Exception error)
             {
-                GpuDiagnosticFailureException.Append(failures, "gpu.context.dispose.native",
-                    error is GpuCloseFailure closeFailure ? closeFailure.Error : error);
+                GpuDiagnosticFailureException.Append(failures, "gpu.context.dispose.native", error);
                 if (error is IGpuCloseOutcome { CloseRefusal: { } reason } outcome)
                     throw new GpuCloseException(failures.ToImmutable(), reason, outcome.MayHideWindow, outcome.WindowKind);
+                if (GpuDevice is IGpuDeviceCloseState { FailedClose: { } state })
+                    throw new GpuCloseException(failures.ToImmutable(), state.Reason, state.MayHideWindow, state.WindowKind);
             }
             if (failures.Count != 0) throw new GpuDiagnosticFailureException(failures.ToImmutable());
         }

@@ -9,13 +9,16 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, IGpuWindowHostClose, IGpuCloseDrain, INativeGpuToken
+internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration,
+    IGpuWindowHostClose, IGpuCloseDrain, IGpuDeviceCloseState, INativeGpuToken
 {
     ulong INativeGpuToken.NativeToken => HandleOrZero;
+    GpuDeviceCloseState? IGpuDeviceCloseState.FailedClose => _failedClose;
 
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;
+    GpuDeviceCloseState? _failedClose;
     volatile bool _syncToVerticalBlank;
     readonly bool _softwareAdapter;
 
@@ -100,6 +103,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
 
     void Destroy(Action? beforeDestroy)
     {
+        _failedClose = null;
         if (HandleOrZero is not 0 and var open) _closedCounters = ReadCounters(open);
         if (!_loss.IsLost) ReadLoss();
         ulong handle = Interlocked.Exchange(ref _handle, 0);
@@ -110,7 +114,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_device_destroy(handle, &refusal);
             NoteLoss(in refusal);
-            CppMetalCall.CheckDestroy(status, in refusal, windowed: _presentation is not null);
+            CppMetalCall.CheckDestroy(status, in refusal, windowed: _presentation is not null, out _failedClose);
             Volatile.Write(ref _fencePollTerminal, true);
         }
         catch

@@ -104,15 +104,18 @@ internal static unsafe class CppGpuCall
         };
     }
 
-    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, GpuWindowKind? windowKind)
+    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, GpuWindowKind? windowKind,
+        out GpuDeviceCloseState? closeState)
     {
+        closeState = null;
         try { Check(status, in refusal, nameof(IDisposable.Dispose), windowKind: windowKind); }
         catch (Exception error) when (error is not IGpuCloseOutcome { CloseRefusal: not null }
             && refusal.reason != (uint)KHAOZ_GPU_REASON_STALE)
         {
             var reason = (khaoz_gpu_reason)refusal.reason is KHAOZ_GPU_REASON_DEVICE_STATE or KHAOZ_GPU_REASON_VALIDATION_REENTRY
                 ? GpuCloseRefusal.DeviceBusy : GpuCloseRefusal.WorkPending;
-            throw new GpuCloseFailure(error, reason, mayHideWindow: true, windowKind);
+            closeState = new(reason, true, windowKind);
+            throw;
         }
     }
 

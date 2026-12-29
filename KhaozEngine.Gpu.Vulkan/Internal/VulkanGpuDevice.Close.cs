@@ -3,16 +3,26 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
-internal sealed unsafe partial class VulkanGpuDevice
+internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceCloseState
 {
+    static readonly GpuDeviceCloseState RetainedHeadlessDevice = new(GpuCloseRefusal.Unrecoverable, true, null);
+
     Exception? _terminalCloseFailure;
+    GpuDeviceCloseState? _failedClose;
+
+    GpuDeviceCloseState? IGpuDeviceCloseState.FailedClose => _failedClose;
 
     /// <summary>Closes the device and releases its instance lease after its native objects.</summary>
     public void Dispose()
     {
         lock (_lifecycle)
         {
-            if (_terminalCloseFailure is { } failure) throw failure;
+            _failedClose = null;
+            if (_terminalCloseFailure is { } failure)
+            {
+                if (_present is null) _failedClose = RetainedHeadlessDevice;
+                throw failure;
+            }
             if (_disposed) return;
             _disposed = true;
 
@@ -30,8 +40,9 @@ internal sealed unsafe partial class VulkanGpuDevice
             }
             catch (Exception error) when (destroyDevice)
             {
-                throw _terminalCloseFailure = new GpuCloseFailure(error, GpuCloseRefusal.Unrecoverable,
-                    mayHideWindow: true, windowKind: null);
+                _failedClose = RetainedHeadlessDevice;
+                _terminalCloseFailure = error;
+                throw;
             }
             catch
             {

@@ -68,12 +68,23 @@ public sealed partial class CandidateTests
                 actual_kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_XLIB,
                 driver_call = (sbyte*)call,
             };
+            GpuDeviceCloseState? state = null;
             var error = Record.Exception(() => CppGpuCall.CheckDestroy((int)khaoz_status_code.KHAOZ_ERROR_FAULTED,
-                in native, GpuWindowKind.X11));
-            var outcome = Assert.IsAssignableFrom<IGpuCloseOutcome>(error);
-            Assert.Equal(reason, outcome.CloseRefusal);
-            Assert.True(outcome.MayHideWindow);
-            Assert.Equal(GpuWindowKind.X11, outcome.WindowKind);
+                in native, GpuWindowKind.X11, out state));
+            Assert.NotNull(error);
+            if (error is IGpuCloseOutcome { CloseRefusal: { } closeReason } outcome)
+            {
+                Assert.Equal(reason, closeReason);
+                Assert.True(outcome.MayHideWindow);
+                Assert.Equal(GpuWindowKind.X11, outcome.WindowKind);
+            }
+            else
+            {
+                Assert.NotNull(state);
+                Assert.Equal(reason, state.Reason);
+                Assert.True(state.MayHideWindow);
+                Assert.Equal(GpuWindowKind.X11, state.WindowKind);
+            }
         }
         finally { Marshal.FreeCoTaskMem(call); }
     }

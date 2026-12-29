@@ -20,15 +20,18 @@ internal static unsafe class CppMetalCall
         throw Refusal(status, in refusal, command, NativeGpuApi.Message(command), parameter, kind);
     }
 
-    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, bool windowed)
+    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, bool windowed,
+        out GpuDeviceCloseState? closeState)
     {
+        closeState = null;
         try { Check(status, in refusal, nameof(IDisposable.Dispose)); }
         catch (Exception error) when (error is not IGpuCloseOutcome { CloseRefusal: not null }
             && refusal.reason != (uint)KHAOZ_GPU_REASON_STALE)
         {
             var reason = (khaoz_gpu_reason)refusal.reason is KHAOZ_GPU_REASON_DEVICE_STATE or KHAOZ_GPU_REASON_VALIDATION_REENTRY
                 ? GpuCloseRefusal.DeviceBusy : GpuCloseRefusal.WorkPending;
-            throw new GpuCloseFailure(error, reason, mayHideWindow: false, windowed ? GpuWindowKind.Cocoa : null);
+            closeState = new(reason, false, windowed ? GpuWindowKind.Cocoa : null);
+            throw;
         }
     }
 

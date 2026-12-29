@@ -78,7 +78,10 @@ internal unsafe partial class CppMetalDevice
         lock (_lifetime)
         {
             if (!_presentationDisposing && _handle == 0)
+            {
+                _failedClose = null;
                 return;
+            }
             if (Environment.CurrentManagedThreadId != _presentationOwnerThread)
                 throw new MetalPresentationException(MetalPresentationRefusal.OwnerThreadRequired, nameof(Dispose),
                     "Cocoa presentation requires the AppKit main thread.") { CloseRefusal = GpuCloseRefusal.OwnerThreadRequired };

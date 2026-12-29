@@ -124,7 +124,6 @@ public sealed partial class AppWindow
         {
             foreach (var item in failure.Failures)
                 if (GpuCloseRetry.IsInconclusive(item.Error)) ExceptionDispatchInfo.Throw(item.Error);
-            if (failure is GpuCloseException) throw new GpuDiagnosticFailureException(failure.Failures);
             throw;
         }
     }

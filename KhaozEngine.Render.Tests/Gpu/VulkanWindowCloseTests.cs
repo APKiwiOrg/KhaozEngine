@@ -239,6 +239,32 @@ public sealed class VulkanWindowCloseTests
     }
 
     [Fact]
+    [Trait("Issue", "2402")]
+    public void HeadlessTeardownFailureKeepsTheDeviceAndInstanceAndRethrowsTheOriginalError()
+    {
+        var original = new InvalidOperationException();
+        using var driver = new CloseDriver(Result.Success);
+        var lease = AcquireInstance(driver, windowed: false);
+        var fixture = new VulkanDeviceFixture(instance: lease, device: new Device(2));
+        fixture.PipelineApi.OnDestroyCache = () => throw original;
+        var context = new GpuDeviceContext(fixture.Device, null, null,
+            new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
+
+        var first = Assert.Throws<GpuCloseException>(context.Dispose);
+        Assert.Equal(GpuCloseRefusal.Unrecoverable, first.Reason);
+        Assert.Null(first.WindowKind);
+        Assert.Same(original, Assert.Single(first.Failures).Error);
+
+        var second = Assert.Throws<GpuCloseException>(context.Dispose);
+        Assert.Equal(first.Reason, second.Reason);
+        Assert.Same(original, Assert.Single(second.Failures).Error);
+        Assert.Same(original, Record.Exception(fixture.Dispose));
+        Assert.True(driver.DeviceAlive);
+        Assert.True(driver.InstanceAlive);
+        Assert.False(lease.IsReleased);
+    }
+
+    [Fact]
     public void FinalCloseCanFinishAfterAPreClosePresentWaitFails()
     {
         using var driver = new CloseDriver(Result.ErrorOutOfHostMemory);
@@ -300,8 +326,7 @@ public sealed class VulkanWindowCloseTests
         Assert.False(((CloseHost)(object)host).Alive);
     }
 
-    static VulkanDeviceFixture Open(CloseDriver driver, out VulkanInstanceLease<VulkanInstance> lease,
-        out VulkanDeviceLossLatch loss, FakeVulkanSwapchainApi? swapchains = null)
+    static VulkanInstanceLease<VulkanInstance> AcquireInstance(CloseDriver driver, bool windowed)
     {
         var vk = new Vk(driver);
         var instance = new VulkanInstance(vk, new Instance(1), 0, default, null, [], default);
@@ -310,7 +335,14 @@ public sealed class VulkanWindowCloseTests
             entry.Dispose();
             if (driver.FailInstanceRelease) throw new InvalidOperationException();
         });
-        lease = owner.Acquire(new VulkanInstanceKey(true, GpuWindowKind.X11, VulkanValidationMode.Off));
+        return owner.Acquire(new VulkanInstanceKey(windowed, GpuWindowKind.X11, VulkanValidationMode.Off));
+    }
+
+    static VulkanDeviceFixture Open(CloseDriver driver, out VulkanInstanceLease<VulkanInstance> lease,
+        out VulkanDeviceLossLatch loss, FakeVulkanSwapchainApi? swapchains = null)
+    {
+        lease = AcquireInstance(driver, windowed: true);
+        var vk = lease.Value.Api;
         var device = new Device(2);
         var liveness = new DeviceLiveness();
         var ownership = new DeviceLiveness();

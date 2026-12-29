@@ -174,6 +174,7 @@ hide it only when `MayHideWindow` allows it. A plain `GpuDiagnosticFailureExcept
 bool CloseGpuOnAppKitMain()
 {
     bool hidden = false;
+    long started = Environment.TickCount64;
     while (true)
     {
         try
@@ -189,12 +190,13 @@ bool CloseGpuOnAppKitMain()
                 OrderWindowOut();
                 hidden = true;
             }
-            if (failure.Reason == GpuCloseRefusal.Unrecoverable)
+            if (failure.Reason == GpuCloseRefusal.Unrecoverable || Environment.TickCount64 - started >= 2000)
             {
                 ReportCloseFailure(failure);
                 return false;
             }
             ProcessWindowEvents();
+            System.Threading.Thread.Sleep(1);
         }
         catch (GpuDiagnosticFailureException failure)
         {
@@ -208,7 +210,8 @@ if (CloseGpuOnAppKitMain()) DestroyWindow();
 ```
 
 If a close starts from a different thread, schedule it on the owner thread. If the device is busy in a
-callback, return from it before trying again.
+callback, return from it before trying again. If the example's two-second retry budget runs out, keep the
+window alive until the process ends.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

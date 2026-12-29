@@ -140,6 +140,7 @@ public sealed partial class TileWorldView : IDisposable
     });
 
     readonly ITileWorldScene _scene;
+    readonly TileSceneRelease _release = new();
     readonly TileWorldDocument _doc;
     readonly TileWorldCatalogs _catalogs;
     readonly TileWorldViewOptions _options;
@@ -201,9 +202,9 @@ public sealed partial class TileWorldView : IDisposable
         _opticsScene = _waterDepthMode == TileWaterDepthMode.AuthoredBed ? scene as ITileWorldWaterTriangleOpticsScene : null;
         if (_waterDepthMode == TileWaterDepthMode.AuthoredBed && _opticsScene is null)
             throw new NotSupportedException("Authored bed water requires triangle optical field preparation.");
-        _publication = new TileWaterPublication(_opticsScene);
-        ResolveWaterDisplacement();
-        _acceptedSurface = AcceptedGroundSurface;
+        _publication = new TileWaterPublication(_opticsScene, _release);
+        _look = new TileWaterDrawnLook(_opticsScene);
+        _look.Update(_options.WaterLook, covered: float.PositiveInfinity, retarget: false);
         _waterTileSize = doc.TileSize;
         _waterPlaneHeight = doc.PlaneHeight;
         _interiorMeshes = _options.InteriorMeshes;
@@ -215,6 +216,7 @@ public sealed partial class TileWorldView : IDisposable
             TileWorldPropClusters.Validate(catalogs, _options.PropLayers);
         _planes = Math.Max(0, doc.PlaneCount);
         _terrainPickFilter = IsRenderedTerrain;
+        _canApplyProfileBuild = CanApplyProfileBuild;
         _walkSurfacePickFilter = IsGameplayObject;
         _onCpuBuild = onCpuBuild;
         _propLayerResolver = resolver;
@@ -255,16 +257,18 @@ public sealed partial class TileWorldView : IDisposable
             _animatedFoliageStyles = new AnimatedFoliageStyleSnapshot(_options.AnimatedFoliageArchetypes,
                 _options.AnimatedFoliageStyles, catalogs, _propMeshes);
             _propClusters = new TileWorldPropClusters(scene, catalogs, resolver, _propMeshes, validatedPropLayers,
-                doc.TileSize, buildQueueOptions, dispatcher, _cameraFades);
+                doc.TileSize, buildQueueOptions, dispatcher, _cameraFades, _release);
         }
-        catch
+        catch (Exception failure)
         {
+            using var releases = _release.Enter();
+            _release.Fail(failure);
             _profileBuilds.Dispose();
-            DisposeInteriorCut();
+            _release.Add(DisposeInteriorCut);
             UnloadPropMeshes();
             // The material is uploaded before the archetypes, so it is the one thing already on the device when
             // the ninth archetype of twelve throws.
-            if (_material.IsValid) _scene.UnloadTileGroundMaterial(_material);
+            if (_material.IsValid) _release.Add(_scene.UnloadTileGroundMaterial, _material);
             throw;
         }
 
@@ -346,7 +350,8 @@ public sealed partial class TileWorldView : IDisposable
             : TileRegionResidencyState.Unloaded;
 
     /// <summary>How many region-planes are queued for a rebuild, including marks on regions that are not loaded
-    /// and will simply be dropped. Non-zero after a flush means the budget deferred work to the next one.</summary>
+    /// and will simply be dropped. Non-zero after a flush means the budget deferred work to the next one, or that with
+    /// an authored bed the ground of an earlier mark has still to land through <see cref="Draw"/>.</summary>
     public int PendingRebuilds => _dirtyOrder.Count;
 
     /// <summary>A snapshot of the loaded regions, in no particular order. A copy rather than a live view, so a
@@ -388,23 +393,34 @@ public sealed partial class TileWorldView : IDisposable
         return false;
     }
 
-    /// <summary>Builds and uploads every plane of one region. Loading a region that is already loaded rebuilds it
-    /// from the document rather than doubling up, so a caller may use this as a whole-region refresh.
-    /// <para>A throw part way through the region leaves nothing loaded and nothing uploaded: the planes already
-    /// on the device are freed before the exception propagates, so a caller that retries the load or gives up on
-    /// the region either way does not strand handles.</para></summary>
+    /// <summary>Loads or replaces every plane of a region before it returns. With an authored bed it also proves the
+    /// region's water and every waiting change that overlaps with it, which may take long. A failure while the new
+    /// region is prepared or uploaded leaves it unloaded. One in overlapping work after the swap, or in the release of
+    /// an old handle, does not undo the swap.</summary>
     public void LoadRegion(RegionCoord region)
     {
+        RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var call = EnterExplicitCall();
+        using var releases = _release.Enter();
         UnloadRegion(region);
-
-        try { LoadGameplayRegion(region, props: null); }
+        try
+        {
+            LoadGameplayRegion(region);
+            FinishOverlapping();
+        }
+        catch (Exception failure)
+        {
+            releases.Fail(failure);
+            throw;
+        }
         finally { SweepWaterMetadata(); }
     }
 
     internal void LoadRegion(RegionCoord region, TileRegionResidencyState residency)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var releases = _release.Enter();
         _interiorInputsDirty = true;
         if (residency == TileRegionResidencyState.Unloaded)
         {
@@ -431,6 +447,7 @@ public sealed partial class TileWorldView : IDisposable
     public void UnloadRegion(RegionCoord region)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var releases = _release.Enter();
         WaterAvailabilityChanged(region);
         _interiorInputsDirty = true;
         for (int plane = 0; plane < _planes; plane++)
@@ -501,13 +518,18 @@ public sealed partial class TileWorldView : IDisposable
     /// visible. A roof it HIDES is queued as a shadow-only caster instead of dropped, so the building it covers
     /// keeps its shade (see TileWorldView.Roofs.cs). <paramref name="focus"/> is the point the prop draw radius is
     /// measured from, which is the camera subject rather than the observer tile, so a camera pulled back from an
-    /// indoor observer still draws the props around it.</summary>
+    /// indoor observer still draws the props around it. When only releases of old handles throw, the whole frame is
+    /// queued before the first of them comes out, except for a replaced merged prop mesh, which can end the frame
+    /// before its ground is drawn.</summary>
     public void Draw(Vector3 focus)
     {
+        RequireOutsidePublication();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var frame = EnterFrame();
+        using var releases = _release.Enter();
         ValidateAnimatedFoliageStyles();
         RefreshInteriorLayers();
-        Flush();
+        DrainDirty(_options.MaxRebuildsPerFlush);
         PumpInteriorCut(focus);
         PumpProfileBuilds(focus);
         _propClusters.Pump(focus);
@@ -608,6 +630,7 @@ public sealed partial class TileWorldView : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        using var releases = _release.Enter();
 
         foreach (RegionHandles handles in _loaded.Values) FreeMeshes(handles);
         _loaded.Clear();
@@ -615,7 +638,7 @@ public sealed partial class TileWorldView : IDisposable
         _dirty.Clear();
         _dirtyOrder.Clear();
 
-        DisposeInteriorCut();
+        _release.Add(DisposeInteriorCut);
         _profileBuilds.Dispose();
 
         // The clusters hold the archetype handles and may still have builds in flight, so they drain before the
@@ -625,7 +648,7 @@ public sealed partial class TileWorldView : IDisposable
         UnloadPropMeshes();
         _archetypeOverrides.Clear();
 
-        if (_material.IsValid) _scene.UnloadTileGroundMaterial(_material);
+        if (_material.IsValid) _release.Add(_scene.UnloadTileGroundMaterial, _material);
     }
 
     // Refills the observer's interior when a move or an edit left it stale. Lazy rather than eager so a game
@@ -660,6 +683,7 @@ public sealed partial class TileWorldView : IDisposable
     void Queue(RegionCoord region, int plane)
     {
         if (_dirty.Add((region, plane))) _dirtyOrder.Add((region, plane));
+        CountMark((region, plane));
     }
 
     // Frees every archetype's parts exactly once. The placeholder set is shared by every unresolved archetype, so
@@ -667,29 +691,20 @@ public sealed partial class TileWorldView : IDisposable
     void UnloadPropMeshes()
     {
         foreach (IReadOnlyList<MeshHandle> parts in _propMeshes.Values)
-            if (!ReferenceEquals(parts, _placeholderMeshes)) _scene.UnloadPropMeshes(parts);
+            if (!ReferenceEquals(parts, _placeholderMeshes)) _release.Add(_scene.UnloadPropMeshes, parts);
         _propMeshes.Clear();
-        if (_placeholderMeshes is not null) _scene.UnloadPropMeshes(_placeholderMeshes);
+        if (_placeholderMeshes is not null) _release.Add(_scene.UnloadPropMeshes, _placeholderMeshes);
         _placeholderMeshes = null;
     }
 
     void FreeMeshes(RegionHandles handles)
     {
-        _scene.ReleaseGroundCover(handles.Cover);
+        _release.Add(_scene.ReleaseGroundCover, handles.Cover);
         ReleaseAnimatedFoliage(handles);
-        FreeMeshes(handles.Meshes);
+        foreach (MeshHandle? mesh in handles.Meshes)
+            if (mesh is { } handle) _release.Add(_scene.UnloadMesh, handle);
+        Array.Clear(handles.Meshes);
         Array.Clear(handles.Surfaces);
-    }
-
-    // Takes the array rather than the record, so the rollback in LoadRegion can free a half-filled plane array
-    // that never became a RegionHandles. Nulling as it goes keeps it safe to call twice.
-    void FreeMeshes(MeshHandle?[] meshes)
-    {
-        for (int plane = 0; plane < meshes.Length; plane++)
-        {
-            if (meshes[plane] is { } mesh) _scene.UnloadMesh(mesh);
-            meshes[plane] = null;
-        }
     }
 
     void RequestPropClusters(IReadOnlyList<TileRegionProps> snapshots)

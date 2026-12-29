@@ -14,6 +14,7 @@ internal enum TileWorldBuildKind
     Hlod,
     Cover,
     InteriorCut,
+    WaterCertification,
 }
 
 internal readonly record struct TileWorldBuildKey(
@@ -138,6 +139,12 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         RemovePending(key);
     }
 
+    internal void Ready(TileWorldBuildResult<TOutput> result)
+    {
+        _tracked[result.Key] = new Slot(result.Generation, WorkState.Ready);
+        _ready[result.Key] = result;
+    }
+
     public void CollectCompleted()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -145,7 +152,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         DispatchAvailable();
     }
 
-    public void Pump(RegionCoord focus)
+    public void Pump(RegionCoord focus, Func<TileWorldBuildKey, bool>? eligible = null)
     {
         CollectCompleted();
         ApplyReady(focus,
@@ -153,7 +160,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             _options.MaxCoarseGroundAppliesPerPump,
             _options.MaxHlodAppliesPerPump,
             _options.MaxCoverAppliesPerPump,
-            _options.MaxInteriorCutAppliesPerPump);
+            _options.MaxInteriorCutAppliesPerPump, eligible);
     }
 
     public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions)
@@ -226,7 +233,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
 
     static ref int Budget(TileWorldBuildKind kind, ref int full, ref int coarse, ref int hlod, ref int cover, ref int interior)
     {
-        if (kind == TileWorldBuildKind.FullGround) return ref full;
+        if (kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.WaterCertification) return ref full;
         if (kind == TileWorldBuildKind.CoarseGround) return ref coarse;
         if (kind == TileWorldBuildKind.Cover) return ref cover;
         if (kind == TileWorldBuildKind.Hlod) return ref hlod;

@@ -28,6 +28,7 @@ internal readonly struct TileGroundHeightWitness
     internal short SourceHeightCm { get; }
     internal short GeometryHeightCm { get; }
     internal ReadOnlySpan<RegionCoord> InspectedRegions => _inspected;
+    internal ReadOnlySpan<byte> InspectedAvailability => _availability;
     internal long ArrayBytes => checked(9L * _inspected.Length);
 
     internal TileGroundHeightWitness(TileWorldDocument document, int x, int z, int plane, short geometryHeightCm)
@@ -51,7 +52,8 @@ internal readonly struct TileGroundHeightWitness
     {
         // Strict absence never certifies the fallback as optical bed, but its rendered value still
         // participates in mesh admission, including edge fan samples whose fallback is not another vertex.
-        if (GeometryHeightCm != document.CornerHeightCm(X, Z, RequestedPlane)) return false;
+        short height = document.CornerHeightCm(X, Z, RequestedPlane);
+        if (GeometryHeightCm != height) return false;
         Span<RegionCoord> inspected = stackalloc RegionCoord[4];
         bool available = document.TryReadCornerHeight(X, Z, RequestedPlane, inspected, out int count,
             out TileCornerHeightRead value, out RegionCoord missing);
@@ -59,7 +61,9 @@ internal readonly struct TileGroundHeightWitness
             !inspected[..count].SequenceEqual(_inspected)) return false;
         for (int i = 0; i < count; i++)
             if (Availability(document, inspected[i]) != _availability[i]) return false;
-        return !available || SourceHeightCm == document.CornerHeightCm(X, Z, value.SourcePlane);
+        return !available || SourceHeightCm == (value.SourcePlane == RequestedPlane
+            ? height
+            : document.CornerHeightCm(X, Z, value.SourcePlane));
     }
 
     internal static byte Availability(TileWorldDocument document, RegionCoord region) =>
@@ -79,20 +83,21 @@ internal sealed class TileGroundSurfaceAudit
     readonly int _planeCount, _plane;
 
     // The coordinate-indexed grid supplies X and Z, so each witness stores only the values it must compare.
-    readonly record struct Topology(ushort Underlay, ushort Overlay, TileOverlayShape Shape,
+    internal readonly record struct Topology(ushort Underlay, ushort Overlay, TileOverlayShape Shape,
         int Rotation, TileSettings Settings, GroundMaterialKind UnderlayKind, GroundMaterialKind OverlayKind,
         byte Availability, float? OverlayFeatherWidth)
     {
         internal static Topology Read(TileWorldDocument doc, TileWorldCatalogs catalogs, int x, int z, int plane)
         {
             ushort underlay = doc.GetUnderlay(x, z, plane), overlay = doc.GetOverlay(x, z, plane);
+            TileSettings settings = doc.GetSettings(x, z, plane);
             return new Topology(underlay, overlay, doc.GetOverlayShape(x, z, plane),
                 doc.GetOverlayRotation(x, z, plane),
-                doc.GetSettings(x, z, plane) & (TileSettings.NoDraw | TileSettings.Bridge | TileSettings.FeatherOverlay),
+                settings & (TileSettings.NoDraw | TileSettings.Bridge | TileSettings.FeatherOverlay),
                 catalogs.Material(underlay)?.Kind ?? GroundMaterialKind.Ground,
                 catalogs.Material(overlay)?.Kind ?? GroundMaterialKind.Ground,
                 TileGroundHeightWitness.Availability(doc, RegionCoord.Of(x, z)),
-                (doc.GetSettings(x, z, plane) & TileSettings.FeatherOverlay) != 0
+                (settings & TileSettings.FeatherOverlay) != 0
                     ? catalogs.Material(overlay)?.Feather?.WidthMetres : null);
         }
     }
@@ -142,13 +147,25 @@ internal sealed class TileGroundSurfaceAudit
         return true;
     }
 
+    internal int ValidationWordCount => (int)(((long)_heights.Length + _topology.Length + 31) / 32);
+    internal const int StackValidationWords = 384;
+
     internal bool IsRangeCurrent(int range, TileWorldDocument document, TileWorldCatalogs catalogs,
-        TileGroundMesherOptions options)
+        TileGroundMesherOptions options, Span<uint> visited = default, TileGroundReadValidation? validation = null)
     {
         if (_tileSize != document.TileSize || _planeHeight != document.PlaneHeight ||
             _planeCount != document.PlaneCount || _featherWidth != options.OverlayFeatherWidthMetres) return false;
         foreach (int index in HeightIndices(range))
-            if (!_heights[index].IsCurrent(document)) return false;
+        {
+            if (!FirstRead(visited, index))
+            {
+                if (validation?.IsStale(this, index) == true) return false;
+                continue;
+            }
+            if (validation?.HeightCurrent(document, _heights[index]) ?? _heights[index].IsCurrent(document)) continue;
+            validation?.MarkStale(this, index);
+            return false;
+        }
         // Currentness is separate from representability, so unsupported edge ranges do not abort ground
         // admission or refuse another range's valid interior optical domain.
         TileGroundAuditExtent inputs = _ranges[range].TopologyExtent.AddressablePart;
@@ -156,16 +173,40 @@ internal sealed class TileGroundSurfaceAudit
             for (long x = inputs.X; x < inputs.X1; x++)
             {
                 int at = checked((int)((z - _topologyZ) * _topologyWidth + x - _topologyX));
-                if (_topology[at] != Topology.Read(document, catalogs, checked((int)x), checked((int)z), _plane))
-                    return false;
+                long index = (long)_heights.Length + at;
+                if (!FirstRead(visited, index))
+                {
+                    if (validation?.IsStale(this, index) == true) return false;
+                    continue;
+                }
+                Topology live = validation?.Topology(document, catalogs, checked((int)x), checked((int)z), _plane)
+                    ?? Topology.Read(document, catalogs, checked((int)x), checked((int)z), _plane);
+                if (_topology[at] == live) continue;
+                validation?.MarkStale(this, index);
+                return false;
             }
         return true;
     }
 
-    internal bool IsCurrent(TileWorldDocument document, TileWorldCatalogs catalogs, TileGroundMesherOptions options)
+    internal bool IsCurrent(TileWorldDocument document, TileWorldCatalogs catalogs, TileGroundMesherOptions options,
+        TileGroundReadValidation? validation = null)
     {
+        int words = ValidationWordCount;
+        Span<uint> visited = validation is not null ? validation.Visited(this)
+            : words <= StackValidationWords ? stackalloc uint[words] : new uint[words];
+        if (validation is null) visited.Clear();
         for (int i = 0; i < _ranges.Length; i++)
-            if (!IsRangeCurrent(i, document, catalogs, options)) return false;
+            if (!IsRangeCurrent(i, document, catalogs, options, visited, validation)) return false;
+        return true;
+    }
+
+    static bool FirstRead(Span<uint> visited, long index)
+    {
+        if (visited.IsEmpty) return true;
+        ref uint word = ref visited[(int)(index >> 5)];
+        uint bit = 1u << (int)(index & 31);
+        if ((word & bit) != 0) return false;
+        word |= bit;
         return true;
     }
 

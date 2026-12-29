@@ -56,13 +56,17 @@ public sealed class TileWaterManifestEdgeTests
     }
 
     static TileWaterTriangleOutcome Prepare(TileWorldDocument doc, RegionCoord region, float padding, TileRect rect,
-        out Dictionary<RegionCoord, TileGroundSurfaceSnapshot> sources, TileWaterDependencyRegistry? registry = null)
+        out Dictionary<RegionCoord, TileGroundSurfaceSnapshot> sources, TileWaterDependencyRegistry? registry = null) =>
+        Capture(doc, region, padding, rect, out sources, registry).Certify(new TileWaterProof.Gate().Permit());
+
+    static TileWaterTrianglePreparation.Request Capture(TileWorldDocument doc, RegionCoord region, float padding, TileRect rect,
+        out Dictionary<RegionCoord, TileGroundSurfaceSnapshot> sources, TileWaterDependencyRegistry? registry)
     {
         sources = doc.LoadedRegions.ToDictionary(r => r.Coord, r => TileGroundCpuBuild.Build(doc,
             TileRenderTestData.Catalogs, r.Coord, 0, TileGroundLod.Full, new TileGroundMesherOptions(),
             captureOpticalSurface: true).Surface!);
         Dictionary<RegionCoord, TileGroundSurfaceSnapshot> table = sources;
-        return TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(
+        return TileWaterTrianglePreparation.Capture(new TileWaterPreparation(
             [TileWaterPlanes.ToPlane(rect, -0.37f, doc.TileSize)], new TileWaterSourceStamp(doc, [], null), padding, null),
             region, 0, r => table.GetValueOrDefault(r),
             new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(),
@@ -210,7 +214,7 @@ public sealed class TileWaterManifestEdgeTests
         var sources = doc.LoadedRegions.ToDictionary(r => r.Coord, r => TileGroundCpuBuild.Build(doc,
             TileRenderTestData.Catalogs, r.Coord, 0, TileGroundLod.Full, new TileGroundMesherOptions(),
             captureOpticalSurface: true).Surface!);
-        TileWaterTriangleOutcome outcome = TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(
+        TileWaterTriangleOutcome outcome = TileWaterProducer.Prove(new TileWaterPreparation(
             planes.ToArray(), new TileWaterSourceStamp(doc, [], null), 0.5f, null), River, 0,
             r => sources.GetValueOrDefault(r), new TileWaterSourceContext(doc, TileRenderTestData.Catalogs,
                 new TileGroundMesherOptions(), new TileWaterDependencyRegistry()));
@@ -254,13 +258,17 @@ public sealed class TileWaterManifestEdgeTests
     {
         TileWorldDocument doc = RiverWorld();
         var registry = new TileWaterDependencyRegistry();
-        TileWaterTriangleOutcome outcome = Prepare(doc, River, 0f, new TileRect(68, 0, 4, 1), out var sources, registry);
+        var request = Capture(doc, River, 0f, new TileRect(68, 0, 4, 1), out var sources, registry);
+        TileWaterTriangleOutcome outcome = request.Certify(new TileWaterProof.Gate().Permit());
         Assert.Null(outcome.Failure);
         Assert.True(outcome.Availability!.IsCurrent(doc, registry));
+        Assert.True(SourcesCurrent());
         doc.UnloadedRegionHashes.Add(North, "new-manifest-entry");
         Assert.False(outcome.Availability.IsCurrent(doc, registry));
-        Assert.False(TileWaterTrianglePreparation.SourcesCurrent(outcome, r => sources.GetValueOrDefault(r),
-            new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(), registry)));
+        Assert.False(SourcesCurrent());
+
+        bool SourcesCurrent() => TileWaterPublicationValidation.SourcesCurrent(request, r => sources.GetValueOrDefault(r),
+            new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(), registry), compareValues: true);
     }
 
     [Fact]

@@ -121,6 +121,7 @@ public sealed partial class TileWorldView
 
         if (_propClusters.IsEnabled)
         {
+            using var releases = _release.Enter();
             TileRegionProps previous = handles.Props[o.Plane];
             handles.Props[o.Plane] = _propClusters.Build(_doc, region, o.Plane, OverrideLookup());
             _propClusters.Request(handles.Props[o.Plane], previous);
@@ -140,6 +141,7 @@ public sealed partial class TileWorldView
     // Only region-planes that held an override, for the wholesale clear. The mesh is untouched here too.
     void RebuildProps(IReadOnlyCollection<(RegionCoord Region, int Plane)> affected)
     {
+        using var releases = _release.Enter();
         Func<long, string?>? lookup = OverrideLookup();
         foreach ((RegionCoord region, int plane) in affected)
         {

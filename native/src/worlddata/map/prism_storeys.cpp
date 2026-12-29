@@ -79,18 +79,30 @@ class storey_index {
 
 } // namespace
 
+static void check_patch_storeys(const surface_patch& patch, std::optional<storey_index>& index,
+                                const building_intent_records* intent, const prefab_set_records* set) {
+    for (const auto& row : patch.data().records)
+        if (const auto* prism = std::get_if<prism_domain>(&row.value)) {
+            if (!index)
+                index.emplace(intent, set);
+            index->check(row.id, *prism);
+        }
+}
+
 void check_prism_storeys(std::span<const surface_patch> patches, const building_intent_records* intent,
                          const prefab_set_records* set) {
     const auto order = stable_row_order(
         patches, [](const auto& left, const auto& right) { return key_compare(left.data().key, right.data().key); });
     std::optional<storey_index> index;
     for (const auto* patch : order)
-        for (const auto& row : patch->data().records)
-            if (const auto* prism = std::get_if<prism_domain>(&row.value)) {
-                if (!index)
-                    index.emplace(intent, set);
-                index->check(row.id, *prism);
-            }
+        check_patch_storeys(*patch, index, intent, set);
+}
+
+void check_prism_storeys(std::span<const effective_authored_patch> patches, const building_intent_records* intent,
+                         const prefab_set_records* set) {
+    std::optional<storey_index> index;
+    for (const auto& patch : patches)
+        check_patch_storeys(*patch.patch, index, intent, set);
 }
 
 } // namespace khaoz::worlddata::map::prefab_document

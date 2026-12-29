@@ -52,6 +52,17 @@ class world_hasher {
     std::optional<map_tile_coord> previous_;
 };
 
+template <typename Visit> void visit_tile_hashes(const map_root& root, const map_tile_lists& lists, Visit visit) {
+    map_tile_buckets buckets(lists, {root.tile_size(), root.sculpt_cell_size()});
+    for (auto& [coord, selected] : buckets.tiles) {
+        auto hashed = hash_map_tile(lists, std::move(selected));
+        auto* text = std::get_if<std::string>(&hashed);
+        if (text == nullptr)
+            reject(*std::get_if<refusal>(&hashed));
+        visit(coord, std::move(*text));
+    }
+}
+
 world_hash_result hash_world(const map_root& root, root_form form) {
     const auto& digest = root.manifest_digest();
     const auto* manifest = std::get_if<std::string>(&digest);
@@ -69,14 +80,7 @@ world_hash_result hash_world(const map_root& root, root_form form) {
         const auto* lists = std::get_if<map_tile_lists>(&read);
         if (lists == nullptr)
             return *std::get_if<refusal>(&read);
-        map_tile_buckets buckets(*lists, {root.tile_size(), root.sculpt_cell_size()});
-        for (auto& [coord, selected] : buckets.tiles) {
-            const auto hashed = hash_map_tile(*lists, std::move(selected));
-            const auto* text = std::get_if<std::string>(&hashed);
-            if (text == nullptr)
-                return *std::get_if<refusal>(&hashed);
-            hash.add(coord, *text);
-        }
+        visit_tile_hashes(root, *lists, [&](map_tile_coord coord, std::string_view text) { hash.add(coord, text); });
     }
     return hash.finish();
 }
@@ -106,6 +110,16 @@ map_hash_result compose_world_hash(std::string_view manifest, std::span<const ro
 
 world_hash_result hash_map_world(const map_root& root, root_form form) noexcept {
     return guarded_hash<world_hash_result>([&] { return hash_world(root, form); });
+}
+
+map_tile_hashes_result hash_document_tiles(const map_root& root, const map_tile_lists& lists) noexcept {
+    return guarded_hash<map_tile_hashes_result>([&]() -> map_tile_hashes_result {
+        std::vector<root_tile> result;
+        visit_tile_hashes(root, lists, [&](map_tile_coord coord, std::string digest) {
+            result.push_back({coord.x, coord.z, std::move(digest)});
+        });
+        return result;
+    });
 }
 
 } // namespace khaoz::worlddata::map

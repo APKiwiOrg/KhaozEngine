@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 
@@ -89,6 +90,7 @@ struct composed_source_data {
     std::string snapshot;
     std::vector<native_group> groups;
     std::map<std::string_view, native_owner, ordinal_less> owners;
+    bool restricted = false;
 };
 
 namespace {
@@ -112,7 +114,8 @@ class composed_session final : public acquisition_source {
             for (const auto rank : group.rows)
                 if (!options.discovery_surfaces || selected.contains(data_->lease.picture().surfaces[rank].ground.id))
                     rows.push_back(rank);
-            const surface_session_options session_options{budget_, std::span<const std::size_t>(rows)};
+            const surface_session_options session_options{budget_, std::span<const std::size_t>(rows),
+                                                          !data_->restricted};
             auto held = std::shared_ptr<const map_lease>(data_, &data_->lease);
             auto result = surface_session::open(map_lease::of(std::move(held)), local, session_options);
             if (const auto* error = std::get_if<refusal>(&result))
@@ -268,22 +271,36 @@ composed_session::incidents(patch_key_view key) noexcept {
 
 } // namespace
 
-lattice_result<composed_source> composed_source::build(map_lease lease, effective_source_input input,
-                                                       std::shared_ptr<const void> owner) noexcept {
+lattice_result<composed_source>
+composed_source::build(map_lease lease, effective_source_input input, std::shared_ptr<const void> owner,
+                       std::optional<std::span<const std::size_t>> native_rows) noexcept {
     return guarded_compose<composed_source>([&] {
         const auto& native = lease.picture().surfaces;
         std::vector<std::string_view> ids;
-        ids.reserve(native.size());
-        for (const auto& row : native)
-            ids.push_back(row.ground.id);
+        ids.reserve(native_rows ? native_rows->size() : native.size());
+        const auto each_rank = [&](auto visit) {
+            if (native_rows) {
+                for (const auto rank : *native_rows) {
+                    if (rank >= native.size())
+                        reject(refusal(reason::acquisition_contract_mismatch).field_path("Surfaces"));
+                    visit(rank);
+                }
+            } else {
+                for (const auto rank : std::views::iota(std::size_t{0}, native.size()))
+                    visit(rank);
+            }
+        };
+        each_rank([&](std::size_t rank) { ids.push_back(native[rank].ground.id); });
         auto geometry = unwrap(effective_source::build(input, std::move(owner), ids));
         auto data = std::make_shared<composed_source_data>(std::move(lease), std::move(geometry));
+        data->restricted = native_rows.has_value();
         std::map<std::string_view, std::optional<space_pose>, ordinal_less> poses;
         for (const auto& surface : input.surfaces)
             poses.emplace(surface.ground.id, surface.pose);
         std::map<pose_key, std::size_t> groups;
-        for (std::size_t row = 0; row < ids.size(); ++row) {
-            const auto order = poses.find(ids[row]);
+        each_rank([&](std::size_t rank) {
+            const auto id = native[rank].ground.id;
+            const auto order = poses.find(id);
             const auto pose = order == poses.end() ? std::nullopt : order->second;
             if (pose) {
                 const auto& p = *pose;
@@ -293,9 +310,12 @@ lattice_result<composed_source> composed_source::build(map_lease lease, effectiv
             const auto [at, fresh] = groups.try_emplace(key_of(pose), data->groups.size());
             if (fresh)
                 data->groups.push_back({pose, {}});
-            data->groups[at->second].rows.push_back(row);
-            data->owners.emplace(ids[row], native_owner{at->second, pose});
-        }
+            data->groups[at->second].rows.push_back(rank);
+            data->owners.emplace(id, native_owner{at->second, pose});
+        });
+        if (native_rows)
+            for (auto& group : data->groups)
+                std::ranges::sort(group.rows);
         return composed_source(std::move(data));
     });
 }

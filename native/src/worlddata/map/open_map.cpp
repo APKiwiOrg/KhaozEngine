@@ -308,7 +308,7 @@ template <typename Result, typename Ask> Result open_map::guarded(origin from, A
         return error.detail;
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
-    } catch (const std::exception&) {
+    } catch (...) {
         return refusal(from == origin::folder ? reason::document_manifest_read_failed : reason::document_read_failed);
     }
 }

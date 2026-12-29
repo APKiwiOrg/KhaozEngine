@@ -178,16 +178,23 @@ struct document_inventory {
                 legacy.try_emplace(*surface.id, surface.presence_policy ==
                                                     static_cast<std::int64_t>(presence_policy::legacy_tile_world));
         }
-        const auto sorted = stable_row_order(
-            document.patches(), [](const auto& a, const auto& b) { return key_compare(a.data().key, b.data().key); });
-        for (const auto* patch : sorted) {
-            count.product(count.work.children, length(patch->data().records));
-            const auto policy = legacy.find(patch->data().key.surface_id);
+        const auto add_patch = [&](const surface_patch& patch) {
+            const auto key = patch.data().key;
+            count.product(count.work.children, length(patch.data().records));
+            const auto policy = legacy.find(key.surface_id);
             if (policy == legacy.end())
-                reject(refusal(refusal_reason::reference_missing)
-                           .surface_id(patch->data().key.surface_id)
-                           .patch(patch->data().key));
-            count.patch(*patch, policy->second, true);
+                reject(refusal(refusal_reason::reference_missing).surface_id(key.surface_id).patch(key));
+            count.patch(patch, policy->second, true);
+        };
+        if (input.patches) {
+            for (const auto& row : *input.patches)
+                add_patch(*row.patch);
+        } else {
+            const auto sorted = stable_row_order(document.patches(), [](const auto& a, const auto& b) {
+                return key_compare(a.data().key, b.data().key);
+            });
+            for (const auto* patch : sorted)
+                add_patch(*patch);
         }
         if (set != nullptr && !input.placements.empty())
             for (const auto& attachment : set->attachments)

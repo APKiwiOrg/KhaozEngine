@@ -37,7 +37,7 @@ struct scene_native_rows {
     std::map<std::string, const surface_index_entry*, ordinal_less> patches;
     std::map<std::string_view, patch_key_view, ordinal_less> records;
     std::map<std::string_view, std::vector<const surface_index_entry*>, ordinal_less> by_surface;
-    scene_owners::pose_map poses;
+    std::map<scene_dependency_key, const standalone_transform*, scene_key_less> poses;
 };
 
 namespace foliage {

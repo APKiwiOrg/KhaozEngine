@@ -1,0 +1,246 @@
+#include "prism_coverage_partition.hpp"
+
+#include "filled.hpp"
+#include "map_text.hpp"
+#include "membership_prism.hpp"
+#include "paint_work.hpp"
+#include "prism_coverage_refinement.hpp"
+
+#include <bit>
+
+namespace khaoz::worlddata::map::prism_coverage {
+namespace {
+
+constexpr std::size_t raw_bytes(std::size_t corners) { return 1024 + 256 * corners; }
+
+void require_bound(const bound_plan& bound) {
+    if (bound.refusal)
+        throw membership_cold_failure{membership_status::invalid, bound.refusal};
+}
+
+std::vector<std::int32_t> ordered_slots(const topology_record& row) {
+    const auto source = std::get<space_footprint>(row.value).slot_cells;
+    std::vector<std::int32_t> result(source.begin(), source.end());
+    std::ranges::sort(result);
+    return result;
+}
+
+void plan_footprints(const fp::FpScope& fp, const map_effective_view& view, const source_rooms& input,
+                     footprint_context& context, workspace& bytes) {
+    auto order = std::vector(input.footprints.begin(), input.footprints.end());
+    std::ranges::sort(order, [](const auto* a, const auto* b) { return ordinal_less{}(a->id, b->id); });
+    for (const auto* row : order) {
+        const auto& footprint = std::get<space_footprint>(row->value);
+        for (const auto slot : ordered_slots(*row)) {
+            workspace::charge temporary(bytes);
+            context.validate_cell(*row, slot, temporary);
+            const auto extent = extent_of(corners(fp, view, {*row, slot}));
+            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
+            if (lower.refusal)
+                continue;
+            const auto upper = footprint.upper.kind == bound_kind::open_top
+                                   ? bound_plan{}
+                                   : context.plan({*row, footprint, footprint.upper, extent, false});
+            if (upper.refusal || !overlaps_open(extent, input.extent))
+                continue;
+            context.admit(lower.requests);
+            context.admit(upper.requests);
+        }
+    }
+    context.compile();
+}
+
+} // namespace
+
+void prepare_index(arithmetic& math, owner_pieces& pieces, workspace& bytes) {
+    if (pieces.index)
+        return;
+    auto charge = std::make_unique<workspace::charge>(bytes);
+    charge->reserve(512 + 512 * pieces.rows.size());
+    pieces.index.emplace(math, pieces.boxes);
+    pieces.bytes = std::move(charge);
+}
+
+partition::partition(const fp::FpScope& fp, const map_effective_view& view, const membership_space_index& spaces,
+                     workspace& bytes, roof_preparation_counts& counts)
+    : fp_(fp), view_(view), spaces_(spaces), bytes_(bytes), counts_(counts),
+      limits_(view.scope.limits.refinement.value_or(space_refinement_limits{})), retained_(bytes),
+      owners_(spaces.spaces().size()), rooms_by_owner_(spaces.spaces().size()) {}
+
+void partition::build(const source_rooms& input) {
+    paint::require_count(static_cast<std::int64_t>(input.rooms.size()), view_.scope.limits.record_reads,
+                         "MaxRecordReads");
+    std::int64_t vertices = 0;
+    for (const auto& room : input.rooms)
+        vertices += static_cast<std::int64_t>(prism_vertex_count(room.prism->footprint));
+    paint::require_count(vertices, limits_.vertices, "MaxRefinementVertices");
+    build_footprints(input);
+    visits_.resize(input.rooms.size());
+    for (std::size_t i = 0; i < input.rooms.size(); ++i)
+        rooms_by_owner_[input.rooms[i].owner].push_back(i);
+    pair_budget work(limits_.pair_checks);
+    for (std::size_t i = 0; i < input.rooms.size(); ++i)
+        build_room(i, 0, input.rooms, work);
+    for (auto& owner : owners_) {
+        owner.index.reset();
+        owner.bytes.reset();
+    }
+}
+
+void partition::build_footprints(const source_rooms& input) {
+    footprint_context context(fp_, view_, limits_, bytes_);
+    plan_footprints(fp_, view_, input, context, bytes_);
+    for (const auto* row : input.footprints) {
+        const auto& footprint = std::get<space_footprint>(row->value);
+        const auto owner = spaces_[spaces_.anchored(view_, footprint.space)].owner;
+        for (const auto slot : footprint.slot_cells) {
+            workspace::charge cell_workspace(bytes_);
+            context.validate_cell(*row, slot, cell_workspace);
+            const auto polygon = corners(fp_, view_, {*row, slot});
+            const auto extent = extent_of(polygon);
+            if (!overlaps_open(extent, input.extent))
+                continue;
+            const auto lower = context.plan({*row, footprint, footprint.lower, extent, true});
+            const bool bounded = footprint.upper.kind != bound_kind::open_top;
+            const auto upper = bounded ? context.plan({*row, footprint, footprint.upper, extent, false}) : bound_plan{};
+            require_bound(lower);
+            require_bound(upper);
+            const auto floor = context.faces(lower), ceiling = context.faces(upper);
+            const auto limit = static_cast<std::size_t>(std::max(limits_.faces, 0));
+            const auto rows = std::min(limit, floor.size() * (bounded ? ceiling.size() : 1));
+            workspace::charge kernel(bytes_);
+            kernel.kernel(4 + 3 * (floor.size() + ceiling.size()), rows);
+            std::pmr::monotonic_buffer_resource temporary;
+            arithmetic math(temporary);
+            const auto top = bounded ? std::optional(std::span<const surface_triangle>(ceiling)) : std::nullopt;
+            auto refined = refine(math, {polygon, floor, top}, limits_, temporary);
+            if (!refined.complete_lower || !refined.complete_upper)
+                throw membership_cold_failure{
+                    membership_status::invalid,
+                    footprint_missing(*row, footprint, !refined.complete_lower ? footprint.lower : footprint.upper)};
+            for (auto& piece : refined.pieces) {
+                const auto size = piece.points.size();
+                append(owner, std::move(piece.points), std::move(piece.vertical), size);
+            }
+        }
+    }
+}
+
+void partition::build_room(std::size_t rank, std::size_t depth, std::span<const room_domain> rooms, pair_budget& work) {
+    if (visits_[rank] == 2)
+        return;
+    const auto& room = rooms[rank];
+    if (static_cast<std::int64_t>(depth) > view_.scope.limits.record_depth)
+        reject(refusal(refusal_reason::work_capacity_exceeded)
+                   .budget("MaxRecordDepth")
+                   .actual_count(static_cast<std::int64_t>(depth))
+                   .limit(view_.scope.limits.record_depth)
+                   .record_id(room.record->id));
+    if (visits_[rank] == 1)
+        reject(refusal(refusal_reason::space_prism_parent_cycle).record_id(room.record->id));
+    visits_[rank] = 1;
+    for (const auto parent : rooms_by_owner_[room.parent])
+        build_room(parent, depth + 1, rooms, work);
+    workspace::charge domain_charge(bytes_);
+    domain_charge.reserve(domain_bytes(*room.prism));
+    {
+        workspace::charge compiler(bytes_);
+        compiler.kernel(room.largest);
+        const auto* witness = view_.record_witness(room.record->id);
+        if (witness != nullptr && witness->pose)
+            compiler.reserve(2 * domain_bytes(*room.prism));
+    }
+    const auto vertical = room_heights(fp_, view_, room);
+    std::pmr::monotonic_buffer_resource room_memory;
+    arithmetic room_math(room_memory);
+    auto& parents = owners_[room.parent];
+    prepare_index(room_math, parents, bytes_);
+    {
+        workspace::charge planning(bytes_);
+        planning.kernel(room.largest, parents.rows.size());
+        if (!parents.rows.empty())
+            domain_charge.reserve(convex_bytes(room_math, room));
+    }
+    std::vector<std::vector<convex_piece>> parts;
+    if (!parents.rows.empty())
+        for (const auto& ring : room.rings)
+            parts.push_back(convex_parts(room_math, ring, work, room_memory));
+    workspace::charge candidates_index(bytes_);
+    if (!parents.rows.empty())
+        candidates_index.reserve(512 + 512 * room.rings.size());
+    const bounds_index near(room_math, parents.rows.empty() ? std::span<const bounds>{} : room.extents);
+    for (std::size_t i = 0; i < parents.rows.size(); ++i) {
+        workspace::charge candidates(bytes_);
+        candidates.candidates(room.rings.size());
+        const auto ranks = near.overlapping(room_math, parents.boxes[i], [&] { candidates.reserve(16); });
+        candidates.keep(ranks.empty() ? 0 : 4 * std::bit_ceil(std::max(std::size_t{4}, ranks.size())));
+        counts_.peak_validation_candidates = std::max(counts_.peak_validation_candidates, ranks.size());
+        for (const auto part : ranks)
+            for (const auto& convex : parts[part]) {
+                if (!paint::overlaps(room_math, parents.boxes[i], convex.extent))
+                    continue;
+                const auto& parent = pieces_[parents.rows[i]];
+                const auto parent_vertical = parent.vertical;
+                workspace::charge kernel(bytes_);
+                kernel.kernel(parent.points.size() + convex.points.size() + 4);
+                work.charge();
+                std::pmr::monotonic_buffer_resource scratch;
+                arithmetic math(scratch);
+                const auto points = paint::intersect(math, {parent.points, convex.points}, scratch);
+                if (paint::area_sign(math, points) != 0)
+                    add_room({room, vertical, parent_vertical, points}, math, scratch);
+            }
+    }
+    visits_[rank] = 2;
+}
+
+void partition::add_room(const clipped_room& input, arithmetic& math, std::pmr::memory_resource& scratch) {
+    const auto& room_top = filled(input.limits.upper);
+    for (const bool parent_low : {true, false}) {
+        const auto& lower = parent_low ? input.parent.lower : input.limits.lower;
+        const auto& other_lower = parent_low ? input.limits.lower : input.parent.lower;
+        const auto bottom = clip_height(math, input.polygon, {lower, other_lower}, scratch);
+        if (paint::area_sign(math, bottom) == 0 || (!parent_low && !strictly_above(math, bottom, {lower, other_lower})))
+            continue;
+        for (const bool parent_high : {true, false}) {
+            if (parent_high && !input.parent.upper)
+                continue;
+            const auto& upper = parent_high ? filled(input.parent.upper) : room_top;
+            const auto& other_upper = parent_high || !input.parent.upper ? room_top : filled(input.parent.upper);
+            auto top = input.parent.upper ? clip_height(math, bottom, {other_upper, upper}, scratch)
+                                          : polygon(bottom, &scratch);
+            if (paint::area_sign(math, top) == 0 ||
+                (input.parent.upper && !parent_high && !strictly_above(math, top, {other_upper, upper})))
+                continue;
+            const auto size = top.size();
+            top = clip_height(math, top, {upper, lower}, scratch);
+            if (paint::area_sign(math, top) != 0 && strictly_above(math, top, {upper, lower}))
+                append(input.room.owner, std::move(top), {lower, upper}, size);
+        }
+    }
+}
+
+void partition::append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved) {
+    workspace::charge candidate(bytes_);
+    candidate.reserve(raw_bytes(std::max(initially_reserved, points.size())));
+    std::pmr::monotonic_buffer_resource scratch;
+    arithmetic math(scratch);
+    paint::normalize(math, points);
+    paint::require_count(static_cast<std::int64_t>(pieces_.size()) + 1, limits_.faces, "MaxRefinementFaces");
+    const auto vertices = counts_.validation_vertices + points.size();
+    paint::require_count(static_cast<std::int64_t>(vertices), limits_.vertices, "MaxRefinementVertices");
+    auto saved = copy_polygon(points, storage_);
+    const auto bounds = paint::polygon_bounds(math, saved);
+    auto& rows = owners_[owner];
+    rows.index.reset();
+    rows.bytes.reset();
+    rows.rows.push_back(pieces_.size());
+    rows.boxes.push_back(bounds);
+    pieces_.push_back({owner, std::move(saved), bounds, std::move(vertical)});
+    counts_.validation_vertices = vertices;
+    ++counts_.validation_raw_pieces;
+    candidate.keep(0);
+    retained_.reserve(raw_bytes(points.size()));
+}
+
+} // namespace khaoz::worlddata::map::prism_coverage

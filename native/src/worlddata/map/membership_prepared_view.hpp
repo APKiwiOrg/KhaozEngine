@@ -75,6 +75,8 @@ class membership_preparation {
 
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
+    [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
+    [[nodiscard]] map_effective_view indexed_view() const noexcept { return records_.bind(*source_); }
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
     [[nodiscard]] std::optional<membership_prepare_failure>
     preflight_geometry(const fp::FpScope& scope, membership_prepare_limits workspace = {}) const;

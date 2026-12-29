@@ -29,7 +29,7 @@ class preparation_bytes {
     };
 
     explicit preparation_bytes(const paint_allowance& allowance)
-        : limit_(allowance.prepared_bytes), remaining_(limit_) {
+        : limit_(allowance.prepared_bytes), remaining_(limit_), scene_faces_(allowance.scene_faces) {
         reserve(allowance.previously_retained);
     }
 
@@ -69,7 +69,17 @@ class preparation_bytes {
     }
 
     void before_compile(const validated_ground& patch, const cell_mask& cells, std::size_t subdivision_bytes) {
-        reserve(static_cast<std::size_t>(count_faces(patch, cells)), 1280);
+        const auto faces = static_cast<std::size_t>(count_faces(patch, cells));
+        reserve(faces, 1280);
+        if (scene_faces_) {
+            const auto total = scene_faces_->admitted + faces;
+            if (total > scene_faces_->limit)
+                reject(refusal(refusal_reason::work_capacity_exceeded)
+                           .budget("MaxPreparedFaces")
+                           .actual_count(static_cast<std::int64_t>(total))
+                           .limit(static_cast<std::int64_t>(scene_faces_->limit)));
+            scene_faces_->admitted = total;
+        }
         reserve(subdivision_bytes);
         release(subdivision_bytes);
     }
@@ -97,6 +107,7 @@ class preparation_bytes {
     std::size_t limit_;
     std::size_t remaining_;
     std::size_t peak_{};
+    paint_face_work* scene_faces_;
 };
 
 } // namespace khaoz::worlddata::map::paint

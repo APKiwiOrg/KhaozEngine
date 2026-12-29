@@ -96,7 +96,7 @@ class scene_capture {
         require_scene_foliage(root_, output_.assets().graph());
         const auto world = checked_scene_world(root_);
         auto files = scene_value(generation_files::open(map_lease::of(output_.lease_)));
-        output_.surface_metadata_.emplace(metadata_value(read_scene_surfaces(files, scan_)));
+        const auto& metadata = output_.surface_metadata_.emplace(metadata_value(read_scene_surfaces(files, scan_)));
         const fp::FpScope root_fp;
         output_.root_digest_ = stored ? std::string(digest_value(root_.native_digest()))
                                       : scene_value(scene_metadata_root_digest(root_, root_fp));
@@ -106,16 +106,18 @@ class scene_capture {
                                       output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
                                    scan_, foliage);
-        capture_native(owners, *registry, world, foliage);
+        capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (stored) {
             for (const auto& row : root_.tiles()) {
                 const map_tile_coord coord{row.x, row.z};
                 const auto content = metadata_value(read_scene_tile(files, coord, scan_));
                 const auto& lists = content->lists;
-                if (lists.placements)
-                    for (const auto& placed : *lists.placements)
-                        add_placement(owners, *registry, lists, placed, coord);
+                const auto& placements = lists.placements;
+                if (!placements)
+                    reject(refusal(reason::prefab_state_unreadable));
+                for (const auto& placed : *placements)
+                    add_placement(owners, *registry, lists, placed, coord);
             }
         } else {
             tile_hashes.reserve(buckets->tiles.size());
@@ -154,12 +156,9 @@ class scene_capture {
     }
 
     void capture_native(const scene_owner_capture& owners, prefab_identity_registry& registry, scene_box world,
-                        scene_foliage_capture& foliage) {
+                        scene_foliage_capture& foliage, std::span<const surface_index_entry* const> entries) {
         auto& native = output_.native_;
         auto& rows = output_.contents_;
-        if (!output_.surface_metadata_)
-            reject(refusal(reason::prefab_state_unreadable));
-        const auto entries = output_.surface_metadata_->entries();
         for (const auto* entry : entries)
             for (const auto& record : entry->record_ids)
                 if (auto error = registry.add_record({record, entry->key.view()}))
@@ -199,7 +198,7 @@ class scene_capture {
                 foliage.add_native({"Record", record}, owners.native_pose({"Record", record}));
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
-                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, row.pose);
+                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
     }
 
     scene_generation& output_;

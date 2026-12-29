@@ -1,13 +1,8 @@
 #include "root_digest.hpp"
 
-#include "building_intent.hpp"
-#include "foliage.hpp"
-#include "prefab_set.hpp"
-#include "resource_transforms.hpp"
-#include "water_block.hpp"
-
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "prefab_value_codec.hpp"
 #include "refusal_error.hpp"
 #include "root_table.hpp"
 
@@ -24,20 +19,6 @@ std::size_t member_at(std::span<const table_member> members, std::string_view na
     return static_cast<std::size_t>(std::ranges::find(members, name, &table_member::name) - members.begin());
 }
 
-const root_block* borrowed_block(const map_root& root, std::string_view name) noexcept {
-    if (name == "water")
-        return root.water();
-    if (name == "prefabs")
-        return root.prefabs();
-    if (name == "buildingIntent")
-        return root.building_intent();
-    if (name == "nativeResourceTransforms")
-        return root.resource_transforms();
-    if (name == "foliage")
-        return root.foliage();
-    return nullptr;
-}
-
 /// The writing of one digest. Every member stands in the order of C#'s writer, and the writer sorts.
 class root_members {
   public:
@@ -50,8 +31,10 @@ class root_members {
         add(name, [this, at] {
             if (const auto& found = source_.found[at])
                 write_value(table_[at].value, *found, out_, reading_);
-            else
+            else if (!table_[at].fallback.empty())
                 out_.copy(json_value::document(table_[at].fallback));
+            else
+                out_.null();
         });
     }
 
@@ -65,7 +48,7 @@ class root_members {
     void block(std::string_view name) {
         const auto found = source_.blocks.find(name);
         const auto* row = found != source_.blocks.end() ? found->second.get()
-                          : source_.borrowed_root       ? borrowed_block(*source_.borrowed_root, name)
+                          : source_.borrowed_root       ? source_.borrowed_root->converter_block(name)
                                                         : nullptr;
         if (row)
             add(name, [this, row] { row->write(out_); });
@@ -282,6 +265,80 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
     return or_refusal(hash_native_root, source, reading);
 }
 
+std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
+                               std::span<const std::size_t> empty_tiles, std::span<const patch_digest> patches,
+                               value_reading& reading) {
+    digest_source source;
+    const auto table = members_of(type_named("MapDocument"));
+    source.found.reserve(table.size());
+    for (const auto& member : table)
+        source.found.push_back(root.member(member.name));
+    source.sculpt_cell_size = root.sculpt_cell_size();
+    std::string buffer;
+    sha256_stream hash;
+    form_writer out(reading.document_fp, buffer, member_order::written, hash);
+    source.borrowed_root = &root;
+    root_members members(source, out, reading);
+    members.globals();
+    members.add("tiles", [&] {
+        out.array([&] {
+            auto empty = empty_tiles.begin();
+            for (std::size_t at = 0; at < tiles.size(); ++at) {
+                if (empty != empty_tiles.end() && *empty == at) {
+                    ++empty;
+                    continue;
+                }
+                const auto& tile = tiles[at];
+                out.array([&] {
+                    out.integer(tile.x);
+                    out.integer(tile.z);
+                    out.text(tile.hash);
+                });
+            }
+        });
+    });
+    members.block("supportRecipe");
+    members.add("surfaces", [&] {
+        out.array([&] {
+            const auto type = type_named("MapSurfaceRef");
+            if (const auto values = root_value(source, "surfaces"); values && values->kind() == json_kind::array)
+                values->for_each_element([&](std::size_t, const json_value& row) {
+                    const auto fields = table_members(type, row);
+                    std::vector<form_writer::member> values_to_write;
+                    write_members(type, fields, out, reading, values_to_write);
+                    const auto digest =
+                        std::ranges::find(values_to_write, "semanticSha256", &form_writer::member::name);
+                    if (digest == values_to_write.end())
+                        values_to_write.push_back({"semanticSha256", [&] { out.text(""); }});
+                    else
+                        digest->value = [&] { out.text(""); };
+                    out.object(std::move(values_to_write));
+                });
+        });
+    });
+    members.value("playableBounds");
+    members.value("nativeAssets");
+    members.add("numericIdHighWaterMark", [&] {
+        const auto value = root_value(source, "numericIdHighWaterMark");
+        value ? write_numeric_id(*value, out) : out.text("0");
+    });
+    members.value("resolverIdentity");
+    members.add("patches", [&] {
+        out.array([&] {
+            for (const auto& patch : patches)
+                out.array([&] {
+                    prefab_wire::converter<patch_key_view>::write(out, patch.key);
+                    out.text(hex_text(patch.sha256));
+                });
+        });
+    });
+    members.write();
+    if (!out.finite())
+        refuse_unreadable();
+    out.flush();
+    return hex_text(hash.digest());
+}
+
 std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root, const fp::FpScope& scope) noexcept {
     using reason = refusal_reason;
     try {
@@ -297,11 +354,6 @@ std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& ro
         for (const auto& member : members_of(type_named("MapDocument")))
             source.found.push_back(root.member(member.name));
         source.borrowed_root = &root;
-        if (const auto recipe = root.member("supportRecipe"))
-            source.blocks.emplace("supportRecipe", read_support_recipe(*recipe, "$.supportRecipe"));
-        else
-            source.blocks.emplace("supportRecipe", read_support_recipe(json_value::document(R"("LegacyXzCallbackV1")"),
-                                                                       "$.supportRecipe"));
         source.surfaces = read_surfaces(root_value(source, "surfaces"));
         source.sculpt_cell_size = root.sculpt_cell_size();
         auto digest = native_digest_of(source, reading);

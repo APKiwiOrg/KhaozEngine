@@ -23,6 +23,6 @@ using effective_marker_resolution_result = std::variant<effective_marker_resolut
 [[nodiscard]] effective_marker_resolution_result
 resolve_effective_markers(std::span<const effective_marker_candidate> candidates,
                           const effective_product_source& source, std::span<const std::string_view> asset_hashes,
-                          const space_query_limits& limits) noexcept;
+                          const space_query_limits& limits, scene_surface_admission* admission = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

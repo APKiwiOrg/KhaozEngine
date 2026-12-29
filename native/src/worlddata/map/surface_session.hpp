@@ -46,6 +46,7 @@ struct surface_session_options {
     std::shared_ptr<surface_page_budget> shared_budget;
     /// Selected ordinal ranks in the generation's surface table, strictly increasing.
     std::optional<std::span<const std::size_t>> discovery_rows;
+    bool charge_skipped_rows = true;
 };
 
 /// One acquisition over one generation, C#'s IMapSurfaceAcquisitionSession, for one thread. A call that ran out of
@@ -101,6 +102,7 @@ class surface_session {
     surface_page_budget local_budget_;
     std::shared_ptr<surface_page_budget> shared_budget_;
     std::optional<std::vector<std::size_t>> discovery_rows_;
+    bool charge_skipped_rows_;
     std::int32_t pages_read_ = 0;
     std::set<surface_page_key, surface_detail::key_less> reserved_;
     std::map<surface_page_key, record_rows, surface_detail::key_less> served_;

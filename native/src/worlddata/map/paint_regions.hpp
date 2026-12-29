@@ -32,11 +32,17 @@ struct paint_region_set {
     std::size_t peak_bytes = 0;
 };
 
+struct paint_face_work {
+    std::uint64_t limit;
+    std::uint64_t admitted = 0;
+};
+
 struct paint_allowance {
     const refusal* acquired_capacity = nullptr;
     std::size_t prepared_bytes = std::numeric_limits<std::size_t>::max();
     std::size_t previously_retained = 0;
     std::optional<std::size_t> original_input_rows{};
+    paint_face_work* scene_faces = nullptr;
 };
 
 struct paint_capacity_refusal {

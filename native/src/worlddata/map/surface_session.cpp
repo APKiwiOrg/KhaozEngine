@@ -74,7 +74,8 @@ class free_slots {
 surface_session::surface_session(generation_files files, const space_scope& scope,
                                  const surface_session_options& options)
     : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
-      local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget) {
+      local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget),
+      charge_skipped_rows_(options.charge_skipped_rows) {
     if (options.discovery_rows)
         discovery_rows_.emplace(options.discovery_rows->begin(), options.discovery_rows->end());
     scope_.roles = roles_;
@@ -231,11 +232,12 @@ void surface_session::find_owned(const membership_rect& world, candidates& found
     if (discovery_rows_) {
         std::size_t next = 0;
         for (const auto row : *discovery_rows_) {
-            require(budget().before_metadata(row - next + 1));
+            require(budget().before_metadata(charge_skipped_rows_ ? row - next + 1 : 1));
             accept(rows[row]);
             next = row + 1;
         }
-        require(budget().before_metadata(rows.size() - next));
+        if (charge_skipped_rows_)
+            require(budget().before_metadata(rows.size() - next));
     } else {
         for (const auto& row : rows) {
             require(budget().before_metadata());

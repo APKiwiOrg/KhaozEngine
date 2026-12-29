@@ -1,6 +1,6 @@
 #pragma once
 
-#include "map_root.hpp"
+#include "effective_authored.hpp"
 #include "prefab_child_rules.hpp"
 
 namespace khaoz::worlddata::map {
@@ -15,6 +15,7 @@ using prefab_base_result =
 struct prefab_document_options {
     const verified_assets* assets = nullptr;
     bool partial = false;
+    std::optional<std::span<const effective_authored_patch>> patches{};
 };
 
 /// Validates authored prefab sections and resolves instance rules when a verified closure is supplied.
@@ -22,8 +23,8 @@ struct prefab_document_options {
 validate_prefab_document(const map_root& document, prefab_document_options options = {}) noexcept;
 
 /// Validates the document and keeps its immutable, unchanged reconciliations for enumeration.
-[[nodiscard]] prefab_base_result prepare_prefab_document(const map_root& document,
-                                                         std::shared_ptr<const verified_assets> assets,
-                                                         bool partial = false) noexcept;
+[[nodiscard]] prefab_base_result
+prepare_prefab_document(const map_root& document, std::shared_ptr<const verified_assets> assets, bool partial = false,
+                        std::optional<std::span<const effective_authored_patch>> patches = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

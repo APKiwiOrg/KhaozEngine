@@ -1,6 +1,7 @@
 #pragma once
 
 #include "asset_graph.hpp"
+#include "effective_authored.hpp"
 #include "map_root.hpp"
 #include "prefab_records.hpp"
 
@@ -34,6 +35,7 @@ struct prefab_inventory_input {
     const map_root& document;
     const asset_graph& assets;
     std::span<const prefab_inventory_placement> placements;
+    std::optional<std::span<const effective_authored_patch>> patches{};
 };
 
 using prefab_inventory_result = std::variant<prefab_expansion_work, refusal>;

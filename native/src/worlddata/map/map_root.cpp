@@ -210,8 +210,12 @@ struct root_reader {
 };
 
 const foliage::block* map_root::foliage() const noexcept {
-    const auto found = blocks_.find("foliage");
-    return found == blocks_.end() ? nullptr : static_cast<const foliage::block*>(found->second.get());
+    return static_cast<const foliage::block*>(converter_block("foliage"));
+}
+
+const root_block* map_root::converter_block(std::string_view name) const noexcept {
+    const auto found = blocks_.find(name);
+    return found == blocks_.end() ? nullptr : found->second.get();
 }
 
 std::optional<json_value> map_root::member(std::string_view name) const {

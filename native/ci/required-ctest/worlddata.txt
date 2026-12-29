@@ -169,10 +169,13 @@ worlddata.MapPaintRegionAllocations
 worlddata.MapEffectiveChildren
 worlddata.MapEffectiveChildrenSeeds
 worlddata.MapEffectiveChildrenAllocations
+worlddata.MapSceneNative
+worlddata.MapSceneNativeAllocations
 worlddata.MapEffectiveAnnotations
 worlddata.MapEffectiveProduct
 worlddata.MapEffectiveProductSeeds
 worlddata.MapEffectiveProductAllocations
+worlddata.MapExpansion
 worlddata.MapSceneGeneration
 worlddata.MapSceneDemand
 worlddata.MapSceneGenerationAllocations
@@ -184,3 +187,6 @@ worlddata.MapSceneFoliage
 worlddata.MapSceneFoliageKernelSeeds
 worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantChunkAllocations
+worlddata.MapSceneAcquisition
+worlddata.MapSceneAcquisitionSeeds
+worlddata.MapSceneAcquisitionAllocations

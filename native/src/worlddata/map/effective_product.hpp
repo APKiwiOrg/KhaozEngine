@@ -17,6 +17,9 @@ struct effective_product_request {
     space_query_limits limits;
     bool authored_water_present = false;
     std::size_t prepared_bytes = std::numeric_limits<std::size_t>::max();
+    std::optional<std::span<const std::size_t>> native_rows{};
+    paint_face_work* scene_faces = nullptr;
+    scene_surface_admission* admission = nullptr;
 };
 
 class effective_product;

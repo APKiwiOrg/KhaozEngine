@@ -333,7 +333,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         ceiling->records.push_back({"opening", map::horizontal_opening{ceiling_key, opening_slots_}});
     if (room) {
         floor->records.push_back({room_ref.id, map::space_record{map::space_kind::room, cave, {}, {}, {}, {}, {}}});
-        room_rect_[0] = {lx, lz, lx + 1, lz + 1};
+        room_rect_[0] = {lx, lz, lx + (fault == "coverage-outside" ? 3 : 1), lz + 1};
         const auto make_ring = [&](std::size_t i, std::initializer_list<std::pair<int, int>> corners) {
             for (const auto& [dx, dz] : corners) {
                 const auto vx = 4 * lx + dx, vz = 4 * lz + dz;
@@ -388,6 +388,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             }
         }
         const bool short_room = fault == "prism-height-local" || fault == "pose-prism-height";
+        const bool below_parent = fault == "coverage-separation";
         floor->records.push_back(
             {"room-prism", map::prism_domain{room_ref,
                                              fault == "wrong-parent"  ? outside
@@ -397,10 +398,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                                                       : std::optional<std::string_view>{""},
                                              fault == "missing-storey" ? "missing" : "storey",
                                              {domain_frame, rectangles, rings},
-                                             short_room                   ? 0.0F
+                                             below_parent                 ? -2.0F
+                                             : short_room                 ? 0.0F
                                              : fault == "prism-precision" ? 1e-25F
                                                                           : 1.0F,
-                                             short_room                         ? 0x1p-22F
+                                             below_parent                       ? -1.0F
+                                             : short_room                       ? 0x1p-22F
                                              : fault == "pose-prism-edge-order" ? 8.0F
                                                                                 : 2.0F}});
         const auto other_room = [&](std::string_view space, std::string_view prism, float top,

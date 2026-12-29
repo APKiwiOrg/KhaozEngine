@@ -340,8 +340,8 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
                          static_cast<float>(number_of<int>(corners[1]))};
         scope.maximum = {static_cast<float>(number_of<int>(corners[2])),
                          static_cast<float>(number_of<int>(corners[3]))};
-        scope.min_y = -1;
-        scope.max_y = 3;
+        scope.min_y = -1.0F;
+        scope.max_y = 3.0F;
         scope.roles = roles;
         const auto projected = composed_local_scope(scope, pose);
         const auto* local = std::get_if<space_scope>(&projected);

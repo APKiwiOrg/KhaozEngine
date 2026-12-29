@@ -189,7 +189,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 "self-cross-room" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
                 _ => [],
             };
-            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
+            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room"
+                ? [] : [new(lx, lz, lx + (fault == "coverage-outside" ? 3 : 1), lz + 1)];
             var domainFrame = frame;
             if (fault is "pose-prism-edge-order" or "pose-prism-world-order" or "pose-prism-local-order")
             {
@@ -205,12 +206,13 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             }
             var domain = new MapWaterDomainDoc(domainFrame, rects, rings);
             bool shortRoom = fault is "prism-height-local" or "pose-prism-height";
+            bool belowParent = fault == "coverage-separation";
             var back = FloorRef("g-alias");
             floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef,
                 fault == "wrong-parent" ? outside : fault == "prism-cycle" ? back : cave,
                 fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain,
-                shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
-                shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
+                belowParent ? -2.0f : shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
+                belowParent ? -1.0f : shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
             if (fault == "prism-cycle")
             {
                 // The parent space is an alias of the room itself, so only the prisms go round.

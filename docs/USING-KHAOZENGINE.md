@@ -15494,7 +15494,7 @@ before load with the same values, and code that opens its own worlds with its ow
 | Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again |
 | The tracked destination changed | Save refuses with `WorldChangedOnDisk`. Reopen, save a copy, or load every region and pass `replace: true` to overwrite the destination |
 | Saving a copy or replacing a world | Load every region for a new copy or a replacement. An existing copy can carry through a region whose matching file is already there |
-| Direct edits and live layers | Changes count even when `Dirty` is clear. Saving keeps live layer instances and values. The hash APIs still trim their inputs |
+| Direct edits and live layers | Changes count even when `Dirty` is clear. Saving and unloading keep layers on a held region. Call `TileRegion.Trim()` to drop default layers in memory. The hash APIs also trim their inputs |
 | A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision and can be finished with `TileWorldFiles.FinishSave` |
 | `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
 | A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |

@@ -69,17 +69,18 @@ public class TileWorldFileTests
     }
 
     [Fact]
-    public void Save_rewrites_only_dirty_regions_and_removes_deleted_ones()
+    public void Save_repairs_a_damaged_resident_and_removes_deleted_regions()
     {
         using var tmp = new TempDir();
         TileWorldDocument doc = Authored();
         string dir = tmp.Sub("world");
         TileWorldFile.Save(doc, dir);
         string r10 = Path.Combine(dir, "regions", "r_1_0.json");
+        byte[] before = File.ReadAllBytes(r10);
         File.WriteAllText(r10, "sentinel");
         doc.SetUnderlay(1, 1, 0, 3);
         TileWorldFile.Save(doc, dir);
-        Assert.Equal("sentinel", File.ReadAllText(r10));
+        Assert.Equal(before, File.ReadAllBytes(r10));
         doc.RemoveRegion(new RegionCoord(1, 0));
         TileWorldFile.Save(doc, dir);
         Assert.False(File.Exists(r10));
@@ -215,8 +216,9 @@ public class TileWorldFileTests
         TileWorldFile.Save(doc, dir);
 
         string firstPath = TileWorldFile.RegionPath(dir, new RegionCoord(0, 0));
-        string obstacle = TileWorldFile.RegionPath(dir, new RegionCoord(1, 0));
+        string obstacle = TileWorldFile.ManifestPath(dir);
         byte[] firstBefore = File.ReadAllBytes(firstPath);
+        byte[] manifestBefore = File.ReadAllBytes(obstacle);
 
         File.Delete(obstacle);
         Directory.CreateDirectory(obstacle);
@@ -231,6 +233,7 @@ public class TileWorldFileTests
         Assert.True(doc.Regions[new RegionCoord(1, 0)].Dirty);
 
         Directory.Delete(obstacle);
+        File.WriteAllBytes(obstacle, manifestBefore);
         TileWorldFile.Save(doc, dir);
         TileWorldDocument back = TileWorldFile.Load(dir);
         Assert.Equal(9, back.GetUnderlay(2, 2, 0));

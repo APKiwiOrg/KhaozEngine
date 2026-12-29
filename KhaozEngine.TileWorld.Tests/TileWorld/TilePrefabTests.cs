@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -312,9 +313,10 @@ public class TilePrefabTests
         using var tmp = new TempDir();
         string source = tmp.Sub("bad.json");
         TilePrefab p = TilePrefabs.Extract(HouseWorld(), Cat, new TileRect(10, 10, 3, 2), 0, 1, name: "house");
-        if (marker) p.Markers[0].X = 7;
-        else p.Objects[0].X = 7;
         TilePrefabFile.Save(p, source);
+        var json = JsonNode.Parse(File.ReadAllText(source))!;
+        json[marker ? "markers" : "objects"]![0]!["x"] = 7;
+        File.WriteAllText(source, json.ToJsonString());
         TileWorldException ex = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(source));
         Assert.Equal(marker ? TileWorldRefusal.PrefabMarkerOutsideBounds : TileWorldRefusal.PrefabObjectOutsideBounds, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
@@ -325,8 +327,6 @@ public class TilePrefabTests
         Assert.Equal(3, ex.Width);
         Assert.Equal(2, ex.Height);
 
-        if (marker) p.Markers[0].X = 2;
-        else p.Objects[0].X = 0;
         TilePrefabFile.Save(p, source);
         Assert.Equal("house", TilePrefabFile.Load(source).Name);
     }
@@ -379,16 +379,14 @@ public class TilePrefabTests
     {
         using var tmp = new TempDir();
         string source = tmp.Sub("no-planes.json");
-        var p = new TilePrefab { Name = "house", Width = 3, Height = 2, PlaneCount = 0 };
-        TilePrefabFile.Save(p, source);
+        File.WriteAllText(source, """{"name":"house","width":3,"height":2,"planeCount":0,"planes":[]}""");
         TileWorldException ex = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(source));
         Assert.Equal(TileWorldRefusal.PrefabPlaneCountNonPositive, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
         Assert.Equal(source, ex.SourceName);
         Assert.Equal(0, ex.PlaneCount);
 
-        p.PlaneCount = 1;
-        p.Planes.Add(null);
+        var p = new TilePrefab { Name = "house", Width = 3, Height = 2, PlaneCount = 1, Planes = [null] };
         TilePrefabFile.Save(p, source);
         Assert.Equal(1, TilePrefabFile.Load(source).PlaneCount);
     }

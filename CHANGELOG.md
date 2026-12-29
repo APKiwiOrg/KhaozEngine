@@ -12,8 +12,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
 - **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy
   can carry through unloaded regions when it already has matching payloads.
-- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Remove any code that relies on
-  saving to trim them. The files still omit all-default layers.
+- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Unloading also preserves
+  layers on a held region. Call `TileRegion.Trim()` where you want to drop all-default layers. The files still
+  omit them.
 - **Breaking.** Inspect `TileWorldException.SaveOutcome` when a save fails. `Refused` and `Uncertain` keep pending
   edits dirty. Retry an uncertain save at the same destination. `SavedWithLeftovers` has committed and can be
   cleaned up by `TileWorldFiles.FinishSave`.
@@ -39,6 +40,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.
+- A world save prepares the manifest and marker index before replacing any region. It refuses a non-finite tile
+  size with `ManifestTileSizeInvalid`. When the save can carry an unloaded region, its marker rows come from
+  the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.

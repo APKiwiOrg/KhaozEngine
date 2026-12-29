@@ -172,7 +172,8 @@ public class ClearanceToolsTests
         (long tree2, long wall2) = f.PlaceOverlap(9, 9);
         byte[] before = File.ReadAllBytes(f.Manifest);
 
-        McpException ex = Assert.Throws<McpException>(() => f.Worlds.WorldSave());
+        var ex = Assert.Throws<TileSaveToolException>(() => f.Worlds.WorldSave());
+        Assert.Equal(TileWorldSaveOutcome.Refused, ex.Outcome);
 
         var refusal = Assert.IsType<TileWorldException>(ex.InnerException);
         Assert.Equal(TileWorldRefusal.SessionClearanceFailed, refusal.Reason);
@@ -218,7 +219,8 @@ public class ClearanceToolsTests
         byte[] before = File.ReadAllBytes(f.Manifest);
         Assert.Single(f.Session.ClearanceIssues());
 
-        McpException ex = Assert.Throws<McpException>(() => f.Worlds.WorldSave());
+        var ex = Assert.Throws<TileSaveToolException>(() => f.Worlds.WorldSave());
+        Assert.Equal(TileWorldSaveOutcome.Refused, ex.Outcome);
 
         var refusal = Assert.IsType<TileWorldException>(ex.InnerException);
         Assert.Equal(TileWorldRefusal.SessionClearanceFailed, refusal.Reason);
@@ -261,7 +263,8 @@ public class ClearanceToolsTests
         var validation = f.Worlds.WorldValidate();
         Assert.False(validation.Valid);
         Assert.Single(validation.Issues);
-        var error = Assert.Throws<McpException>(() => f.Worlds.WorldSave());
+        var error = Assert.Throws<TileSaveToolException>(() => f.Worlds.WorldSave());
+        Assert.Equal(TileWorldSaveOutcome.Refused, error.Outcome);
         var refusal = Assert.IsType<TileWorldException>(error.InnerException);
         Assert.Equal(TileWorldRefusal.SessionClearanceFailed, refusal.Reason);
         Assert.Equal(TileWorldClearance.MeshCode, Assert.Single(refusal.Issues!).Code);
@@ -381,7 +384,7 @@ public class ClearanceToolsTests
         f.PlaceOverlap();
         string wall = f.Temp.Sub(Path.Combine("models", "kit", "wall.glb"));
         File.SetLastWriteTimeUtc(wall, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        Assert.Throws<McpException>(() => f.Worlds.WorldSave());
+        Assert.Equal(TileWorldSaveOutcome.Refused, Assert.Throws<TileSaveToolException>(() => f.Worlds.WorldSave()).Outcome);
 
         // The slab moved to the north edge of its tile, clear of the tree box at the centre.
         ClearanceGlbFixtures.WriteBox(wall, new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 2f, -0.4f));

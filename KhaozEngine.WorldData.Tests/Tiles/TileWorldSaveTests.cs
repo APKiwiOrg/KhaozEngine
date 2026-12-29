@@ -189,7 +189,7 @@ public sealed class TileWorldSaveTests
         Assert.Equal(bytes, File.ReadAllBytes(file));
         Assert.Null(TileWorldFile.Load(fixture.Directory).GetRegion(Second));
         TileWorldFile.Save(document, fixture.Directory);
-        Assert.False(File.Exists(file));
+        Assert.Equal(bytes, File.ReadAllBytes(file));
     }
 
     [NativeFact]

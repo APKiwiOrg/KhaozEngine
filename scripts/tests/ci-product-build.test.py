@@ -408,7 +408,8 @@ def check_tooling_and_census_routes(matcher, rules):
     assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
-    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text().replace(' # serial\n', '\n')
+    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text()
+    roster = re.sub(r' # (?:serial|slow)(?: (?:serial|slow))*\n', '\n', roster)
     assert 'run: python3 -B scripts/run-script-tests.py --all --jobs 4\n' in stage
     problems = []
     action = (ROOT / '.github/actions/native-ci-scope/action.yml').read_text()

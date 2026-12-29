@@ -150,7 +150,7 @@ def named_tests(tests, names):
             paths.setdefault(key, set()).add(test.path)
     selected = set()
     for name in names:
-        matches = paths.get(str(Path(name)), set())
+        matches = paths.get(Path(name).as_posix(), set())
         if len(matches) != 1:
             problem = "ambiguous" if matches else "unknown"
             raise ValueError(f"{problem} script test: {name}")

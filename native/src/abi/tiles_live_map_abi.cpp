@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "tiles_handles.hpp"
 #include "tiles_outputs.hpp"
 #include "worlddata/tiles/live_flags.hpp"
 #include "worlddata/tiles/movement_rules.hpp"
@@ -64,6 +65,10 @@ std::uint8_t answer_move(const live_map::reading& map, const khaoz_tiles_move_qu
 
 } // namespace
 
+khaoz_status khaoz::worlddata::tiles::acquire_live_map(khaoz_worldstore_token token, std::shared_ptr<live_map>& owner) {
+    return live_maps().acquire(token, owner);
+}
+
 khaoz_status KHAOZ_CALL khaoz_tiles_map_create(int32_t plane_count, khaoz_worldstore_token* map, const void** view) {
     const bool map_cleared = clear_output(map, {output_range(view)});
     const bool view_cleared = clear_output(view, {output_range(map)});
@@ -81,7 +86,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_map_create(int32_t plane_count, khaoz_worlds
 khaoz_status KHAOZ_CALL khaoz_tiles_map_release(khaoz_worldstore_token map) {
     return khaoz::abi::guard([&] {
         std::shared_ptr<live_map> owner;
-        if (const auto status = live_maps().acquire(map, owner); status != KHAOZ_OK)
+        if (const auto status = acquire_live_map(map, owner); status != KHAOZ_OK)
             return status;
         if (const auto status = live_maps().erase(map); status != KHAOZ_OK)
             return status;
@@ -96,7 +101,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_map_set_regions(khaoz_worldstore_token map,
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&] {
         std::shared_ptr<live_map> owner;
-        if (const auto status = live_maps().acquire(map, owner); status != KHAOZ_OK)
+        if (const auto status = acquire_live_map(map, owner); status != KHAOZ_OK)
             return status;
         return set_regions(*owner, {regions, count});
     });

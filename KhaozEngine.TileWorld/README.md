@@ -162,28 +162,28 @@ and a further comparison read throws `ObjectDisposedException`.
 
 `TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
 caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
-`Bake` returns a new map.
-`Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
-as a whole. Its handle and the borrow of the map are released before the map changes.
+`Bake` derives flags directly into native region blocks and adopts them in the managed map in world order.
+The managed region and live native table each keep the same block alive. A game's custom ground rule is sampled in C#
+and sent as one bit per tile. Objects are applied after ground in both cases.
+`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves the dictionary and mirror
+before exchanging the delta. Existing regions keep their blocks and receive only the changed flags. The managed
+dictionary applies the region changes in their original order.
 
-The copy is checked before the map changes. Its plane count and the size and place of each region's flags have to fit
-the map. Every operation has to remove a stored region or add a missing one, and all of them, replayed on the published
-keys, have to give the region order of the result. Every array is built at this stage.
+The edit can exchange again to restore the old flags and region order. Restore runs in reverse publication order.
+Releasing the edit keeps the map at its current state. If the map changes after an edit was staged or published,
+that edit cannot exchange until later edits have been restored. A refused stage, including a failed block adoption,
+leaves the live map and comparison marks alone.
 
-The install makes room first. It marks each region whose flags or presence change for the next comparison read, then
-repeats the removals and additions on the live dictionary and swaps in the other changed flags. From the first mark on
-it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid. A new region gets the place that the
-managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
-that no copy shows. A region that keeps its flags is not marked.
+The older comparison `Prepare` call reads the mirror and still produces an installable batch. It keeps checking the
+revision of the mirror and the shape and order of its copied result. A `Regions` view taken before either kind of
+rebake stays valid, and a region that keeps its flags and membership is not marked.
 
 - An empty rectangle changes nothing on any plane and asks the native side nothing.
 - `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
   world, or a result past the 32-bit counts.
 - A plane count that `Bake` gets wrong throws `ArgumentException`.
-- A refused read throws `TileAdmissionException`. A tracked edit of the map between the borrow and the install does the
-  same with `KHAOZ_TILES_STALE_BASE`, so the install cannot overwrite it. A write through the internal `Planes` or an
-  edit that races with the install is not seen. An install after the mirror is disposed throws
-  `ObjectDisposedException`, because edits are not tracked by then.
+- A refused read throws `TileAdmissionException`. A stale edit or comparison batch throws the same exception with
+  `KHAOZ_TILES_STALE_BASE`. A comparison install after the mirror is disposed throws `ObjectDisposedException`.
 - A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
   one changes nothing.
 

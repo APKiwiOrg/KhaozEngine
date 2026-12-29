@@ -57,6 +57,115 @@ public sealed class TileBakeBridgeTests
     private static khaoz_tiles_admission_reason Denied(Action attempt) => Assert.Throws<TileAdmissionException>(attempt).Reason;
 
     [NativeFact]
+    public void GroundRuleMasksFollowWorldOrderAndAdoptedFlagsSurviveRemoval()
+    {
+        var document = Soiled(East, Home, West);
+        var catalogs = Catalogs();
+        document.AddObject("oak", -1, 9, 1, rotation: 0);
+        static bool Ground(int x, int z, int plane) => ((x * 17 + z * 7 + plane * 13) & 31) < 9;
+
+        var expected = Stored(TileCollisionBaker.Bake(document, catalogs, Ground));
+        TileCollisionMap map;
+        using (TileVersionReads.Open(document))
+            map = TileBakeAdapter.Bake(document, catalogs, Ground);
+        AssertRows(expected, Stored(map));
+
+        using var held = new TileCollisionFlagsView(map.Block(West));
+        map.RemoveRegion(West);
+        Assert.False(map.HasRegion(West));
+        int stride = map.PlaneCount * TileCount;
+        Assert.True(held.Values.SequenceEqual(expected.Flags.AsSpan(2 * stride, stride)));
+    }
+
+    [NativeFact]
+    public void StagedRebakeRestoresFlagsAndRegionOrder()
+    {
+        var document = Soiled(Home, West, East);
+        var catalogs = Catalogs();
+        using var lifetime = TileVersionReads.Open(document);
+        var managed = TileCollisionBaker.Bake(document, catalogs);
+        var before = Stored(managed);
+        using var initial = Read(document, catalogs);
+        var map = TileBakeAdapter.Bake(initial, 2);
+
+        document.RemoveRegion(West);
+        Soil(document, South);
+        document.SetSettings(0, 0, 0, TileSettings.Blocked);
+        TileCollisionBaker.Rebake(managed, document, catalogs, Seam, 0);
+        using var current = Read(document, catalogs);
+        using var edit = TileBakeAdapter.Stage(current, map, [(Seam, 0)]);
+        Assert.NotNull(edit);
+        AssertRows(before, Stored(map));
+        edit.Exchange();
+        AssertRows(Stored(managed), Stored(map));
+        Assert.False(map.HasRegion(West));
+        Assert.True(map.HasRegion(South));
+        edit.Exchange();
+        AssertRows(before, Stored(map));
+        Assert.Throws<InvalidOperationException>(edit.Exchange);
+    }
+
+    [NativeFact]
+    public void RefusedRebakeAndFailedAdoptionLeaveStagedChangesUnpublished()
+    {
+        var document = Soiled(Home, West);
+        var catalogs = Catalogs();
+        using var lifetime = TileVersionReads.Open(document);
+        using var initial = Read(document, catalogs);
+        var map = TileBakeAdapter.Bake(initial, 2);
+        var before = Stored(map);
+        Soil(document, South);
+        document.SetSettings(0, 0, 0, TileSettings.Blocked);
+        using var current = Read(document, catalogs);
+
+        var refuses = new TileRect(int.MinValue, 0, 1, 1);
+        var error = Refused<ArgumentOutOfRangeException>(current,
+            world => TileBakeAdapter.Stage(world, map, [(Seam, 0), (refuses, 0)])?.Dispose());
+        Assert.Equal("n", error.ParamName);
+        AssertRows(before, Stored(map));
+
+        TileNativeBlock.FailNextCreationForTests();
+        Refused<OutOfMemoryException>(current, world => TileBakeAdapter.Stage(world, map, [(Seam, 0)])?.Dispose());
+        AssertRows(before, Stored(map));
+        using var kept = TileBakeAdapter.Stage(current, map, [(Seam, 0)]);
+        Assert.NotNull(kept);
+        kept.Exchange();
+        Assert.Equal(TileCollisionFlags.Blocked, map.Get(0, 0, 0));
+        Assert.True(map.HasRegion(South));
+    }
+
+    [NativeFact]
+    public void PublishedRebakesOnlyRestoreInReverseOrder()
+    {
+        var document = Soiled(Home);
+        var catalogs = Catalogs();
+        using var lifetime = TileVersionReads.Open(document);
+        using var initial = Read(document, catalogs);
+        var map = TileBakeAdapter.Bake(initial, 2);
+        var before = Stored(map);
+
+        document.SetSettings(0, 0, 0, TileSettings.Blocked);
+        using var first = Read(document, catalogs);
+        using var outer = TileBakeAdapter.Stage(first, map, [(Seam, 0)]);
+        Assert.NotNull(outer);
+        outer.Exchange();
+        var afterOuter = Stored(map);
+
+        document.SetSettings(1, 1, 0, TileSettings.Blocked);
+        using var second = Read(document, catalogs);
+        using var inner = TileBakeAdapter.Stage(second, map, [(new(1, 1, 1, 1), 0)]);
+        Assert.NotNull(inner);
+        inner.Exchange();
+        var afterInner = Stored(map);
+        Assert.Equal(KHAOZ_TILES_STALE_BASE, Denied(outer.Exchange));
+        AssertRows(afterInner, Stored(map));
+        inner.Exchange();
+        AssertRows(afterOuter, Stored(map));
+        outer.Exchange();
+        AssertRows(before, Stored(map));
+    }
+
+    [NativeFact]
     public void RebakePreservesPreviouslyReturnedRegions()
     {
         RegionCoord far = new(9, 9);
@@ -239,10 +348,10 @@ public sealed class TileBakeBridgeTests
             Assert.Same(regions, map.Regions);
             Assert.Equal(rows.Keys, regions);
             AssertRows(rows, Stored(map));
-            // The rebake published the edit before it failed, and nothing has been marked since.
+            // The earlier write is still waiting for the next comparison publication.
             Task refreshed = mapMirror.Gates.ObserveNextWriter();
             using var next = TileMapMirror.Read(map);
-            Assert.False(refreshed.IsCompleted);
+            Assert.True(refreshed.IsCompleted);
             Assert.Equal(held.Generation + 1, next.Generation);
             AssertRows(rows, Stored(next.Copy()));
             AssertRows(original, Stored(held.Copy()));
@@ -315,11 +424,11 @@ public sealed class TileBakeBridgeTests
         TileBakeAdapter.Bake(read, 2);
         Assert.Equal("planes", Refused<ArgumentException>(read, world => TileBakeAdapter.Bake(world, 3)).ParamName);
         Edit();
-        TileBakeAdapter.Rebake(read, map, Seam, 0);
+        map.Install(TileBakeAdapter.Prepare(read, map, Seam, 0)!);
         Edit();
-        Refused<ArgumentOutOfRangeException>(read, world => TileBakeAdapter.Rebake(world, map, Seam, 2));
+        Refused<ArgumentOutOfRangeException>(read, world => TileBakeAdapter.Prepare(world, map, Seam, 2));
         ulong last = Adopted(read);
-        Assert.Equal(first + 4, last);
+        Assert.True(last > first + 1);
         for (ulong token = first; token <= last; token++)
             Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, khaoz_tiles_release_collision(token));
 

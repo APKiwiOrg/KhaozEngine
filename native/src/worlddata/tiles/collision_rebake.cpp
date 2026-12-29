@@ -1,13 +1,18 @@
 #include "collision_rebake.hpp"
 
+#include "collision_object_marks.hpp"
 #include "product_read.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -198,6 +203,396 @@ collision_result rebake_collision(const fp::FpScope&, const version& snapshot, c
     if (outcome.failed())
         return {};
     return std::move(canvas).finish(std::move(operations));
+}
+
+namespace {
+
+struct region_window {
+    region_coord low, high;
+
+    explicit region_window(const tile_rect& rect)
+        : low(region_of(rect.x, rect.z)), high(region_of(rect.x + (rect.width - 1), rect.z + (rect.height - 1))) {}
+
+    [[nodiscard]] std::int64_t count() const noexcept {
+        return (std::int64_t{high.rx} - low.rx + 1) * (std::int64_t{high.rz} - low.rz + 1);
+    }
+
+    [[nodiscard]] bool contains(region_coord region) const noexcept {
+        return region.rx >= low.rx && region.rx <= high.rx && region.rz >= low.rz && region.rz <= high.rz;
+    }
+
+    bool visit(const auto& action) const {
+        for (auto rz = low.rz; rz <= high.rz; ++rz)
+            for (auto rx = low.rx; rx <= high.rx; ++rx)
+                if (!action(region_coord{rx, rz}))
+                    return false;
+        return true;
+    }
+};
+
+struct local_region_hash {
+    std::size_t operator()(region_coord region) const noexcept {
+        const auto x = static_cast<std::uint32_t>(region.rx), z = static_cast<std::uint32_t>(region.rz);
+        return std::rotl(x * 0x9e3779b9U, 16) ^ (z * 0x85ebca6bU);
+    }
+};
+
+struct dirty_plane {
+    region_coord region;
+    std::int32_t plane;
+    bool operator==(const dirty_plane&) const = default;
+};
+
+struct dirty_plane_hash {
+    std::size_t operator()(dirty_plane tile) const noexcept {
+        const auto salt = static_cast<std::uint32_t>(tile.plane) * 0x85ebca6bU;
+        return local_region_hash{}(tile.region) ^ static_cast<std::size_t>(salt);
+    }
+};
+
+using row_masks = std::array<std::uint64_t, region_edge>;
+using dirty_masks = std::unordered_map<dirty_plane, row_masks, dirty_plane_hash>;
+
+std::uint64_t columns(const local_area& area) noexcept {
+    const auto shift = static_cast<std::uint32_t>(region_edge - (area.x1 - area.x0));
+    return (UINT64_MAX >> shift) << static_cast<std::uint32_t>(area.x0);
+}
+
+void join_mask(row_masks& rows, const local_area& area) noexcept {
+    const auto mask = columns(area);
+    for (auto z = area.z0; z < area.z1; ++z)
+        rows[static_cast<std::size_t>(z)] |= mask;
+}
+
+bool mask_touches(const row_masks& rows, const local_area& area) noexcept {
+    if (area.x1 <= area.x0 || area.z1 <= area.z0)
+        return false;
+    const auto mask = columns(area);
+    for (auto z = area.z0; z < area.z1; ++z)
+        if ((rows[static_cast<std::size_t>(z)] & mask) != 0)
+            return true;
+    return false;
+}
+
+bool touches_dirty(const dirty_masks& masks, const tile_rect& reach, std::int32_t plane) {
+    if (is_empty(reach))
+        return false;
+    const region_window window(reach);
+    if (std::cmp_greater(window.count(), masks.size()))
+        return std::ranges::any_of(masks, [&](const auto& item) {
+            const auto& [key, rows] = item;
+            return key.plane == plane && window.contains(key.region) && mask_touches(rows, part_of(key.region, reach));
+        });
+    return !window.visit([&](region_coord region) {
+        const auto found = masks.find({region, plane});
+        return found == masks.end() || !mask_touches(found->second, part_of(region, reach));
+    });
+}
+
+struct local_region_edit {
+    std::shared_ptr<native_block> added;
+    std::unordered_map<std::size_t, std::uint16_t> pending;
+    bool removed = false;
+};
+
+class rebake_canvas {
+  public:
+    explicit rebake_canvas(live_map& map) : map_(map) {}
+
+    [[nodiscard]] std::int32_t plane_count() const noexcept { return map_.plane_count(); }
+
+    [[nodiscard]] bool stored(region_coord region) const noexcept {
+        const auto edit = edits_.find(region);
+        return edit == edits_.end() ? map_.writable(region) != nullptr : !edit->second.removed;
+    }
+
+    void remove(region_coord region) {
+        auto& edit = edits_[region];
+        edit.pending.clear();
+        edit.removed = true;
+        regions_.push_back({region, {}});
+    }
+
+    void add(region_coord region, const region_block& body, product_outcome& outcome) {
+        const tile_rect rect{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), region_edge,
+                             region_edge};
+        static_cast<void>(rect_z1(rect, region, outcome));
+        static_cast<void>(rect_x1(rect, region, outcome));
+        if (outcome.failed())
+            return;
+        auto block = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS,
+                                                    block_count(plane_tiles * static_cast<std::size_t>(plane_count())));
+        bake_ground_block(body, *block, plane_count(), outcome);
+        edits_[region].added = block;
+        regions_.push_back({region, std::move(block)});
+    }
+
+    void ground(const region_block& body, std::int32_t plane, const row_masks& rows, product_outcome& outcome) {
+        const auto* layer = plane_at(body, plane, outcome);
+        if (!layer)
+            return;
+        const auto target = lookup(body.coord, plane);
+        const auto& materials = layer->underlay;
+        const auto& settings = layer->settings;
+        const auto* const material_values = materials ? materials->data() : nullptr;
+        const auto* const setting_values = settings ? settings->data() : nullptr;
+        const bool short_layer =
+            materials && (materials->size() < plane_tiles || (settings && settings->size() < plane_tiles));
+        for (std::size_t z = 0; z < rows.size(); ++z)
+            for (auto bits = rows[z]; bits != 0; bits &= bits - 1) {
+                const auto cell = z * region_edge + static_cast<std::size_t>(std::countr_zero(bits));
+                const bool blocked = short_layer
+                                         ? ground_blocked(body, plane, static_cast<std::int32_t>(cell), outcome)
+                                         : !material_values || material_values[cell] == 0 ||
+                                               (setting_values && (setting_values[cell] & tile_setting::Blocked) != 0);
+                if (outcome.failed())
+                    return;
+                write(body.coord, target, {cell, blocked ? blocked_flags : std::uint16_t{0}}, false);
+            }
+    }
+
+    void mark(tile_coord tile, std::uint16_t bits) {
+        const auto region = region_of(tile.x, tile.z);
+        write(region, lookup(region, tile.plane), {static_cast<std::size_t>(local_index(tile)), bits}, true);
+    }
+
+    void block(const tile_rect& area, std::int32_t plane) {
+        region_window(area).visit([&](region_coord region) {
+            const auto target = lookup(region, plane);
+            if (!target.flags)
+                return true;
+            const auto tiles = part_of(region, area);
+            for (auto z = tiles.z0; z < tiles.z1; ++z) {
+                const auto row = static_cast<std::size_t>(z) * region_edge;
+                for (auto x = tiles.x0; x < tiles.x1; ++x)
+                    write(region, target, {row + static_cast<std::size_t>(x), blocked_flags}, true);
+            }
+            return true;
+        });
+    }
+
+    [[nodiscard]] live_collision_delta finish() && {
+        live_collision_delta result;
+        result.regions = std::move(regions_);
+        for (const auto& [region, edit] : edits_) {
+            if (!edit.removed && !edit.added && edit.pending.empty())
+                continue;
+            result.changed.push_back({region.rx, region.rz});
+            if (edit.added || edit.removed)
+                continue;
+            auto* const flags = map_.writable(region);
+            for (const auto& [index, bits] : edit.pending)
+                result.flags.push_back({flags + index, bits});
+        }
+        return result;
+    }
+
+  private:
+    struct plane_edit {
+        std::uint16_t* flags;
+        std::size_t offset;
+        local_region_edit* edit;
+    };
+
+    struct cell_flags {
+        std::size_t cell;
+        std::uint16_t bits;
+    };
+
+    [[nodiscard]] plane_edit lookup(region_coord region, std::int32_t plane) noexcept {
+        const auto offset = static_cast<std::size_t>(plane) * plane_tiles;
+        const auto found = edits_.find(region);
+        if (found == edits_.end())
+            return {map_.writable(region), offset, nullptr};
+        auto& edit = found->second;
+        auto* flags = edit.added ? static_cast<std::uint16_t*>(edit.added->data()) : map_.writable(region);
+        return {edit.removed ? nullptr : flags, offset, &edit};
+    }
+
+    void write(region_coord region, plane_edit target, cell_flags update, bool combine) {
+        if (!target.flags)
+            return;
+        const auto index = target.offset + update.cell;
+        auto bits = update.bits;
+        auto& flag = target.flags[index];
+        if (target.edit && target.edit->added) {
+            flag = combine ? static_cast<std::uint16_t>(flag | bits) : bits;
+            return;
+        }
+        const auto original = read_live_flag(flag);
+        if (combine) {
+            auto existing = target.edit ? target.edit->pending.find(index)
+                                        : std::unordered_map<std::size_t, std::uint16_t>::iterator{};
+            bits = static_cast<std::uint16_t>(
+                bits | (target.edit && existing != target.edit->pending.end() ? existing->second : original));
+        }
+        if (bits != original)
+            edits_[region].pending.insert_or_assign(index, bits);
+        else if (target.edit)
+            target.edit->pending.erase(index);
+    }
+
+    live_map& map_;
+    std::unordered_map<region_coord, local_region_edit, local_region_hash> edits_;
+    std::vector<live_map_change> regions_;
+};
+
+tile_rect rect_of(const khaoz_tiles_map_rebake_area& area) noexcept {
+    return {area.rect.x, area.rect.z, area.rect.width, area.rect.height};
+}
+
+bool apply_rebake_objects(const product_view& view, const region_block& body, const auto& selected,
+                          rebake_canvas& canvas, product_outcome& outcome) {
+    for (std::size_t slot = 0; slot < object_count(body) && !outcome.failed(); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
+            continue;
+        const auto object = borrowed(held);
+        const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
+        if (archetype && !selected(*archetype, object, slot, canvas))
+            return false;
+    }
+    return !outcome.failed();
+}
+
+bool rebake_area(const product_view& view, rebake_canvas& canvas, const khaoz_tiles_map_rebake_area& area,
+                 std::int32_t margin, product_outcome& outcome) {
+    const auto dirty = rect_of(area);
+    if (is_empty(dirty))
+        return true;
+    const auto clear = expanded(dirty, 1);
+    if (!clear) {
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        return false;
+    }
+
+    const region_window window(*clear);
+    window.visit([&](region_coord region) {
+        if (canvas.stored(region) && !view.resident(region))
+            canvas.remove(region);
+        return true;
+    });
+    if (!window.visit([&](region_coord region) {
+            if (const auto* body = view.resident(region); body && !canvas.stored(region))
+                canvas.add(region, *body, outcome);
+            return !outcome.failed();
+        }) ||
+        !check_plane(view, area.plane, outcome))
+        return false;
+    if (!window.visit([&](region_coord region) {
+            if (const auto* body = view.resident(region)) {
+                row_masks rows{};
+                join_mask(rows, part_of(region, *clear));
+                canvas.ground(*body, area.plane, rows, outcome);
+            }
+            return !outcome.failed();
+        }))
+        return false;
+    const auto reach = expanded(*clear, margin);
+    if (!reach) {
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        return false;
+    }
+    return region_window(*reach).visit([&](region_coord region) {
+        const auto* body = view.resident(region);
+        if (!body)
+            return true;
+        return apply_rebake_objects(
+            view, *body,
+            [&](const catalog_archetype& archetype, const object_ref& object, std::size_t slot, auto& target) {
+                if (object.plane != area.plane)
+                    return true;
+                const auto around = expanded(footprint(archetype, object), 1);
+                if (!around)
+                    fail(outcome,
+                         {KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_N,
+                          KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::uint32_t>(slot)});
+                else if (share_a_tile(*around, *clear))
+                    collision_marks::apply_collision_object(archetype, object, region, target, outcome);
+                return !outcome.failed();
+            },
+            canvas, outcome);
+    });
+}
+
+bool rebake_union(const product_view& view, rebake_canvas& canvas, std::span<const khaoz_tiles_map_rebake_area> areas,
+                  std::int32_t margin) {
+    dirty_masks masks;
+    std::unordered_set<region_coord, local_region_hash> objects;
+    for (const auto& area : areas) {
+        const auto dirty = rect_of(area);
+        if (is_empty(dirty))
+            continue;
+        const auto clear = expanded(dirty, 1);
+        if (!clear)
+            return false;
+        const auto reach = expanded(*clear, margin);
+        if (!reach || area.plane < 0 || area.plane >= canvas.plane_count())
+            return false;
+        if (!region_window(*clear).visit([&](region_coord region) {
+                const auto* body = view.resident(region);
+                if (canvas.stored(region) != (body != nullptr))
+                    return false;
+                if (body && static_cast<std::size_t>(area.plane) >= body->planes.size())
+                    return false;
+                join_mask(masks[{region, area.plane}], part_of(region, *clear));
+                return true;
+            }))
+            return false;
+        region_window(*reach).visit([&](region_coord region) {
+            if (view.resident(region))
+                objects.insert(region);
+            return true;
+        });
+    }
+    product_outcome outcome;
+    for (const auto& [key, rows] : masks) {
+        if (const auto* body = view.resident(key.region))
+            canvas.ground(*body, key.plane, rows, outcome);
+        if (outcome.failed())
+            return false;
+    }
+    for (const auto region : objects)
+        if (!apply_rebake_objects(
+                view, *view.resident(region),
+                [&](const catalog_archetype& archetype, const object_ref& object, std::size_t, auto& target) {
+                    const auto shape = footprint(archetype, object);
+                    if (is_empty(shape) || region_of(object.x, object.z) != region)
+                        return false;
+                    const auto around = expanded(shape, 1);
+                    if (!around)
+                        return false;
+                    if (touches_dirty(masks, *around, object.plane))
+                        collision_marks::apply_collision_object(archetype, object, region, target, outcome);
+                    return !outcome.failed();
+                },
+                canvas, outcome))
+            return false;
+    return true;
+}
+
+} // namespace
+
+product_view local_bake_view(const version& snapshot) {
+    const auto& geometry = *tile_part<manifest>(snapshot, geometry_kind);
+    return {&snapshot, {geometry.tile_size, geometry.plane_count, geometry.plane_height},
+            {},        &catalog(snapshot)->rows(),
+            nullptr,   {}};
+}
+
+live_collision_delta stage_rebake(const product_view& view, live_map& map,
+                                  std::span<const khaoz_tiles_map_rebake_area> areas, product_outcome& outcome) {
+    const auto margin = anchor_margin(*view.catalog);
+    if (areas.size() > 1) {
+        rebake_canvas joined(map);
+        if (rebake_union(view, joined, areas, margin))
+            return std::move(joined).finish();
+    }
+    rebake_canvas canvas(map);
+    for (const auto& area : areas)
+        if (!rebake_area(view, canvas, area, margin, outcome))
+            return {};
+    return std::move(canvas).finish();
 }
 
 } // namespace khaoz::worlddata::tiles

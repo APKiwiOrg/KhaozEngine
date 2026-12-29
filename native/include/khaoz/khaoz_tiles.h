@@ -1961,6 +1961,55 @@ typedef struct khaoz_tiles_shared_block {
     uint32_t reserved;
 } khaoz_tiles_shared_block;
 
+typedef struct khaoz_tiles_map_baked_region {
+    khaoz_tiles_region_coord key;
+    khaoz_tiles_shared_block flags;
+} khaoz_tiles_map_baked_region;
+
+typedef struct khaoz_tiles_map_bake_counts {
+    int32_t plane_count;
+    uint32_t regions;
+} khaoz_tiles_map_bake_counts;
+
+/* Bakes the region blocks of a live map, in world order. Each block is released with khaoz_tiles_block_release. */
+/* Ground rows are optional. If present, there are 64 masks per plane, in world order and then plane order. */
+/* A short region buffer reports the required count and receives no shares. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const uint64_t* ground_rows,
+    uint32_t row_count, khaoz_tiles_map_baked_region* regions, uint32_t region_capacity,
+    khaoz_tiles_map_bake_counts* counts, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+typedef struct khaoz_tiles_map_rebake_area {
+    khaoz_tiles_tile_rect rect;
+    int32_t plane;
+} khaoz_tiles_map_rebake_area;
+
+typedef struct khaoz_tiles_map_bake_edit {
+    khaoz_worldstore_token token;
+    const khaoz_tiles_map_baked_region* regions;
+    const khaoz_tiles_region_coord* changed;
+    uint32_t region_count;
+    uint32_t changed_count;
+} khaoz_tiles_map_bake_edit;
+
+/* Stages a rebake without changing stored regions or flags. A refusal or failure leaves the map alone. */
+/* The caller is the only writer and must make no map writes between staging and the first exchange. */
+/* Both reply arrays are borrowed until release. A region row with an empty block removes that region. */
+/* Each nonempty block is a share the caller releases with khaoz_tiles_block_release. */
+/* A rebake that changes nothing returns a zero edit. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_rebake(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_worldstore_token map,
+    const khaoz_tiles_map_rebake_area* areas, uint32_t count, khaoz_tiles_map_bake_edit* edit,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* The first exchange publishes. The second restores and the third is refused. */
+/* Later published edits must be restored in reverse order before restoring an earlier one. */
+/* An intervening table write or an out-of-order exchange is refused without changing the map. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_exchange_bake(khaoz_worldstore_token edit);
+
+/* Releases an edit in any state without changing the map. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_release_bake(khaoz_worldstore_token edit);
+
 typedef struct khaoz_tiles_shared_plane {
     khaoz_tiles_shared_block layers[6];
 } khaoz_tiles_shared_plane;

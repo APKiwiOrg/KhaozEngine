@@ -5036,7 +5036,21 @@ read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `coll
 bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
 step. Only comparison tests call the two exports.
 
-`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` without a custom ground rule, which stays managed. It
+`khaoz_tiles_map_bake` puts the same flags directly into blocks for a live map. It returns independent shares in world
+order that the caller releases with `khaoz_tiles_block_release`. An optional mask replaces the ground rule with one
+bit per tile, in world, plane and row order. The object pass follows ground with or without a mask.
+
+`khaoz_tiles_map_rebake` builds a delta from dirty rectangles, by region and plane. It resets ground under the joined
+masks and applies nearby objects. World and map membership changes, coordinate refusals and malformed region data
+use the original order of the rectangles. The delta owns the changed flags, unpublished region blocks and table
+nodes for the exchange. The caller adopts the returned shares before publication.
+
+The first `khaoz_tiles_map_exchange_bake` publishes the edit under the map's writer lock. The second restores it
+using the same delta, with no allocation on either exchange. Restoring nested edits in reverse order returns each
+map revision to its predecessor. The caller allows one writer and makes no direct flag writes between staging and
+publication. A release drops the token in any state and leaves the map as it stands.
+
+`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` with its default ground rule. It
 needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
 resident region in captured order and only then applies the objects by region and slot. That order decides which failure
 is reported when a world holds more than one.

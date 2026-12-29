@@ -11,6 +11,8 @@ internal sealed class MapFoliageEvaluationWork
     internal bool EveryNeighbourForTests { get; init; }
     internal bool EveryPrismForTests { get; init; }
     internal bool EveryCellForTests { get; init; }
+    internal bool EveryPaintPatchForTests { get; init; }
+    internal int PaintCompiles;
     internal int AskedPoints;
     internal int Selections;
     internal int PolygonCompiles;

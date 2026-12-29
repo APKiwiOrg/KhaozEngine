@@ -1569,6 +1569,11 @@ Full-request prepared support selection is shared with the
 seat query. A later geometric policy needs its own version and differential. Equal-priority world paint chooses the
 ascending ordinal ID winner. The native renderer preserves that winner independently of draw order.
 
+Managed foliage preparation can reuse a compiled world-paint source across floor patches under the same scene
+admission. The ledger admits the retained source geometry, and each use still charges its prepared faces and
+checks the patch limit before clipping against the current target. Preparation compiles the source directly
+when it cannot keep the geometry within the allowance.
+
 Both binding kinds normalize to the selected support surface owner. Occupied Space is a separate field. Clearance
 rules apply to effective placements after their effective transform once. Their seated support, not a roof's clearing
 target or geometric Y, supplies applicability through the layer's compatibility ordinal table.

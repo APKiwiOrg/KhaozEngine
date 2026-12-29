@@ -9,6 +9,8 @@
 
 namespace khaoz::worlddata::map {
 
+inline constexpr std::size_t max_direct_cut_parts = 4;
+
 enum class membership_cut : std::size_t { active, below, above };
 
 /// Best two cuts from different owners let a part ignore subdivisions of its own owner.

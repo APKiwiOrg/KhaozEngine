@@ -45,7 +45,7 @@ class membership_point_work {
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     membership_point_work(std::size_t parts, std::size_t prisms, std::size_t spaces, bool grows = false)
         : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {
-        if (prisms != 0)
+        if (prisms != 0 && part_capacity() > max_direct_cut_parts)
             point_cuts.reserve(spaces);
     }
 
@@ -56,7 +56,7 @@ class membership_point_work {
             resize(parts);
         visits.resize(prisms);
         walked_.resize(spaces);
-        if (prisms != 0)
+        if (prisms != 0 && part_capacity() > max_direct_cut_parts)
             point_cuts.reserve(spaces);
     }
 
@@ -74,7 +74,11 @@ class membership_point_work {
     [[nodiscard]] bool grow() {
         if (!grows_ || part_capacity() >= max_membership_parts)
             return false;
-        resize(std::clamp(part_capacity() * 2, std::size_t{1}, max_membership_parts));
+        const auto current = part_capacity();
+        const auto next = std::clamp(current * 2, std::size_t{1}, max_membership_parts);
+        if (!visits.empty() && current <= max_direct_cut_parts && next > max_direct_cut_parts)
+            point_cuts.reserve(walked_.size());
+        resize(next);
         return true;
     }
 
@@ -140,14 +144,15 @@ template <typename Input> class membership_point_kernel {
         const bool nested = input_.prism_count() != 0;
         if (!build_raw(y))
             return {status_, {}};
-        const bool indexed_cuts = nested && work_.point_cuts.build(raw_parts(), input_, y);
+        const bool indexed_cuts =
+            nested && raw_ > max_direct_cut_parts && work_.point_cuts.build(raw_parts(), input_, y);
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& part = work_.raw[i];
             if (!membership_contains(part, y))
                 continue;
             auto selected = std::optional{part};
             if (nested)
-                selected = indexed_cuts ? carve_indexed(part) : carve_unresolved_lineage(part, y);
+                selected = indexed_cuts ? carve_indexed(part) : carve_pairwise(part, y);
             if (selected)
                 work_.included[included_++] = *selected;
         }
@@ -283,10 +288,11 @@ template <typename Input> class membership_point_kernel {
                             ceiling != nullptr ? std::optional{ceiling->lower} : part.upper, floor, ceiling);
     }
 
-    [[nodiscard]] std::optional<membership_part> carve_unresolved_lineage(const membership_part& part, exact_value y) {
+    [[nodiscard]] std::optional<membership_part> carve_pairwise(const membership_part& part, exact_value y) {
         std::size_t count = 0;
+        if (raw_ > max_direct_cut_parts)
+            work_.comparisons += raw_;
         for (std::size_t i = 0; i < raw_; ++i) {
-            ++work_.comparisons;
             const auto& child = work_.raw[i];
             if (child.owner == part.owner || !input_.ancestor(occupied_space(part), occupied_space(child)))
                 continue;

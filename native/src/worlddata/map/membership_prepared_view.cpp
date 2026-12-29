@@ -132,7 +132,7 @@ membership_preparation::measure(const map_effective_view& view, membership_prepa
         namespace charge = membership_byte_sizes;
         constexpr auto part_bytes = 2 * charge::membership_part + charge::rank + charge::membership_flag;
         const auto walked = view.has_effective_context || inventory.prisms != 0 ? charge::rank : 0;
-        const auto cuts = inventory.prisms == 0 ? 0 : charge::point_cut_space;
+        const auto cuts = inventory.prisms != 0 && inventory.parts > max_direct_cut_parts ? charge::point_cut_space : 0;
         const auto spans =
             std::ranges::any_of(view.surfaces, [](const auto& surface) { return surface.indoor.has_value(); })
                 ? charge::rank

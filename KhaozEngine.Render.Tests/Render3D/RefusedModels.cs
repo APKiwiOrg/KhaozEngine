@@ -148,7 +148,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         // The same edits as test_render_gltf_refusal_files.cpp makes.
-        static byte[] Damaged(string fixtures, Row row)
+        internal static byte[] Damaged(string fixtures, Row row)
         {
             byte[] file = File.ReadAllBytes(System.IO.Path.Combine(fixtures, row.Model));
             int jsonLength = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(12));

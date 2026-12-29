@@ -21,6 +21,7 @@ public static partial class GltfLoader
     static T[] LoadSkinnedCoverageParts<T>(ReadOnlyMemory<byte> glb, string identity, HostCoverageMap hostCoverageMap,
         bool includeMaps, Func<SkinnedGltfMesh, GltfMaterialMaps, T> createPart)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(identity);
         ArgumentNullException.ThrowIfNull(hostCoverageMap);
         var owned = NativeGltfDocument.Snapshot(glb, identity);
         string hash = Convert.ToHexStringLower(SHA256.HashData(owned));

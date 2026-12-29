@@ -416,10 +416,13 @@ public class TileWorldCollidersTests
     // literal is EveryKindWorld's digest, every collider on a quarter turn so it is exact on every architecture. A
     // deliberate change to the colliders or their encoding updates this literal and says so in the CHANGELOG.
     [Fact]
-    public void TheHashOfEveryKindWorldIsPinned()
+    public void TheHashAndMovementFingerprintOfEveryKindWorldArePinned()
     {
+        TileWorldDocument document = EveryKindWorld();
         Assert.Equal("6aa23030d83786938861832e5f220a95614c896da011eb21c14ef31a5e651851",
-            Convert.ToHexStringLower(TileWorldColliders.Build(EveryKindWorld(), Catalogs()).Hash));
+            Convert.ToHexStringLower(TileWorldColliders.Build(document, Catalogs()).Hash));
+        var captured = new CapturedTileGround(document, document.Regions.Keys.ToArray());
+        Assert.Equal("7CDC9759E305BEDEAC4038453B9CF8343D1E50DF30211618A25BCF06FA5E5B53", captured.Fingerprint);
     }
 
     [Fact]

@@ -13,14 +13,14 @@ import textwrap
 import unittest
 from zipfile import ZipFile
 
+from side_by_side import SideBySide
+
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
 from native_stage import LIBRARIES, library_path, read_inventory, sha256, write_inventory
 
 RID = "linux-x64"
 ROOT = Path(__file__).resolve().parents[2]
-CHECKOUT = "Run actions/checkout@" + "a" * 40
-SETUP = "Run actions/setup-dotnet@" + "b" * 40
-UPLOAD = "Run actions/upload-artifact@" + "c" * 40
+UPLOAD = fixtures["UPLOAD"]
 
 
 class ResolveHostTests(unittest.TestCase):
@@ -134,55 +134,13 @@ else:
             write_inventory(part, {rid: inventory[rid]})
 
     def publish(self, *, substituted=False, run_id=42, commit=None, checkout=None, event="push", stage=None, branch="main"):
-        def api(path):
-            return self.hosted / path.replace("/", "_")
-
-        commit = commit or self.commit
-        parts = self.hosted
-        if stage:
-            parts = self.temp / f"parts {run_id}"
-            self.write_parts(stage, parts)
-        identity = dict(id=run_id, head_sha=commit, head_branch=branch, event=event, path=".github/workflows/product-ci.yml",
-                        status="completed", conclusion="success", run_attempt=1,
-                        repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
-        run = f"actions/runs/{run_id}"
-        attempt = run + "/attempts/1"
-        for endpoint in (run, attempt):
-            api(endpoint).write_text(json.dumps(identity))
-
-        names = {"Package: native": "khaoz-native-package",
-                 **{f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}}
-        jobs = []
-        for job_id, (job, name) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
-            steps = [dict(number=i, name=step, status="completed", conclusion="success")
-                     for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
-            jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
-                             status="completed", conclusion="success", steps=steps))
-            artifact_id = job_id + 100
-            archive = api(f"actions/artifacts/{artifact_id}/zip")
-            with ZipFile(archive, "w") as zip_file:
-                if job == "Package: native":
-                    zip_file.write((stage or self.hosted) / "inventory.json", "inventory.json")
-                else:
-                    root = parts / name
-                    for asset in sorted(root.rglob("*")):
-                        if asset.is_file():
-                            zip_file.write(asset, asset.relative_to(root))
-            rows = [
-                f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
-                "[command]/usr/bin/git log -1 --format=%H", checkout or commit, f"##[group]{SETUP}",
-                f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
-                f"SHA256 digest of uploaded artifact is {sha256(archive)}",
-                f"Artifact {name} has been successfully uploaded! Final size is "
-                f"{archive.stat().st_size} bytes. Artifact ID is {artifact_id}",
-            ]
-            api(f"actions/jobs/{job_id}/logs").write_text(
-                "".join(f"2026-01-01T00:00:00Z {row}\n" for row in rows))
-            if substituted and name == f"khaoz-native-stage-{RID}":
-                with ZipFile(archive, "a") as zip_file:
-                    zip_file.comment = b"Replacement archive with identical inventory and library bytes"
-        api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
-        return {job["name"]: job["id"] for job in jobs}
+        jobs = fixtures["publish_stage"](self.hosted, run_id, stage or self.stage, commit or self.commit,
+                                         checkout=checkout, event=event, branch=branch)
+        if substituted:
+            artifact = jobs[f"Build: native-{RID}"] + 100
+            with ZipFile(self.hosted / f"actions_artifacts_{artifact}_zip", "a") as zip_file:
+                zip_file.comment = b"Replacement archive with identical inventory and library bytes"
+        return jobs
 
     def install_fake_build(self):
         scripts = self.repo / "native/scripts"
@@ -204,6 +162,7 @@ rid, preset, path, domains = sys.argv[1:5]
 import os
 expected_domains = os.environ.get('FIXTURE_DOMAINS', 'physics')
 assert preset == os.environ['FIXTURE_PRESET'] and domains == f'--domains={expected_domains}', (rid, preset, domains)
+assert '--library-only' in sys.argv, sys.argv
 options = json.loads((Path(__file__).parents[1] / 'CMakePresets.json').read_text())
 assert preset in {option['name'] for option in options['configurePresets']}
 if os.environ.get('FIXTURE_BUILD_REFUSED'):
@@ -504,6 +463,29 @@ sys.exit(main())
                 else:
                     self.assertFalse(receipt.exists())
 
+    def test_recorded_stage_reads_every_page_of_a_long_job_listing(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        listing = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        found = json.loads(listing.read_text())["jobs"]
+        others = [{**found[0], "id": 9000 + number, "name": f"Other {number}"} for number in range(150)]
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
+        second = self.hosted / (listing.name + "&page=2")
+        listing.write_text(json.dumps(dict(total_count=150 + len(found), jobs=others[:100])))
+        for case, rest, total, status in (
+                ("on the second page", others[100:] + found, 150 + len(found), 0),
+                ("repeated instead of listed", others[100:] + others[:len(found)], 150 + len(found), 21),
+                ("the count falls with a job", others[101:] + found, 149 + len(found), 21)):
+            with self.subTest(case=case):
+                second.write_text(json.dumps(dict(total_count=total, jobs=rest)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                self.assertEqual(status == 0, receipt.exists())
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
+
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]
         original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
@@ -777,13 +759,60 @@ sys.exit(main())
         self.assertEqual(result.returncode, 0, result.stderr)
         return output, runner
 
-    def test_legacy_full_lookup_can_still_use_named_artifacts(self):
-        self.publish()
+    def resolve_local_pack(self, code=0, **environment):
         result = subprocess.run([sys.executable, "-B", "scripts/resolve-native-stage.py"], cwd=self.repo,
-                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_NAMED": "true"},
+                                env={**self.env, "FIXTURE_HOSTED": "true", **environment},
                                 capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(read_inventory(Path(result.stdout.strip())), read_inventory(self.stage))
+        self.assertEqual(result.returncode, code, result.stderr)
+        cache = Path(environment.get("XDG_CACHE_HOME", self.env["XDG_CACHE_HOME"])) / "khaozengine/native-stage" / self.source
+        if code == 0:
+            self.assertEqual(Path(result.stdout.strip()), cache)
+            self.assertEqual(read_inventory(cache), read_inventory(self.stage))
+        else:
+            self.assertFalse(cache.exists())
+
+    def test_local_pack_uses_the_producers_covered_by_the_successful_attempt(self):
+        self.publish(event="schedule")
+        run = self.hosted / "actions_runs_42"
+        first = self.hosted / "actions_runs_42_attempts_1"
+        first_jobs = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        identity = json.loads(first.read_text())
+        producers = json.loads(first_jobs.read_text())["jobs"]
+        events = dict(FIXTURE_EVENTS='{"42":"schedule"}')
+        self.resolve_local_pack(**events)
+
+        def job(name, number, attempt, conclusion):
+            return dict(id=number, run_id=42, run_attempt=attempt, head_sha=self.commit, name=name,
+                        status="completed", conclusion=conclusion, steps=[])
+
+        managed = f"Test: native-managed-{RID}"
+        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "failure"),
+                         job("CI passed", 107, 1, "failure")]
+        first_jobs.write_text(json.dumps(dict(total_count=len(original_jobs), jobs=original_jobs)))
+        first.write_text(json.dumps(dict(identity, conclusion="failure")))
+        retry = json.dumps(dict(identity, run_attempt=2))
+        run.write_text(retry)
+        (self.hosted / "actions_runs_42_attempts_2").write_text(retry)
+        retry_jobs = self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100"
+        verdict = job("CI passed", 108, 2, "success")
+
+        # GitHub lists the jobs that did not run again under new IDs, and their logs name the first uploads.
+        carried = [dict(producer, id=producer["id"] + 1000, run_attempt=2) for producer in producers]
+        for producer in producers:
+            shutil.copy(self.hosted / f"actions_jobs_{producer['id']}_logs",
+                        self.hosted / f"actions_jobs_{producer['id'] + 1000}_logs")
+        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 109, 2, "success"), verdict]
+        retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
+        self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
+
+        reused = [job("Scope", 110, 2, "success"), job("Package: native", 111, 2, "skipped"),
+                  job("Build: native-", 112, 2, "skipped"), verdict]
+        retry_jobs.write_text(json.dumps(dict(total_count=len(reused), jobs=reused)))
+        self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / "reused"), FIXTURE_NAMED="true", **events)
+
+    def test_local_pack_refuses_an_unbound_archive_even_with_matching_named_artifacts(self):
+        self.publish(substituted=True)
+        self.resolve_local_pack(code=22, FIXTURE_NAMED="true")
 
     def test_local_fallback_after_hosted_miss_uses_separate_cache(self):
         self.toolchain()
@@ -802,6 +831,27 @@ sys.exit(main())
         self.assertNotEqual(physics, world_data)
         self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
         self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
+
+    def test_render_fallback_cannot_reuse_a_world_data_stage(self):
+        self.toolchain()
+        self.resolve("--allow-local-build", "--world-data", FIXTURE_DOMAINS="physics;worlddata")
+        flags = ("--allow-local-build", "--world-data", "--render")
+        library = self.resolve(*flags, FIXTURE_DOMAINS="gpu;physics;render;worlddata")
+        self.assertEqual(library, self.temp / "cache/khaozengine/native-host" / self.source /
+                         f"{RID}-worlddata-render" / "lib" / RID)
+        self.assertEqual(self.resolve(*flags, FIXTURE_BUILD_REFUSED="1"), library)
+
+    def test_only_a_builder_that_knows_library_only_gets_it(self):
+        build_command = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))["host_build_command"]
+        build_command.__globals__["require_tools"] = lambda rid: None
+        recipe = {"shipping": {RID: {"preset": "fixture"}}}
+        builder = self.temp / "older/scripts/build-qualified.py"
+        builder.parent.mkdir(parents=True)
+        for text, expected in (("", False), ("--library-only", True)):
+            with self.subTest(text=text):
+                builder.write_text(text)
+                command = build_command(RID, recipe, builder.parents[1], self.temp, self.temp / "build", ["physics"], None)
+                self.assertEqual("--library-only" in command, expected)
 
     def test_ci_world_data_can_qualify_its_host_on_a_retained_stage_miss(self):
         native_host = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))
@@ -851,6 +901,10 @@ sys.exit(main())
     def test_failed_local_qualification(self):
         self.toolchain()
         self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1", code=25)
+
+
+def load_tests(loader, _tests, _pattern):
+    return SideBySide(loader.loadTestsFromTestCase(ResolveHostTests))
 
 
 if __name__ == "__main__":

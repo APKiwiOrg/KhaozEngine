@@ -33,7 +33,7 @@ WINDOWS_SUITES = {RENDER_PROJECT: "managed-render-windows"}
 NATIVE_FILTER = "(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required"
 WINDOWS_RENDER_FILTER = f"({NATIVE_FILTER})|WindowsVulkan=Required"
 # The console logger drops the output of a passing test.
-ADAPTER_LINES = ("Direct3D 11 adapter: ", "Vulkan adapter: ")
+VULKAN_ADAPTER_LINE = "Vulkan adapter: "
 JOBS = ("build", "physics")
 
 
@@ -93,7 +93,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=
             print(f"{project}: verified {count} passing native cases", flush=True)
             for output in report.iterfind(".//{*}UnitTestResult/{*}Output/{*}StdOut"):
                 for line in (output.text or "").splitlines():
-                    if line.startswith(ADAPTER_LINES):
+                    if line.startswith(VULKAN_ADAPTER_LINE):
                         print(line, flush=True)
 
 

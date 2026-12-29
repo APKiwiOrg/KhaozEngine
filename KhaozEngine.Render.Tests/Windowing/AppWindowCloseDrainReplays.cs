@@ -45,7 +45,7 @@ public sealed partial class AppWindowDisposalTests
         const string title = "GPU drain replay";
         bool canClose = false;
         var presentationPending = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive,
-            "Injected presentation wait failure");
+            "Injected presentation wait failure") { CloseRefusal = GpuCloseRefusal.WorkPending };
         var device = new CloseDrainDevice { OnDispose = () => { if (!canClose) throw presentationPending; } };
         var window = CreateWindow(title, device);
         window.CloseRetry = OneAttempt;
@@ -115,7 +115,7 @@ public sealed partial class AppWindowDisposalTests
         var drainFailure = new InvalidOperationException();
         var cleanupFailure = new InvalidOperationException();
         var presentationPending = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive,
-            "Injected presentation wait failure");
+            "Injected presentation wait failure") { CloseRefusal = GpuCloseRefusal.WorkPending };
         bool canClose = false;
         var device = new CloseDrainDevice
         {
@@ -222,7 +222,8 @@ public sealed partial class AppWindowDisposalTests
             Assert.False(_asked);
             _asked = true;
             Pointer(id, 3, 4);
-            throw new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected late answer");
+            throw new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected late answer")
+            { CloseRefusal = GpuCloseRefusal.WorkPending };
         }
 
         unsafe uint PendingInput()
@@ -272,7 +273,7 @@ public sealed partial class AppWindowDisposalTests
         internal bool CanDrain { get; set; }
         internal Action? OnDrain { get; set; }
         internal VulkanResultException Pending { get; } = new(VulkanResultRefusal.PresentationCloseInconclusive,
-            "Injected completion wait failure");
+            "Injected completion wait failure") { CloseRefusal = GpuCloseRefusal.WorkPending };
         public override IGpuFramebuffer SwapchainFramebuffer { get; } = new FakeFramebuffer(
             new GpuOutputDescription(null, [GpuPixelFormat.R8G8B8A8UNorm]), 160, 120);
 

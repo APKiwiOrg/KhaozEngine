@@ -22,6 +22,7 @@ from packed_gpu_gate_campaign import Campaign, KIT
 import packed_gpu_gate_samples as samples
 from packed_gpu_refusals import refusal
 from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
+from packed_gpu_gate_host import RESOLVER, pages as pages_of_run
 from packed_gpu_gate_cells import cells, opened, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
 from packed_gpu_gate_cocoa import callback, observation
@@ -140,6 +141,8 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn("all/vulkan/candidate/render-10", result["required"])
         self.assertNotIn("all/vulkan/candidate/render-2", result["required"])
         self.assertIn("desktop-packed/window/win32-swiftshader", result["required"])
+        for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64"):
+            self.assertIn(f"product/managed/{rid}", result["required"])
         self.assertNotIn(str(self.campaign.root), json.dumps(result))
         row = next(row for row in self.rows if row.key == "all/vulkan/candidate/render-10")
         run = self.runs[row.route]
@@ -159,6 +162,20 @@ class ReceiptTests(unittest.TestCase):
             item["digest"] = "sha256:" + sha256(path)
             with patch.multiple(packed_gpu_gate, **self.other_routes):
                 return campaign.finish(self.runs)
+
+    def test_an_inventory_with_a_repeated_row_or_a_falling_count_is_refused(self):
+        rows = [dict(id=number) for number in range(102)]
+        for case, pages, complete in (
+                ("two pages", [(102, rows[:100]), (102, rows[100:])], True),
+                ("repeated row", [(101, rows[:100]), (101, rows[99:100])], False),
+                ("falling count", [(102, rows[:100]), (101, rows[100:101])], False)):
+            with self.subTest(case=case), patch.dict(RESOLVER, github_object=lambda endpoint: dict(
+                    zip(("total_count", "jobs"), pages[int(endpoint.rpartition("=")[2]) - 1]))):
+                if complete:
+                    self.assertEqual(rows, pages_of_run("runs/7", "jobs"))
+                else:
+                    with self.assertRaises(ValueError):
+                        pages_of_run("runs/7", "jobs")
 
     def test_successful_jobs_do_not_replace_a_missing_windows_verdict(self):
         self.assertEqual("passed", self.complete["outcome"])
@@ -597,10 +614,9 @@ class ReceiptTests(unittest.TestCase):
         manifest = dict(abi=29, version="25.0.0")
         for rid, provider in (("linux-x64", "CppVulkanProvider"), ("linux-arm64", "CppVulkanProvider"),
                               ("win-x64", "CppVulkanProvider"), ("osx-arm64", "CppMetalProvider")):
-            modes = ("jit",) if rid == "win-x64" else ("jit", "aot")
-            for mode in modes:
+            for mode in ("jit", "aot"):
                 self.assertEqual(provider, self.complete["rows"][f"desktop-packed/{rid}/{mode}"]["stock"]["provider"])
-            mode = modes[-1]
+            mode = "aot"
             root = self.root / rid
             identity = dict(abi=29, package=dict(version="25.0.0"), libraries={rid: dict(sha256="e" * 64)})
             cells(self, root, manifest, identity, rid)
@@ -633,33 +649,6 @@ class ReceiptTests(unittest.TestCase):
                     cell(row, directory, manifest, identity)
                 self.assertEqual(reason, failure.exception.reason)
                 path.write_bytes(original)
-
-    def test_the_windows_native_aot_cell_names_its_missing_stock_start(self):
-        key = "desktop-packed/win-x64/aot"
-        gap = self.complete["rows"][key]["gap"]
-        self.assertNotIn("stock", self.complete["rows"][key])
-        self.assertIn(gap, self.complete["limitations"])
-        self.assertEqual([key], [name for name, row in self.complete["rows"].items() if row.get("gap") == gap])
-
-        manifest = dict(abi=29, version="25.0.0")
-        identity = dict(abi=29, package=dict(version="25.0.0"), libraries={"win-x64": dict(sha256="e" * 64)})
-        cells(self, self.root, manifest, identity, "win-x64")
-        directory = self.root / "gpu-packed-win-x64"
-        row = next(row for row in self.rows if row.key == key)
-        evidence, stocked = (directory / mode / "evidence" for mode in ("aot", "jit"))
-        saved = read_json(evidence / "cell.json")
-        negative = saved["negative"]
-        for change in (dict(stockExit=0), dict(negative=negative | dict(stockManagedProvider={}))):
-            write(evidence / "cell.json", saved | change)
-            with self.subTest(change=list(change)), self.assertRaises(CellRefusal) as failure:
-                cell(row, directory, manifest, identity)
-            self.assertEqual("STOCK_GAP", failure.exception.reason)
-        write(evidence / "cell.json", saved)
-        cell(row, directory, manifest, identity)
-        shutil.copyfile(stocked / "stock.json", evidence / "stock.json")
-        with self.assertRaises(CellRefusal) as failure:
-            cell(row, directory, manifest, identity)
-        self.assertEqual("STOCK_GAP", failure.exception.reason)
 
     def test_showcase_replays_presentation_and_checks_the_entire_raw_receipt(self):
         for stock, other in STOCK_AND_OTHER:
@@ -916,20 +905,20 @@ class ReceiptTests(unittest.TestCase):
                 self.refused("physical/cpp-retina-resize", "RECEIPT_DIGEST" if field == "observations" else "TREE_OR_PACKAGE")
                 self.physical = original
 
-    def test_live_warp_delta_and_rounding_must_fit_the_windows_portability_budget(self):
+    def test_live_golden_delta_and_rounding_must_fit_the_portability_budget(self):
         (self.root / "scene.vulkan-native.txt").write_text("0.1989 0 0\n" * 576)
-        (self.root / "scene.direct3d11-native.txt").write_text("0 0 0\n" * 576)
-        log = self.root / "warp.txt"
+        (self.root / "scene.metal-native.txt").write_text("0 0 0\n" * 576)
+        log = self.root / "deltas.txt"
         log.write_text("scene worst=0.001\n")
         self.assertIn("scene", portability(self.root, [log], self.root))
         log.write_text("scene worst=0.0011\n")
         with self.assertRaises(CellRefusal) as caught:
             portability(self.root, [log], self.root)
-        self.assertEqual("WARP_PORTABILITY", caught.exception.reason)
+        self.assertEqual("PORTABILITY_BOUND", caught.exception.reason)
         log.write_text("")
         with self.assertRaises(CellRefusal) as caught:
             portability(self.root, [log], self.root)
-        self.assertEqual("WARP_CENSUS", caught.exception.reason)
+        self.assertEqual("PORTABILITY_CENSUS", caught.exception.reason)
 
     def test_unexpected_error_beside_a_handled_injection(self):
         kit = runpy.run_path(str(SCRIPTS / "tests/vulkan-suite-evidence.test.py"))

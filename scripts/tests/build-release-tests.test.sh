@@ -1,6 +1,7 @@
 #!/bin/sh
 # Bounded command fixtures. No real build, test workload or network is executed.
 set -eu
+real_dotnet=$(command -v dotnet)
 source=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 task_tmp=$(mktemp -d)
 trap 'rm -rf "$task_tmp"' EXIT
@@ -238,7 +239,8 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-assert sys.argv[1:] in (['--host', '--world-data', '--allow-ci-build'], ['--host']), sys.argv
+expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --world-data --allow-ci-build')
+assert sys.argv[1:] == expected.split(), sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
 else:
@@ -253,9 +255,24 @@ run_build "$task_tmp/world-data.slnx" > "$task_tmp/output" 2>&1 || status=$?
 grep -qF 'khaoz_native' "$task_tmp/output"
 grep -qF "$project" "$task_tmp/output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
+stage_later=-p:KhaozNativeStageLater=true
+sh scripts/build-release-tests.sh "$project" --no-restore "$stage_later"
+grep -qxF "dotnet build $project -c Release --no-restore $stage_later$release_references" "$PREREQUISITE_COMMANDS"
+: > "$PREREQUISITE_COMMANDS"
+env KhaozNativeStageLater=true sh scripts/build-release-tests.sh "$project" --no-restore
+selected_only "$project"
+: > "$PREREQUISITE_COMMANDS"
+status=0
+KhaozNativeStageLater=true sh scripts/build-release-tests.sh "$project" --no-restore -p:KhaozNativeStageLater=false \
+  > "$task_tmp/output" 2>&1 || status=$?
+[ "$status" -eq 22 ]
+[ ! -s "$PREREQUISITE_COMMANDS" ]
+printf 'native staging is deferred only for an opted-in build\n'
 physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 status=0
+export FIXTURE_STAGE_FLAGS=--host
 run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
+unset FIXTURE_STAGE_FLAGS
 [ "$status" -eq 22 ]
 grep -qF "$physics" "$task_tmp/physics-output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
@@ -285,7 +302,43 @@ directory=${project%/*}
 run_build "$directory"
 grep -qxF "dotnet build $directory -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'transitive world-data builds, including project directories, require the stage and preserve explicit properties\n'
+cat > "$task_tmp/test-stage.proj" <<XML
+<Project>
+  <PropertyGroup>
+    <TargetDir>$task_tmp/output-bin/</TargetDir>
+    <NETCoreSdkPortableRuntimeIdentifier>osx-arm64</NETCoreSdkPortableRuntimeIdentifier>
+  </PropertyGroup>
+  <Import Project="$source/build/StageNativeAssets.targets" />
+  <Import Project="$source/build/WorldDataTestStage.targets" />
+  <Target Name="ResolveNativeTestStageRequirements">
+    <PropertyGroup><_KhaozRequiredTestDomains>worlddata</_KhaozRequiredTestDomains></PropertyGroup>
+  </Target>
+  <Target Name="PrepareForBuild" />
+  <Target Name="VSTest">
+    <Touch Files="$task_tmp/started" AlwaysCreate="true" />
+  </Target>
+</Project>
+XML
+if "$real_dotnet" msbuild "$task_tmp/test-stage.proj" -t:PrepareForBuild > "$task_tmp/output" 2>&1; then exit 1; fi
+"$real_dotnet" msbuild "$task_tmp/test-stage.proj" -t:PrepareForBuild -p:KhaozNativeStageLater=true
+for staged in missing invalid; do
+  if [ "$staged" = invalid ]; then
+    mkdir -p "$task_tmp/output-bin"
+    printf 'not a Mac library\n' > "$task_tmp/output-bin/libkhaoz_native.dylib"
+  fi
+  if "$real_dotnet" msbuild "$task_tmp/test-stage.proj" -t:VSTest -p:VSTestNoBuild=true \
+       -p:KhaozNativeStageLater=true > "$task_tmp/output" 2>&1; then exit 1; fi
+  [ ! -e "$task_tmp/started" ]
+done
+printf 'deferred build still refuses absent and invalid libraries before a no-build test starts\n'
+render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
+python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
+export FIXTURE_STAGE_FLAGS='--host --render --allow-ci-build'
+run_build "$render"
+grep -qxF "dotnet build $render -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
+printf 'a transitive Render3D build requests the render stage\n'
 
+export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
 : > .testhealth-baseline
 : > "$PREREQUISITE_COMMANDS"
 export PREREQUISITE_FIRST_COMMAND=91

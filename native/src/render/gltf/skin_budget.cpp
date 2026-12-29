@@ -41,6 +41,7 @@ bool is_pose_channel(const channel_row& channel) noexcept {
 
 skin_budget budget_skin(const document_tables& tables, std::span<const checked_accessor> accessors, work_count& work,
                         bool read_vertices) {
+    work.start_output();
     checked vertices{0};
     checked corners{0};
     std::uint32_t ordinal = 0;
@@ -51,11 +52,13 @@ skin_budget budget_skin(const document_tables& tables, std::span<const checked_a
             if (!attributes)
                 continue;
             if (read_vertices) {
-                vertices = vertices + checked{accessors[attributes->position.get()].count};
-                require_within(limits::skinned_vertices, vertices.value(at), at);
+                const auto count = accessors[attributes->position.get()].count;
+                work.keep_vertices(count, at);
+                vertices = vertices + checked{count};
             }
-            corners = corners + checked{primitive_corner_bound(primitive, accessors)};
-            require_within(limits::geometry_corners, corners.value(at), at);
+            const auto count = primitive_corner_bound(primitive, accessors);
+            work.keep_corners(count, at);
+            corners = corners + checked{count};
         }
     }
     work.visit((vertices + corners).value({}), {});
@@ -70,6 +73,7 @@ std::uint32_t sampler_key_count(const animation_sampler_row& sampler,
 
 void budget_animation_keys(const document_tables& tables, std::span<const checked_accessor> accessors, work_count& work,
                            std::span<clip_key_budget> clips) {
+    work.start_output();
     checked keys{0};
     for (std::uint32_t index = 0; index < tables.animations.size(); ++index) {
         const auto& animation = tables.animations[index];
@@ -80,8 +84,8 @@ void budget_animation_keys(const document_tables& tables, std::span<const checke
                 continue;
             const auto& sampler = tables.animation_samplers[animation.first_sampler + channel.sampler];
             const auto count = sampler_key_count(sampler, accessors);
+            work.keep_keys(count, at);
             keys = keys + checked{count};
-            require_within(limits::animation_keys, keys.value(at), at);
             auto& channel_keys =
                 channel.property == animated_property::rotation ? clip.quaternion_keys : clip.vector_keys;
             channel_keys += count;

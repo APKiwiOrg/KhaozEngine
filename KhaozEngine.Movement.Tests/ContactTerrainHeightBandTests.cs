@@ -75,6 +75,27 @@ public class ContactTerrainHeightBandTests
         Assert.True(Certify(from, to, tuning, -0.5, 0, (x, _) => 0.5 + (-0.51 - x)));
     }
 
+    [Fact]
+    [Trait("Issue", "2441")]
+    public void PreparedColumnRechecksTheLinkCapsuleWithIdenticalHeightBounds()
+    {
+        var options = new PhysicsNavBakeOptions(0, 0, 0.25f, 0.25f, 0.25f, 10, 14, MathF.PI / 4, 4, 4);
+        var triangles = Quad(0, 0, (_, z) => z);
+        DescentFace[] faces = [
+            new(new("ground", 0, 0), new("world", "ground"), true, PhysicsEvidenceKind.Triangle, triangles[0], default, 0, 0),
+            new(new("ground", 1, 0), new("world", "ground"), true, PhysicsEvidenceKind.Triangle, triangles[1], default, 0, 0)
+        ];
+        var evidence = new PhysicsNavDescentEvidence(options, 1, 1, faces, [0, 2],
+            [new(0, 0), new(1, 0)], [DescentCoverage.Complete], [], [[], []]);
+        var cache = new ContactTerrainColumnCache(evidence, default);
+        var touchesLowEdge = new ContactTerrainHeightBand(new(-1, 0, -0.0625f), new(1, 0, -0.0625f), 0.125);
+        var crossesHighPart = new ContactTerrainHeightBand(new(-1, 0, 0.125f), new(1, 0, 0.125f), 0.125);
+        Assert.True(cache.Certify(0, 0, -2, 0.125, 1, touchesLowEdge));
+        Assert.False(ContactTerrainDropCorridor.CertifyColumn(evidence, 0, 0, -2, 0.125, 1, default, crossesHighPart));
+        Assert.False(cache.Certify(0, 0, -2, 0.125, 1, crossesHighPart));
+        Assert.True(cache.Certify(0, 0, -2, 0.125, 1, touchesLowEdge));
+    }
+
     static bool Certify(Vector3 from, Vector3 to, MoveTuning tuning, double changedX, double changedZ,
         Func<double, double, double> height) => Certify(from, to, tuning, changedX, changedZ, Quad(changedX, changedZ, height));
 

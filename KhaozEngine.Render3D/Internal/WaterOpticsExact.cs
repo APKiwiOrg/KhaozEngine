@@ -1,87 +1,54 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Primitives.Internal;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>Construction-only exact arithmetic. Every binary32 value is an integer multiple of 2^-149.</summary>
-internal readonly struct WaterOpticsExact : IEquatable<WaterOpticsExact>, IComparable<WaterOpticsExact>
+internal readonly struct WaterOpticsExact : IEquatable<WaterOpticsExact>, IWaterOpticsErrorNumber<WaterOpticsExact>
 {
-    private readonly BigInteger _numerator;
-    private readonly BigInteger _denominator;
-    private BigInteger Denominator => _denominator.IsZero ? BigInteger.One : _denominator;
+    private readonly ExactFraction _fraction;
 
-    internal WaterOpticsExact(BigInteger numerator, BigInteger denominator)
-    {
-        if (denominator.IsZero) throw new DivideByZeroException();
-        if (denominator.Sign < 0) (numerator, denominator) = (-numerator, -denominator);
-        BigInteger divisor = BigInteger.GreatestCommonDivisor(BigInteger.Abs(numerator), denominator);
-        _numerator = numerator / divisor;
-        _denominator = denominator / divisor;
-    }
+    private WaterOpticsExact(ExactFraction fraction) => _fraction = fraction;
+    internal WaterOpticsExact(BigInteger numerator, BigInteger denominator) : this(new ExactFraction(numerator, denominator)) { }
 
-    internal int Sign => _numerator.Sign;
+    internal int Sign => _fraction.Sign;
     internal static WaterOpticsExact Abs(WaterOpticsExact value) => value.Sign < 0 ? -value : value;
     internal static WaterOpticsExact Max(WaterOpticsExact a, WaterOpticsExact b) => a.CompareTo(b) >= 0 ? a : b;
     internal static WaterOpticsExact Min(WaterOpticsExact a, WaterOpticsExact b) => a.CompareTo(b) <= 0 ? a : b;
+    internal static WaterOpticsExact From(float value) => new(ExactFraction.From(value));
 
-    internal static BigInteger FloatInteger(float value)
+    public static implicit operator WaterOpticsExact(int value) => new((ExactFraction)value);
+    public static WaterOpticsExact operator +(WaterOpticsExact a, WaterOpticsExact b) => new(a._fraction + b._fraction);
+    public static WaterOpticsExact operator -(WaterOpticsExact value) => new(-value._fraction);
+    public static WaterOpticsExact operator -(WaterOpticsExact a, WaterOpticsExact b) => new(a._fraction - b._fraction);
+    public static WaterOpticsExact operator *(WaterOpticsExact a, WaterOpticsExact b) => new(a._fraction * b._fraction);
+    public static WaterOpticsExact operator /(WaterOpticsExact a, WaterOpticsExact b) => new(a._fraction / b._fraction);
+
+    static WaterOpticsExact IWaterOpticsErrorNumber<WaterOpticsExact>.From(float value) => From(value);
+    static WaterOpticsExact IWaterOpticsErrorNumber<WaterOpticsExact>.Abs(WaterOpticsExact value) => Abs(value);
+    static WaterOpticsExact IWaterOpticsErrorNumber<WaterOpticsExact>.Max(WaterOpticsExact a, WaterOpticsExact b) => Max(a, b);
+    static WaterOpticsExact IWaterOpticsErrorNumber<WaterOpticsExact>.Convert(WaterOpticsExact value) => value;
+
+    internal WaterOpticsErrorInterval Enclose() => _fraction.TryGetInline(out long numerator, out long denominator)
+        ? WaterOpticsErrorInterval.FromRatio(numerator, denominator)
+        : WaterOpticsErrorInterval.FromRatio(_fraction.Numerator, _fraction.Denominator);
+
+    float IWaterOpticsErrorNumber<WaterOpticsExact>.UpperSingle()
     {
-        int bits = BitConverter.SingleToInt32Bits(value);
-        int exponent = (bits >> 23) & 255;
-        int significand = bits & 0x7fffff;
-        if (exponent != 0) significand |= 1 << 23;
-        BigInteger integer = (BigInteger)significand << Math.Max(0, exponent - 1);
-        return bits < 0 ? -integer : integer;
+        int lo = 0, hi = BitConverter.SingleToInt32Bits(.0001f) + 1;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (From(BitConverter.Int32BitsToSingle(mid)).CompareTo(this) < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        return BitConverter.Int32BitsToSingle(lo);
     }
 
-    internal static WaterOpticsExact From(float value) => new(FloatInteger(value), BigInteger.One << 149);
-    public static implicit operator WaterOpticsExact(int value) => new(value, BigInteger.One);
-    public static WaterOpticsExact operator +(WaterOpticsExact a, WaterOpticsExact b) =>
-        new(a._numerator * b.Denominator + b._numerator * a.Denominator, a.Denominator * b.Denominator);
-    public static WaterOpticsExact operator -(WaterOpticsExact a) => new(-a._numerator, a.Denominator);
-    public static WaterOpticsExact operator -(WaterOpticsExact a, WaterOpticsExact b) => a + -b;
-    public static WaterOpticsExact operator *(WaterOpticsExact a, WaterOpticsExact b) =>
-        new(a._numerator * b._numerator, a.Denominator * b.Denominator);
-    public static WaterOpticsExact operator /(WaterOpticsExact a, WaterOpticsExact b) =>
-        new(a._numerator * b.Denominator, a.Denominator * b._numerator);
-
-    public int CompareTo(WaterOpticsExact other) => (_numerator * other.Denominator).CompareTo(other._numerator * Denominator);
-    public bool Equals(WaterOpticsExact other) => _numerator == other._numerator && Denominator == other.Denominator;
+    public int CompareTo(WaterOpticsExact other) => _fraction.CompareTo(other._fraction);
+    public bool Equals(WaterOpticsExact other) => _fraction.Equals(other._fraction);
     public override bool Equals(object? obj) => obj is WaterOpticsExact other && Equals(other);
-    public override int GetHashCode() => HashCode.Combine(_numerator, Denominator);
-}
-
-internal readonly record struct WaterOpticsExactPoint(WaterOpticsExact X, WaterOpticsExact Z)
-{
-    internal static WaterOpticsExactPoint From(Vector3 vertex) => new(WaterOpticsExact.From(vertex.X), WaterOpticsExact.From(vertex.Z));
-    internal static WaterOpticsExact Cross(WaterOpticsExactPoint a, WaterOpticsExactPoint b, WaterOpticsExactPoint c) =>
-        (b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X);
-}
-
-/// <summary>Temporary exact geometry and height plane used by both coverage and error certification.</summary>
-internal sealed class WaterOpticsExactTriangle
-{
-    internal readonly WaterOpticsTriangle Source;
-    internal readonly WaterOpticsExactPoint A, B, C;
-    internal readonly WaterOpticsExact Determinant, SlopeX, SlopeZ, Intercept;
-
-    internal WaterOpticsExactTriangle(WaterOpticsTriangle triangle)
-    {
-        Source = triangle;
-        A = WaterOpticsExactPoint.From(triangle.A);
-        B = WaterOpticsExactPoint.From(triangle.B);
-        C = WaterOpticsExactPoint.From(triangle.C);
-        Determinant = WaterOpticsExactPoint.Cross(A, B, C);
-        if (Determinant.Sign == 0) throw new ArgumentException("Projected triangles must have nonzero area.", nameof(triangle));
-        WaterOpticsExact qa = WaterOpticsExact.From(triangle.A.Y);
-        WaterOpticsExact db = WaterOpticsExact.From(triangle.B.Y) - qa;
-        WaterOpticsExact dc = WaterOpticsExact.From(triangle.C.Y) - qa;
-        SlopeX = (db * (C.Z - A.Z) - dc * (B.Z - A.Z)) / Determinant;
-        SlopeZ = ((B.X - A.X) * dc - (C.X - A.X) * db) / Determinant;
-        Intercept = qa - SlopeX * A.X - SlopeZ * A.Z;
-    }
-
-    internal WaterOpticsExact Height(WaterOpticsExactPoint p) => SlopeX * p.X + SlopeZ * p.Z + Intercept;
-    internal bool SamePlane(WaterOpticsExactTriangle other) =>
-        SlopeX.Equals(other.SlopeX) && SlopeZ.Equals(other.SlopeZ) && Intercept.Equals(other.Intercept);
+    public override int GetHashCode() => _fraction.TryGetInline(out long numerator, out long denominator)
+        ? HashCode.Combine(numerator, denominator)
+        : _fraction.GetHashCode();
 }

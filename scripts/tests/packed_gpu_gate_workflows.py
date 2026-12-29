@@ -62,9 +62,10 @@ class Job:
 
 
 class Document:
-    """The YAML these workflows use: block maps and lists, one-line scalars, flow collections, | and >- text."""
+    """Read block maps and lists with anchors, one-line scalars, flow collections, and | and >- text."""
 
     KEY = re.compile(r"""(?:'([^']*)'|"([^"\\]*)"|([\w./-]+)) *:(?= |$)""")
+    ANCHOR = re.compile(r"([&*])([\w-]+)(?:\s+#.*)?$")
     QUOTED = re.compile(r"""(?:'((?:[^']|'')*)'|"([^"\\]*)")(?:\s+#.*)?$""")
     NUMBER = re.compile(r"[-+]?(\.\d+|\d+(\.\d*)?)([eE][-+]?\d+)?|0[ox][\da-fA-F]+")
     FLOW = re.compile(r"""\s*(?:([][{},]|:(?=\s))|'((?:[^']|'')*)'|"([^"\\]*)"|"""
@@ -72,6 +73,7 @@ class Document:
 
     def __init__(self, file, text):
         self.file, self.lines, self.at = file, text.split("\n"), 0
+        self.anchors = {}
 
     def read(self):
         result = self.node(-1)
@@ -110,7 +112,7 @@ class Document:
             if at > indent or not match:
                 self.fail()
             key = next(group for group in match.groups() if group is not None)
-            if key in result:
+            if key == "<<" or key in result:
                 self.fail()
             result[key] = self.value(body[match.end():].strip(), indent)
 
@@ -134,12 +136,27 @@ class Document:
         if not text or text.startswith("#"):
             self.at += 1
             return self.node(indent)
-        if text in ("|", ">-"):
+        if match := self.ANCHOR.fullmatch(text):
+            mark, name = match.groups()
+            if mark == "&":
+                if name in self.anchors:
+                    self.fail(f"a repeated anchor {name}")
+                self.at += 1
+                node = self.node(indent)
+                if not isinstance(node, (dict, list)) or name in self.anchors:
+                    self.fail(f"an invalid anchor {name}")
+                self.anchors[name] = node
+                return node
+            if name not in self.anchors:
+                self.fail(f"an unknown alias {name}")
+            result = self.anchors[name]
+        elif text in ("|", ">-"):
             self.at += 1
             return self.block(text, indent)
-        if text[0] in "[{":
+        elif text[0] in "[{":
             return self.flow(text)
-        result = self.scalar(text)
+        else:
+            result = self.scalar(text)
         self.at += 1
         if self.peek()[0] > indent:
             self.fail()
@@ -215,6 +232,8 @@ class Document:
                 self.expect(tokens, ",")
             item = self.collection(tokens)
             if close == "}":
+                if item == "<<":
+                    self.fail("a merge key")
                 self.expect(tokens, ":")
                 item = item, self.collection(tokens)
             items.append(item)
@@ -624,7 +643,7 @@ class Call:
             raise Unreadable(self.file, job, strategy["matrix"])
         return rows
 
-    def display(self, context):
+    def display(self, context, variants):
         job, matrix = context.job, context.matrix
         name = self.jobs[job].get("name")
         if name is None:
@@ -634,7 +653,7 @@ class Call:
             if len(name) > 100:
                 raise Unreadable(self.file, job, name)
             return name
-        if matrix is not None and "matrix." not in name:
+        if variants > 1 and "matrix." not in name:
             raise Unreadable(self.file, job, name)
         return context.text(name)
 
@@ -665,9 +684,10 @@ class Call:
                 if "${{" not in name:
                     yield Job(prefix + name, None, (), ())
                 continue
-            for matrix in self.matrices(job):
+            matrices = self.matrices(job)
+            for matrix in matrices:
                 context = Context(self, job, matrix)
-                name = prefix + self.display(context)
+                name = prefix + self.display(context, len(matrices))
                 if "uses" in entry:
                     local, file = os.path.split(entry["uses"])
                     if local != "./.github/workflows":

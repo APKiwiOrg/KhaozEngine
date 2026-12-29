@@ -5,7 +5,7 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Detached CPU input for one profile ground or cover build. Workers read only the input.</summary>
+/// <summary>Detached CPU input for one profile build. Workers read only the input.</summary>
 internal abstract record TileProfileBuildInput;
 
 /// <summary>The CPU result of one profile build, applied on the scene thread.</summary>
@@ -35,11 +35,13 @@ public sealed partial class TileWorldView
     readonly Action<TileWorldBuildKey>? _onCpuBuild;
     long _profileGeneration;
 
-    /// <summary>Profile ground and cover builds still queued, running or awaiting their frame apply.</summary>
-    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount;
+    /// <summary>Profile builds still queued, running or awaiting their frame apply.</summary>
+    internal int TrackedProfileBuilds => _profileBuilds.TrackedCount + IdleChangeCount();
 
     /// <summary>Ground ring and material captures taken on the frame thread for profile builds.</summary>
     internal int GroundCaptures { get; private set; }
+
+    internal Action<int, int>? GroundManifestRead { get; set; }
 
     internal int MaterialCaptures { get; private set; }
 
@@ -49,7 +51,7 @@ public sealed partial class TileWorldView
     {
         EnsureWaterSources(region);
         GroundCaptures++;
-        return TileWorldBuildSnapshot.CaptureGround(_doc, region, GroundSurfaceRequested);
+        return TileWorldBuildSnapshot.CaptureGround(_doc, region, GroundSurfaceRequested, GroundManifestRead);
     }
 
     TileWorldCatalogs CaptureMaterials()
@@ -68,6 +70,7 @@ public sealed partial class TileWorldView
                 ground.Document, ground.Catalogs, ground.Region, ground.Plane, ground.Lod, ground.Options,
                 ground.CaptureOpticalSurface), ground.Water),
             TileCoverBuildInput cover => new TileCoverBuildOutput(cover.Build()),
+            TileWaterCertificationInput certification => certification.Build(_proofs.Permit()),
             _ => throw new InvalidOperationException($"Unknown profile build input {request.Input.GetType().Name}."),
         };
     }
@@ -82,6 +85,9 @@ public sealed partial class TileWorldView
             case TileCoverBuildOutput cover:
                 ApplyCover(result.Key.Region, result.Generation, cover.Cover);
                 break;
+            case TileWaterCertificationOutput certification:
+                ApplyProof(result.Key, result.Generation, certification);
+                break;
         }
     }
 
@@ -89,6 +95,12 @@ public sealed partial class TileWorldView
     {
         int x = (int)MathF.Floor(TileWorldSpace.TileX(focus.X, _doc.TileSize));
         int z = (int)MathF.Floor(TileWorldSpace.TileZ(focus.Z, _doc.TileSize));
-        _profileBuilds.Pump(RegionCoord.Of(x, z));
+        _usedWaterStep = false;
+        try
+        {
+            _profileBuilds.Pump(RegionCoord.Of(x, z), _canApplyProfileBuild);
+            if (!_usedWaterStep) CaptureNextChange();
+        }
+        finally { DropFailedProofs(); }
     }
 }

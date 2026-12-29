@@ -1,5 +1,4 @@
 using System;
-using KhaozEngine.Gpu.D3D11;
 
 namespace KhaozEngine.Gpu.TestKit
 {
@@ -13,7 +12,6 @@ namespace KhaozEngine.Gpu.TestKit
 
         static GpuTestGate()
         {
-            KhaozEngineD3D11.Register();
             GpuTestRegistration.RegisterVulkan();
             GpuTestRegistration.RegisterMetal();
         }

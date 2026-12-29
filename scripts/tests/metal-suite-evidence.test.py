@@ -56,9 +56,7 @@ class NativeLibraryTests(unittest.TestCase):
             for row in rows:
                 with self.subTest(inputs=inputs, leg=row["leg"], provider=row["provider"], shard=row["shard"]):
                     fetched, selected = self.staging(call, "gpu-golden", row)
-                    if row["leg"] == "direct3d11-native":
-                        self.assertEqual([] if row["shard"] == "projects-1" else [("hosted", "true")], selected)
-                    elif row["metalEvidence"] and row["provider"] == "candidate":
+                    if row["metalEvidence"] and row["provider"] == "candidate":
                         self.assertEqual([], selected)
                     else:
                         self.assertEqual(([True], [("hosted", "false")]), (fetched, selected))
@@ -76,9 +74,7 @@ class NativeLibraryTests(unittest.TestCase):
             self.assertEqual(([True], [("hosted", "false")]), self.staging(call, "sync", row), provider)
         bench = Document("gpu-hosted-bench.yml", WORKFLOWS["gpu-hosted-bench.yml"]).read()["jobs"]["bench"]
         select = next(step for step in bench["steps"] if step.get("uses") == self.SELECT)
-        for backend, host_build in (("vulkan-native", False), ("direct3d11-native", True)):
-            context = Context(call, "sync", dict(backend=backend))
-            self.assertEqual(host_build, context.value(select["with"]["allow-host-build"]), backend)
+        self.assertNotIn("allow-host-build", select["with"])
 
     def test_only_a_run_without_the_cpp_backend_tolerates_a_missing_stage(self):
         call = self.call("cross-platform-gpu.yml")
@@ -97,17 +93,14 @@ class NativeLibraryTests(unittest.TestCase):
                     self.assertEqual(22 if needed else 0, result.returncode)
                     self.assertNotIn("available", (root / "output").read_text())
             if optional:
-                for legs, needed in (("all", True), ("direct3d11-native", False)):
-                    if legs == "direct3d11-native" and rid != "win-x64":
-                        continue
-                    context = Context(self.call("cross-platform-gpu.yml", legs=legs), job)
-                    context.step = step
-                    self.assertEqual(needed, context.value(step["env"]["GPU_LIBRARY"]), (job, legs))
+                context = Context(self.call("cross-platform-gpu.yml", legs="all"), job)
+                context.step = step
+                self.assertEqual(True, context.value(step["env"]["GPU_LIBRARY"]), job)
 
     def test_a_run_without_a_choice_sets_no_provider_variable(self):
         for inputs, expected in (({}, {("", "")}), (dict(bake=True), {("", "")}), (dict(planFor="pull_request"), {("", "")}),
                                  (dict(vulkanImplementation="both", metalImplementation="control"),
-                                  {("control", ""), ("candidate", ""), ("", "control"), ("", "")})):
+                                  {("control", ""), ("candidate", ""), ("", "control")})):
             call = self.call("cross-platform-gpu.yml", **inputs)
             suite = next(step for step in call.jobs["gpu-golden"]["steps"] if step.get("id") == "suite")
             seen = set()
@@ -122,7 +115,20 @@ class StageTests(unittest.TestCase):
     def test_cocoa_contracts_have_a_gpu_product_image_when_the_hosted_stage_is_unavailable(self):
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
-        producer = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  gpu-golden:\n", 1)[0]
+        fallback = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  # FXC", 1)[0]
+        product = (repo / ".github/workflows/product-ci.yml").read_text()
+        native = product.split("\n  native-build-linux-x64:\n", 1)[1].split("\n  native-build-linux-arm64:\n", 1)[0]
+        calls = NativeLibraryTests()
+        for trigger, inputs, builds in (
+            ("workflow_call", {"pr-stage-source": "current", "legs": "metal-native"}, False),
+            ("workflow_call", {"pr-stage-source": "retained", "legs": "metal-native"}, True),
+            ("workflow_dispatch", {"legs": "metal-native"}, True),
+        ):
+            with self.subTest(trigger=trigger, inputs=inputs):
+                call = calls.call("cross-platform-gpu.yml", trigger, **inputs)
+                self.assertEqual(builds, call.runs("metal-window-fixture"))
+                self.assertTrue(call.runs("gpu-golden"))
+
         fetch = workflow.split("      - name: Fetch the Metal Cocoa test fixture\n", 1)[1]
         fetch, run = fetch.split("      - name: 'Test: Metal Cocoa window contracts'\n", 1)
         run = run.split("\n      # Linux:", 1)[0]
@@ -145,10 +151,13 @@ class StageTests(unittest.TestCase):
             self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())
         artifact = next(line.strip()[len("name: "):] for line in fetch.splitlines()
                         if line.strip().startswith("name: "))
-        upload = producer.split(f"          name: {artifact}\n", 1)[1]
+        fallback_upload = fallback.split(f"          name: {artifact}\n", 1)[1]
+        product_upload = native.split(f"          name: {artifact}\n", 1)[1]
+        self.assertIn("if: matrix.rid == 'osx-arm64'\n        with:", native.split(f"          name: {artifact}\n")[0])
         for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
                                   ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
-            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", upload)
+            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", fallback_upload)
+            self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{library}", product_upload)
             self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
 
         required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]

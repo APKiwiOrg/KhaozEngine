@@ -37,7 +37,7 @@ public class TileWaterOpticsTests
 
     static TileWaterTriangleOutcome Prepare(TileWorldDocument doc, RegionCoord region, float padding,
         IReadOnlyDictionary<RegionCoord, TileGroundSurfaceSnapshot> sources, params WaterPlane[] planes) =>
-        TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(planes, new TileWaterSourceStamp(doc, [], null),
+        TileWaterProducer.Prove(new TileWaterPreparation(planes, new TileWaterSourceStamp(doc, [], null),
             padding, null), region, 0, r => sources.GetValueOrDefault(r),
             new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(),
                 new TileWaterDependencyRegistry()));

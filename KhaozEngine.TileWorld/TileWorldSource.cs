@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 
@@ -9,14 +10,36 @@ namespace KhaozEngine.TileWorld;
 /// it. The streaming client's entry point. <see cref="TileWorldFile.Load"/> is this plus load-everything.</summary>
 public sealed class TileWorldSource
 {
-    readonly Dictionary<RegionCoord, string> _known;
-    readonly string _absoluteDirectory;
+    Dictionary<RegionCoord, string> _known;
+    string _absoluteDirectory;
     // The manifest's marker index, read once at Open. Keyed by name, which is document-unique, and holding the
     // manifest's own copy rather than a region's, because none of the regions is materialised yet.
-    readonly Dictionary<string, TileMarker> _markers;
+    Dictionary<string, TileMarker> _markers;
+    bool _indexShared;
 
-    /// <summary>The world directory this source reads from.</summary>
-    public string Directory { get; }
+    internal TileSourceIndex CaptureIndex()
+    {
+        _indexShared = true;
+        return new(_known, _markers, UsedStagedRegion);
+    }
+
+    internal void PutBackIndex(TileSourceIndex mark)
+    {
+        (_known, _markers, UsedStagedRegion) = (mark.Known, mark.Markers, mark.UsedStagedRegion);
+        _indexShared = true;
+    }
+
+    private void MakeIndexWritable()
+    {
+        if (!_indexShared) return;
+        var known = new Dictionary<RegionCoord, string>(_known);
+        var markers = new Dictionary<string, TileMarker>(_markers, _markers.Comparer);
+        (_known, _markers) = (known, markers);
+        _indexShared = false;
+    }
+
+    /// <summary>The directory this source reads from, updated when a home save commits.</summary>
+    public string Directory { get; private set; }
     /// <summary>The document being filled in, header fields already populated from the manifest.</summary>
     public TileWorldDocument Document { get; }
     /// <summary>Every region the manifest lists, loaded or not.</summary>
@@ -32,8 +55,8 @@ public sealed class TileWorldSource
         Dictionary<string, TileMarker> markers)
     {
         Directory = directory; _absoluteDirectory = absoluteDirectory; Document = document; _known = known; _markers = markers;
-        KnownRegions = known.Keys;
-        Markers = markers.Keys;
+        KnownRegions = new KeyView<RegionCoord, string>(() => _known);
+        Markers = new KeyView<string, TileMarker>(() => _markers);
         // The back link the document needs to see the regions it does not hold, for the marker-name check in
         // TileWorldDocument.SetMarker. Last, so nothing hands out a half-built source.
         document.Source = this;
@@ -41,6 +64,42 @@ public sealed class TileWorldSource
     }
 
     internal Dictionary<string, TileMarker>.ValueCollection MarkerEntries => _markers.Values;
+
+    private sealed class KeyView<TKey, TValue>(Func<Dictionary<TKey, TValue>> entries) :
+        IReadOnlyCollection<TKey>, ICollection<TKey>
+        where TKey : notnull
+    {
+        public int Count => entries().Count;
+        public bool IsReadOnly => true;
+        public bool Contains(TKey item) => entries().ContainsKey(item);
+        public void CopyTo(TKey[] array, int arrayIndex) => entries().Keys.CopyTo(array, arrayIndex);
+        void ICollection<TKey>.Add(TKey item) => throw new NotSupportedException();
+        bool ICollection<TKey>.Remove(TKey item) => throw new NotSupportedException();
+        void ICollection<TKey>.Clear() => throw new NotSupportedException();
+        public IEnumerator<TKey> GetEnumerator() => entries().Keys.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    internal sealed record PreparedIndex(string Directory, string AbsoluteDirectory, Dictionary<RegionCoord, string> Regions,
+        Dictionary<string, TileMarker> Markers, bool MarkersChanged);
+
+    internal PreparedIndex PrepareIndex(string directory, string absoluteDirectory, TileWorldManifest manifest)
+    {
+        var regions = new Dictionary<RegionCoord, string>(manifest.Regions.Count);
+        foreach (var row in manifest.Regions) regions.Add(new(row.Rx, row.Rz), row.Hash);
+        var markers = MarkerIndex(manifest.Markers);
+        return new(directory, absoluteDirectory, regions, markers, !SameIndexRows(_markers.Keys, markers));
+    }
+
+    internal void Install(PreparedIndex index)
+    {
+        Directory = index.Directory;
+        _absoluteDirectory = index.AbsoluteDirectory;
+        _known = index.Regions;
+        _markers = index.Markers;
+        _indexShared = false;
+        if (index.MarkersChanged) Document.Touch(TileWorldPart.Index);
+    }
 
     /// <summary>
     /// A marker by name, out of the manifest's index, with NO region read. What a client uses to find the spawn
@@ -63,7 +122,17 @@ public sealed class TileWorldSource
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         string absoluteDirectory = Path.GetFullPath(directory);
         using var capture = TileManifestCapture.Read(directory, absoluteDirectory);
-        return FromRows(directory, capture.Open(options).Rows, [], absoluteDirectory);
+        var opened = capture.Open(options, trackSaveState: true);
+        var source = FromRows(directory, opened.Rows, [], absoluteDirectory);
+        source.TrackOpenedManifest(opened);
+        return source;
+    }
+
+    internal void TrackOpenedManifest(TileLoadedManifest opened)
+    {
+        if (opened.SavedManifest is { } saved)
+            Document.SaveState = TileSaveState.Opened(_absoluteDirectory, opened.Folder,
+                new(saved.Revision, saved.Rows, saved.File, Document.Now));
     }
 
     internal static TileWorldSource FromRows(string directory, TileManifestRows header, IReadOnlyList<TileRegionRows> loaded,
@@ -125,6 +194,7 @@ public sealed class TileWorldSource
         if (Document.GetRegion(c) is TileRegion loaded) return loaded;
         if (!_known.TryGetValue(c, out string? expectedHash)) return null;
         var (region, usedStaged) = read(Directory, _absoluteDirectory, c, expectedHash, Document.PlaneCount);
+        Document.SavedContent?.RememberLoaded(region);
         Document.AttachRegion(region);
         UsedStagedRegion |= usedStaged;
         return region;
@@ -132,6 +202,8 @@ public sealed class TileWorldSource
 
     /// <summary>True when the manifest lists this region, loaded or not.</summary>
     public bool IsKnown(RegionCoord c) => _known.ContainsKey(c);
+
+    internal string? AcknowledgedHash(RegionCoord c) => _known.GetValueOrDefault(c);
 
     /// <summary>True when this region is materialised in memory right now.</summary>
     public bool IsLoaded(RegionCoord c) => Document.GetRegion(c) is not null;
@@ -148,32 +220,32 @@ public sealed class TileWorldSource
         return result;
     }
 
-    /// <summary>Drops a clean region from memory, keeping its hash so a later save carries it through untouched.
-    /// Refuses a dirty region: save first, or the edit is lost.</summary>
+    /// <summary>Unloads a region with an acknowledged home revision and keeps its saved file hash.</summary>
     public bool Unload(RegionCoord c)
     {
         TileRegion? r = Document.GetRegion(c);
         if (r is null) return false;
-        if (r.Dirty)
+        var state = Document.SaveState;
+        string? savedHash = AcknowledgedHash(c);
+        if (r.Dirty || savedHash is null || r.EditedAt > state.SavedAt ||
+            state.UnsettledHomeBaseline?.BothContainAcknowledgedHash(c, savedHash) == false)
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
-        // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
-        string hash = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
         var stale = IndexedMarkerNames(c);
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
         bool indexChanged = !SameIndexRows(stale, refreshed);
+        MakeIndexWritable();
         if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
         // Growing for a region that is listed would end the walk of a caller who unloads each of KnownRegions.
         if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
         Document.UnloadedRegionHashes.ReserveKnown();
         Document.UnloadedRegionHashes.ReserveDeparture();
 
-        r.Trim();
         Document.DetachRegion(c);
-        Document.UnloadedRegionHashes[c] = hash;
-        _known[c] = hash;
+        Document.UnloadedRegionHashes[c] = savedHash;
+        _known[c] = savedHash;
         if (indexChanged)
         {
             foreach (string name in stale) _markers.Remove(name);
@@ -190,10 +262,11 @@ public sealed class TileWorldSource
         if (!Document.Regions.ContainsKey(c) && !Document.UnloadedRegionHashes.ContainsKey(c) && !_known.ContainsKey(c))
             return false;
         var stale = IndexedMarkerNames(c);
+        MakeIndexWritable();
         Document.UnloadedRegionHashes.ReserveDeparture();
 
         bool loaded = Document.DetachRegion(c, deleted: true);
-        if (!loaded) Document.UnloadedRegionHashes.Deleted(c);
+        if (!loaded) Document.DeleteUnloadedRegion(c);
         _known.Remove(c);
         foreach (string name in stale) _markers.Remove(name);
         if (stale.Count != 0) Document.Touch(TileWorldPart.Index);
@@ -208,7 +281,7 @@ public sealed class TileWorldSource
         return stale;
     }
 
-    private bool SameIndexRows(List<string> oldNames, Dictionary<string, TileMarker> refreshed)
+    private bool SameIndexRows(IReadOnlyCollection<string> oldNames, Dictionary<string, TileMarker> refreshed)
     {
         if (oldNames.Count != refreshed.Count) return false;
         foreach (string name in oldNames)

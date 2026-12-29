@@ -20,7 +20,7 @@ SOURCES = {
 
 
 class CheckManagedRendererTests(unittest.TestCase):
-    def run_check(self, entries, extra=None):
+    def run_check(self, entries, extra=None, working=None):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             files = {**SOURCES, **(extra or {}), "scripts/managed-renderer-tests.txt": "\n".join(["# list", *entries]) + "\n"}
@@ -30,6 +30,8 @@ class CheckManagedRendererTests(unittest.TestCase):
             git = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
             subprocess.run(["git", "init", "-q", folder], env=git, check=True)
             subprocess.run(["git", "-C", folder, "add", "."], env=git, check=True)
+            for path, text in (working or {}).items():
+                (root / path).write_text(text, encoding="utf-8")
             return subprocess.run([sys.executable, "-B", str(SCRIPT), folder], capture_output=True, text=True)
 
     def assert_refused(self, result, rule, path):
@@ -42,11 +44,21 @@ class CheckManagedRendererTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("reads-managed-objects: 1 files, 1 mentions", result.stdout)
         self.assertIn("total: 2 files, 2 mentions", result.stdout)
+        empty = self.run_check([], {path: "" for path in SOURCES})
+        self.assertEqual(0, empty.returncode, empty.stderr)
+        self.assertIn("total: 0 files, 0 mentions", empty.stdout)
 
     def test_a_mention_that_is_not_listed_is_refused(self):
         self.assert_refused(self.run_check(LISTED[1:]), "not-listed", PINNED)
         self.assert_refused(self.run_check(LISTED, {PINNED: SOURCES[PINNED] * 2}), "not-listed", PINNED)
         self.assert_refused(self.run_check(LISTED[:1]), "not-listed", BY_VARIABLE)
+
+    def test_only_tracked_working_tree_sources_are_checked(self):
+        untracked = "Engine.Tests/Untracked.cs"
+        edited = "Engine.Tests/Codec.cs"
+        result = self.run_check(LISTED, working={untracked: SOURCES[PINNED]})
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assert_refused(self.run_check(LISTED, working={edited: SOURCES[PINNED]}), "not-listed", edited)
 
     def test_managed_names_in_shared_fixtures_and_across_whitespace_are_refused(self):
         for path, source in (

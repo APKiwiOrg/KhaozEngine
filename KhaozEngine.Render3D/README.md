@@ -18,7 +18,7 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 ### Renderer selection
 
 The native renderer draws 3D by default, through the C++ Vulkan and Metal devices. It needs a native token from the
-GPU device. A device without one, such as Direct3D 11 or a test double, draws with the managed renderer and logs
+GPU device. A device without one, such as a test double, draws with the managed renderer and logs
 that once per process. This selection is separate from the GPU backend choice.
 
 An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
@@ -422,7 +422,7 @@ golden bake requires the managed renderer.
   A camera that moves further than `Post.Temporal.CutDistanceMetres` (16 m) or turns more than
   `Post.Temporal.CutAngleDegrees` (60 degrees) in one frame is a cut automatically, and so is a render origin jump the
   previous view cannot be rebased across. See docs/USING-KHAOZENGINE.md.
-- `GltfLoader` / `GltfMesh` / `MeshPrimitives` / `MeshBuilder` - runtime glTF load (SharpGLTF) + procedural meshes.
+- `GltfLoader` / `GltfMesh` / `MeshPrimitives` / `MeshBuilder` - runtime glTF load through the native reader + procedural meshes.
 - `Scene3D` + `Render3DSurface(AppWindow)` - multi-instance mesh draw (`LoadMesh`/`LoadTexture`/`Begin`/`Draw`
   with per-instance tint + `Material`, plus a per-instance dissolve overload `Draw(handle, transform, tint,
   material, dissolve, edgeWidth, edgeColor)` - the rigid mirror of the skinned `DrawSkinned` dissolve, folded
@@ -461,10 +461,11 @@ golden bake requires the managed renderer.
   upload holds one reference per map from preparation until it is cancelled or its resource is released, so MapDoc
   props share the same textures (see "Admitted resource publication"). Unload the meshes that reference a map bundle
   first. All-absent bundles neither upload textures nor release scene defaults. `ResidentMaterialTextureCount` and
-  `ResidentMaterialTextureBytes` report the residency. The loader decodes each identity once while its parts are
+  `ResidentMaterialTextureBytes` report the residency. An ordinary load decodes each identity once while its parts are
   referenced, and a concurrent miss on the same identity joins the decode in flight instead of decoding again. It
   holds the pixels until the first upload and keeps the encoded bytes after that
-  (`Scene3D.MaterialTextureResidency.cs`, `Models/MaterialImageCache.cs`).
+  (`Scene3D.MaterialTextureResidency.cs`, `Models/MaterialImageCache.cs`). A strict load shares pixels only between
+  its own parts and keeps them as long as the parts live.
 - Material sampling and emissive: real material maps sample through a wrap anisotropic sampler at
   `Post.Quality.MaterialAnisotropy` (16 by default, 1 is the device's linear sampler), while each absent map's 1x1
   default keeps the linear sampler so untextured meshes never change. glTF `emissiveFactor`, `emissiveTexture` and
@@ -503,7 +504,7 @@ golden bake requires the managed renderer.
   once per frame, after the frame's `Draw*` calls and BEFORE opening the command list the scene is recorded into.
   Subsystems whose per-frame GPU work cannot go in the frame's list (the FFT ocean's priming dispatch, which needs
   a submit + device wait of its own) run there instead: opening a second command list while the frame's is
-  recording resets the device's immediate context on Direct3D11 and corrupts the frame (issue #423). The
+  recording is a nested recording, which the device refuses (issue #423). The
   viewport-aware `PrepareFrame(width, height)` also fixes the frame's render targets and prepares bound optical
   water. The no-argument form is the legacy form and throws when bound water is queued. `GameApp3D` prepares with
   its frame size. `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and
@@ -754,10 +755,9 @@ golden bake requires the managed renderer.
   [resolve design](../docs/design/TEMPORAL-RESOLVE.md#the-still-gate). A still frame runs Display's expressions
   through a different compiled program, so its colour and state are byte for byte Display's wherever the device
   computes the two programs alike.
-  The suite asserts that exactly on every hardware device, except that a certified frame on hardware NVIDIA
-  Direct3D 11 is reported, not asserted. On the software rasterizers it follows the rules Display's own program
-  pairs keep there: llvmpipe's entry pair rules for colour and the shimmer record, and WARP's certificate rule on
-  a certified frame. Fine has run on Apple Metal hardware and on hosted software rasterizers only.
+  The suite asserts that exactly on every hardware device, and on the software rasterizer it follows the rules Display's own program
+  pairs keep there: llvmpipe's entry pair rules for colour and the shimmer record.
+  Fine has run on Apple Metal hardware and on hosted software rasterizers only.
   Both paths present the resolve directly, before
   distortion, bloom and tonemapping. `Scene3D.TemporalHistoryDetailInEffect` reports the selection
   latched on the frame's first render. Fine requires the temporal resolve, at least six colour attachments,
@@ -1082,8 +1082,7 @@ golden bake requires the managed renderer.
   the vertex reads at its dynamic offset, material maps at set 1, and the per-CASTER bone palette at set 2. It was
   one combined buffer with the frame block copied into every draw's slot until issue #604 unfolded it, and it kept
   the palette per draw until issue #407 gave it a buffer of its own that the shadow pass binds too, so a caster's
-  bones upload ONCE a frame instead of once per pass per cascade. All three packed buffers upload whole and once,
-  avoiding D3D11's partial-uniform staging path. It shipped off while a windowed swapchain corruption on the Veldrid
+  bones upload ONCE a frame instead of once per pass per cascade. All three packed buffers upload whole and once. It shipped off while a windowed swapchain corruption on the Veldrid
   Metal backend was open, and that backend was deleted in 18.0.0. The Showcase 3D room's F key flips the path live
   for a windowed A/B. See `docs/USING-KHAOZENGINE.md`.
 - Optional pass tracing: `Scene3D.PassObserver` accepts `IRenderPassObserver` from
@@ -1542,10 +1541,13 @@ golden bake requires the managed renderer.
     its `Vertices` positions, without clipping or welding them. Each world vertex `(x, y, z)` becomes `(x -
     origin.X, reference - y, z - origin.Z)`, where `origin` is the binding origin and `reference` its Y, so the
     middle component is the signed rest depth. The constructor proves that the projected triangles cover every
-    `WaterOpticsRectangle` certificate with no hole and no disagreeing overlap, then packs one R32Float atlas. Bin
-    axes range from 1 through 1024, atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most
-    `MaxTrianglesPerBin` (32) candidates. The shader selects the containing triangle with exact integer predicates
-    and interpolates its three depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
+    `WaterOpticsRectangle` certificate with no hole and no disagreeing overlap, then packs one R32Float atlas.
+    Exact coverage and depth arithmetic use the internal Primitives fraction. Exact edge tests bypass clipping
+    for separated and continuous contacts, and a triangle that covers an entire
+    bin's certified rectangle proves that part of the certificate directly. Bin axes range from 1 through 1024,
+    atlas texture axes from 2 through `MaxDimension` (1024), and a bin holds at most `MaxTrianglesPerBin` (32)
+    candidates. The shader selects the containing triangle with exact integer predicates and interpolates its three
+    depths. Refusals throw `WaterOpticsSurfaceException`, an `ArgumentException` whose
     `Reason` is `IncompleteCoverage`, `AmbiguousSurface`, `CapacityExceeded` or `UnrepresentableSurface`. The
     appended `UncertifiedDisplacement` reason is reported by the padding preflight below, not by the constructor.
     Map the typed reason rather than the message. `TrySampleDepth` returns false outside every certificate and
@@ -1569,7 +1571,10 @@ golden bake requires the managed renderer.
     `Scene3D.TryGetWaterOpticsPadding(look, out padding, out reason)` is the non-throwing form. It returns false
     with zero padding and `UncertifiedDisplacement` for FFT water and for a swell whose inputs or reach are not
     finite, where `GetWaterOpticsPadding` throws `ArgumentException`, and `reason` is meaningful only when it
-    returns false. Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
+    returns false. `Scene3D.ResolveWaterLook(look, into)` states every field of `into` as the scene draws `look` now,
+    so a producer can keep drawing a look that its fields cover while the live one changes, and
+    `WaterLook.CopyFrom(settings)` does the same from a `WaterSettings`.
+    Bound FFT water throws `NotSupportedException` at `DrawWater`. A stale, foreign or released
     handle throws. No bound fragment falls back to scene depth, zero or deep water. With an active render origin the
     scene subtracts the frame origin from the binding origin as it does from the plane centre, so texture mapping
     never carries large absolute world coordinates and rebasing changes the mapping, not the samples.
@@ -1623,7 +1628,7 @@ golden bake requires the managed renderer.
   for reports below three, with `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`,
   `AvailableCount` and `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The buffers are point-light
   records, point-light clusters and water volumes. A buffer joins a layout with its first shader reader:
-  optimization removes unread declarations and would shift Direct3D 11 material registers away from the C#
+  optimization removes unread declarations and would shift the emitted HLSL material registers away from the C#
   layouts. The [shader guide](../docs/SHADERS.md) describes how the bundle preserves the binding contract.
 - Per-plane water look (`WaterPlane.Look`, a `WaterLook`, since 17.7.0, **default `null` = the scene's look, byte-
   identical**): the optional `look` constructor parameter on `WaterPlane`, so every ordinary call written before this
@@ -1840,10 +1845,11 @@ golden bake requires the managed renderer.
   `InteriorCutBinding` shares the texture/sampler set per renderer and rebuilds it only on texture identity changes.
 - `Scene3D.DrawMeshSilhouette(MeshHandle mesh, Matrix4x4 world, Color color, float widthMetres)` - the
   per-entity highlight rim (the RuneLite look): re-draws the mesh as an inverted hull, vertices pushed along
-  angle-weighted geometric normals shared by exact-coincident positions. Hard shading, UV seams, and material
-  parts therefore stay closed while the ordinary model keeps its authored normals and flat lighting. Each rigid
-  mesh owns a compact 12-byte-per-vertex outline-normal stream. `LoadProp` and `LoadPropMeshes` compute that stream
-  across the complete part list before uploading its material parts. Front faces are culled, the flat
+  angle-weighted geometric normals built by the native assets library and shared by exact-coincident positions.
+  Hard shading, UV seams, and material parts therefore stay closed while the ordinary model keeps its authored
+  normals and flat lighting. Each rigid mesh owns a compact 12-byte-per-vertex outline-normal stream.
+  `LoadProp` and `LoadPropMeshes` compute that stream across the complete part list before uploading its material
+  parts. Front faces are culled, the flat
   alpha-blending color is depth tested without writing, and nearer scene geometry still occludes the rim. Draw
   the model as usual and queue its silhouette the same frame. The normal push assumes a UNIFORM world scale
   (bake a nonuniform scale into the mesh). The
@@ -1935,26 +1941,27 @@ golden bake requires the managed renderer.
   mutation, and `identity` is the raw `MeshIndexStateException.Identity` for malformed indices. Attachment consumers apply
   `AttachmentGlb.ValidateRigidEmbedded` before import through `KhaozEngine.Attachments`.
   `KhaozEngine.Attachments.Render3D` supplies the skeleton binding and ships in Game3D.
-- Byte import exception contract: every `GltfLoader` byte overload, including `LoadPartsWithMaterials(glb, identity)`,
-  `LoadSkinnedPartsWithMaterials(glb, identity)`, `LoadSkinned(glb, identity)` and
-  `LoadFlattenedAlbedo(glb, identity)`, reports a malformed glTF as
-  `GltfImportDataException` with `GltfImportRefusal.MalformedModel`, raw `Identity` and the importer's diagnostic
-  as `InnerException`, whether the importer refuses it while reading the model or while building the mesh. No
-  SharpGLTF exception type reaches the caller. This is a breaking catch change from `InvalidDataException`, which is sealed.
-  Truncated headers or chunks, invalid JSON and wrong JSON value types use the same refusal. Standard I/O,
-  format, argument and JSON value-reading failures are translated only during the in-memory model read,
-  so engine mesh-building defects keep their original exceptions.
-  Each byte overload requires a nonblank `identity`, with `ArgumentException` for empty or whitespace identities
-  and `ArgumentNullException` for null. The strict overload can refuse invalid metadata earlier through
-  `GltfDecodeRefusal` with `GltfDecodeStatus.Invalid`, before model reading.
+- Path and byte loads report malformed glTF as `GltfImportDataException` with
+  `GltfImportRefusal.MalformedModel`, raw `Identity` and the reader diagnostic as `InnerException`.
+  Validation and reader limits use `GltfImportStateException`. Limit refusals carry `Found` and `Bound`.
+  Path loads preserve `FileNotFoundException`, `DirectoryNotFoundException`, `IOException` and
+  `UnauthorizedAccessException` from opening the model or an external file.
+  For every path overload, null raises `ArgumentNullException` and empty or whitespace raises
+  `ArgumentException`, with parameter name `path`. Byte overloads require a nonblank identity, and
+  strict metadata admission can refuse earlier with `GltfDecodeRefusal`.
+  External resources use bounded reads of regular files. Their image identity is the normalized
+  absolute request path, including when the request goes through a symbolic link.
   The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
-  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
-  renders without it. An unavailable or incompatible native image library is not image data. Those overloads
-  then throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record
-  (reason, runtime identifier, expected ABI and actual ABI), so a stale install never yields untextured
-  models. Loads joined to the same in-flight image decode receive the same exception, and the failure is not
-  remembered. The strict overload reports it as `GltfDecodeRefusal`, see
-  [strict decoder capacity](#strict-decoder-capacity).
+  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map. Each load
+  preflights up to 1 GiB of distinct encoded image ranges and 1 GiB of decoded RGBA8. A range shared by
+  multiple image rows counts once. Exceeding either limit raises `GltfImportRefusal.LimitExceeded`.
+
+  Loading a model requires the native library with the `render` domain. The library ships for
+  `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. An unavailable or incompatible library
+  makes ordinary loads, including geometry, clips and skeletons, throw `ImageDecodeException` with
+  `ImageDecodeStatus.BackendUnavailable` and a `NativeImageBackendFailure` record. The record carries
+  the reason, runtime identifier, expected ABI and actual ABI. Strict loads throw `GltfDecodeRefusal`
+  with `GltfDecodeStatus.BackendUnavailable` and the same record.
   `GltfImportDataException` derives from `MalformedDataException` in Primitives. Catch the base to handle
   malformed data across engine families, or the concrete type to inspect `GltfImportRefusal`.
   Strict validation, missing triangles, missing skins and invalid skin joints carry `GltfImportRefusal` on
@@ -2315,7 +2322,7 @@ golden bake requires the managed renderer.
     path when no action is live). Callable on a remote character's brain too (no ownership state) -
     `ReplicatedCharacterAnimators.BrainFor(id)` reaches it.
 
-Render3D references the GPU seam and uses SharpGLTF for glTF loading. The application selects a GPU
+Render3D references the GPU seam and uses the engine's native glTF reader. The application selects a GPU
 backend. [Dependency seams](../docs/DEPENDENCY-SEAMS.md)
 
 ## Host coverage sidecars
@@ -2940,16 +2947,19 @@ Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` pa
 limit name, aggregate requested amount and allowance without charging the reservation.
 `GltfDecodeAdmission.Capacity` and `GltfDecodeRefusal.Capacity` retain byte, vertex, index and image
 refusals as `GltfDecodeCapacity`. Keep the input bytes unchanged until
-`LoadPartsWithMaterialsStrict` returns. Admission reads the caller's memory, and the model loader
-borrows array-backed input or makes one copy for its stream when the input has no backing array.
-Strict admission returns `Invalid` for duplicate JSON property names before model or image decode.
-Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
-from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
-`MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
-An unavailable or incompatible native image library returns `GltfDecodeStatus.BackendUnavailable`.
-`GltfDecodeRefusal.BackendFailure` then carries the image codec's `NativeImageBackendFailure` with its
-reason, runtime identifier, expected ABI and actual ABI, and the image refusal is the inner exception.
-The loader never switches to the managed codec for that load.
+`LoadPartsWithMaterialsStrict` returns. `Measure` borrows the input and scans the JSON chunk and
+the encoded image metadata it points to. It returns `Invalid` for duplicate JSON property names.
+The strict loader checks the metadata allowance, snapshots the input and measures that copy.
+After reserving the measured native and managed peak, it opens the native model once, builds
+geometry and decodes maps from the snapshot.
+
+Admission evaluates each referenced byte range once and records the demand for each selected image
+index. Optional texture sources are considered in DDS, WebP, KTX2 order. A PNG or JPEG in the selected
+extension takes precedence. Otherwise the core source is used when it contains an image. Strict
+admission refuses required extensions and selected images outside PNG and JPEG.
+An unavailable model reader or native image codec returns `GltfDecodeStatus.BackendUnavailable`.
+`GltfDecodeRefusal.BackendFailure` carries the reason, runtime identifier, expected ABI and actual ABI.
+The loader never switches to the managed codec after a backend refusal.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite

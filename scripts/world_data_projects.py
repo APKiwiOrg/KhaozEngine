@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the test projects in a build that reach a world-data project."""
+"""Find the test projects in a build that need native library domains."""
 
 import argparse
 from collections import deque
@@ -9,6 +9,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+RENDER_PROJECT = ROOT / "KhaozEngine.Render3D/KhaozEngine.Render3D.csproj"
 
 
 @cache
@@ -31,17 +32,22 @@ def world_data_projects(root):
     }
 
 
-def restored_test_requires_stage(assets):
+def restored_test_domains(assets):
     graph = json.loads(assets.read_text(encoding="utf-8"))
     directory = Path(graph["project"]["restore"]["projectPath"]).parent
     dependencies = {(directory / entry["path"]).resolve()
                     for entry in graph["libraries"].values() if entry["type"] == "project"}
-    return bool(dependencies & world_data_projects(ROOT))
+    domains = []
+    if dependencies & world_data_projects(ROOT):
+        domains.append("worlddata")
+    if RENDER_PROJECT in dependencies:
+        domains.append("render")
+    return domains
 
 
-def test_projects(roots, root=ROOT, *, domains=None):
+def test_projects(roots, root=ROOT, *, domains=None, render=False):
     if domains is None:
-        domains = world_data_projects(root)
+        domains = {RENDER_PROJECT} if render else world_data_projects(root)
 
     @cache
     def references(project):
@@ -93,17 +99,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path, nargs="*")
     parser.add_argument("--restored-assets", type=Path, help="Read the project closure of a restored test project")
-    parser.add_argument("--physics", action="store_true", help="Find tests that reference the Jolt adapter")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--physics", action="store_true", help="Find tests that reference the Jolt adapter")
+    modes.add_argument("--render", action="store_true", help="Find tests that reach Render3D")
     args = parser.parse_args()
     if bool(args.target) == bool(args.restored_assets):
         parser.error("Pass build targets or a restored assets file")
     try:
         if args.restored_assets:
-            print(str(restored_test_requires_stage(args.restored_assets)).lower())
+            print(";".join(restored_test_domains(args.restored_assets)))
         else:
             roots = (root for target in args.target for root in build_roots(target.resolve()))
             domains = {ROOT / "KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj"} if args.physics else None
-            for test in test_projects(roots, domains=domains):
+            for test in test_projects(roots, domains=domains, render=args.render):
                 print(test.relative_to(ROOT) if test.is_relative_to(ROOT) else test)
     except (OSError, ValueError, KeyError, ET.ParseError) as error:
         parser.error(str(error))

@@ -58,8 +58,7 @@ namespace KhaozEngine.Gpu
         /// <para>
         /// A too-small destination is refused before any fence poll or native access. Null, foreign and
         /// disposed fences, and disposed or lost devices, follow the validation and exception contract of
-        /// <see cref="IGpuDevice.TryReadBuffer"/>. Direct3D 11 Submit does not flush. A presenting loop's next
-        /// Present or a caller drain hands work to the driver. This member adds no headless flush policy.
+        /// <see cref="IGpuDevice.TryReadBuffer"/>. This member adds no headless flush policy.
         /// </para>
         /// </summary>
         /// <exception cref="GpuTimestampArgumentException">The destination cannot hold the batch.</exception>

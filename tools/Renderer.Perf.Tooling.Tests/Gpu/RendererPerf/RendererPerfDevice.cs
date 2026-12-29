@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -26,8 +25,7 @@ internal partial class RendererPerfDevice : IGpuDevice, IGpuResourceFactory
     static RendererPerfDevice CreateWrapper(IGpuDevice native, RendererPerfRecorder recorder)
     {
         int flags = (native is IGpuSwapchainCapture ? 1 : 0) | (native is IGpuFencedReadback ? 2 : 0)
-            | (native is IGpuResourceMemoryDiagnostics ? 4 : 0) | (native is IGpuDeviceLifecycle ? 8 : 0)
-            | (native is ID3D11RemovedReason ? 16 : 0);
+            | (native is IGpuResourceMemoryDiagnostics ? 4 : 0);
         return flags switch
         {
             1 => new Cap1(native, recorder),
@@ -37,30 +35,6 @@ internal partial class RendererPerfDevice : IGpuDevice, IGpuResourceFactory
             5 => new Cap5(native, recorder),
             6 => new Cap6(native, recorder),
             7 => new Cap7(native, recorder),
-            8 => new Cap8(native, recorder),
-            9 => new Cap9(native, recorder),
-            10 => new Cap10(native, recorder),
-            11 => new Cap11(native, recorder),
-            12 => new Cap12(native, recorder),
-            13 => new Cap13(native, recorder),
-            14 => new Cap14(native, recorder),
-            15 => new Cap15(native, recorder),
-            16 => new Cap16(native, recorder),
-            17 => new Cap17(native, recorder),
-            18 => new Cap18(native, recorder),
-            19 => new Cap19(native, recorder),
-            20 => new Cap20(native, recorder),
-            21 => new Cap21(native, recorder),
-            22 => new Cap22(native, recorder),
-            23 => new Cap23(native, recorder),
-            24 => new Cap24(native, recorder),
-            25 => new Cap25(native, recorder),
-            26 => new Cap26(native, recorder),
-            27 => new Cap27(native, recorder),
-            28 => new Cap28(native, recorder),
-            29 => new Cap29(native, recorder),
-            30 => new Cap30(native, recorder),
-            31 => new Cap31(native, recorder),
             _ => new RendererPerfDevice(native, recorder)
         };
     }
@@ -167,8 +141,6 @@ internal partial class RendererPerfDevice : IGpuDevice, IGpuResourceFactory
     }
     public MappedData MapForRead(IGpuTexture staging, IGpuFence fence) => ((IGpuFencedReadback)_native).MapForRead(staging, fence);
     public GpuResourceMemorySnapshot ReadMemorySnapshot() => ((IGpuResourceMemoryDiagnostics)_native).ReadMemorySnapshot();
-    public void MarkDeviceDisposed() => ((IGpuDeviceLifecycle)_native).MarkDeviceDisposed();
-    public int GetDeviceRemovedReason() => ((ID3D11RemovedReason)_native).GetDeviceRemovedReason();
 
     // Explicit variants preserve presence AND absence without reflection, proxies or runtime code generation.
     sealed class Cap1(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture;
@@ -178,28 +150,4 @@ internal partial class RendererPerfDevice : IGpuDevice, IGpuResourceFactory
     sealed class Cap5(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuResourceMemoryDiagnostics;
     sealed class Cap6(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuResourceMemoryDiagnostics;
     sealed class Cap7(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics;
-    sealed class Cap8(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuDeviceLifecycle;
-    sealed class Cap9(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuDeviceLifecycle;
-    sealed class Cap10(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuDeviceLifecycle;
-    sealed class Cap11(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuDeviceLifecycle;
-    sealed class Cap12(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle;
-    sealed class Cap13(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle;
-    sealed class Cap14(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle;
-    sealed class Cap15(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle;
-    sealed class Cap16(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), ID3D11RemovedReason;
-    sealed class Cap17(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, ID3D11RemovedReason;
-    sealed class Cap18(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, ID3D11RemovedReason;
-    sealed class Cap19(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, ID3D11RemovedReason;
-    sealed class Cap20(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuResourceMemoryDiagnostics, ID3D11RemovedReason;
-    sealed class Cap21(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuResourceMemoryDiagnostics, ID3D11RemovedReason;
-    sealed class Cap22(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuResourceMemoryDiagnostics, ID3D11RemovedReason;
-    sealed class Cap23(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics, ID3D11RemovedReason;
-    sealed class Cap24(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap25(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap26(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap27(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap28(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap29(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap30(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuFencedReadback, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle, ID3D11RemovedReason;
-    sealed class Cap31(IGpuDevice native, RendererPerfRecorder recorder) : RendererPerfDevice(native, recorder), IGpuSwapchainCapture, IGpuFencedReadback, IGpuResourceMemoryDiagnostics, IGpuDeviceLifecycle, ID3D11RemovedReason;
 }

@@ -9,21 +9,6 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses a compute local size requiring specialization constant evaluation.</summary>
     ComputeLocalSizeSpecialized = 1,
 
-    /// <summary>Refuses successful FXC compilation that produced no bytecode.</summary>
-    D3D11FxcOutputEmpty = 5,
-
-    /// <summary>Refuses emitted HLSL rejected by FXC.</summary>
-    D3D11FxcRejected = 6,
-
-    /// <summary>Refuses a holed user-semantic sequence that the native compiler can miscompile.</summary>
-    D3D11UserSemanticHole = 7,
-
-    /// <summary>Refuses reflection of an empty compiled vertex module.</summary>
-    D3D11VertexModuleEmpty = 8,
-
-    /// <summary>Refuses a vertex module whose compiled signature cannot be reflected.</summary>
-    D3D11VertexReflectionFailed = 9,
-
     /// <summary>Refuses a Metal shader resource use with no declared binding.</summary>
     MetalBindingIndexInvalid = 15,
 
@@ -89,9 +74,6 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses pipeline layouts that do not match a compiled program's bindings one to one by set, binding and kind.</summary>
     BundleLayoutMismatch = 50,
-
-    /// <summary>Refuses a compiled program whose HLSL register differs from the one its layout position gives.</summary>
-    D3D11RegisterMismatch = 51,
 
     /// <summary>Refuses an assembly that embeds no shader bundle resource.</summary>
     BundleMissing = 52,

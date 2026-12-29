@@ -11,6 +11,7 @@ struct lease_file {
 };
 
 durability platform_durability() noexcept;
+[[nodiscard]] std::string scratch_suffix();
 outcome create_lock_directory(const std::filesystem::path& path);
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name);
 outcome create_subdirectory(const opened_file& parent, const std::filesystem::path& name);

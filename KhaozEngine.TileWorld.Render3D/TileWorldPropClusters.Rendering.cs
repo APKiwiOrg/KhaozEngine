@@ -77,8 +77,8 @@ public sealed partial class TileWorldPropClusters
             string layerId = _layers[i].Definition.Id;
             PropClusterKey key = Key(layerId, region, plane);
             _clusterBuilds.Cancel(new TileWorldBuildKey(region, plane, TileWorldBuildKind.Hlod, layerId));
-            _clusterOwner!.Unload(key);
             _requestedClusters.Remove(key);
+            _release.Add(_clusterOwner!.Unload, key);
         }
         ForgetPresentationSnapshots(region, plane);
     }
@@ -87,7 +87,11 @@ public sealed partial class TileWorldPropClusters
     {
         _clusterBuilds?.Dispose();
         _clusterBuilds = null;
-        _clusterOwner?.Dispose();
+        if (_clusterOwner is not null)
+        {
+            foreach (PropClusterKey key in _requestedClusters) _release.Add(_clusterOwner.Unload, key);
+            _release.Add(_clusterOwner.Dispose);
+        }
         _clusterOwner = null;
         _requestedClusters.Clear();
         ClearOutlineState();

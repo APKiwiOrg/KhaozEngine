@@ -3,16 +3,26 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
-internal sealed unsafe partial class VulkanGpuDevice
+internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceCloseState
 {
-    VulkanResultException? _terminalCloseFailure;
+    static readonly GpuDeviceCloseState RetainedHeadlessDevice = new(GpuCloseRefusal.Unrecoverable, true, null);
+
+    Exception? _terminalCloseFailure;
+    GpuDeviceCloseState? _failedClose;
+
+    GpuDeviceCloseState? IGpuDeviceCloseState.FailedClose => _failedClose;
 
     /// <summary>Closes the device and releases its instance lease after its native objects.</summary>
     public void Dispose()
     {
         lock (_lifecycle)
         {
-            if (_terminalCloseFailure is { } failure) throw failure;
+            _failedClose = null;
+            if (_terminalCloseFailure is { } failure)
+            {
+                if (_present is null) _failedClose = RetainedHeadlessDevice;
+                throw failure;
+            }
             if (_disposed) return;
             _disposed = true;
 
@@ -22,16 +32,24 @@ internal sealed unsafe partial class VulkanGpuDevice
                 return;
             }
 
+            bool destroyDevice = _instance is not null && !_liveness.IsDead;
             try
             {
-                bool destroyDevice = _instance is not null && !_liveness.IsDead;
                 ReleaseDeviceChildren(destroyDevice && WaitForHeadlessTeardown());
                 if (destroyDevice) DestroyNativeDevice();
             }
-            finally
+            catch (Exception error) when (destroyDevice)
+            {
+                _failedClose = RetainedHeadlessDevice;
+                _terminalCloseFailure = error;
+                throw;
+            }
+            catch
             {
                 _instance?.Dispose();
+                throw;
             }
+            _instance?.Dispose();
         }
     }
 
@@ -87,6 +105,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             ResultToken = result?.ResultToken,
             DeviceHandle = liveDevice,
             WindowKind = _windowKind,
+            CloseRefusal = GpuCloseRefusal.Unrecoverable,
         };
     }
 

@@ -29,6 +29,7 @@ public sealed class TilePlanes : IReadOnlyList<TilePlaneData>
             if (value.Region is { } owner)
                 throw new TileWorldException(TileWorldRefusal.PlaneAlreadyPlaced, "The plane already belongs to a region. Use Copy() for a second placement.")
                 { Region = owner.Coord, Plane = owner.Planes.IndexOf(value) };
+            _region.World?.NoteLeaving(old);
             old.Region = null;
             value.Region = _region;
             _planes[index] = value;

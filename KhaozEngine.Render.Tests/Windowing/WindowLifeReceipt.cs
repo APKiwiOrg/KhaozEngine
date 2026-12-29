@@ -49,8 +49,7 @@ public sealed partial class AppWindowDisposalTests
     void VerifyWindowLifeReceipt(string childOutput, string backend)
     {
         var (line, adapter) = WindowLifeReceipt.Read(childOutput, backend);
-        string label = backend == "vulkan-native" ? "Vulkan" : "Direct3D 11";
-        output.WriteLine($"{label} adapter: {adapter}");
+        output.WriteLine($"Vulkan adapter: {adapter}");
         output.WriteLine(line);
     }
 }

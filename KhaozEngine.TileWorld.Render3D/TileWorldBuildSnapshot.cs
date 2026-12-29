@@ -10,7 +10,7 @@ namespace KhaozEngine.TileWorld;
 internal static class TileWorldBuildSnapshot
 {
     internal static TileWorldDocument CaptureGround(TileWorldDocument document, RegionCoord region,
-        bool captureOpticalProvenance = false)
+        bool captureOpticalProvenance = false, Action<int, int>? manifestRead = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var snapshot = new TileWorldDocument
@@ -21,21 +21,31 @@ internal static class TileWorldBuildSnapshot
             PlaneCount = document.PlaneCount,
             PlaneHeight = document.PlaneHeight,
         };
+        int lookups = 0, copied = 0;
         for (int rz = region.Rz - 1; rz <= region.Rz + 1; rz++)
             for (int rx = region.Rx - 1; rx <= region.Rx + 1; rx++)
             {
                 var coord = new RegionCoord(rx, rz);
-                if (document.GetRegion(coord) is not { } source) continue;
+                if (document.GetRegion(coord) is not { } source)
+                {
+                    // Closed corner reads can step west or south by one tile, and the topology halo stays inside this ring.
+                    if (captureOpticalProvenance)
+                    {
+                        lookups++;
+                        if (document.UnloadedRegionHashes.TryGetValue(coord, out string? hash))
+                        {
+                            snapshot.UnloadedRegionHashes.Add(coord, hash);
+                            copied++;
+                        }
+                    }
+                    continue;
+                }
                 TileRegion copy = snapshot.GetOrCreateRegion(coord);
                 for (int plane = 0; plane < document.PlaneCount; plane++)
                     copy.Planes[plane] = source.Planes[plane].Copy();
                 copy.Dirty = false;
             }
-        // Opted-in strict reads must still see known-unloaded candidates before a loaded fallback.
-        // Legacy workers do not need this optical manifest. No worker read can perform I/O.
-        if (captureOpticalProvenance)
-            foreach (var entry in document.UnloadedRegionHashes)
-                snapshot.UnloadedRegionHashes.Add(entry.Key, entry.Value);
+        manifestRead?.Invoke(lookups, copied);
         return snapshot;
     }
 

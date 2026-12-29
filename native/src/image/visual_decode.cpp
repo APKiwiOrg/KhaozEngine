@@ -2,6 +2,7 @@
 
 #include "abi/last_error.hpp"
 #include "bmp_compatibility.hpp"
+#include "jpeg_scans.hpp"
 #include "png_image_data.hpp"
 #include "visual_decode_memory.hpp"
 
@@ -146,6 +147,9 @@ khaoz_status decode(const uint8_t* encoded, int length, const khaoz_image_limits
     if (info.width != limits.expected_width || info.height != limits.expected_height) {
         return refuse(info, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_IMAGE_REASON_MALFORMED,
                       "Visual image dimensions differ from the admitted dimensions.");
+    }
+    if (count_jpeg_scans(bytes) > max_jpeg_scans) {
+        return refuse(info, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_IMAGE_REASON_UNSUPPORTED, "JPEG has more than 256 scans.");
     }
 
     const uint8_t* decode_bytes = encoded;

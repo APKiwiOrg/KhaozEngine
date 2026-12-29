@@ -10,7 +10,6 @@ internal static class TemporalVisibilityFrozenDClosure
 
     internal static string FullscreenVertex => Read("fullscreen.vert");
     internal static string Decision => Read("decision.frag");
-    internal static string FxcDecision => Read("decision-fxc.frag");
 
     internal static string Fragment(Role role, bool half, Lock lockRelease, bool precisionFloor = false,
         bool neverReleases = false)

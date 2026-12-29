@@ -26,7 +26,7 @@ public sealed partial class AppWindow
         _window = window;
         _input = input;
         _device = device;
-        _gpu = new(device, null, null, new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null),
+        _gpu = new(device, new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null),
             ownsDevice: true);
         _cl = device.Factory.CreateCommandList();
         WireSilkFramebufferResize();

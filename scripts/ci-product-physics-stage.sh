@@ -2,7 +2,9 @@
 set -euo pipefail
 destination=${1:?retained stage directory is required}
 plan=$(cat)
-if [[ $(jq -r '.native or (.candidate != true and (((.native_test_rids + .pr_physics_rids) | length) == 0))' <<< "$plan") == true ]]; then
+rids=$(jq -r '(.native_test_rids + .pr_physics_rids + .pr_tooling_rids +
+    (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[]' <<< "$plan")
+if [[ $(jq -r '.native' <<< "$plan") == true || -z "$rids" ]]; then
   printf '%s\n' "$plan"
   exit 0
 fi
@@ -15,7 +17,6 @@ resolve() {
   fi
 }
 
-rids=$(jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[]' <<< "$plan")
 mkdir -p "$destination"
 while IFS= read -r rid; do
   args=(--host --rid "$rid")

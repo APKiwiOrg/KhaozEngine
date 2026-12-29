@@ -4,6 +4,7 @@ assets render
 audio audio
 checkpoint physics
 dynamics physics
+gltf render
 gpu gpu
 image image
 map worlddata

@@ -18,6 +18,96 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed stale foliage chunk keys when swapping placement tags reassigns clearance rules.
 - **Breaking.** Foliage generation allows 1,048,576 clearance work units per call under `MaxFoliageClearanceWork`, with 32 units per target lookup.
 - `MapFoliageSampleBatch`, no longer sealed, `MapFoliageQueryResult`, `MapFoliageSurfacePoint` and `MapFoliageDifferentialResult` name the exceeded clearance limit in a new `Capacity`.
+- **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
+  stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
+  refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
+- **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
+  reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
+- **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw
+  `ArgumentOutOfRangeException` before allocating layers or writing the world. This replaces the
+  overflow error in extraction and the layer-count mismatch for a wrapped prefab size.
+- **Breaking.** Height brushes and heightmap imports refuse oversized samples with
+  `ArgumentOutOfRangeException` for `cornerRect`, which replaces `OverflowException` for a wrapped size.
+- **Breaking.** Tile object lines exceeding the command array limit now throw
+  `ArgumentOutOfRangeException` for `to`, including distances that previously threw `OverflowException`.
+- Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
+  heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
+  the local brush centre to preserve the brush's shape at large coordinates.
+- Questions about a tile world are faster and answer the same. Medians for 36 regions on Apple silicon, before and after:
+  - A ray to the ground 1.67 to 0.69 us, 32 bilinear heights 0.98 to 0.33 us
+  - The water bodies of all regions 4.33 to 1.22 ms, their ground meshes 32.1 to 10.2 ms with a third of the memory
+  - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
+  - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
+    to 0.59 ms
+  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
+    the same, so a navigation bake stays valid
+- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
+- Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
+  coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
+  in the same order as a walk of the grid.
+- **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
+  map refuse with `StepRunning` inside a command. Schedule them after the command returns.
+- **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.
+  For rows recorded together under one writer key, a change to any member refuses replay of the whole group.
+  Resolve the conflict and retry, or call `History.Clear()` and continue with the current world.
+- **Breaking.** Undo and redo of heights report `RegionNotLoaded` when a recorded region is unloaded. Load
+  the named region and retry.
+- **Breaking.** A recorded edit that replaces an unloaded region reports `RegionNotLoaded`. Load the
+  original region before replacing it.
+- **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
+  `ObjectId` after the execution. Redo keeps the id of the step it restores.
+- **Breaking.** History redo replays a snapshot's world changes and skips its action. A merged game command
+  reruns its snapshot actions. Put work outside the world in a game command. For a nested snapshot that
+  edits an object a game command creates, place the object inside the snapshot or through
+  `PlaceObjectCommand` so redo can restore the same id.
+- **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
+  order before reverting its own. Undo refuses when a skipped absorbed record still stands.
+- **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
+  throws `InvalidOperationException`. Revert the group or undo it through history.
+- **Breaking.** `CommandUndone` and `CommandRedone` hand out the first command of a drag, and its
+  `DirtyRects` name only its own move. Redraw from `PendingRebuilds`, which covers the whole drag.
+- **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
+  engine-only composite or place the objects through the document inside one snapshot.
+- **Breaking.** A snapshot that inserts duplicate ids or names by hand can conflict on redo. Use distinct
+  keys for new objects and markers.
+- Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
+  the command. A listener that throws leaves the committed edit in place.
+- An object or marker that stays in the world through undo or redo keeps its instance, including when it
+  moves. Look up a restored object by id or a restored marker by name to get its new instance.
+- Undo preserves neighbouring paint and restores a following upper floor after it was fixed. A foliage
+  value edit replays at the layer's current position, and an order edit checks the recorded relative
+  order. A snapshot also undoes its writes beyond the declared rect.
+- Compared with the previous editor, rotating one object in a region with 1,000 objects takes 1.7 µs
+  versus 0.6 µs, and placing 4,000 objects individually takes 30 ms versus 4.4 ms. In a history-only
+  fixture, applying drags of 200 and 1,000 moves takes 0.56 and 7.47 ms versus 1.49 and 8.37 ms.
+  Undo of those drags takes 46.1 and 18.8 µs versus 10.6 and 4.8 µs, respectively. Redo takes
+  0.11 ms versus 0.06 ms for 1,000 placements and 2.4 ms versus 0.64 ms for 10,000. Undoing
+  10,000 placements takes 2.2 ms versus 98 ms. A gesture of 1,000 and 10,000 merged game commands takes
+  5.3 and 88 ms versus 0.2 and 3.8 ms, and undoing the longer one takes 63 ms versus 0.3 ms. These are
+  medians from at least five runs on one Mac.
+
+- **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
+  Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
+- **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy
+  can carry through unloaded regions when it already has matching payloads.
+- **Breaking.** Tile world saves preserve live layer instances and all-zero layers. Unloading also preserves
+  layers on a held region. Call `TileRegion.Trim()` where you want to drop all-default layers. The files still
+  omit them.
+- **Breaking.** A save to another folder keeps existing `Dirty` marks and the source still reads from home. Save at home
+  before unloading an edited region.
+- **Breaking.** Unloading a region with unsaved changes reports `RegionDirty` even when `Dirty` is clear.
+  Save at home first, or reopen the world to discard the edit.
+- **Breaking.** Catch `TileWorldException` for save I/O failures previously caught as `IOException` or
+  `UnauthorizedAccessException`. Read `SaveOutcome` and inspect `InnerException` for the cause.
+  `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save at the same destination.
+- **Breaking.** A blocked region-file deletion after a committed save reports `WorldSaveIoFailed` with
+  `SavedWithLeftovers`, `Region` and `SourceName`. `WorldStaleRegionDeleteFailed` is no longer raised.
+  A home save clears covered dirty marks and the world loads without the deleted region. The file stays until the
+  region is added again or somebody deletes it. After `SavedWithLeftovers`, delete a normal region file by hand
+  only when `world.json` no longer lists its region. Never delete a `.new` file, because it can be the only copy
+  of a saved region.
+- **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
+  should stay out of the saved world.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
@@ -39,14 +129,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `ke-tileedit` reads the catalogs and models that a world names only inside a content folder. Start it with
     `--content-root <directory>` or give `contentRoot` to `world_open` and `world_create`. Without one it is the world folder,
     so a world with its catalogs beside it needs one. An absolute path or a backslash in such a name is refused.
+  - `ke-tileedit` confines external glTF buffers and images to the session's content root during clearance
+    checks and height measurement, including through links. (Closes #2406)
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.
-- **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
-  Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
-- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
-  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
-  list is null, unloaded markers are kept from the document's source.
+- A world save prepares the manifest and marker index before replacing any region. It refuses a non-finite tile
+  size with `ManifestTileSizeInvalid`. When the save can carry an unloaded region, its marker rows come from
+  the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.
@@ -63,9 +153,36 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `RegionCoord.GetHashCode` differs from process to process, so do not store it.
 - Heights that `ke-tileedit` writes into a catalog replace the file in one step, so a stop leaves the old or the new catalog.
 
+- `TileWorldView.Draw` never proves an authored water bed. The build worker does, for residency changes, for edits of
+  directly loaded regions and for wider waves, and the scene thread swaps the ground and every field that reads it in
+  one frame.
+  - With `TileWaterDepthMode.AuthoredBed`, an edit of a directly loaded region shows some frames later. Until then the
+    old ground and its water stay on the screen. Call `Flush` after the edit to have it at once.
+  - `LoadRegion`, `Flush`, `PrimeAround` and `SettleForCapture` prove in place, finish every waiting change that
+    overlaps with theirs and may take long. `Flush` takes back from the worker only what its budget lets it rebuild.
+  - With an authored bed a mark on a region of a residency profile stays in `PendingRebuilds` until the ground of the
+    mark before it has landed through `Draw`. `Flush(int.MaxValue)` does not drain it, however often it is called. `Draw`
+    does over some frames, and `SettleForCapture` does offline.
+  - In a scene callback `LoadRegion(region)`, `Flush`, `Draw`, `PrimeAround`, `SettleForCapture` and
+    `SettleInteriorCutForCapture` throw `InvalidOperationException` while ground is being uploaded and swapped, in
+    views with and without an authored bed. With an authored bed they do so during the whole `Draw`.
+  - When the scene throws while it releases a handle, the view still tries every other queued release once. When only
+    releases throw, the call completes and then throws the first of these failures. A failure of the upload of new
+    ground or water comes out instead, and so does any failure of a `LoadRegion` that no scene callback started. That
+    holds in views with and without an authored bed, but not for the merged mesh of a prop cluster that a rebuild
+    replaces.
+  - All authored water of a view is drawn in one look. A look with wider waves replaces the old one in one frame when
+    every field covers it, where water used to disappear until then. A calmer swell that the fields cover applies at
+    once and keeps them, where every field used to be proven again. The wider fields and their memory stay until their
+    ground changes.
+  - `ITileWorldWaterTriangleOpticsScene.TryResolveWaterLook` lets a scene state the look it draws. Its default body
+    returns false, and such a view hides water that wider waves outgrow until the wider proof lands, under a look that
+    widens in every frame until it stops. `Scene3D.ResolveWaterLook` and `WaterLook.CopyFrom` do it for the shipped
+    scene.
+
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
-  Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
-  once.
+  Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
+  that once.
   - The way back is `GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`.
   - A `Render3DSnapshot` capture of one frame draws two, a golden bake needs `KE_RENDERER=managed`, a refused frame
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
@@ -75,21 +192,45 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Placement, rendering and collision answers and the matrices of plants can move by the last bit where the platform math
   library rounded differently. A plant is now the same on every system.
 
-- **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
-  of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
-  `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends
-  have no public registration any more. Entries below that speak of a C++ candidate mean these backends.
+- **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends and Direct3D 11 is gone.
+  Windows and Linux run the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
+  `KE_GRAPHICS_BACKEND` and the `Register()` calls of Vulkan and Metal stay. The managed Vulkan and Objective-C Metal
+  backends have no public registration any more. Entries below that speak of a C++ candidate mean these backends.
   - Windows needs a graphics driver with Vulkan 1.3, timeline semaphores, synchronization2 and dynamic rendering.
     No such driver exists for NVIDIA before the GTX 745, 750 and 900 series (so also not for the GTX 760 to
     780 Ti), AMD before the RX 400 series and Intel before the 6th generation Core. Windows has no software
-    Vulkan driver either, so a PC without a GPU driver does not start, where Direct3D 11 ran on WARP.
-    Nothing falls back to Direct3D 11, also not from a stored Vulkan choice. The refusal reaches the game
-    with a [reason](KhaozEngine.Gpu.Vulkan/README.md#refusals), and its text names what helps.
-  - The way back is `KE_GRAPHICS_BACKEND=d3d11-native` for a player and the engine version before 25.0.0 in the
-    pin of a game. A game can also offer `Direct3D11Native` in its settings, after `KhaozEngineD3D11.Register()`.
-    A stored Direct3D 11 choice that fails falls back to Vulkan with a warning.
-  - A stored `Direct3D11`, retired in 18.0.0, gets one start on Direct3D 11. That start reports
-    `FallbackAfterFailure`, the game clears the setting, and the next start runs Vulkan.
+    Vulkan driver either, so a PC without a GPU driver does not start, where Direct3D 11 ran on WARP. The refusal
+    reaches the game with a [reason](KhaozEngine.Gpu.Vulkan/README.md#refusals), and its text names what helps.
+  - The way back is the engine version before 25.0.0 in the pin of a game. A player has none of their own.
+  - A stored `Direct3D11` or `Direct3D11Native` starts the platform default. The selection reports
+    `FallbackAfterFailure` with the stored kind in `RequestedBackend`, one warning names 25.0.0 and the game
+    clears the setting.
+  - `KE_GRAPHICS_BACKEND` with `d3d11`, `direct3d11`, `d3d11-native` or `direct3d11-native` starts the platform
+    default, reported as `EnvironmentOverride`, with the same warning.
+  - A Direct3D 11 kind named in code throws `GpuBackendRetiredException`. Its `RetirementVersion` is 25.0.0 for
+    `Direct3D11Native` and stays 18.0.0 for `Direct3D11`.
+  - A Windows PC without usable Vulkan gets the Vulkan refusal when a stored preference or environment
+    override asked for Direct3D 11. The error, the log and the startup box say that Direct3D 11 is gone and then give
+    the reason of the refusal. `RequestedBackend` on `VulkanBackendCreationStateException` and
+    `VulkanBackendCreationUnsupportedException` holds the old choice, and `StartupFailureStrings.Direct3D11Retired`
+    and `GraphicsCards` are two new texts to translate.
+  - Removed: the package `KhaozEngine.Gpu.D3D11`, which `KhaozEngine.Game2D` and `KhaozEngine.Gpu.TestKit` no longer
+    bring, with `KhaozEngineD3D11`, `ID3D11InvocationDiagnostics`, `D3D11InvocationBlock`, `D3D11InvocationReport`,
+    the `D3D11*` exception and reason types and the
+    Vortice packages. Drop the reference and the `Register()` call. A `catch` that named one of the exceptions
+    catches its base type.
+  - Removed: `GpuD3D11DeviceFlags`, `GpuThreadingCaps`, `GpuThreadingDiagnostics`, `GpuDeviceContext.ThreadingCaps`,
+    `AppWindow.ThreadingCaps`, `DriverCommandLists`, `DriverConcurrentCreates` and `HasThreadingCaps` of
+    `TelemetrySessionInfo`, the `threading` key of a telemetry session header and the threading parameter of
+    `GpuTelemetry.WithGpu`. `GpuProviderDevice` holds the device alone.
+  - Removed `GpuTimestampDisposedException`, `GpuResourceOwnershipArgumentException.RegisterLetter`,
+    `ShaderValidationException.Profile`, `Semantic`, `FirstMissingIndex` and its writable `HResult`,
+    and `GpuDiagnosticProvenance.IntermediateCode` and `RuntimeCounter`. See the
+    [migration guide](docs/USING-KHAOZENGINE.md#a-game-that-offered-direct3d-11) for replacements.
+  - Removed `ShaderValidationRefusal` reasons: `D3D11FxcOutputEmpty`, `D3D11FxcRejected`, `D3D11UserSemanticHole`,
+    `D3D11VertexModuleEmpty`, `D3D11VertexReflectionFailed` and `D3D11RegisterMismatch`. Their numbers stay unused.
+  - `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`, `KE_VULKAN_VALIDATION` and
+    `KE_VULKAN_FRAMES_IN_FLIGHT`.
   - Graphics need the native library, which ships for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`.
     `osx-x64`, `win-arm64` and musl refuse with `NativeLibraryUnavailable`. Intel Macs lose graphics with this.
   - `IsBackendSupported` and `SupportedBackends` open a whole device per backend. Ask before the frame loop.
@@ -102,8 +243,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     of free blocks, and `StagingCapacityBytes` counts the used and the free ones. A single write above 8 MiB gets a
     buffer of its own.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
-    takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
-    `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
+    takes mailbox, then immediate.
   - Hosts with their own Vulkan window create the device on the thread of the HWND and present and close on the
     creating thread. A zero HINSTANCE is looked up, and a wrong one is refused with `InvalidWindowHandles`. A
     window no adapter can present to gives its own reason with one entry per adapter instead of
@@ -112,9 +252,41 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     replaced. That covers a layer that is no `CAMetalLayer`, sublayers and masks the host added, a view that
     overrides `makeBackingLayer` and an `NSVisualEffectView` that has its layer. A second device on one window is
     refused with `PresentationTargetInUse`.
-  - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
+  - Diagnostics on Vulkan: `AttachmentUsages` is filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- **Breaking.** The engine's own C++ reader loads glTF models. `GltfLoader` keeps its methods and gives the same meshes,
+  skins, clips and images, loads faster and allocates less managed memory.
+  - Loading a model needs the native library, geometry alone included. It ships for `win-x64`, `linux-x64`,
+    `linux-arm64` and `osx-arm64`. Intel Macs, Windows on ARM and musl Linux such as Alpine loaded models before and no
+    longer can. There, and with a library of another version, a load throws
+    `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable`, and a strict load throws
+    `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable`.
+  - `ke-coverage` reads its models the same way. Without the library `build`, `verify-samples` and `verify` refuse with
+    the new `CoverageBuildInputRefusal.NativeLibraryUnavailable` and exit code 2.
+  - `KhaozEngine.Render3D` no longer depends on `SharpGLTF.Core`. A project that used it through Render3D adds the
+    package itself.
+  - Loads from a path throw the engine's exceptions, as loads from bytes do, and no SharpGLTF type. A malformed model
+    is always `GltfImportDataException`, also where a byte load let `ArgumentException`, `NotSupportedException` or
+    `NotImplementedException` through. A missing model file is `FileNotFoundException` or
+    `DirectoryNotFoundException`, where it was `ArgumentException`.
+  - The reader has limits and refuses with `GltfImportRefusal.LimitExceeded`, `Found` and `Bound`. The
+    [table](native/README.md#model-files-gltf) lists them.
+  - An ordinary load refuses a model whose distinct pictures need more than 1 GiB, encoded or decoded, with
+    `LimitExceeded` too. A strict load refuses more than 1 GiB of encoded pictures, and more than 65,536 accessors,
+    buffer views, buffers, meshes, nodes, materials, textures or images, with `GltfDecodeStatus.CapacityExceeded`.
+  - Refused now and loaded before: a JSON member that appears twice, bytes after the declared end of a GLB, a sparse
+    accessor on a buffer view with a stride, and a value or a computed position, normal or matrix that is not finite.
+  - An image or buffer file that a model names has to be a regular file. Rooted paths and device names are refused.
+  - In an ordinary load a material image that is empty, too short or of an unknown format is an absent map and no
+    longer refuses the model.
+  - A texture whose optional extension image is neither PNG nor JPEG uses its core image if that is usable, in a strict
+    load too. (Closes #1993)
+  - `GltfDecodeAdmission.PeakBytes` counts the memory of the C++ reader too, so its values changed.
+- The native image decoder refuses a JPEG with more than 256 scans as `ImageDecodeStatus.Unsupported`. A normal
+  progressive JPEG has about ten.
+- Outline normals of rigid meshes are computed in C++ with correctly rounded math. They can move by the last bits, the
+  same on every platform.
 - glTF-loaded animation clips expose a read-only track list. To add, remove or replace a joint track, create
   a clip with your own list.
 - Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in
@@ -245,16 +417,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
   `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
   `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
-- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
-  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
-  so `IsDirty` stays true until the next save.
 - A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
-- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
-  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
-  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
 - World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
   JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
@@ -305,8 +471,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `EngineChanged` after a repin across this version and need the rebake required by that version change.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
-  `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
-  compiler, cross-compilers and reflector.
+  and the runtime GLSL compiler, cross-compilers and reflector.
   Port custom shader source to Slang, build its manifest into a v3 bundle, and load it with
   `GpuShaderBundle.FromAssembly`. Pass `Get(id, variant)` to `CreateShaders(GpuShaderProgram)` and
   `GetCompute(id, variant)` to `CreateComputeShader(GpuComputeProgram)`. Rebuild assemblies carrying
@@ -319,19 +484,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalEntryArgumentsUnclosed`, `MetalEntryNameUnreadable`, `MetalEntryPointMissing`,
   `MetalHelperBufferUnnumbered`, `MetalProgramStageShapeInvalid`, `MetalResourceUseListMissing`,
   `MetalSetIndexInvalid`, `ReflectionResourceKindUnsupported`, `ReflectionVertexFormatUnsupported` and
-  `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values. Also removed
-  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`.
+  `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values.
 - ShaderBuild reports `ShaderBuildFailure.ResourceKindUnsupported` and
   `ShaderBuildFailure.VertexInputFormatUnsupported` for unsupported resource kinds and vertex attribute
   formats. The failures identify the program, variant and offending input or resource.
 - Removed `Silk.NET.Shaderc`, `Silk.NET.Shaderc.Native`, `Silk.NET.SPIRV`,
   `Silk.NET.SPIRV.Cross` and `Silk.NET.SPIRV.Cross.Native` from the package graph. Slang is a build tool.
-  Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
+  Vulkan loads bundled SPIR-V and Metal compiles bundled MSL.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
 - Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
   footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
   by up to 57/255. Near and middle water keep the same appearance.
+
+- Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
+  bound and refusal order.
+- Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
+  bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
+  reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -344,6 +514,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
+- GPU hosts can read whether a failed close still holds their window, whether they may hide it, and how to proceed. (Closes #2402)
+- `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
+  rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
   `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive
@@ -529,7 +703,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   character cast no cascade shadow, and on Metal its shadow could replace that of a rigid mesh nearer the light.
   That upload now comes before the pass. On every Vulkan provider, the managed one included, the first draw of an actor with
   host coverage ended the pass too, and what drew after it depended on the driver. Such a frame now keeps the
-  depth. Direct3D 11 was never affected, nor was the Objective-C Metal backend. (Closes #2270)
+  depth. The Objective-C Metal backend was never affected. (Closes #2270)
 - Point shadow failure handling changed in both renderers. The last recorded frame's transient demand
   survives Begins that skip rendering, and disabling clears it at Begin. Growth and reshape apply all
   or nothing, so a refused transient part keeps the previous pair, while a lower row count still
@@ -637,7 +811,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
   [Metal](KhaozEngine.Gpu.Metal/README.md)
 - `GpuResourceMemorySnapshot.LiveAllocationCount` gives the number of live native allocations on both Vulkan
-  backends, which drivers cap. Metal and Direct3D 11 report it as unsupported.
+  backends, which drivers cap. Metal reports it as unsupported.
   [Memory diagnostics](KhaozEngine.Gpu/README.md#optional-compiler-and-memory-diagnostics)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
@@ -691,7 +865,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   its cache, and one warning per cache and process now names it and the variables that give it a folder. A relative
   `HOME` no longer puts the cache into the current directory.
   [Pipeline cache](docs/USING-KHAOZENGINE.md#diagnostics-and-levers-on-the-native-vulkan-backend-17320)
-- `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
+- `AppWindow` lends its SDL window to the C++ Vulkan or Metal device. The
   device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
@@ -761,17 +935,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   read on that owner. Both providers check owner liveness before caller checks and retain evidence on device loss.
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
-- Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with
+- Completed staging readback on managed Vulkan and Metal refuses an open write map with
   `AlreadyMapped` and reports both map modes. A read-only map can share an active transient read on Metal
   and coherent Vulkan memory. Vulkan waits for the copy before invalidating non-coherent memory. Ordinary
   managed Vulkan buffer maps refuse disposed buffers and buffers owned by another device. The opt-in Vulkan
   candidate can reset a fence while its previous submission is pending.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
-- A Direct3D 11 staging write map now maps plain `WRITE`. It requested `WRITE_DISCARD`, which Direct3D 11 accepts
-  only on dynamic resources, so every staging write map failed with `D3D11MapResultException`.
-  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
-- Direct3D 11 `UpdateTexture` writes staging texture rows at the mapped pitch so a later readback sees the upload.
-  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)
@@ -784,14 +953,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Temporal resolve, Fine history, debug views, count probes and sharpening load compiled Slang shaders.
   The build selects each target's precision and visibility sampling. The renderer selects checked or
   certified programs with their matching layouts. [Temporal shaders](docs/SHADERS.md#temporal-resolve)
-- Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
-  and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
-  depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
+- Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders. Silhouettes preserve motion and
+  visibility buffers. Both visible masks compute the depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
   sample after the cut. Skinned masks sample alpha in uniform flow before discard.
   [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
 - Equipment coverage loads compiled Slang for pulled colour, motion, shadows and outlines and for all
-  five precise carry kernels. Capability refusals, compiled Metal pipeline rejections and empty FXC
-  output latch ordinary-skin fallback. Shader source and layout failures roll back and propagate with
+  five precise carry kernels. Capability refusals and compiled Metal pipeline rejections latch
+  ordinary-skin fallback. Shader source and layout failures roll back and propagate with
   their original diagnostics, and the next frame can retry. [Equipment coverage](docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history)
 - Precise SPIR-V setup reports bad magic with `SpirvMagicInvalid`, `Label`, `ActualMagic` and
   `ExpectedMagic`. Truncated or incomplete instructions report `SpirvInstructionMalformed`,
@@ -977,24 +1145,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [#1818](https://github.com/APKiwiOrg/KhaozEngine/issues/1818)
 - The fine temporal history seeds through its normal update pass after a reset. The separate seed blit and its
   program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
-  hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
-  Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
+  hardware and on the hosted Vulkan software rasterizer. Fine has not run on Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
 - The fine temporal history skips work whose result is already decided. Its validity pass leaves early on
   unreadable history and checks state before fetching colour, and the resolve skips the validity halo on still
   pixels. At Native the validity pass also writes previous depth and the visibility history, so the separate
   depth draw and the visibility copy are gone. At Quality the depth draw writes the visibility history. Every
-  stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Direct3D 11
-  and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan hardware.
+  stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Vulkan
+  software rasterizer. Fine has not run on Vulkan hardware.
   [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
-- The default temporal history mode now has asserted limits of its own on the moving protocols on all three
-  backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
-  Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
+- The default temporal history mode now has asserted limits of its own on the moving protocols,
+  where it was only reported. They hold on Apple Metal hardware and on the hosted Vulkan software rasterizer.
+  [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - `SpriteBatch` writes the vertices of a flush to the GPU once instead of once for each run of one texture. Draw calls,
   statistics and the picture stay the same.
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
   `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Their pixels match
-  the committed goldens on all three backends. Games and players need no new tool. Building the engine
+  the committed goldens of each backend. Games and players need no new tool. Building the engine
   fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
   under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
 - Render3D builds its final blit, tonemap with colour grade, FXAA, bloom, distortion apply, palette, chain and
@@ -1017,14 +1184,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Effect, decal, model and shadow pipeline replacements become device-ready before publication, so a refused
   rebuild keeps the working draw path. [Render resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
-  Both programs use byte-address storage to match Direct3D 11's raw buffer views. The bundle builder refuses
+  Both programs use byte-address storage, and the bundle builder refuses
   structured buffer declarations. The column pass writes the same displacement and derivative layers for water
   to sample. A replacement bake prepares both native shaders and primes its row pass before it replaces the working bake.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now require format v3 with typed graphics and compute entries. Rebuild assemblies
   that embed v1 or v2. Compute entries carry validated workgroup dimensions and expose their arithmetic
-  policy as `GpuComputeProgram.PreciseMath`. For precise compute, both Metal providers disable fast math
-  and Direct3D 11 enables IEEE strictness. Both Vulkan providers require float controls and report
+  policy as `GpuComputeProgram.PreciseMath`. For precise compute, both Metal providers disable fast math.
+  Both Vulkan providers require float controls and report
   `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`
   when the selected device lacks them.
   [Compute precision](docs/SHADERS.md#precise-compute-math)
@@ -1034,8 +1201,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `GpuCompiledShaderUnsupportedException`, a `NotSupportedException` with a reason, program id, variant
   and factory type. Scene construction requires compiled programs even with optional post effects disabled.
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
-  with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
-  differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load
+  with `ShaderValidationRefusal.BundleLayoutMismatch`. A missing, stale or malformed bundle refuses at load
   with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`. For unsupported formats,
   `ShaderValidationException` carries the bundle origin in `Label` and the version it read in `FormatVersion`.
   An unknown program or variant refuses with `BundleProgramUnknown` or
@@ -4518,7 +4684,7 @@ as evidence.
 - On Direct3D 11 and Vulkan a uniform buffer written in one submitted command list and read unwritten in a later list
   of the same frame now reads the later list's copy, the way Metal already did, and a frame with more writing
   submissions than frames in flight waits
-  ([ordering rules](docs/USING-KHAOZENGINE.md#uniform-buffers-on-the-native-direct3d-11-backend-17320)).
+  ([ordering rules](docs/USING-KHAOZENGINE.md#uniform-buffers-on-the-native-vulkan-backend-17320)).
 - On the native Vulkan backend a texture copy into or out of a staging texture now waits in the command stream for
   every earlier write on the queue. A staging texture's memory passes to the next one at the frame boundary, so two
   readbacks a frame apart wrote one range ordered only by the host's wait, which synchronization validation reported

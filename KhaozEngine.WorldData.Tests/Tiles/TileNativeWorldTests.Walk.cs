@@ -195,11 +195,14 @@ public sealed partial class TileNativeWorldTests
             AssertManifest(manifest, twinManifest);
             Assert.Equal(loaded, twinLoaded);
             Assert.Equal(manifest.Regions.Select(r => (Coordinate(r), r.Hash)), twinManifest.Regions.Select(r => (Coordinate(r), r.Hash)));
+            using var lease = TileSaveLock.Acquire(directory, create: false);
+            var currentHashes = PreparedRegionHashes(in current, lease);
+            var twinHashes = PreparedRegionHashes(in other, lease);
             foreach (var region in doc.Regions.Values)
             {
                 AssertRegion(region, Region(in current, region.Coord).Region);
-                Assert.Equal(RegionFile(in other, region.Coord), RegionFile(in current, region.Coord));
-                Assert.Equal(TileRegionFile.PreviewCanonical(region), RegionFile(in current, region.Coord));
+                Assert.Equal(twinHashes[region.Coord], currentHashes[region.Coord]);
+                Assert.Equal(TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(region)), currentHashes[region.Coord]);
             }
             Assert.Equal(TileWorldHash.OfWorld(fresh), WorldIdentity(in current, manifest, loaded));
             Assert.Equal(TileCatalogRows.Stage(catalogs)!.Encode(), Catalog(version).Encode());

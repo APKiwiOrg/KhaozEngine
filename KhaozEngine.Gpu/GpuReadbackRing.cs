@@ -206,9 +206,7 @@ namespace KhaozEngine.Gpu
             }
         }
 
-        // The rule GpuReadback.RequireCopyableSource enforces, for the same reason: a whole copy names every
-        // subresource on both sides, and Direct3D 11's CopyResource does not refuse a mismatch the way native
-        // Metal and Vulkan do, so it is checked here, before anything is recorded.
+        // The rule GpuReadback.RequireCopyableSource enforces, checked before anything is recorded.
         void RequireCopyableSource(IGpuTexture source)
         {
             ArgumentNullException.ThrowIfNull(source);
@@ -227,8 +225,7 @@ namespace KhaozEngine.Gpu
                 + source.MipLevels.ToString(CultureInfo.InvariantCulture) + " mip level(s) and "
                 + source.SampleCount.ToString(CultureInfo.InvariantCulture) + " sample(s). Each slot is a " + size
                 + " R8G8B8A8UNorm staging texture with 1 mip level and 1 sample, and a whole-texture copy names "
-                + "every subresource on both sides, so the source has to be exactly that. Native Metal and Vulkan "
-                + "refuse the copy themselves, Direct3D 11's CopyResource does not. Downscale a swapchain copy "
+                + "every subresource on both sides, so the source has to be exactly that. Downscale a swapchain copy "
                 + "into an R8G8B8A8UNorm target of the ring's size (GpuScaledCopy) before recording it.",
                 nameof(source));
         }

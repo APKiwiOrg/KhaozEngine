@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Movement.Fixtures;
 
 namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 
-// Frozen pre-lookup obstruction predicate for #1697. The all-face group scan stays test-only.
+// The all-face solid scan and BigInteger geometry keep this independent of the production column proof.
 internal static class ContactTerrainCorridorOracle
 {
     internal static bool CertifyColumn(PhysicsNavDescentEvidence evidence, int x, int z,
@@ -14,10 +15,10 @@ internal static class ContactTerrainCorridorOracle
         if (evidence.Coverage(x, z) != DescentCoverage.Complete) return false;
         var o = evidence.Options;
         double left = o.MinX + x * (double)o.CellSize, bottom = o.MinZ + z * (double)o.CellSize;
-        var ground = new List<(int Face, List<DescentPoint> Polygon)>();
-        DescentNumber total = default;
+        var ground = new List<(int Face, List<ReferenceDescentPoint> Polygon)>();
+        ReferenceDescentNumber total = default;
         string? source = null;
-        DescentNumber minimumBed = default; bool hasBed = false;
+        ReferenceDescentNumber minimumBed = default; bool hasBed = false;
         foreach (var entry in evidence.Column(x, z))
         {
             var face = evidence.Face(entry.Face);
@@ -25,21 +26,21 @@ internal static class ContactTerrainCorridorOracle
             if (!areas.Allows(entry.Areas)) return false;
             if (source is not null && source != face.Key.Source) return false;
             source = face.Key.Source;
-            var clipped = DescentGeometry.Cell(face.Points, left, bottom, o.CellSize);
-            var area = DescentGeometry.Area2(clipped);
+            var clipped = ReferenceDescentGeometry.Cell(face.Points, left, bottom, o.CellSize);
+            var area = ReferenceDescentGeometry.Area2(clipped);
             if (area.Sign == 0) continue;
             foreach (var p in clipped)
             {
-                var y = DescentGeometry.Height(face.Points, p);
+                var y = ReferenceDescentGeometry.Height(face.Points, p);
                 if (!hasBed || y < minimumBed) { minimumBed = y; hasBed = true; }
-                if (y < new DescentNumber(lower) || y > new DescentNumber(upper)) return false;
+                if (y < new ReferenceDescentNumber(lower) || y > new ReferenceDescentNumber(upper)) return false;
             }
             foreach (var previous in ground)
-                if (DescentGeometry.Area2(DescentGeometry.Overlap(clipped, previous.Polygon)).Sign > 0) return false;
+                if (ReferenceDescentGeometry.Area2(ReferenceDescentGeometry.Overlap(clipped, previous.Polygon)).Sign > 0) return false;
             ground.Add((entry.Face, clipped));
             total += area;
         }
-        if (!total.Equals(new DescentNumber(2) * new DescentNumber(o.CellSize) * new DescentNumber(o.CellSize))) return false;
+        if (!total.Equals(new ReferenceDescentNumber(2) * new ReferenceDescentNumber(o.CellSize) * new ReferenceDescentNumber(o.CellSize))) return false;
         foreach (var entry in evidence.Column(x, z))
         {
             var face = evidence.Face(entry.Face);
@@ -54,26 +55,40 @@ internal static class ContactTerrainCorridorOracle
                     if (part.Kind != PhysicsEvidenceKind.SolidPolygon || part.Key.Source != face.Key.Source || part.Key.Address != face.Key.Address) continue;
                     foreach (var p in part.Points) { min = Math.Min(min, p.Y); max = Math.Max(max, p.Y); }
                 }
-                if (new DescentNumber(max) < minimumBed) continue;
+                if (new ReferenceDescentNumber(max) < minimumBed) continue;
                 if (min <= upper + bodyHeight && max >= lower) return false;
             }
             if (face.Normal.Y == 0)
             {
                 double min = double.PositiveInfinity, max = double.NegativeInfinity;
                 foreach (var p in face.Points) { min = Math.Min(min, p.Y); max = Math.Max(max, p.Y); }
-                if (new DescentNumber(max) >= minimumBed && min <= upper + bodyHeight && max >= lower) return false;
+                if (new ReferenceDescentNumber(max) >= minimumBed && min <= upper + bodyHeight && max >= lower) return false;
                 continue;
             }
-            var polygon = DescentGeometry.Cell(face.Points, left, bottom, o.CellSize);
+            var polygon = ReferenceDescentGeometry.Cell(face.Points, left, bottom, o.CellSize);
             foreach (var floor in ground)
             {
-                var overlap = DescentGeometry.Overlap(polygon, floor.Polygon);
-                if (DescentGeometry.Area2(overlap).Sign == 0) continue;
+                var overlap = ReferenceDescentGeometry.Overlap(polygon, floor.Polygon);
+                if (ReferenceDescentGeometry.Area2(overlap).Sign == 0) continue;
                 var support = evidence.Face(floor.Face);
-                if (DescentObstruction.Intersects(face.Points, support.Points, overlap, lower, upper + bodyHeight))
+                if (Intersects(face, support, overlap, lower, upper + bodyHeight))
                     return false;
             }
         }
         return true;
+    }
+
+    static bool Intersects(DescentFace face, DescentFace support, List<ReferenceDescentPoint> overlap,
+        double lower, double upper)
+    {
+        var obstacle = face.Points.ToArray();
+        var bed = support.Points.ToArray();
+        var low = new ReferenceDescentNumber(lower);
+        var high = new ReferenceDescentNumber(upper);
+        var clipped = ReferenceDescentGeometry.Clip(overlap, p =>
+            ReferenceDescentGeometry.Height(obstacle, p) - ReferenceDescentGeometry.Height(bed, p));
+        clipped = ReferenceDescentGeometry.Clip(clipped, p => ReferenceDescentGeometry.Height(obstacle, p) - low);
+        clipped = ReferenceDescentGeometry.Clip(clipped, p => high - ReferenceDescentGeometry.Height(obstacle, p));
+        return clipped.Count != 0;
     }
 }

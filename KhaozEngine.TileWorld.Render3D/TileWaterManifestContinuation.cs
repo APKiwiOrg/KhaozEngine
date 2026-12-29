@@ -9,7 +9,7 @@ namespace KhaozEngine.TileWorld;
 /// contains every consumed boundary breakpoint, so its edges follow the actual mesh profiles, including LOD
 /// fans and cut tiles. Shared exterior vertices resolve concave corners without overlapping extrusion strips.
 /// Original triangles are never changed. The ordinary field proof still certifies coverage and rounding seams.</summary>
-internal sealed class TileWaterManifestContinuation(TileWorldDocument document, TileRect domain,
+internal sealed class TileWaterManifestContinuation(float tileSize, TileRect domain,
     IReadOnlyList<RegionCoord> absent)
 {
     const double InterpolationSlack = 16d / (1L << 50);
@@ -67,9 +67,9 @@ internal sealed class TileWaterManifestContinuation(TileWorldDocument document, 
     internal void Append(List<Vertex> vertices)
     {
         if (absent.Count == 0 || _sources.Count == 0) return;
-        double tileSize = document.TileSize;
-        double minX = domain.X * tileSize, maxX = ((long)domain.X + domain.Width) * tileSize;
-        double minZ = -((long)domain.Z + domain.Height) * tileSize, maxZ = -(long)domain.Z * tileSize;
+        double size = tileSize;
+        double minX = domain.X * size, maxX = ((long)domain.X + domain.Width) * size;
+        double minZ = -((long)domain.Z + domain.Height) * size, maxZ = -(long)domain.Z * size;
         var rectangles = new List<Bounds>();
         var xs = new SortedSet<double>();
         var zs = new SortedSet<double>();
@@ -163,7 +163,7 @@ internal sealed class TileWaterManifestContinuation(TileWorldDocument document, 
             if (source.Region.Rx == rx - 1) return source.Bounds.MaxX;
         foreach (Source source in _sources)
             if (source.Region.Rx == rx) return source.Bounds.MinX;
-        return (long)rx * TileRegion.Size * (double)document.TileSize;
+        return (long)rx * TileRegion.Size * (double)tileSize;
     }
 
     double BoundaryZ(int rz)
@@ -172,6 +172,6 @@ internal sealed class TileWaterManifestContinuation(TileWorldDocument document, 
             if (source.Region.Rz == rz) return source.Bounds.MaxZ;
         foreach (Source source in _sources)
             if (source.Region.Rz == rz - 1) return source.Bounds.MinZ;
-        return -(long)rz * TileRegion.Size * (double)document.TileSize;
+        return -(long)rz * TileRegion.Size * (double)tileSize;
     }
 }

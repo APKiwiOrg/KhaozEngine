@@ -29,16 +29,13 @@ namespace KhaozEngine.Gpu
 
         /// <summary>
         /// True when the device is running on a software rasterizer, false when it is not, null when the backend
-        /// cannot say. On Direct3D11 this is <c>DXGI_ADAPTER_FLAG_SOFTWARE</c> off the adapter the device was
-        /// actually created on, which is what makes it right on the path where nothing in the engine picked the
-        /// adapter at all.
+        /// cannot say.
         /// </summary>
         public bool? SoftwareAdapter { get; }
 
         /// <summary>
-        /// Why the device was LOST, or null while it is fine (which is nearly every session). On Direct3D11 this
-        /// is <c>GetDeviceRemovedReason</c>'s answer as a stable token plus the call site that first noticed,
-        /// read at that site because the removal HRESULT is sticky and every later call returns it too.
+        /// Why the device was LOST, or null while it is fine (which is nearly every session). The text is the
+        /// backend's own token for the failure plus the call site that first noticed.
         /// </summary>
         public string? DeviceLossReason { get; }
 

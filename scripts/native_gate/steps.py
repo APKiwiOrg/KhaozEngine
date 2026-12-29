@@ -1,5 +1,6 @@
 """What every step of the gate has in common: its inputs, how it runs and when an earlier pass still stands."""
 
+import contextlib
 import functools
 import os
 from pathlib import Path
@@ -8,12 +9,13 @@ import subprocess
 import sys
 import time
 
+from .shader_caches import shader_cache, user_caches
 from .tools import DOTNET_ENVIRONMENT, result_environment
 from .tree import digest
 
 # A golden is only ever rewritten by hand, and a faulty platform test must not open a window on this desktop.
 # No step takes the focus of the desktop. A configure with the warp switch registers a test that does.
-STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "SDL_VIDEO_DRIVER": "offscreen", "KE_NATIVE_COCOA_WARP_TESTS": None,
+STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "KE_GPU_TESTS": None, "SDL_VIDEO_DRIVER": "offscreen", "KE_NATIVE_COCOA_WARP_TESTS": None,
                     "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
 
 
@@ -49,6 +51,10 @@ class Step:
         """What a working run holds in the key instead."""
         return self.gate.area(self.area)
 
+    def final_files(self):
+        """What a final run holds in the key."""
+        return self.gate.area(self.area)
+
     def tools(self):
         return []
 
@@ -66,7 +72,7 @@ class Step:
         inherited = {name: value for name, value in result_environment().items() if name not in own and name not in STEP_ENVIRONMENT}
         parts = {
             "command": [type(self).__name__, self.details, gate.options.final], "gate scripts": gate.scripts,
-            "files": gate.area(self.area) if gate.options.final else self.files(),
+            "files": self.final_files() if gate.options.final else self.files(),
             "tools": [gate.tools.system(), *self.tools()], "environment": [own, inherited], "outside": self.outside()}
         return {label: digest(value) for label, value in parts.items()}
 
@@ -78,13 +84,14 @@ class Step:
         """Run the step and return what a later step needs to know of it."""
         raise NotImplementedError
 
-    def call(self, log, *command, environment=None, folder=None, check=True, budget=None):
+    def call(self, log, *command, environment=None, folder=None, check=True, budget=None, draws=False):
         """Run a command into the log. With a budget it is interrupted after that many seconds."""
         command = [str(word) for word in command]
         started = time.monotonic()
-        variables = {**os.environ, **STEP_ENVIRONMENT, "TMPDIR": self.gate.temporary, **(environment or {})}
-        variables = {name: value for name, value in variables.items() if value is not None}
-        with open(log, "ab") as output:
+        cache = shader_cache(user_caches()) if draws and self.gate.is_mac else contextlib.nullcontext({})
+        with cache as selected, open(log, "ab") as output:
+            variables = {**os.environ, **STEP_ENVIRONMENT, "TMPDIR": self.gate.temporary, **selected, **(environment or {})}
+            variables = {name: value for name, value in variables.items() if value is not None}
             output.write(f"$ {' '.join(command)}\n".encode())
             output.flush()
             with self.gate.children.run(command, cwd=folder or self.gate.root, stdin=subprocess.DEVNULL, stdout=output,

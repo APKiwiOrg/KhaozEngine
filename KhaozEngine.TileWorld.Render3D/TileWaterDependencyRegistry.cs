@@ -20,7 +20,7 @@ internal sealed class TileWaterDependencyRegistry
     static readonly Comparer<(RegionCoord Region, int Plane)> Order = Comparer<(RegionCoord Region, int Plane)>.Create(Compare);
     long _serial;
 
-    /// <summary>Increments on every announced change, owned or not. Refusal latches compare it.</summary>
+    /// <summary>Increments on every announced change, owned or not. Water that was queued for a change compares it.</summary>
     internal long Revision { get; private set; }
 
     internal int EpochCount => _epochs.Count;

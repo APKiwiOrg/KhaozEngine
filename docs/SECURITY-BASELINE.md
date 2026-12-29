@@ -24,8 +24,8 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 |---|---|---|
 | SDL3 (static in `khaoz_native`), the stock window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
 | Silk.NET + GLFW (natives bundled per-RID), the other window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
-| The platform graphics driver (Metal, Direct3D 11, Vulkan) | `KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
-| Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
+| The platform graphics driver (Metal, Vulkan) | `KhaozEngine.Gpu.Metal` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
+| Metal shader library compiler | `KhaozEngine.Gpu.Metal` | Native compilation of MSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
 | `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Gpu.Vulkan` and `KhaozEngine.Gpu.Metal` through `KhaozEngine.Native`, the default backends of every system | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
 | `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | All shipped 3D physics, including collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
@@ -125,16 +125,21 @@ that is the transport's and the game's responsibility.
   either posture. Audit it in `KhaozEngine.Persistence/SaveEncoding.cs` and `GameStorage.cs`.
 - **Serialization** (`KhaozEngine.Serialization`): shared `System.Text.Json` defaults (tolerant-read).
   The engine does not use `BinaryFormatter` or any known-unsafe deserializer; JSON is the wire/disk format.
-- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader.Load` / `LoadSkinned` parse mesh data. Meshes a
-  game ships are trusted. `LoadSkinned` validates the rig at load (rejects a joint count over the
-  128-bone per-draw cap and any `JOINTS_0` index outside `[0, jointCount)`) so a malformed skin fails
-  cleanly at load instead of indexing past the bone palette mid-frame. A game that loads meshes from an
-  untrusted source is still parsing untrusted bytes in managed code (bounded by managed memory-safety,
-  but it can throw or produce degenerate geometry); the game owns that decision.
-- **Native glTF reader** (`native/src/render/gltf/`): reads a GLB as hostile input, with constant limits on size,
-  nesting, table lengths, decoded bytes and visited elements, and refuses what it cannot bound or verify. Nothing in
-  the product calls it, so the loader above is still the one a game runs. See
-  [Model files (glTF)](../native/README.md#model-files-gltf).
+- **glTF meshes** (`KhaozEngine.Render3D`): `GltfLoader` passes GLB and standalone text glTF path imports
+  to the native reader, which
+  bounds size, nesting, table lengths, decoded bytes and visited elements. It checks rig size and
+  joint indices before skinning. For path imports, managed code opens declared external resources,
+  checks the opened file type and caps bytes per file and across the load. Ordinary material loading
+  limits distinct encoded image ranges and decoded RGBA8 bytes to 1 GiB each per load. Strict loading
+  limits the encoded ranges the same way and decodes within the image and peak allowances of its caller.
+  The native image decoder refuses a JPEG with more than 256 scans, because each scan costs a pass over the
+  whole picture. The default file
+  resolution follows filesystem links. The internal policy receives the normalized requested path
+  with links still in it. A policy for a restricted content root must resolve links before allowing
+  the path it returns. When `ke-tileedit` checks clearance or measures heights for a world,
+  it resolves each external buffer and image relative to its model and refuses it if the resolved
+  path leaves the open session's content root. The glTF reader refuses absolute resource references.
+  See [Model files (glTF)](../native/README.md#model-files-gltf).
 
 ### 3. Monetized or leaderboard-scored currency
 

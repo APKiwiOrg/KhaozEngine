@@ -35,7 +35,6 @@ public sealed class RendererPerfRehearsalControlsTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
     public void Controls_class_keeps_all_full_control_counts_and_one_short_conditioning_batch(string leg)
     {
         var manifest = RendererPerfRehearsalManifestTests.Parse(ManifestJson(leg));
@@ -52,7 +51,6 @@ public sealed class RendererPerfRehearsalControlsTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
     public void Controls_class_refuses_extra_scene_work_schedule_drift_and_paid_or_foreign_mappings(string leg)
     {
         JsonObject original = ManifestJson(leg);
@@ -70,11 +68,11 @@ public sealed class RendererPerfRehearsalControlsTests
                 case "control-order": json["controls"]!.AsArray().ReverseInPlace(); break;
                 case "warmup": json["controls"]![0]!["warmupFrames"] = 32; break;
                 case "measured": json["controls"]![0]!["measuredFrames"] = 64; break;
-                case "paid-runner": json["execution"]!["runner"] = leg == "linux-vulkan" ? "gpu-t4-linux" : "gpu-t4-windows"; break;
-                case "other-runner": json["execution"]!["runner"] = leg == "linux-vulkan" ? "windows-2025-vs2026" : "ubuntu-24.04"; break;
+                case "paid-runner": json["execution"]!["runner"] = "gpu-t4-linux"; break;
+                case "other-runner": json["execution"]!["runner"] = "windows-2025-vs2026"; break;
                 case "hardware": json["execution"]!["adapterPolicy"] = "nvidia-t4-hardware"; break;
-                case "other-software": json["execution"]!["adapterPolicy"] = leg == "linux-vulkan" ? "microsoft-warp-software" : "mesa-lavapipe-software"; break;
-                case "backend": json["execution"]!["backend"] = leg == "linux-vulkan" ? "d3d11" : "vulkan"; break;
+                case "other-software": json["execution"]!["adapterPolicy"] = "microsoft-warp-software"; break;
+                case "backend": json["execution"]!["backend"] = "metal"; break;
                 case "leg": json["execution"]!["leg"] = "windows-vulkan"; break;
                 case "full-unit": json["limits"]!["unitSeconds"] = 19800; break;
                 case "full-job": json["limits"]!["jobMinutes"] = 350; break;
@@ -92,7 +90,6 @@ public sealed class RendererPerfRehearsalControlsTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
     public void Driver_executes_short_conditioning_and_twelve_control_sessions_with_correctness_verdict(string leg)
     {
         var template = Report(leg);

@@ -182,13 +182,13 @@ internal static class RendererPerfCompilerCorrespondence
         for (int n = 0; n < Math.Min(stages.Length, actual.Length); n++)
         {
             var s = stages[n]; var a = actual[n];
-            bool slangEntry = encoding is RendererPerfCompiledStages.BundleHlsl or RendererPerfCompiledStages.BundleMsl;
+            bool slangEntry = encoding is RendererPerfCompiledStages.BundleMsl;
             if (kind == RendererPerfPipelineKind.Compute)
                 Require(s.Stage == "compute" && (slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main"),
                     "Compute stage or entry point is foreign.");
-            else if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+            else if (backend is GpuBackendKind.VulkanNative)
                 Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main")
-                    && s.Stage == (n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
+                    && s.Stage == (n == 0 ? "vertex" : "fragment"),
                     "Primary backend stage or entry point is foreign.");
             Require(s.Stage == a.Stage && s.EntryPoint == a.EntryPoint && encoding is not null
                 && a.SourceSha256 == RendererPerfCompiledStages.Digest(s.Source, encoding),
@@ -213,14 +213,13 @@ internal static class RendererPerfCompilerCorrespondence
         else Require(r.Graphics is null, "Compute recipe has graphics state.");
         string layout = RendererPerfConstructionResolvedIdentity.Layout(r, i.Layouts);
         Require(w.LayoutSha256.Sha256 == layout, "Resolved ordered layout identity disagrees.");
-        if (configuration.Backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+        if (configuration.Backend is GpuBackendKind.VulkanNative)
         {
-            string backend = configuration.Backend == GpuBackendKind.VulkanNative ? "vulkan" : "d3d11";
-            Require(w.Stages.All(s => s.ShaderArtifactSha256.Source == (backend == "vulkan" ? "spirv.bytes/1" : "dxbc.bytes/1")),
+            Require(w.Stages.All(s => s.ShaderArtifactSha256.Source == "spirv.bytes/1"),
                 "Primary artifacts require actual compiled-byte encoding provenance.");
             Require(w.ShaderArtifactSha256.Status == GpuDiagnosticStatus.Available && w.Stages.All(s => s.ShaderArtifactSha256.Status == GpuDiagnosticStatus.Available),
                 "Primary backend artifact identity is missing.");
-            Require(w.LayoutSha256.Source == backend + ".layout/1" && w.PipelineSha256.Source == backend + ".pipeline/1"
+            Require(w.LayoutSha256.Source == "vulkan.layout/1" && w.PipelineSha256.Source == "vulkan.pipeline/1"
                 && w.PipelineSha256.Sha256 == RendererPerfConstructionResolvedIdentity.Pipeline(r, w, layout, configuration.Backend),
                 "Resolved pipeline state identity disagrees.");
         }
@@ -257,7 +256,7 @@ internal static class RendererPerfCompilerCorrespondence
 
     static void Configuration(GpuEffectiveDiagnosticConfiguration p, GpuEffectiveDiagnosticConfiguration d, ImmutableArray<string>.Builder reasons)
     {
-        if (p.Backend is not (GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native))
+        if (p.Backend is not GpuBackendKind.VulkanNative)
             reasons.Add("Compiler correspondence requires a primary named backend.");
         _ = GpuDiagnosticIdentityEncoding.Configuration(p); _ = GpuDiagnosticIdentityEncoding.Configuration(d);
         if (string.IsNullOrWhiteSpace(p.AdapterKey) || string.IsNullOrWhiteSpace(p.Driver) || p.Backend != d.Backend
@@ -280,9 +279,9 @@ internal static class RendererPerfCompilerCorrespondence
         var q = read.Request; var backend = diagnostic.Backend;
         if (!counts.EnumerationRequired && backend == GpuBackendKind.VulkanNative && diagnostic.PipelineStatisticsSupported)
             reasons.Add("Supported Vulkan capture cannot claim not-applicable enumeration.");
-        bool profile = backend == GpuBackendKind.VulkanNative ? q.MaximumExecutables == 64 && q.MaximumStatisticsPerExecutable == 256
+        bool profile = backend == GpuBackendKind.VulkanNative && q.MaximumExecutables == 64 && q.MaximumStatisticsPerExecutable == 256
             && q.MaximumTotalStatistics is >= 0 and <= 16384 && q.MaximumTextUtf8Bytes == 256 && q.MaximumCompilerFlagsUtf8Bytes == 16384
-            && q.MaximumEnumerationAttempts == 4 : backend == GpuBackendKind.Direct3D11Native && q == new GpuPipelineCompilerReadRequest(2, 30, 60, 4096, 16384, 4);
+            && q.MaximumEnumerationAttempts == 4;
         foreach (var executable in report.Executables)
         {
             if (RendererPerfConstructionEncoding.Utf8.GetByteCount(executable.Name) > q.MaximumTextUtf8Bytes

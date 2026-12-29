@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Primitives;
@@ -191,8 +190,6 @@ namespace KhaozEngine.Tests.Gpu
             WaitForHostTimestampAvailability(device);
             Assert.Equal(GpuTimestampStatus.Ready, ResolveChecked(pool, completion, ticks, out period));
             output.WriteLine(FormattableString.Invariant($"timestamp branch: supported, periodNanoseconds={period:R}"));
-            if (pool is D3D11TimestampPool d3d11)
-                output.WriteLine(FormattableString.Invariant($"timestamp branch: supported, frequency={d3d11.Frequency}, periodNanoseconds={period:R}"));
             Assert.Equal(0ul, ticks[0]);
             Assert.True(ticks[1] >= ticks[0]);
             Assert.True(ticks[2] >= ticks[1]);

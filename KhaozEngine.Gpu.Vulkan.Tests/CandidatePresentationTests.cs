@@ -299,14 +299,17 @@ public sealed partial class CandidateTests
             NativeLibrary.GetExport(fixture, "khaoz_test_complete_window_acquire");
         var released = (delegate* unmanaged[Cdecl]<uint>)
             NativeLibrary.GetExport(fixture, "khaoz_test_window_admission_released");
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.UserPreference, null), ownsDevice: true);
         try
         {
             ulong handle = device.Handle;
             var memory = device.ReadMemorySnapshot();
             Assert.NotNull(memory.LiveResourceCount.Value);
-            var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
+            var failure = Assert.Throws<GpuCloseException>(context.Dispose);
+            Assert.Equal(GpuCloseRefusal.WorkPending, failure.Reason);
+            Assert.True(failure.MayHideWindow);
+            Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
             var closeFailure = Assert.Single(failure.Failures);
             Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
             var close = Assert.IsType<VulkanResultException>(closeFailure.Error);

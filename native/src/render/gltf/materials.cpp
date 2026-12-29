@@ -3,25 +3,37 @@
 #include "common/fp_scope.hpp"
 #include "finite.hpp"
 #include "image_sniff.hpp"
+#include "khaoz/khaoz_gltf.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace khaoz::render::gltf {
 namespace {
 
-// The order in which SharpGLTF asks. The first that is named wins, whether or not it can be used.
-std::optional<image_index> named_image(const texture_row& texture) noexcept {
-    if (texture.dds)
-        return texture.dds;
-    if (texture.webp)
-        return texture.webp;
-    return texture.ktx2 ? texture.ktx2 : texture.source;
+std::optional<image_index> named_image(const loaded_document& document, const texture_row& texture) noexcept {
+    const auto& tables = document.tables;
+    const std::array overrides{std::pair{texture.dds, tables.required_dds},
+                               std::pair{texture.webp, tables.required_webp},
+                               std::pair{texture.ktx2, tables.required_ktx2}};
+    for (const auto& [image, required] : overrides) {
+        if (!image)
+            continue;
+        if (!required && texture.source &&
+            sniff_image(document.images[image->get()].bytes()) == image_kind::unreadable &&
+            holds_image(document.images[texture.source->get()].bytes()))
+            return texture.source;
+        return image;
+    }
+    return texture.source;
 }
 
-std::optional<image_index> channel_image(const loaded_document& document, std::optional<texture_index> texture) {
+std::optional<image_index> channel_image(const loaded_document& document, std::optional<texture_index> texture,
+                                         uint32_t bit, uint32_t& textured) {
     if (!texture)
         return std::nullopt;
-    const auto image = named_image(document.tables.textures[texture->get()]);
+    textured |= bit;
+    const auto image = named_image(document, document.tables.textures[texture->get()]);
     if (!image || !holds_image(document.images[image->get()].bytes()))
         return std::nullopt;
     return image;
@@ -70,11 +82,14 @@ material_record material_record_of(const loaded_document& document, std::optiona
     if (!finite(record.emissive_factor))
         refuse(refusal_reason::arithmetic_overflow, {gltf_table::materials, material->get()});
     record.alpha_cutoff = row.alpha == alpha_mode::opaque ? 0.0F : row.alpha_cutoff;
-    record.base_color = channel_image(document, row.base_color_texture);
-    record.normal = channel_image(document, row.normal_texture);
-    record.metallic_roughness = channel_image(document, row.metallic_roughness_texture);
+    record.base_color =
+        channel_image(document, row.base_color_texture, KHAOZ_GLTF_MATERIAL_BASE_COLOR, record.textured);
+    record.normal = channel_image(document, row.normal_texture, KHAOZ_GLTF_MATERIAL_NORMAL, record.textured);
+    record.metallic_roughness = channel_image(document, row.metallic_roughness_texture,
+                                              KHAOZ_GLTF_MATERIAL_METALLIC_ROUGHNESS, record.textured);
+    const auto emissive = channel_image(document, row.emissive_texture, KHAOZ_GLTF_MATERIAL_EMISSIVE, record.textured);
     if (record.emissive_factor != std::array<float, 3>{})
-        record.emissive = channel_image(document, row.emissive_texture);
+        record.emissive = emissive;
     return record;
 }
 

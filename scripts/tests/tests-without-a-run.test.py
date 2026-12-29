@@ -1,6 +1,6 @@
-"""A landing is red for a test that nothing ran, a list that is out of date and a result file that is missing."""
+"""Test the landing census and the early pull request check."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
@@ -63,13 +63,13 @@ RUNS, SKIPS, LATER = "Example.Window.Opens", "Example.Window.Closes(depth: 1)", 
 NATIVE = "gpu.Metal.Timestamps"
 
 
-def trx(**outcomes):
+def trx(project=PROJECT, **outcomes):
     root = ET.Element("{ns}TestRun")
     definitions, found = (ET.SubElement(root, "{ns}" + name) for name in ("TestDefinitions", "Results"))
     for number, (test, reason) in enumerate(outcomes.items()):
         owner, _, method = test.partition("(")[0].rpartition(".")
         unit = ET.SubElement(definitions, "{ns}UnitTest", id=str(number))
-        ET.SubElement(unit, "{ns}TestMethod", className=owner, name=method, codeBase=f"D:\\out\\{PROJECT}.dll")
+        ET.SubElement(unit, "{ns}TestMethod", className=owner, name=method, codeBase=f"D:\\out\\{project}.dll")
         row = ET.SubElement(found, "{ns}UnitTestResult", testId=str(number), outcome="NotExecuted" if reason else "Passed")
         ET.SubElement(ET.SubElement(row, "{ns}Output"), "{ns}Message").text = reason
     return ET.tostring(root)
@@ -157,6 +157,136 @@ class JudgementTests(unittest.TestCase):
         self.assertEqual(0, self.landing(short)[0])
 
 
+class PullRequestJudgementTests(unittest.TestCase):
+    GPU_PROJECT = "KhaozEngine.Render.Tests"
+    GPU_REASON = "set KE_GPU_TESTS=1 (strict) or KE_GPU_TESTS=probe (skip if no device) to run GPU golden tests"
+    GPU_FACT = "KhaozEngine.Tests.Gpu.SceneGpuTests.DrawsNewScene"
+    EXISTING_GPU_FACT = "KhaozEngine.Tests.Gpu.SceneGpuTests.DrawsScene"
+    RECEIPT = "KhaozEngine.Tests.Gpu.ManagedRendererReceiptTests.WeeklyRowFinishesAFrameWithTheManagedRenderer"
+
+    def compare(self, pr, queue, entries=(), names=()):
+        with tempfile.TemporaryDirectory() as scratch, redirect_stdout(StringIO()) as output:
+            runs = []
+            for run, archives in (("pull-request", pr), ("queue", queue)):
+                folder = Path(scratch) / run
+                folder.mkdir()
+                kept = {name: name for name in archives}
+                (folder / "run.json").write_text(json.dumps(dict(run=run, full=False, kept=kept)))
+                for name, content in archives.items():
+                    (folder / name).mkdir()
+                    (folder / name / "tests.trx").write_bytes(content)
+                if run == "pull-request" and names:
+                    (folder / next(iter(archives)) / RULE.NAMES).write_text(
+                        "".join(f"{project}\t{test}\n" for project, test in names))
+                evidence, missing = RULE.read([folder])
+                self.assertFalse(missing)
+                runs.append(evidence)
+            status = RULE.check_pull_request(*runs, entries)
+        return status, output.getvalue()
+
+    def test_a_new_gpu_fact_can_run_in_metal_rest(self):
+        old = {self.EXISTING_GPU_FACT: self.GPU_REASON}
+        pr = {"Linux x64 product": trx("KhaozEngine.TileEdit.Tests", **old, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx("KhaozEngine.TileEdit.Tests", **old),
+                 "Metal rest": trx("KhaozEngine.TileEdit.Tests", **{self.EXISTING_GPU_FACT: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(0, status, output)
+
+    def test_a_new_tile_edit_native_fact_needs_a_job_for_its_project(self):
+        project = "KhaozEngine.TileEdit.Tests"
+        test = "KhaozEngine.Tests.TileEdit.ArchetypeHeightProcessTests.MeasuresTexturedArchetypeWithoutDecodingItsDamagedTexture"
+        native_reason = "Set KE_NATIVE_TESTS=1 to run native tests."
+        other = "KhaozEngine.Tests.Native.NativeLoaderTests.LoadsLibrary"
+        headless = trx(project, **{RUNS: None})
+        pr = {"Linux x64 product": trx(project, **{RUNS: None, test: native_reason})}
+        queue = {"Linux x64 product": headless,
+                 "Linux x64 native skips": trx("KhaozEngine.Native.Tests", **{other: native_reason}),
+                 "Native managed": trx("KhaozEngine.Native.Tests", **{other: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(1, status)
+        self.assertIn(test, output)
+        self.assertIn("::error ", output)
+
+    def test_the_weekly_managed_renderer_receipt_needs_its_entry(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.RECEIPT: "Requires the weekly managed renderer receipt."})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        status, output = self.compare(pr, queue)
+        self.assertEqual(1, status)
+        self.assertIn(self.RECEIPT, output)
+        entry, = (entry for entry in ROSTER["tests"] if entry["test"] == self.RECEIPT)
+        self.assertEqual(0, self.compare(pr, queue, [entry])[0])
+
+    def test_a_job_that_skipped_for_the_reason_cannot_vouch_for_it(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: self.GPU_REASON})}
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, LATER: self.GPU_REASON})}
+        self.assertEqual(1, self.compare(pr, queue)[0])
+
+    def test_a_test_taken_off_the_list_warns_when_a_landing_job_can_run_it(self):
+        blocked = "These mutations target the bundled HLSL compiled by Direct3D 11."
+        queue = {"Linux x64 product": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON, self.GPU_FACT: self.GPU_REASON}),
+                 "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None, self.GPU_FACT: blocked})}
+        for reason, expected in ((self.GPU_REASON, 0), (blocked, 1)):
+            with self.subTest(reason):
+                status, output = self.compare({"Linux x64 product": trx(self.GPU_PROJECT, **{self.GPU_FACT: reason})}, queue)
+                self.assertEqual(expected, status, output)
+                self.assertIn("::error " if expected else "::warning ", output)
+                self.assertIn(self.GPU_FACT, output)
+
+    def test_a_landing_pass_also_covers_a_test_that_the_pr_did_not_select(self):
+        pr = {"Linux x64 product": trx(self.GPU_PROJECT, **{RUNS: None})}
+        queue = {"Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+        self.assertEqual(0, self.compare(pr, queue, names=[(self.GPU_PROJECT, self.EXISTING_GPU_FACT)])[0])
+
+    def test_a_test_in_an_unknown_project_warns(self):
+        pr = {"New project": trx("New.Tests", **{LATER: "needs a window"})}
+        status, output = self.compare(pr, {"Metal render-1": trx(**{RUNS: None})})
+        self.assertEqual(0, status)
+        self.assertIn("::warning ", output)
+        self.assertIn("New.Tests", output)
+        self.assertIn(LATER, output)
+
+    def test_selective_pr_posts_notices_for_listed_test_sources(self):
+        entries = [
+            dict(test="Example.Window.Opens", reason="Local window", runs="By hand"),
+            dict(test="Example.Other", reason="Private case", runs="By hand"),
+            dict(test="Example.Oracle", reason="Private inputs", runs="By hand"),
+            dict(test="gpu.Metal.Timestamps", reason="Physical GPU", runs="On a Mac"),
+        ]
+        with tempfile.TemporaryDirectory() as scratch, chdir(scratch), redirect_stdout(StringIO()) as output:
+            RULE.git("init", "-q")
+            native = Path("native/tests/test_metal.cpp")
+            native.parent.mkdir(parents=True)
+            sources = {
+                Path("Window.With Space.cs"): "namespace Example; class Window { public void Opens() {} }",
+                Path("Other.cs"): "namespace Example; class Other {}",
+                Path("OracleCases.cs"): "namespace Example.Oracle; class Cases { [Fact] public void Checks() {} }",
+                native: 'TEST_CASE("Timestamps") {}',
+            }
+            for path, source in sources.items():
+                path.write_text(source)
+            RULE.git("add", "--all")
+            commit = ("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm")
+            RULE.git(*commit, "base")
+            for path in sources.keys() - {Path("Other.cs"), native}:
+                path.write_text(sources[path] + "\n")
+            native.unlink()
+            RULE.git("add", "--all")
+            RULE.git(*commit, "pull request checkout")
+            head = RULE.git("rev-parse", "HEAD").decode().strip()
+            args = ["script", "pull-request", scratch, "--run", "7", "--full", "false", "--head", head]
+            with patch.object(sys, "argv", args), patch.object(RULE, "GitHub", side_effect=AssertionError("selective run used API")):
+                roster = Path("roster.json")
+                roster.write_text(json.dumps(dict(groups=[], tests=entries)))
+                with patch.object(RULE, "ROSTER", roster):
+                    self.assertEqual(0, RULE.main())
+        notices = [line for line in output.getvalue().splitlines() if line.startswith("::notice ")]
+        self.assertEqual(3, len(notices))
+        for entry in (entries[0], entries[2], entries[3]):
+            self.assertTrue(any(entry["test"] in line and entry["reason"] in line for line in notices), notices)
+
+
 def archive(**files):
     content = BytesIO()
     with ZipFile(content, "w", ZIP_DEFLATED) as target:
@@ -177,15 +307,27 @@ def listing(key, *rows):
     return json.dumps({"total_count": len(rows), key: rows}).encode()
 
 
+def short_listing(key, total, *rows):
+    return json.dumps({"total_count": total, key: rows}).encode()
+
+
 def job(name, *steps, conclusion="success"):
-    return dict(name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
+    return dict(id=name, name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
 
 
 LINUX = job("Linux", (RULE.KEEP + "linux", "success"), (RULE.KEEP + "other", "skipped"))
 VERDICT = job(RULE.VERDICT, ("Check", None), conclusion=None)
 ARCHIVE = dict(id=1, name="linux", expired=False, created_at="2026-01-01T10:00:00Z")
 MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T11:00:00Z")
-GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+LANDINGS = "workflows/product-ci.yml/runs"
+
+
+def results(second=None, **outcomes):
+    more = {"second.xml": second} if second else {}
+    return archive(**{"tests.trx": trx(**outcomes), RULE.NAMES: f"{PROJECT}\t{RUNS}\n", **more})
+
+
+GOOD = results(**{RUNS: None})
 # The middle of the compressed data, so that the archive itself still opens.
 DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
 
@@ -257,6 +399,90 @@ class DownloadTests(unittest.TestCase):
 
         return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
                                  (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
+
+    def pull_request(self, answers, *listed):
+        """A pull request that skipped a test. Landing 8 ran it, and the archives of the other landings do not have it."""
+        def action(folder):
+            command = ["script", "pull-request", str(folder), "--run", "7", "--full", "true"]
+            roster = folder.with_name("roster.json")
+            entries = [dict(test=name, reason="Needs a window", runs="By hand") for name in listed]
+            roster.write_text(json.dumps(dict(groups=[], tests=entries)))
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
+                return RULE.main()
+
+        ran, other = dict(ARCHIVE, id=2), dict(ARCHIVE, id=4)
+        return self.ask(action, {
+            **{f"runs/{run}/jobs": listing("jobs", LINUX, VERDICT) for run in (6, 7, 8, 9, 10)},
+            **{f"runs/{run}/artifacts": listing("artifacts", other, MARKER) for run in (6, 9, 10)},
+            "runs/7/artifacts": listing("artifacts", ARCHIVE),
+            "runs/8/artifacts": listing("artifacts", ran, MARKER),
+            LANDINGS: listing("workflow_runs", dict(id=8), dict(id=6)),
+            "artifacts/1/zip": results(**{RUNS: None, LATER: "needs a window"}),
+            "artifacts/2/zip": results(**{RUNS: None, LATER: None}),
+            "artifacts/4/zip": results(**{RUNS: None}),
+            **answers,
+        })
+
+    def test_the_pr_uses_the_newest_landing_with_a_full_pass_marker(self):
+        self.assertEqual(0, self.pull_request({}))
+        self.assertEqual(1, self.pull_request({LANDINGS: listing("workflow_runs", dict(id=6), dict(id=8))}))
+        self.assertEqual(0, self.pull_request({
+            LANDINGS: listing("workflow_runs", *(dict(id=number) for number in (10, 9, 8, 6))),
+            "runs/10/artifacts": listing("artifacts", dict(ARCHIVE, id=4), dict(MARKER, expired=True)),
+            "runs/9/artifacts": listing("artifacts", dict(ARCHIVE, id=4)),
+        }))
+
+    def test_an_entry_whose_test_ran_in_the_pr_fails_it(self):
+        for landing in ({}, {LANDINGS: listing("workflow_runs")}):
+            for name, expected in ((RUNS, 1), (LATER, 0)):
+                with self.subTest(name, landing=landing):
+                    self.assertEqual(expected, self.pull_request(landing, name))
+
+    def test_a_job_list_that_changes_while_it_is_read_is_read_again(self):
+        water = job("Water")
+        for label, *pages in (
+                ("the count falls", short_listing("jobs", 4, LINUX, VERDICT), short_listing("jobs", 3, water)),
+                ("two pages overlap", short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, VERDICT, water))):
+            with self.subTest(label):
+                self.assertEqual(0, self.pull_request({"runs/7/jobs": [*pages, listing("jobs", LINUX, VERDICT, water)]}))
+                self.assertEqual([5], self.waits)
+                self.assertEqual(1, self.pull_request({"runs/7/jobs": pages * 4}))
+                self.assertIn("::error ", self.output.getvalue())
+
+    def test_a_landing_that_cannot_be_read_warns_and_cannot_fail_a_pr(self):
+        gone, broken = {"artifacts/2/zip": results(**{RUNS: None})}, results(b"<broken/>", **{RUNS: None})
+        self.assertEqual(1, self.pull_request(gone))
+        for label, answers in (
+                ("no landing", {LANDINGS: listing("workflow_runs")}),
+                ("unreadable jobs", {"runs/8/jobs": refused(403)}),
+                ("a job is not listed", {"runs/8/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
+                ("a job is listed twice", {"runs/8/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, LINUX)]}),
+                ("broken file beside a good one", {"artifacts/2/zip": broken}),
+                ("missing archive", {"runs/8/artifacts": listing("artifacts", MARKER)}),
+                ("no results kept", {"runs/8/jobs": listing("jobs", job("Linux"), VERDICT)})):
+            with self.subTest(label):
+                self.assertEqual(0, self.pull_request(gone | answers))
+                self.assertIn("::warning ", self.output.getvalue())
+
+    def test_incomplete_results_of_the_pr_itself_are_an_error(self):
+        sequence, broken = (results(second=second, **{RUNS: None, LATER: "needs a window"}) for second in (b"<TestSequence/>", b"<broken/>"))
+        self.assertEqual(0, self.pull_request({}))
+        self.assertEqual(0, self.pull_request({"artifacts/1/zip": sequence}))
+        for label, answers in (
+                ("unfinished job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion=None))}),
+                ("cancelled job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="cancelled"))}),
+                ("failed job", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="failure"))}),
+                ("job over its time", {"runs/7/jobs": listing("jobs", LINUX, job("Metal", conclusion="timed_out"))}),
+                ("a job is not listed", {"runs/7/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3)]}),
+                ("a job is listed twice", {"runs/7/jobs": [short_listing("jobs", 3, LINUX, VERDICT), short_listing("jobs", 3, LINUX)]}),
+                ("broken file beside a good one", {"artifacts/1/zip": broken}),
+                ("unreadable jobs", {"runs/7/jobs": refused(403)}),
+                ("missing archive", {"runs/7/artifacts": listing("artifacts")}),
+                ("damaged archive", {"artifacts/1/zip": DAMAGED}),
+                ("no results kept", {"runs/7/jobs": listing("jobs", job("Linux"), VERDICT)})):
+            with self.subTest(label):
+                self.assertEqual(1, self.pull_request(answers))
+                self.assertIn("::error ", self.output.getvalue())
 
     def test_a_fault_is_repeated_three_times_with_longer_waits(self):
         for name, endpoint, fault in (
@@ -434,6 +660,54 @@ class RepositoryTests(unittest.TestCase):
                         f"!(inputs.more == 'true' && {dispatch})"):
             with self.subTest(unknown), self.assertRaises(ValueError):
                 landing_makes_call(unknown)
+
+    def test_native_result_archives_are_discoverable_by_the_landing_census(self):
+        workflow = WORKFLOWS["product-ci.yml"]
+        rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
+        for job, kind, expected in (
+                *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
+                *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
+                ("native-physics", "native-physics", "native-results")):
+            with self.subTest(job=job):
+                keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
+                self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
+                self.assertEqual(expected, keep["with"]["path"].rsplit("/", 1)[1])
+
+    def test_pr_and_landing_censuses_run_before_the_full_marker(self):
+        workflow = WORKFLOWS["product-ci.yml"]
+        verdict = workflow["jobs"]["ci-passed"]
+        steps = verdict["steps"]
+        finish, = (step for step in steps if "/ci-finish@" in step.get("uses", ""))
+        landing, = (step for step in steps if "tests-without-a-run.py landing" in step.get("run", ""))
+        pr, = (step for step in steps if "tests-without-a-run.py pull-request" in step.get("run", ""))
+        self.assertEqual("CI passed", verdict["name"])
+        self.assertEqual({"actions": "read", "contents": "read"}, verdict["permissions"])
+        self.assertLess(steps.index(pr), steps.index(finish))
+        self.assertLess(steps.index(landing), steps.index(finish))
+        self.assertLess(pr["timeout-minutes"], verdict["timeout-minutes"])
+        self.assertNotIn("${{", pr["run"])
+        self.assertEqual("${{ github.token }}", pr["env"]["GH_TOKEN"])
+        self.assertEqual("${{ needs.scope.outputs.pr-full == 'true' }}", pr["env"]["FULL"])
+        for event in ("pull_request", "merge_group", "push"):
+            row = LoggerTests.Row(workflow, "ci-passed", {}, event)
+            self.assertEqual(event == "pull_request", row.holds(row.condition(pr["if"])))
+        checkout = steps[0]["with"]
+        self.assertFalse(checkout["persist-credentials"])
+        self.assertEqual(2, LoggerTests.Row(workflow, "ci-passed", {}, "pull_request").resolve(checkout["fetch-depth"]))
+
+    def test_a_gap_fails_the_pr_and_a_time_limit_does_not(self):
+        step, = (step for step in WORKFLOWS["product-ci.yml"]["jobs"]["ci-passed"]["steps"]
+                 if "tests-without-a-run.py pull-request" in step.get("run", ""))
+        with tempfile.TemporaryDirectory() as scratch:
+            stub = Path(scratch) / "timeout"
+            stub.write_text("#!/bin/sh\nexit $ENDED\n")
+            stub.chmod(0o755)
+            for ended, expected in ((0, 0), (1, 1), (2, 2), (124, 0), (137, 0)):
+                with self.subTest(ended):
+                    env = {**os.environ, "PATH": f"{scratch}{os.pathsep}{os.environ['PATH']}", "NEEDS": "{}", "FULL": "true",
+                           "ENDED": str(ended), "RUNNER_TEMP": scratch, "GITHUB_RUN_ID": "7", "GITHUB_SHA": "0" * 40}
+                    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
+                    self.assertEqual(expected, done.returncode, done.stderr)
 
     def test_every_job_that_runs_tests_keeps_its_results(self):
         found = 0

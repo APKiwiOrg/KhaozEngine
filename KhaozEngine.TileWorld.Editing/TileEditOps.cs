@@ -16,8 +16,11 @@ public static partial class TileEditOps
         (int X, int Z) to, int plane, int rotation = 0)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
+        long dx = Math.Abs((long)to.X - from.X), dz = Math.Abs((long)to.Z - from.Z);
+        if (Math.Max(dx, dz) + 1 > Array.MaxLength)
+            throw new ArgumentOutOfRangeException(nameof(to), to, "The line has too many tiles for a command.");
         var commands = new List<ITileCommand>();
-        foreach ((int x, int z) in Bresenham(from, to))
+        foreach ((int x, int z) in Bresenham(from, to, dx, -dz))
             commands.Add(new PlaceObjectCommand(catalogs, archetypeId, x, z, plane, rotation));
         return new CompositeCommand("Line", commands);
     }
@@ -43,11 +46,13 @@ public static partial class TileEditOps
         var taken = new HashSet<(int X, int Z)>(TileFileKeyHash.Instance);
         foreach (TileObject o in editing.Document.ObjectsIn(rect, plane)) taken.Add((o.X, o.Z));
 
-        for (int gz = rect.Z; gz < rect.Z1; gz += spacing)
-            for (int gx = rect.X; gx < rect.X1; gx += spacing)
+        int z1 = rect.Z1, x1 = rect.X1;
+        for (long gz = rect.Z; gz < z1; gz += spacing)
+            for (long gx = rect.X; gx < x1; gx += spacing)
             {
-                (int x, int z) = Jitter(gx, gz, seed, jitter);
-                if (!rect.Contains(x, z)) continue;
+                (long jitteredX, long jitteredZ) = Jitter((int)gx, (int)gz, seed, jitter);
+                if (jitteredX < rect.X || jitteredX >= x1 || jitteredZ < rect.Z || jitteredZ >= z1) continue;
+                int x = (int)jitteredX, z = (int)jitteredZ;
                 if ((editing.Collision.Get(x, z, plane) & TileCollisionFlags.Blocked) != 0) continue;
                 if (!taken.Add((x, z))) continue;
                 commands.Add(new PlaceObjectCommand(editing.Catalogs, archetypeId, x, z, plane, 0));
@@ -55,30 +60,16 @@ public static partial class TileEditOps
         return new CompositeCommand("Scatter", commands);
     }
 
-    /// <summary>Stamps a prefab as one undo step. The command is a <see cref="SnapshotRectCommand"/> over the
-    /// exact rect <see cref="TilePrefabs.Place"/> touches (its tile rect grown by one tile to the west and
-    /// south and one row and column to the north and east, for the corner writes on its far edges) across the
-    /// planes the prefab carries, so the undo restores the layers, heights, objects and markers the stamp
-    /// overwrote rather than trying to unpick the stamp write by write.
-    ///
-    /// The planes are <paramref name="plane"/> through <paramref name="plane"/> + the prefab's plane count - 1,
-    /// unclipped. A prefab that reaches above the world's planes is refused by
-    /// <see cref="TileEditingDocument.Execute"/> rather than clipped the way <see cref="TilePrefabs.Place"/>
-    /// clips it, because a snapshot must not claim a rect it cannot capture or restore.
-    ///
-    /// A REDO re-runs <see cref="TilePrefabs.Place"/> rather than replaying the writes it made, and Place takes
-    /// a fresh id for every object it stamps. Execute then undo therefore leaves the world hashing exactly as
-    /// it did, but execute, undo, redo leaves the same content wearing different object ids, with the
-    /// document's id allocator further along than one execute would have left it. Object ids are part of a
-    /// region's canonical bytes, so the redone world does NOT hash the same as the first execute, even though
-    /// it is the same world to look at and to play.</summary>
+    /// <summary>Builds a prefab stamp whose redo restores the original object ids and, with the same surrounding world, the world hash.</summary>
     public static SnapshotRectCommand PlacePrefab(TilePrefab prefab, int x, int z, int plane, int rotation)
     {
         ArgumentNullException.ThrowIfNull(prefab);
-        // Rotated the same way the stamp will rotate it, so the width and height below are the ones Place
-        // measures its own touched rect from and the two cannot drift apart.
         TilePrefab rotated = TilePrefabs.Rotate(prefab, rotation);
-        TileRect rect = TileRect.FromCorners(x - 1, z - 1, x + rotated.Width, z + rotated.Height);
+        TileRect rect = TilePrefabPlacement.TouchedRect(rotated, x, z);
+        if (prefab.PlaneCount > 0 && (long)plane + prefab.PlaneCount - 1 > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(plane), plane, "The last prefab plane is outside the coordinate range.");
+        if (prefab.PlaneCount > Array.MaxLength)
+            throw new ArgumentOutOfRangeException(nameof(prefab), "The prefab has too many planes for a command.");
         var planes = new List<int>();
         for (int i = 0; i < prefab.PlaneCount; i++) planes.Add(plane + i);
         return new SnapshotRectCommand("Place prefab", rect, planes,
@@ -87,17 +78,16 @@ public static partial class TileEditOps
 
     // The integer Bresenham walk, both ends inclusive, in one enumerator so the line factory and its tests read
     // the same tile order.
-    static IEnumerable<(int X, int Z)> Bresenham((int X, int Z) from, (int X, int Z) to)
+    static IEnumerable<(int X, int Z)> Bresenham((int X, int Z) from, (int X, int Z) to, long dx, long dz)
     {
         int x = from.X, z = from.Z;
-        int dx = Math.Abs(to.X - x), sx = x < to.X ? 1 : -1;
-        int dz = -Math.Abs(to.Z - z), sz = z < to.Z ? 1 : -1;
-        int err = dx + dz;
+        int sx = x < to.X ? 1 : -1, sz = z < to.Z ? 1 : -1;
+        long err = dx + dz;
         while (true)
         {
             yield return (x, z);
             if (x == to.X && z == to.Z) yield break;
-            int e2 = 2 * err;
+            long e2 = 2 * err;
             if (e2 >= dz) { err += dz; x += sx; }
             if (e2 <= dx) { err += dx; z += sz; }
         }
@@ -106,12 +96,12 @@ public static partial class TileEditOps
     // The jittered tile for one grid point. Both offsets come out of ONE mix, the low half driving x and the
     // high half z, so a point costs a single hash. A jitter of 0 gives a span of 1 and lands the point back on
     // its own grid coordinate.
-    static (int X, int Z) Jitter(int gx, int gz, int seed, int jitter)
+    static (long X, long Z) Jitter(int gx, int gz, int seed, int jitter)
     {
         if (jitter == 0) return (gx, gz);
         ulong h = Mix(((ulong)(uint)gx << 32) | (uint)gz, (ulong)(uint)seed);
-        ulong span = (ulong)(2 * jitter + 1);
-        return (gx + (int)(h % span) - jitter, gz + (int)((h >> 32) % span) - jitter);
+        ulong span = 2UL * (uint)jitter + 1;
+        return (gx + (long)(h % span) - jitter, gz + (long)((h >> 32) % span) - jitter);
     }
 
     // splitmix64's finaliser, run over the point and then over the seeded result, which is enough avalanche for

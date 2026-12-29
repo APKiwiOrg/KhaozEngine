@@ -1,0 +1,113 @@
+# Landings reuse the verdict of their merge group, so no main run of Product CI fills this cache.
+# GitHub scopes caches saved on PR and merge-queue refs to those refs.
+name: Native sanitizer cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - '.github/actions/native-sanitizer-image/**'
+      - .github/workflows/native-sanitizer-cache.yml
+  # The daily run compiles everything from nothing and tests it, so a wrongly reused object shows within a day.
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-sanitizer-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  KEY: native-sanitizer-objects-v1-
+
+jobs:
+  objects:
+    name: 'Build: sanitizer objects'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+    env:
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: recipe
+        name: Read the native domains and the verification toolchain
+        run: |
+          llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
+          {
+            echo "domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)"
+            echo "llvm=$llvm"
+            jq -r '"cc=\(.cc)", "cxx=\(.cxx)", "preset=\(.preset)"' <<< "$llvm"
+          } >> "$GITHUB_OUTPUT"
+      - id: image
+        uses: ./.github/actions/native-sanitizer-image
+        with:
+          domains: ${{ steps.recipe.outputs.domains }}
+          llvm: ${{ steps.recipe.outputs.llvm }}
+          save-layers: 'true'
+      - name: Restore the last objects
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: ${{ env.KEY }}${{ github.run_id }}
+          restore-keys: ${{ env.KEY }}
+      - name: Build
+        env:
+          BUILD_TOOLS: ${{ steps.image.outputs.folder }}
+          CC: ${{ steps.recipe.outputs.cc }}
+          CMAKE_EXE: ${{ steps.image.outputs.cmake }}
+          CXX: ${{ steps.recipe.outputs.cxx }}
+          DOMAINS: ${{ steps.recipe.outputs.domains }}
+          FRESH: ${{ github.event_name == 'schedule' }}
+          NINJA_EXE: ${{ steps.image.outputs.ninja }}
+          SANITIZER_PRESET: ${{ steps.recipe.outputs.preset }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-objects"
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
+            -v "$RUNNER_TEMP/native-objects:/objects" -w /src -e CCACHE_DIR=/objects -e FRESH \
+            -e CC -e CXX -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
+          bash native/scripts/build-sanitized.sh
+          # A hit renews an entry, so what is older than this build belongs to sources that are gone.
+          ccache --evict-older-than "$((SECONDS + 60))s"
+          if [[ "$FRESH" == true ]]; then bash native/scripts/test-sanitized.sh; fi
+          chmod -R a+rX /objects
+          OFFLINE
+          du -sh "$RUNNER_TEMP/native-objects"
+      - name: 'Keep test results: native-sanitized-fresh-results'
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-sanitized-fresh-results
+          path: native/out/build/${{ steps.recipe.outputs.preset }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+      - name: Save the objects
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: ${{ env.KEY }}${{ github.run_id }}
+      # The repository has 10 GB for every cache, and a job that started earlier may still read the last entry.
+      # When a build from nothing does not pass, no saved object counts as confirmed any more.
+      - name: Delete all but the two newest entries, or all if the daily run did not pass
+        if: ${{ success() || github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ job.status == 'success' && 2 || 0 }}
+        run: |
+          set -o pipefail
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$KEY" --sort created_at --order desc \
+            --limit 100 --json id --jq ".[$KEEP:][].id" |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done

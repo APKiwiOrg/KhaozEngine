@@ -72,8 +72,7 @@ internal static class RendererPerfEntrypoint
         writer.RegisterExisting("runtime-admission.json", RendererPerfArtifactProducers.Schema("runtime-admission.json"), runtimeBytes);
         Dictionary<string, RendererPerfPassDefinition[]> layouts;
         IGpuHeadlessDiagnosticSettings settings;
-        GpuBackendKind backendKind = manifest.Execution.Backend == "vulkan"
-            ? GpuBackendKind.VulkanNative : GpuBackendKind.Direct3D11Native;
+        const GpuBackendKind backendKind = GpuBackendKind.VulkanNative;
         try
         {
             budget.Check("renderer.startup.before");
@@ -95,8 +94,7 @@ internal static class RendererPerfEntrypoint
             }
 
             // Assembly references alone do not run the test-support module initializers.
-            if (manifest.Execution.Backend == "vulkan") RendererPerfProviders.RegisterVulkan();
-            else KhaozEngine.Gpu.D3D11.KhaozEngineD3D11.Register();
+            RendererPerfProviders.RegisterVulkan();
             budget.Check("renderer.settings.before");
             settings = GpuDeviceContext.ResolveHeadlessDiagnosticSettings(backendKind, new(false, false));
             budget.Check("renderer.settings.after");
@@ -121,13 +119,12 @@ internal static class RendererPerfEntrypoint
         RendererPerfRunIdentity IdentifyProduction(IGpuDevice device)
         {
             var facts = RendererPerfNativeIdentity.Read(device, manifest.ExecutionClass);
-            string backend = device.Backend == GpuBackendKind.VulkanNative ? "vulkan" : "d3d11";
             identity = new RendererPerfRunIdentity(unit, authorization.ManifestSha256, manifest.WorkloadSha,
                 manifest.BaselineMainSha, head, Env("GITHUB_WORKFLOW_SHA"), Env("GITHUB_RUN_ID"), 1, Environment.ProcessId,
                 RendererPerfRecipe.Hash(File.ReadAllBytes(typeof(RendererPerfEntrypoint).Assembly.Location)),
                 RuntimeInformation.OSDescription, Image(), Cpu(), Environment.Version.ToString(), gc,
                 manifest.Runtime.TieredCompilation, environment, device.Capabilities.DeviceName,
-                facts.Vendor, facts.Device, facts.Driver, backend, facts.Recording, device.Diagnostics.SoftwareAdapter,
+                facts.Vendor, facts.Device, facts.Driver, "vulkan", facts.Recording, device.Diagnostics.SoftwareAdapter,
                 facts.TimestampBits, facts.TimestampPeriodNs, device.Capabilities.SupportsTimestamps, "none", "none", manifest.Execution.CompletionPolicy);
             RendererPerfAdmission.Identity(manifest, identity);
             Write("native-admission.json", new
@@ -136,7 +133,7 @@ internal static class RendererPerfEntrypoint
                 facts,
                 coldStartTicks = coldStart,
                 frequency = Stopwatch.Frequency,
-                clockProbe = backend == "d3d11" ? "one cold two-query submission, no scene frame, no retry" : "selected physical-device timestamp limits"
+                clockProbe = "selected physical-device timestamp limits"
             });
             return identity;
         }

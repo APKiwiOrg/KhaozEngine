@@ -1,5 +1,8 @@
 # KhaozEngine.TileWorld.Editing
 
+`PendingRebuilds` is a read-only view of the pending renderer work. Once the renderer consumes it, use
+`AcknowledgeRebuilds()` to clear it.
+
 The editing kernel over a `KhaozEngine.TileWorld` document: every mutation is a reversible command, so undo
 and redo behave the same way whoever issued the edit. GPU-free and render-free, in the `Foundation` umbrella,
 referencing `KhaozEngine.TileWorld` and `KhaozEngine.Imaging` for PNG heightmap imports. See the
@@ -47,200 +50,115 @@ foreach (TileDirtyRect d in editing.PendingRebuilds)
 editing.AcknowledgeRebuilds();
 
 TileWorldFile.Save(doc, "assets/worlds/hollowmere");
-editing.MarkSaved();                  // clears IsDirty at this history position
+editing.MarkSaved();                  // records the current history position and seals the gesture
 ```
 
 ## The command contract
 
-`ITileCommand` is one reversible edit: `Label` for the undo menu, `Apply(doc)`, `Revert(doc)`, `TryMerge(next)`
-and `DirtyRects`. `TileCommandBase` is the shared base carrying the label, an accumulating `Dirty` list, a
-no-merge default and `AbsorbDirty`, so a concrete command writes only its own mutation.
+Each apply takes a mark of the world. If the command, its preparation or its merge throws, the world returns
+to the mark and the history keeps both stacks. The object id allocator only advances. Catalog edits, files,
+other worlds and a game's command fields are outside the mark.
 
-**Capture happens once, on the FIRST apply.** A command reads the state it will need to revert itself the first
-time it runs and keeps it, so a redo replays the same edit rather than capturing the state its own previous
-apply left behind, which would turn the next undo into a no-op. A command whose validation threw before it
-wrote anything captured nothing, and its revert is a no-op.
+Engine commands record what they changed. Undo checks the values the step left before restoring the previous
+ones. Redo checks the previous values before restoring the recorded effect, including object ids. A write
+beside the step survives. A write over the step can cause `EditConflict`, and an unloaded region that the
+record needs causes `RegionNotLoaded`. Use the refusal's structured fields to locate the difference.
+When multiple rows share a writer key before or after an edit and their sequence changes, the record
+covers the whole group. A direct change to any member can refuse the entire replay.
+The record remains available for retry. Load the region or resolve the conflict and retry. To abandon the
+history, call `History.Clear()`. It preserves the world and an already current saved position.
 
-**Dirty rects are the unit both collision rebaking and renderer invalidation work in.** `TileDirtyRect(Rect,
-Plane)` is a rect of world tiles on one plane, far edges exclusive. Applying and reverting reach the same
-tiles, so one set serves both directions. A rect must cover every tile whose layers, corners or collision
-moved, INCLUDING the full footprint of an object the command removes, measured with `TileFootprint.Of` BEFORE
-the removal, because a rebake cannot measure what is gone. For a corner height it must cover the tiles on both
-sides of every corner that moved.
+Engine edits made through history replay in loaded regions. A snapshot that inserts duplicate ids or names
+by hand can conflict on redo. Replay can restore duplicates that the files supplied, within their original count.
 
-**A merge takes over the other command's rects.** `TryMerge` returning true means the newer command has been
-absorbed and the older one is the only one left to revert, so it MUST first union the newer one's `DirtyRects`
-into its own, which is what `AbsorbDirty` does. A move that drags an object A to B and then B to C while
-keeping only its A and B rects leaves C reading blocked for good once the gesture is undone. Repeated rects are
-kept rather than filtered: rebaking one rect twice costs time, while scanning for duplicates costs a pass over
-the whole accumulated set on every step of a long drag.
+A game command's own `Apply` and `Revert` run inside a step. Engine command records belong to that invocation.
+When a game command redoes an apply of the same nested command instance, a placement reuses its previous id
+and a snapshot replays its effect without running its action. Applies taken back within the game command
+still count in the replay sequence. Extra applies run as new edits. If a nested snapshot edits an object
+the game command created with `document.AddObject`, redo may refuse when the new id differs. Create the
+object inside the snapshot or through `PlaceObjectCommand`.
 
-## `TileEditHistory`
+`TryMerge` runs last, after preparing the edit, and may edit the game's own command fields or catalogs.
+Keep all world writes in `Apply` and `Revert`. When a game command absorbs another, its `Revert` must undo
+the absorbed engine commands before its own, in reverse apply order. Undo refuses if an absorbed record
+was skipped and all its recorded values still stand. On redo, the merged command's snapshot actions run
+again so they can produce the full gesture.
 
-The undo/redo stack with gesture coalescing. `Execute(doc, command)` applies the command and pushes it,
-clearing redo, unless the command on top absorbs it through `TryMerge`, in which case no second step is pushed.
-`Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. A step whose
-command throws stays where it is, so the same call can be tried again, for example after a layer found no
-memory or after an unloaded region is back. The undo of a `CompositeCommand` then goes on at the command that
-threw. A failed undo drops the redo stack, because its steps were recorded over the whole step. The retry that goes
-through drops what was undone in between, which was recorded over the part that was left. A step that can never
-succeed stays too, and the older ones cannot be undone past it.
+## `TileEditHistory` and `TileEditingDocument`
 
-`CanUndo`, `CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced
-gesture counts as one step in `UndoDepth`.
+The history groups moves of the same object into one gesture. It folds uninterrupted single-row moves
+into one change from the first origin to the final destination when that preserves row order. Other
+moves in the gesture keep their individual records. Call
+`SealGesture()` on release or focus loss. `MarkSaved()` and any attempt to undo or redo an existing step
+also end the gesture. Standalone history works without an editor or collision map. Failed undo and redo
+attempts keep both stacks.
 
-A merge barrier is raised after any undo or redo, so the next edit starts a fresh step instead of coalescing
-into a reactivated one. `SealGesture()` raises the same barrier at an explicit boundary (a drag release, focus
-loss, a save) and is idempotent.
+`TileEditingDocument` derives collision and renderer work from the rects the command reports and the
+recorded areas it changed. Object edits use both recorded footprints as applicable, resolved from the current
+catalogs. Unknown archetypes and changes to region membership use whole regions.
+Replay also rebuilds the areas previously baked for that history entry, including the footprints queued during
+a drag. After changing an archetype's size, create a new editing document to rebake its other instances.
+Replaying ground heights also rebuilds upper floors that now follow the
+ground there. `PendingRebuilds` is a read-only view. Consume it and call
+`AcknowledgeRebuilds()` outside a command. The collision map keeps the plane count it had at construction.
+Create a fresh editing document after changing the world to a different plane count.
 
-## `TileEditingDocument`
+`MarkSaved()` records the current position and seals the gesture. `IsDirty` also considers authored
+content and an uncertain home save. `CommandApplied`, `CommandUndone` and `CommandRedone` run after
+the world, history and collision are in step. A listener exception leaves the successful edit in place.
 
-The open world plus its editing state, and the one mutation path a frontend uses.
-
-- `TileEditingDocument(doc, catalogs)` bakes the collision map once up front. `Collision` takes its plane count
-  from `TileWorldDocument.PlaneCount` at that moment and keeps it, so a later change to the document's plane
-  count needs a fresh editing document.
-- `Document`, `Catalogs`, `History` and `Collision` are the parts. `Collision` is derived, never authored and
-  never saved.
-- `Execute(command)`, `Undo()` and `Redo()` are the mutation entry points. Each one rebakes collision over the
-  command's dirty rects (one `TileCollisionBaker.Rebake` per non-empty rect) and then raises the matching
-  event. A command reporting a rect on a plane the collision map does not have is rejected in one pass BEFORE
-  anything applies, so a bad plane is a clean throw rather than a half-rebaked map.
-- `PendingRebuilds` accumulates those same rects, in the order the edits touched them, for a renderer to
-  consume. `AcknowledgeRebuilds()` clears them. Repeats are kept rather than merged, because a rebuild is
-  idempotent and folding rects from unrelated edits into one bounding rect would cover the whole world after
-  two edits at opposite corners. A renderer's own seam margin is its own business (`TileWorldView.MarkDirty`
-  grows a rect by two tiles for exactly that reason).
-- `IsDirty` is tracked by history POSITION against a saved marker, so undoing back to the saved point clears
-  it. `MarkSaved()` seals the current gesture first, so a later same-gesture edit can never merge into the
-  saved command and hide itself. If a fresh edit discards the history branch that held the saved point, that
-  state is unreachable and `IsDirty` stays true until the next save.
-- An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, and the collision
-  map and `PendingRebuilds` take the rects of the step. No event is raised. From then on a history position no longer
-  names one state of the world, so `IsDirty` turns true with every later change and only a save clears it.
-- `SealGesture()` forwards to the history.
-- `CommandApplied`, `CommandUndone` and `CommandRedone` fire after the collision map is up to date, carrying
-  the command. `CommandApplied` fires on EVERY execute, including one that coalesced into the current undo
-  step, because a merged command still applied its mutation.
+Inside a command, save and publication calls, history mutations, opening a new editing document for the
+same world, saving or acknowledging editor state, and public writes to that world's editing collision
+map refuse with `StepRunning`. Read queries and work on another world remain available.
 
 ## The commands
 
-| Command | Constructor | Dirty rects |
+| Command | Constructor | Declared rebuild area |
 |---|---|---|
-| `SetTilesCommand` | `(rect, plane, underlay?, overlay?, shape?, rotation?, settings?)` | the rect on that plane, or none for an empty rect |
-| `SetCornerHeightsCommand` | `(cornerRect, plane, newCm[])` | one tile wider and one taller than the corner rect, starting one tile west and south of it, so it covers the tiles on both sides of every corner |
-| `PlaceObjectCommand` | `(catalogs, archetypeId, x, z, plane, rotation, tags?)` | the archetype's rotated footprint |
-| `MoveObjectCommand` | `(catalogs, id, x, z, plane)` | the footprint it left AND the one it arrived on, plus any absorbed by a merge |
-| `RotateObjectCommand` | `(catalogs, id, rotation)` | BOTH footprints, the old rotation's and the new one's |
-| `RemoveObjectCommand` | `(catalogs, id)` | the object's full footprint, measured before the delete |
-| `SetObjectTagsCommand` | `(id, tags?)` | none |
-| `SetMarkerCommand` | `(name, x, z, plane, tags?)` | none |
-| `RemoveMarkerCommand` | `(name)` | none |
-| `SetFoliageLayerCommand` | `(doc, layer)` | the union of old and new raster extents, split by plane when needed |
-| `RemoveFoliageLayerCommand` | `(doc, id)` | the removed raster extent |
-| `SetClearanceCommand` | `(doc, settings?)` | none |
-| `CreateRegionCommand` | `(coord)` | the region's full tile rect on EVERY plane |
-| `DeleteRegionCommand` | `(coord)` | the region's full tile rect on EVERY plane |
-| `CompositeCommand` | `(label, commands)` | every child's rects, read live |
-| `SnapshotRectCommand` | `(label, rect, planes, mutate)` | the rect on each listed plane |
+| `SetTilesCommand` | `(rect, plane, underlay?, overlay?, shape?, rotation?, settings?)` | The tile rect |
+| `SetCornerHeightsCommand` | `(cornerRect, plane, newCm[])` | The tiles on both sides of the corners |
+| `PlaceObjectCommand` | `(catalogs, archetypeId, x, z, plane, rotation, tags?)` | The rotated footprint |
+| `MoveObjectCommand` | `(catalogs, id, x, z, plane)` | Both footprints |
+| `RotateObjectCommand` | `(catalogs, id, rotation)` | Both rotated footprints |
+| `RemoveObjectCommand` | `(catalogs, id)` | The previous footprint |
+| `SetObjectTagsCommand` | `(id, tags?)` | None |
+| `SetMarkerCommand` | `(name, x, z, plane, tags?)` | None |
+| `RemoveMarkerCommand` | `(name)` | None |
+| `SetFoliageLayerCommand` | `(doc, layer)` | The old and new raster extents |
+| `RemoveFoliageLayerCommand` | `(doc, id)` | The removed raster extent |
+| `SetClearanceCommand` | `(doc, settings?)` | None |
+| `CreateRegionCommand` | `(coord)` | The region rect on every plane |
+| `DeleteRegionCommand` | `(coord)` | The region rect on every plane |
+| `CompositeCommand` | `(label, commands)` | The children's declared areas |
+| `SnapshotRectCommand` | `(label, rect, planes, mutate)` | The declared rect on each plane, plus its actual changes |
 
-**`SetTilesCommand`** fills any subset of a plane's authored layers over a rect. A layer whose argument is null
-is not read, not captured and not touched, so a fill can repaint the ground without disturbing what was built
-on it. Every region the rect spans is checked BEFORE a single write, so a fill running off the edge of the
-authored world leaves the world exactly as it found it rather than painting the half that happened to be there.
-The check walks region coordinates rather than tiles and reports the first gap in reading order.
+`SetTilesCommand` checks every region in the rect before writing. It writes only layers given a value.
+`SetCornerHeightsCommand` skips corners outside loaded regions on apply. `WrittenCount` reports the
+corners written by that apply. Undo can return an upper floor to following the ground.
 
-**`SetCornerHeightsCommand`** writes a rect of CORNERS, one new height per corner in row-major order with z
-outer and rising (south row first). The value array is copied, so a caller reusing a scratch buffer for the
-next brush stroke cannot rewrite what a redo replays. Corners whose own region does not exist are SKIPPED
-rather than thrown on, because the lattice edge-extends into unauthored space and a brush overlapping the edge
-of the world is a normal thing to do. `CornerCount` is what the rect covers and `WrittenCount` what the last
-apply actually landed, so a tool can report how much of a brush or an imported heightmap fell outside the
-world. The written record is refreshed on every apply, so a redo after a region was deleted underneath writes
-fewer corners and the revert follows that rather than writing into a region that is no longer there.
+Every fresh execution of `PlaceObjectCommand` takes a new id. `ObjectId` reports the last id it gave.
+An object or marker that survives replay keeps its instance, including when it moves. Look up a restored
+object by id or a restored marker by name to get its new instance.
+`DeleteRegionCommand` requires a loaded region and restores the deleted region's instance on undo.
+Its delete removes the region from the authored world rather than unloading its file. A recorded
+edit that replaces an unloaded region also requires loading the original before the edit.
 
-**Object commands.** `PlaceObjectCommand` allocates its id on the first apply and keeps it, so a redo re-adds
-the SAME object rather than a new one wearing a new id, and anything referring to it by id survives an undo and
-a redo. `ObjectId` is null until that first apply. The document's allocator is deliberately not rewound by the
-revert, so an id this command released is never handed to something else while the redo still expects it back.
-`MoveObjectCommand` coalesces with a later move of the same object, keeping its own ORIGIN and taking the newer
-target, so one undo returns the object all the way home. `RotateObjectCommand` reports both footprints because
-a non-square footprint covers different tiles at two rotations. `RemoveObjectCommand` captures id, archetype,
-anchor, plane, rotation and tags, and puts the object back with the id it had. `SetObjectTagsCommand` reports
-no rects at all: nothing derived reads tags, the collision baker takes the archetype, anchor, plane and
-rotation, and the renderer takes the mesh.
+Replaying a foliage value edit keeps the layer at its current list position. Replay of an order edit
+checks that the relative order of the affected layers still matches the recorded state.
 
-**Marker commands** report no dirty rects either, for the same reason: a marker draws nothing and blocks
-nothing. `SetMarkerCommand` captures whatever the name held, another marker's position and tags or the fact
-that the name was free, and validates the destination plane and region BEFORE the capture so a failed
-placement leaves both the document and the command untouched. `RemoveMarkerCommand` throws when the name is not
-in the document, because a delete of nothing is a mistake worth reporting rather than a silent no-op in the
-undo stack.
+A composite of engine commands records one change for the entire group, including nested engine groups.
+Undo and redo act on the group. A child of an engine group has no individual apply to revert. A composite
+with a game command records its children separately and undoes them in reverse order. If any child throws,
+the world rolls back without calling the other children's `Revert`.
 
-**Foliage commands** replace or remove one immutable cosmetic layer as one undo step. They capture the old
-layer before applying and report its world-metre raster extent as tile dirty rects, including both planes when
-a replacement moves between them. Collision rebaking receives those rects through the ordinary command path,
-but foliage itself contributes no flags, so collision remains byte identical across apply, undo and redo.
-Removing an absent layer throws `TileWorldException` with `TileWorldRefusal.FoliageLayerMissing` and `LayerId`
-before changing the document or undo history.
-
-**`SetClearanceCommand`** replaces the whole `TileClearanceSettings` declaration, or removes it when the
-settings are null, and puts the previous one back on revert. The settings are immutable, so every clearance edit
-builds the next value and lands through this one command. It reports no dirty rects, because clearance is
-authoring metadata that nothing draws or collides with.
-
-**Region commands** report the region's full tile rect on every plane, because the collision map keeps its
-storage per region and the rebake over those rects is what gives a new region storage and takes it away again.
-Without them the map would keep stale storage for a region the document no longer has, which reads WALKABLE
-rather than blocked. The plane count comes from the document, so the rects can only be built on the first
-apply. `CreateRegionCommand.Created` reports whether that apply actually created the region, and an apply over
-one that was already there is a no-op with a no-op revert. `DeleteRegionCommand` captures the region OBJECT
-itself rather than a copy: `DeleteRegion` detaches the instance untouched, so what the command holds IS the
-pre-delete state, with no clone that could fall out of step and no copy of every layer of every plane, and a
-caller that took a reference before the delete still holds the live region after the undo. Delete and the undo
-of create use the permanent path, so a source-backed world drops its known hash and marker rows instead of
-turning the operation into a safe unload.
-
-**`CompositeCommand`** lands a list of commands as ONE undo step: applied front to back, reverted back to
-front, reporting every child's rects live rather than as a snapshot (a child can only work out what it touched
-while it applies). A child that throws part way takes the whole composite with it, and the ones that already
-applied are reverted back to front before the exception carries on, so an apply either lands whole or leaves
-the document as it found it. A rollback that itself throws does not stop the remaining reverts and does not
-replace the original exception: what comes out is an `AggregateException` whose FIRST inner exception is the
-failure that started it. It never merges, because a composite is already a whole authored operation.
-
-**`SnapshotRectCommand`** runs an arbitrary mutation over a rect and makes it undoable by capturing the
-pre-image first: every authored layer and every corner height inside the rect on each listed plane, which
-layers each touched region had not materialised, plus every object and marker ANCHORED inside it. It is the
-general answer for an edit whose reach is a rect but whose shape is not one command's worth of writes, and it
-is what a prefab stamp goes through. A mutation that throws part way is rolled back here before the exception
-carries on.
-
-## Limits worth knowing, stated rather than solved
-
-- **`SnapshotRectCommand` owns what was inside the rect when it looked, and nothing else.** An object whose
-  ANCHOR is outside the rect but whose footprint reaches into it is not captured, so a mutation that moves or
-  deletes one is not undone. The same goes for an object or marker the mutation moves INTO the rect from
-  outside: the revert sweeps the rect clean before re-adding what it captured, so that one is removed and not
-  put back.
-- **Regions are outside that ownership in both directions.** A region the mutation CREATES inside the rect is
-  not removed by the revert, because the snapshot restores tiles rather than the existence of the region
-  holding them. A region the mutation DELETES makes the revert THROW when it re-adds a captured object there,
-  rather than dropping the object quietly, because a snapshot that cannot restore should say so instead of
-  losing content.
-- **A `SnapshotRectCommand` revert is exact, but its REDO is not necessarily identity-preserving**, because a
-  redo re-runs the mutation rather than replaying its writes. A mutation that allocates object ids allocates
-  fresh ones every time, which `TileEditOps.PlacePrefab` does: execute then undo leaves the world hashing
-  exactly as it did, but execute, undo, redo leaves the same content wearing different ids with the document's
-  allocator further along. Object ids are part of a region's canonical bytes, so that redone world does not
-  hash the same as the first execute even though it is the same world to play.
-- **A `SetCornerHeightsCommand` on a plane above 0 materialises that plane's derived lattice, and `Revert`
-  cannot un-materialise it.** Above plane 0 a null height layer means "derive from plane 0 plus the plane
-  lift", and the document's first corner write on such a plane fills the whole layer from that derivation
-  first. The revert restores the corner VALUES it wrote, so the content is identical, but the layer is now
-  authored rather than derived: different bytes on disk and a different world hash.
-  `SnapshotRectCommand` does track and restore that null-ness for the rect it owns, over a corner span one
-  region wider and taller than its tiles, which is why a prefab stamp undoes to the same bytes.
+A snapshot records every edit its action made, including outside its declared area. Undo and history redo
+replay the record. An engine group nested in a game command also replays its recorded change during redo.
+In a merged game command, redo runs the group's parts again using their previous ids.
+For many placements, use one engine-only composite or place the objects through the document inside
+one snapshot action. Calling individual placement commands in a loop opens a step for each apply.
+Measured rotation cost rose at 1,000 objects per region and fell at 4,000. Individual placement and bulk redo
+cost more than in the previous editor. Bulk undo of 10,000 placements is faster.
+See the [release measurements](../CHANGELOG.md#2500).
 
 ## Refusals
 
@@ -249,6 +167,9 @@ Inspect its `Reason` and the identifiers below, rather than parsing the message.
 
 | `TileWorldRefusal` reason | Refuses | Identifiers |
 | --- | --- | --- |
+| `StepRunning` | Saving, publication, history and editing state changes, or a public collision map write inside an edit step | Reason |
+| `EditConflict` | Undo or redo over content that differs from the recorded values | Region, tile and layer, object id, marker name, foliage layer id or field |
+| `RegionNotLoaded` | Replay or deletion of a region that the document has not loaded | `Region` |
 | `CatalogArchetypeMissing` | Constructing a placement for an archetype absent from the catalogs | `ArchetypeId` |
 | `ObjectMissing` | Moving, rotating, removing or setting tags on an absent object id | `ObjectId` |
 | `MarkerMissing` | Removing an absent marker name | `MarkerName` |
@@ -263,8 +184,9 @@ Inspect its `Reason` and the identifiers below, rather than parsing the message.
 | `PgmHeaderIntegerMalformed` | A missing or non-decimal header integer | `SourceName`, `Field`, `ByteOffset` |
 | `PgmHeaderIntegerOverflow` | A header integer above the supported integer range | `SourceName`, `Field`, `ByteOffset`, `ParsedValue` |
 
-Document admission reasons also propagate unchanged through commands, including `ObjectIdDuplicate` when
-re-adding an occupied id and `MarkerNameInUnloadedRegion` when a marker name belongs to an unloaded region.
+Document admission reasons also propagate through commands, including `ObjectIdDuplicate` when a fresh id is
+already occupied and `MarkerNameInUnloadedRegion` when a marker name belongs to an unloaded region.
+Replay of an occupied id reports `EditConflict` with `ObjectId`.
 The [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals) lists their identifiers.
 
 ## `TileEditOps`
@@ -277,33 +199,32 @@ collision map in step.
   lowers). Above a falloff of 0 the delta is scaled by `1 - falloff * (distance / halfExtent)` clamped into
   0..1, where distance is the Chebyshev distance from the rect centre in CORNER units and halfExtent is the
   distance out to the rect's outermost ring, half of the larger dimension less one. Falloff 1 therefore fades a
-  square brush to exactly nothing on its edge ring, and 0.5 to half there. A rect one corner wide or tall has
-  no extent to fade across, so every corner keeps the full delta.
+  square brush to exactly nothing on its edge ring, and 0.5 to half there. The centre is measured in local
+  corner coordinates. A single corner has no extent to fade across and keeps the full delta.
 - `Flatten(doc, cornerRect, plane, toCm?)` levels every corner to the given height, or to the rounded average
   of the corners as they stand when it is null (half a centimetre rounds away from zero).
-- `Smooth(doc, cornerRect, plane, iterations)` runs an iterated 3 by 3 box blur, taking neighbours outside the
-  rect from the document (read fresh, never written, so the patch blends into the terrain around it) and
-  rounding to whole centimetres between passes. Double buffered, so a pass cannot feed its own half-blurred
-  output to the corners it visits later. Takes 1 to 64 iterations: the result has long since converged by 64,
-  and the ceiling stops a mistyped count from walking the rect billions of times inside a call nobody can
-  cancel.
+- `Smooth(doc, cornerRect, plane, iterations)` runs 1 to 64 passes of a 3 by 3 box blur. It reads the surrounding
+  heights once using the document's corner rules and keeps them fixed so the patch blends into the terrain.
+  Each pass reads the previous pass's whole-centimetre results.
 - `SetHeights(doc, cornerRect, plane, cm[])` is the plain write every other height factory ends up building.
 - `Line(catalogs, archetypeId, from, to, plane, rotation = 0)` places one object per tile of the integer
   Bresenham line, both ends included, as one `CompositeCommand`. Every object takes the same archetype and
-  rotation, which is what a run of fence or wall pieces wants.
+  rotation, which is what a run of fence or wall pieces wants. An inclusive point count beyond
+  `Array.MaxLength` throws `ArgumentOutOfRangeException` for `to`.
 - `Scatter(editing, archetypeId, rect, plane, spacing, jitter, seed)` is a deterministic scatter: a grid at
   `spacing`, each point pushed by up to `jitter` tiles on each axis from a hash of the grid point and the seed
   rather than a random source, so the same arguments always produce the same world (splitmix64's finaliser,
   written out in the package on purpose, because this IS the world's content). A point is skipped when the
   jitter carries it out of the rect, when its tile reads blocked (which covers a region that does not exist,
   since the collision map answers blocked for one it does not hold), when an object is already anchored there,
-  or when an earlier point of the same scatter claimed it. An empty result is legitimate.
+  or when an earlier point of the same scatter claimed it. Jitter is tested against the rect before
+  coordinates narrow to an int. An empty result is legitimate.
 - `PlacePrefab(prefab, x, z, plane, rotation)` stamps a prefab as one undo step, as a `SnapshotRectCommand`
   over the exact rect `TilePrefabs.Place` touches (the tile rect grown one tile west and south and one row and
   column north and east, for the corner writes on its far edges) across the planes the prefab carries. The
-  planes are `plane` through `plane + prefab.PlaneCount - 1`, UNCLIPPED: a prefab reaching above the world's
-  planes is refused by `Execute` rather than clipped the way `TilePrefabs.Place` clips it, because a snapshot
-  must not claim a rect it cannot capture or restore.
+  planes are `plane` through `plane + prefab.PlaneCount - 1`. The factory throws
+  `ArgumentOutOfRangeException` for `plane` if the last plane does not fit in an int. The editor refuses a
+  stamp whose declared area exceeds the collision map's plane count and rolls back the command.
 - `ImportHeights(PgmImage, ...)`, `ImportHeights(PngImage, ...)` and the path overload resample a
   greyscale heightmap onto the corner rect. The image is stretched over the rect with bilinear interpolation,
   its first and last columns landing on the west and east corners and its first and last rows on the north and
@@ -315,7 +236,8 @@ collision map in step.
   `maxCm`.
 
 Every height factory returns a `SetCornerHeightsCommand`, so `WrittenCount` against `CornerCount` reports how
-much of the edit landed inside the authored world.
+much of the edit landed inside the authored world. Height buffers, including Smooth's one-corner halo,
+are limited to `Array.MaxLength`. A larger request throws `ArgumentOutOfRangeException` for `cornerRect`.
 
 ## `PgmReader` and `PgmImage`
 

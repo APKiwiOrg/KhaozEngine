@@ -191,11 +191,16 @@ def dotnet_test(library):
     (library.parent / f".scratch/{os.getpid()}").touch()
     tests = [test for test in built["tests"] if selected(test, value("/TestCaseFilter:"))]
     root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
+    definitions = ET.SubElement(root, "TestDefinitions")
     seen = set()
-    for name, *traits in tests:
+    for number, (name, *traits) in enumerate(tests):
+        facts = dict(trait.split("=") for trait in traits)
+        owner, _, member = name.partition("(")[0].rpartition(".")
+        unit = ET.SubElement(definitions, "UnitTest", id=str(number))
+        ET.SubElement(unit, "TestMethod", className=owner.replace("+", "."), name=member, codeBase=str(library))
         skipped = "outcome=NotExecuted" in traits or "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
         seen.update(() if skipped else traits)
-        result = ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
+        result = ET.SubElement(root, "UnitTestResult", testId=str(number), testName=facts.get("display", name), duration="0:0:1.5",
                                outcome="NotExecuted" if skipped else "Failed" if faulty or "outcome=Failed" in traits else "Passed")
         ET.SubElement(result, "Message").text = "golden 'one' regressed"
     ET.SubElement(root, "Counters", total=str(len(tests)))
@@ -233,7 +238,9 @@ def build_slot():
 
 def main():
     with open(os.environ["FIXTURE_CALLS"], "a") as calls:
-        calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS}) + "\n")
+        cache = os.environ.get("DIRHELPER_USER_DIR_SUFFIX")
+        own = cache is not None and (Path(os.environ["HOME"]) / cache).is_dir()
+        calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS, "caches": [os.environ.get("KE_GPU_TESTS") == "1", own]}) + "\n")
     {"cmake": cmake, "ctest": ctest, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
 
 

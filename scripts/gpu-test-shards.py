@@ -3,19 +3,16 @@
 
 Every leg shards its full suite on schedule and workflow_dispatch unless the run bakes or sets
 renderTestFilter. Metal (`fullSuite: landing`) also runs its full suite in shards on merge_group and as one
-job on push. Pull requests run the golden subset on every leg but the weekly Direct3D 11 one, to leave macOS
+job on push. Pull requests run the golden subset on every leg but the weekly one, to leave macOS
 capacity for the landing gate. A dispatch with PLAN_FOR plans the jobs of a pull request or a merge group.
 
 THE SPLIT. Shard `rest` runs every test project in KhaozEngine.slnx except KhaozEngine.Render.Tests and
 the named projects in PROJECT_SLICES, through a solution derived from the current one at run time, so a new
 test project lands in it with no edit. Metal's `projects-1` isolates MapEditor.Tests from other test hosts
-(#1897). Vulkan's `projects-1` takes MapEditor.Tests, Game.Tests and Movement.Tests. Windows'
-`projects-1` takes Catalog.Tests and its `projects-2` takes MapEditor.Tests and Server.Tests (#1458, #1471).
-Only `rest` is primary and runs the once-per-leg steps. The unsharded Windows isolation pass still takes
-every non-Render project. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
-A dispatch with the native renderer adds its own entries: one job for Metal and, for each Vulkan leg, one job per
-entry of NATIVE_RENDERER_PARTS, checked together against that leg's roster by native/scripts/check-required-tests.py.
-
+(#1897). Vulkan's `projects-1` takes MapEditor.Tests, Game.Tests and Movement.Tests.
+Only `rest` is primary and runs the once-per-leg steps. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
+A dispatch with the native renderer adds one job for Metal and one per native renderer part on each
+Vulkan leg. The required-results checker verifies the combined per-leg roster.
 Every `render-N` shard runs one slice of
 KhaozEngine.Render.Tests. Each leg has its own slice table,
 because the rasterizers disagree about what is expensive (below). Within a table the slices are an
@@ -63,19 +60,6 @@ The shapes differ by backend:
     orthographic sweep and perspective follow move to render-5, the fully lit visibility class to render-8,
     follow stop to render-9 and the phase stop sweep to render-11. By that run's durations every slice then sums
     25 to 31 minutes, the longest being the unchanged render-1, render-3, render-4 and render-7.
-  * direct3d11-native runs classes in parallel on WARP but the methods of one class in series, so a slice
-    costs its slowest class or about a third of its summed time, whichever is more. The original
-    ShadowCascadeCullPerfGpuTests timing sweep took about 15 minutes there against 1 on Metal.
-    Its bounded correctness replacement joins the catch-all slice and removes the dedicated render-1.
-    The remaining slice names stay unchanged. The rest jobs took 14m24s and 18m55s, then 22m54s in 39074411898.
-    Catalog.Tests took 16.30 minutes there against 13.01 for MapEditor.Tests, so Catalog.Tests moves to
-    projects-1 on its own host. Windows then runs its non-Render projects one assembly at a time (#1471),
-    because four test hosts at once on the 4 vCPU runner starved a loopback Kestrel host past its 20 s
-    HttpClient timeout. Serial, rest took 20.0 test-minutes in 39085526893, MapEditor.Tests 5.68 and
-    Server.Tests 5.32 of them, so those two move to projects-2 and leave about 9 on rest. TemporalFollowPhaseGpuTests'
-    methods are spread over two slices so that class is no longer a 16-minute serial chain. With the default history
-    mode's rows, run 46163068231 measured render-2 at 33, render-3 at 31 and render-4 at 21 minutes of wall time,
-    under that run's 39-minute rest job, so the table is unchanged.
   * metal-native runs on a real (paravirtual) GPU at about a third of the cost. Its runner has 3 cores, so
     xUnit runs three classes at once, starting each as a worker frees in its collection order, and runs every
     class in a named collection (each disables parallelization) one at a time after them. Render.Tests summed
@@ -91,6 +75,8 @@ The shapes differ by backend:
     detail, which stay together here. The other seven slices take 86 to 98 minutes. Hosted runners differ, the
     follow lines sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The
     non-Render projects take 39 minutes together and stay on rest.
+  * managed-vulkan-native runs the same tests the same way as vulkan-native and uses that table. The times
+    above were measured while the managed 3D renderer was the default, so they are its own.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
     uses the times of runs 51286986030, 50893124345, 50680516594 and 51495694469, each divided by the speed of its
     host as above, which lay between 0.62 and 1.52. Render.Tests takes about 1690 minutes for both providers. The
@@ -155,21 +141,24 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
 
 LINUX_VULKAN = "vulkan-native"
 WINDOWS_VULKAN = "windows-vulkan-native"
+# The managed 3D renderer's weekly full suite. It runs what the Linux leg runs, so it shares that leg's tables.
+MANAGED_VULKAN = "managed-vulkan-native"
 # Not a leg of the matrix. The headless Windows route runs both providers per shard, so it has a plan of its own.
 HEADLESS_WINDOWS = "vulkan-headless-windows"
 
 # The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
 # ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
 NATIVE_RENDERER_PARTS = [
-    ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests")),
-    ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned")),
-    ("vulkan-3", gpu("NativeRendererWater", "NativeWaterVolumeImageTests")),
-    ("vulkan-4", gpu("NativeRendererOcean", "NativeRendererGround")),
+    ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests", "NativeRendererDissolve", "NativeRendererWave5")),
+    ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned", "NativeRendererSettings", "NativeRendererCombinedScene",
+                     "NativeRendererDecal")),
+    ("vulkan-3", gpu("NativeRendererWater", "NativeWaterVolumeImageTests", "NativeRendererBoundedWater",
+                     "NativeRendererTemporalFinish")),
+    ("vulkan-4", gpu("NativeRendererOcean", "NativeRendererGround", "NativeRendererParticle")),
     ("vulkan-5", gpu("NativeRendererResolve", "NativeRendererAtmosphere", "NativeRendererAmbientOcclusion",
-                     "NativeRendererMotion")),
-    ("vulkan-6", gpu("NativeRendererInterior", "NativeRendererHighlight", "NativeRendererCharacter",
-                     "NativeRendererProp", "NativeRendererDrawCount")),
-    ("vulkan-8", gpu("NativeRendererFoliage", "Foliage")),
+                     "NativeRendererMotion", "NativeRendererVertexEffects", "NativeRendererWave6")),
+    ("vulkan-6", gpu("NativeRendererInterior", "NativeRendererHighlight", "NativeRendererProp", "NativeRendererDrawCount")),
+    ("vulkan-8", gpu("NativeRendererFoliage", "Foliage", "NativeRendererMapUpload", "NativeRendererUpload")),
     ("vulkan-7", []),
 ]
 
@@ -182,13 +171,6 @@ RENDER_SLICES = {
                "TemporalE")
          + NATIVE_RESOURCE_UPLOAD),
         ("render-2", []),
-    ],
-    "direct3d11-native": [
-        ("render-2", [("=", ORTHO_N), *ORTHO_Q, ("=", PERSPECTIVE_NQ), ("=", STOP)]
-         + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowStopGpuTests.", "TemporalG", "TemporalR",
-               "TemporalS")),
-        ("render-3", gpu("Temporal") + NATIVE_RESOURCE_UPLOAD),
-        ("render-4", []),
     ],
     "vulkan-native": [
         ("render-1", ORTHO_Q + gpu("I")),
@@ -244,17 +226,14 @@ PROJECT_SLICES = {
     "metal-native": [
         ("projects-1", ("KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj",)),
     ],
-    "direct3d11-native": [
-        ("projects-1", ("KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj",)),
-        ("projects-2", tuple(f"{name}/{name}.csproj" for name in (
-            "KhaozEngine.MapEditor.Tests", "KhaozEngine.Server.Tests"))),
-    ],
     "vulkan-native": [
         ("projects-1", tuple(f"{name}/{name}.csproj" for name in (
             "KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests"))),
     ],
 }
 PROJECT_SLICES[HEADLESS_WINDOWS] = PROJECT_SLICES[LINUX_VULKAN]
+RENDER_SLICES[MANAGED_VULKAN] = RENDER_SLICES[LINUX_VULKAN]
+PROJECT_SLICES[MANAGED_VULKAN] = PROJECT_SLICES[LINUX_VULKAN]
 HEADLESS_LEGS = {"linux-arm64": LINUX_VULKAN, "win-x64": HEADLESS_WINDOWS}
 NEGATE = {"=": "!=", "~": "!~"}
 
@@ -280,12 +259,12 @@ def project_shard(backend, path):
 
 
 def cmd_solution(args):
-    """Derive a project shard's solution. An empty shard keeps every non-Render project for isolation."""
+    """Derive a project shard's solution."""
     backend, shard, source, destination, *options = args
     include_render = options == ["--include-render"] and shard == REST
     if options and not include_render:
         fail("solution accepts --include-render only for the rest shard")
-    if shard not in [""] + [name for name in shards(backend) if not name.startswith("render-")]:
+    if shard not in [name for name in shards(backend) if not name.startswith("render-")]:
         fail(f"'{shard}' is not a {backend} project shard")
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
@@ -301,7 +280,7 @@ def cmd_solution(args):
             if project.tag != "Project":
                 continue
             path = project.attrib["Path"]
-            keep = include_render if path == RENDER_PROJECT else not shard or project_shard(backend, path) == shard
+            keep = include_render if path == RENDER_PROJECT else project_shard(backend, path) == shard
             if not keep:
                 parent.remove(project)
             else:
@@ -441,9 +420,6 @@ def parse_filter(text):
 SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
 SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
 FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
-# The FXC job runs these once per run, so the full Windows suites leave them out.
-FXC_TESTS = ("D3D11FxcValidationTests", "D3D11VorticeStructLayoutTests")
-WINDOWS_FULL_FILTER = "&".join((FULL_FILTER, *(f"FullyQualifiedName!~{name}" for name in FXC_TESTS)))
 GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
@@ -513,8 +489,8 @@ def cmd_expand(_args):
     rids = []
     for leg in legs:
         leg = dict(leg, leg=leg.get("leg", leg["backend"]))
-        # Its goldens come from the Linux leg, so a bake leaves the Windows one out.
-        if not runs_on(leg, event) or bake and leg["leg"] == WINDOWS_VULKAN:
+        # Goldens come from the Linux leg, so a bake leaves out the legs that only verify them.
+        if not runs_on(leg, event) or bake and leg["leg"] in (WINDOWS_VULKAN, MANAGED_VULKAN):
             continue
         vulkan = leg["leg"] == LINUX_VULKAN
         windows_vulkan = leg["leg"] == WINDOWS_VULKAN
@@ -522,9 +498,13 @@ def cmd_expand(_args):
         if (renderer != "native" or windows_vulkan) and leg.get("rid") and leg["rid"] not in rids:
             rids.append(leg["rid"])
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
+        # A leg that pins the 3D renderer shares its backend with another leg, so its jobs carry the pin's name.
+        pinned = f"-{leg['renderer']}-renderer" if leg.get("renderer") else ""
+        # It runs the stock provider, so a dispatch that compares providers has nothing to compare there.
+        if pinned and {selection, metal_selection} != {"stock"}:
+            continue
         full = full_suite_trigger(leg, event)
-        full_filter = WINDOWS_FULL_FILTER if leg["os"] == "windows-latest" else FULL_FILTER
-        leg = dict(leg, full=full, testFilter=render_filter or (full_filter if full else GOLDEN_FILTER))
+        leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
         if renderer != "ordinary" and (vulkan or windows_vulkan or metal):
             entry = dict(leg, provider="stock" if windows_vulkan else "candidate", vulkanEvidence=vulkan,
                          metalEvidence=metal, providerSuffix="-native-renderer", nativeRenderer=True,
@@ -538,7 +518,7 @@ def cmd_expand(_args):
                 native_sharded.append({key: leg[key] for key in ("leg", "os", "backend")})
         if renderer == "native":
             continue
-        mode = selection if vulkan or windows_vulkan else metal_selection if metal else ""
+        mode = selection if vulkan or windows_vulkan else metal_selection if metal else "stock" if pinned else ""
         # A full comparison pairs the providers on Linux. Windows runs its ten long shards once, on the candidate.
         if windows_vulkan and mode == "both" and os.environ.get("WANT") != WINDOWS_VULKAN:
             mode = "candidate"
@@ -551,7 +531,7 @@ def cmd_expand(_args):
             metal_candidate = metal_evidence and provider == "candidate"
             named = provider in ("control", "candidate") and not (windows_vulkan and mode == "candidate")
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if named else "")
+                       providerSuffix=f"-{provider}" if named else pinned)
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["leg"] in RENDER_SLICES and full
@@ -567,6 +547,7 @@ def cmd_expand(_args):
                     continue
                 entries.append(window_contract_filter(dict(
                     row, shard=shard, primary="1" if shard == REST else "",
+                    metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "ordinary" and not native_renderers:
@@ -586,16 +567,17 @@ def cmd_expand(_args):
     print(f"physics-rids={json.dumps(rids, separators=(',', ':'))}")
     # The C++ backends need the gpu domain, which only a verified Product CI library has. Paired Metal has its own.
     gpu_rids = [rid for rid in rids if any(
-        entry.get("rid") == rid and entry["backend"] != "direct3d11-native" and not brings_library(entry)
+        entry.get("rid") == rid and not brings_library(entry)
         for entry in entries)]
     print(f"gpu-rids={json.dumps(gpu_rids, separators=(',', ':'))}")
-    print(f"fxc={'true' if 'windows-latest' in systems else 'false'}")
     candidate = any(entry["provider"] == "candidate" and entry["leg"] == LINUX_VULKAN for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
     print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
+    metal_test_output = any(entry.get("metalOutput") for entry in entries)
+    print(f"metal_test_output={'true' if metal_test_output else 'false'}")
     for entry in entries:
         label = entry["leg"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
@@ -606,10 +588,6 @@ def window_contract_filter(entry):
     if entry["metalWindowContracts"]:
         entry["testFilter"] = f"({entry['testFilter']})&Category!=MetalWindowQualification"
     return entry
-
-
-def cmd_fxc_filter(_args):
-    print("|".join(f"FullyQualifiedName~{name}" for name in FXC_TESTS))
 
 
 def cmd_filter(args):
@@ -950,7 +928,6 @@ COMMANDS = {
     "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,
-    "fxc-filter": cmd_fxc_filter,
     "fault-filter": cmd_fault_filter,
     "solution": cmd_solution,
     "build-solution": cmd_build_solution,

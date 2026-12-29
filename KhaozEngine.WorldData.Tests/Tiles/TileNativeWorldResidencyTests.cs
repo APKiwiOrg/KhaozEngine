@@ -40,7 +40,7 @@ public sealed class TileNativeWorldResidencyTests
             int slot = manifest.Regions.FindIndex(row => row.Rx == A.Rx && row.Rz == A.Rz);
             bool loaded = slot >= 0 && flags[slot] != 0;
             int? x = loaded ? Assert.Single(Region(in hold, A).Region.Markers).X : null;
-            int? indexed = manifest.Markers.SingleOrDefault(marker => marker.Name == "gate")?.X;
+            int? indexed = FrozenMarkerIndex(command.Step, manifest.Markers.SingleOrDefault(marker => marker.Name == "gate")?.X);
             string? hash = slot >= 0 ? manifest.Regions[slot].Hash : null;
             return TileRowCodec.EncodeFrame(command.Step, [
                 new(2, TileFieldType.Bool, loaded ? 1u : 0u),

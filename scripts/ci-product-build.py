@@ -36,7 +36,7 @@ class Repository(NamedTuple):
     canonical: set
     outside: set
     native_projects: set
-    world_data_tests: Callable
+    test_projects: Callable
 
 
 def uses_physics(graph, roots):
@@ -85,6 +85,8 @@ def audit_inventory(manifest, canonical, outside, read_project):
         expected_count = len(OVERLAYS.get(segment, ())) if expected_role in ('overlay', 'tooling') else 1
         if entry.get('role') != expected_role or len(roots) != expected_count:
             raise ValueError(f'{segment} must have role {expected_role} and {expected_count} roots')
+        if 'seconds' in entry and (expected_role != 'test' or type(entry['seconds']) is not int or entry['seconds'] < 1):
+            raise ValueError(f'{segment}: seconds must be a positive whole number on a test segment')
     for role, expected in (('test', tests), ('compile', outside | (canonical - closure(graph, tests)))):
         actual = [entry['roots'][0] for entry in manifest.values() if entry['role'] == role]
         if len(set(actual)) != len(actual):
@@ -231,9 +233,24 @@ def read_repository():
     return Repository(manifest, graph, canonical, outside, registered_native_projects(graph), world_data['test_projects'])
 
 
+def partition_tests(tests, manifest):
+    weights = {entry['roots'][0]: entry.get('seconds', 30)
+               for entry in manifest.values() if entry['role'] == 'test'}
+    seconds = sum(weights[root] for root in tests)
+    target_seconds = 1200
+    count = min(3, len(tests), (seconds + target_seconds - 1) // target_seconds)
+    parts = [[] for _ in range(count)]
+    loads = [0] * count
+    for root in sorted(tests, key=lambda path: (-weights[path], path)):
+        index = min(range(count), key=loads.__getitem__)
+        parts[index].append(root)
+        loads[index] += weights[root]
+    return parts
+
+
 def plan(args, repository):
     """Select the roots, stages and routes of one run, and write its solutions when asked to."""
-    manifest, graph, canonical, outside, native_projects, world_data_test_projects = repository
+    manifest, graph, canonical, outside, native_projects, test_projects = repository
     full = args.full == 'true'
     segments = json.loads(args.segments)
     if not isinstance(segments, list) or not all(isinstance(name, str) for name in segments):
@@ -264,33 +281,43 @@ def plan(args, repository):
     ))
     if args.include_candidate_gate and candidate_gate:
         build = sorted(set(build) | {candidate} | render_roots)
-    world_data_tests = [project.relative_to(ROOT).as_posix()
-                        for project in world_data_test_projects(ROOT / root for root in build)]
-    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
     if args.include_candidate_gate and physics_rids:
         build = sorted(set(build) | {PHYSICS_CANARY})
         tests = sorted(set(tests) | {PHYSICS_CANARY})
+    parts = partition_tests(tests, manifest)
+    if args.test_part:
+        index, total = map(int, args.test_part.split('/'))
+        if total != len(parts):
+            raise ValueError(f'Expected {len(parts)} test parts, got {total}')
+        tests = build = sorted(parts[index - 1])
+        physics_rids = ['linux-x64'] if uses_physics(graph, tests) else []
+    build_paths = [ROOT / root for root in build]
+    world_data_tests = [project.relative_to(ROOT).as_posix() for project in test_projects(build_paths)]
+    needs_linux_stage = world_data_tests or test_projects(build_paths, render=True)
+    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if needs_linux_stage else set()))
     if args.solutions:
         args.solutions.mkdir(parents=True, exist_ok=True)
         write_solution(args.solutions / 'product.slnx', build)
         write_solution(args.solutions / 'tests.slnx', tests)
         write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
     routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
+    tooling_rids = []
     if not reuse and (args.pr_event_file or args.scope_event == 'push'):
         route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
         path_base = push_base if args.scope_event == 'push' else args.native_base
         routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
             full, selected, args.pr_event_file, changed_paths(path_base),
         )
+        tooling_rids = route_planner['tooling_stage_rids'](pr_suites)
         if pr_full:
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
-    return {'build_roots': build, 'test_roots': tests,
+    return {'build_roots': build, 'test_roots': tests, 'test_parts': list(range(1, len(parts) + 1)),
             'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
             'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
             'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
             'native_test_rids': native_test_rids if ordinary else [],
             'world_data_tests': world_data_tests if ordinary else [],
-            'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
+            'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids, 'pr_tooling_rids': tooling_rids,
             'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}
 
 
@@ -299,6 +326,8 @@ def argument_parser():
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
+    parser.add_argument('--test-part', choices=('1/1', '1/2', '2/2', '1/3', '2/3', '3/3'),
+                        metavar='INDEX/TOTAL', help='Build and test only this part of the selected test roots')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')

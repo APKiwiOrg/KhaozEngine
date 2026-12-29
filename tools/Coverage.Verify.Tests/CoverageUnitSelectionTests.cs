@@ -36,7 +36,7 @@ public sealed class CoverageUnitSelectionTests
         Assert.Contains("SupportsCompute", gate);
         Assert.Contains("SupportsTimestamps", gate);
         Assert.Contains("SupportsCompletionFences", gate);
-        Assert.Matches(@"device\.Backend is not \(GpuBackendKind\.MetalNative or GpuBackendKind\.VulkanNative or GpuBackendKind\.Direct3D11Native\)", gate);
+        Assert.Matches(@"device\.Backend is not \(GpuBackendKind\.MetalNative or GpuBackendKind\.VulkanNative\)", gate);
         Assert.Matches(@"device\.Diagnostics\.SoftwareAdapter != false \|\| GpuFactAttribute\.IsVirtualisedAdapter", gate);
         Assert.Matches(@"device\.Capabilities\.SupportsCompute && device\.Capabilities\.SupportsTimestamps && device\.Capabilities\.SupportsCompletionFences", gate);
         string matrixWorkflow = Checkout(".github/workflows/cross-platform-gpu.yml", crlf);

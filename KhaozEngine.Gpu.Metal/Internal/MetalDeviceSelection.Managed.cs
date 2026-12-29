@@ -53,11 +53,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// which is also why the substitution reporting below is written against the enumerated path alone.
     /// </para>
     /// <para>
-    /// CI PINS NOTHING HERE (M-G2), and that is a deliberate difference from both other backends. Both Windows
-    /// legs pin <c>KE_D3D11_ADAPTER=warp</c> and both Linux legs pin <c>KE_VULKAN_DEVICE=llvmpipe</c> because each
-    /// guards AGAINST an accident: a paravirtual adapter appearing, an ICD manifest moving. A hosted
-    /// <c>macos-26</c> runner has exactly one device and no accident available, so a pin could only produce false
-    /// failures. The integrity hole those pins close is closed here by the workflow pinning <c>macos-26</c> by
+    /// CI PINS NOTHING HERE (M-G2), and that is a deliberate difference from Vulkan. Its hosted legs pin
+    /// <c>KE_VULKAN_DEVICE=llvmpipe</c> against an accident: a paravirtual adapter appearing, an ICD manifest
+    /// moving. A hosted <c>macos-26</c> runner has exactly one device and no accident available, so a pin could
+    /// only produce false failures. The integrity hole that pin closes is closed here by the workflow pinning <c>macos-26</c> by
     /// number rather than to <c>macos-latest</c>.
     /// </para>
     /// <para>

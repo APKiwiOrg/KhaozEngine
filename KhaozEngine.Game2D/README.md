@@ -7,8 +7,8 @@ Pulls in:
 
 - `KhaozEngine.Windowing` - `AppWindow` (SDL3 or GLFW window + `Run` loop), the immutable
   `InputState` snapshot, `InputManager`/`Pointer`, and `GpuBackends`, the one boot registration.
-- `KhaozEngine.Gpu.Metal`, `KhaozEngine.Gpu.D3D11`, `KhaozEngine.Gpu.Vulkan` - the three
-  engine-owned graphics backends. All three ship so the bundle restores on every supported desktop platform.
+- `KhaozEngine.Gpu.Metal`, `KhaozEngine.Gpu.Vulkan` - the two
+  engine-owned graphics backends. Both ship so the bundle restores on every supported desktop platform.
   Each backend is platform-guarded. `AppWindow` and both snapshot hosts call
   `GpuBackends.RegisterResolvedIfUnregistered()` to register the resolved backend and this platform's fallback.
   A game needs no backend package reference or registration call of its own.

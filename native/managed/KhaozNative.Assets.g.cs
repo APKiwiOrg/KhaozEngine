@@ -720,6 +720,50 @@ internal partial struct khaoz_assets_publish_desc
     }
 }
 
+internal unsafe partial struct khaoz_assets_outline_part
+{
+    [NativeTypeName("const void *")]
+    public void* vertices;
+
+    [NativeTypeName("uint64_t")]
+    public ulong vertex_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_stride;
+
+    [NativeTypeName("const uint32_t *")]
+    public uint* indices;
+
+    [NativeTypeName("uint64_t")]
+    public ulong index_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    public float* normals;
+
+    [NativeTypeName("uint64_t")]
+    public ulong normal_bytes;
+}
+
+internal unsafe partial struct khaoz_assets_outline_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const khaoz_assets_outline_part *")]
+    public khaoz_assets_outline_part* parts;
+
+    [NativeTypeName("uint32_t")]
+    public uint part_count;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -857,6 +901,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_outline_normals([NativeTypeName("const khaoz_assets_outline_desc *")] khaoz_assets_outline_desc* desc);
 
     [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_ASSETS_DESCRIPTOR_VERSION = 1U;

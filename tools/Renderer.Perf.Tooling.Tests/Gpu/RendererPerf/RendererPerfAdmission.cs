@@ -55,7 +55,6 @@ internal static class RendererPerfAdmission
         string backend = device.Backend switch
         {
             GpuBackendKind.VulkanNative => "vulkan",
-            GpuBackendKind.Direct3D11Native => "d3d11",
             GpuBackendKind.MetalNative => "metal",
             _ => "unsupported"
         };

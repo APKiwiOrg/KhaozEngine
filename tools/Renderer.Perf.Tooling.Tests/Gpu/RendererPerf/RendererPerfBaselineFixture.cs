@@ -18,13 +18,13 @@ public sealed class RendererPerfBaselineFixture : IDisposable
     public RendererPerfBaselineFixture()
     {
         _linux = Create("linux-vulkan", "full-linux", "full", 17);
-        _windows = Create("windows-d3d11", "full-windows", "full", 23);
+        _windows = Create("windows-vulkan", "full-windows", "full", 23);
     }
     internal string Output() => Path.Combine(Root, Guid.NewGuid().ToString("N"));
     internal RendererPerfBaselineRequest Request() => new("khaozengine.renderer-baseline-request/1", Output(), [_linux, _windows]);
     internal ImmutableArray<RendererPerfBaselineLeg> ProfileLegs()
         => _profiles.IsDefault ? _profiles = [Create("linux-vulkan", "profiles-linux", "water-optics-v2", 38),
-            Create("windows-d3d11", "profiles-windows", "water-optics-v2", 53)] : _profiles;
+            Create("windows-vulkan", "profiles-windows", "water-optics-v2", 53)] : _profiles;
     internal RendererPerfBaselineLeg Variant(string fault)
         => Create("linux-vulkan", fault, fault == "pilot" ? "pilot" : fault == "rehearsal" ? "rehearsal" : "full", 17, fault);
 
@@ -89,17 +89,16 @@ public sealed class RendererPerfBaselineFixture : IDisposable
         Assert.Equal(manifest.TotalFrameCount, RendererPerfCompactReportTests.Frames(report).Count());
         using var capture = new RendererPerfCompilerPublicationFixture(report);
         var inventory = capture.Inventory;
-        bool windows = leg == "windows-d3d11" || fault == "native-compiler";
-        var backend = windows ? GpuBackendKind.Direct3D11Native : GpuBackendKind.VulkanNative;
-        var production = RendererPerfCompilerFixture.Configuration with { Backend = backend, PipelineStatisticsSupported = false, Driver = report.Identity.Driver };
-        var diagnostic = production with { Requested = new(true, false), CompilerMetadataEnabled = windows };
+        const GpuBackendKind backend = GpuBackendKind.VulkanNative;
+        var production = RendererPerfCompilerFixture.Configuration with { Backend = backend, PipelineStatisticsSupported = false,
+            Driver = fault == "native-compiler" ? "other-driver" : report.Identity.Driver };
+        var diagnostic = production with { Requested = new(true, false), CompilerMetadataEnabled = false };
         // The baseline golden is a GLSL-era report, including its detached shader witnesses.
         var shaders = inventory.Shaders.Select(shader => shader with
         {
             BundleProgram = null,
             Stages = [.. shader.Stages.Select(stage => stage with
             {
-                Stage = windows && stage.Stage == "fragment" ? "pixel" : stage.Stage,
                 EntryPoint = "main",
                 Source = HistoricalSource(stage.Stage)
             })]
@@ -111,9 +110,9 @@ public sealed class RendererPerfBaselineFixture : IDisposable
             var recipe = recipes[occurrence.RecipeId];
             var stages = shaders[recipe.ShaderId].Stages.Select(s => new GpuPipelineStageIdentity(s.Stage, s.EntryPoint,
                 GpuDiagnosticIdentityEncoding.Text(s.Source, RendererPerfCompiledStages.Glsl), null,
-                GpuDiagnosticIdentityEncoding.Text("synthetic artifact " + s.Source, windows ? "dxbc.bytes/1" : "spirv.bytes/1"))).ToImmutableArray();
+                GpuDiagnosticIdentityEncoding.Text("synthetic artifact " + s.Source, "spirv.bytes/1"))).ToImmutableArray();
             string layout = RendererPerfConstructionResolvedIdentity.Layout(recipe, inventory.Layouts);
-            string prefix = windows ? "d3d11" : "vulkan";
+            const string prefix = "vulkan";
             var witness = occurrence.Production with
             {
                 SourceSha256 = GpuDiagnosticIdentityEncoding.Stages("source", stages),

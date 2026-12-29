@@ -42,9 +42,9 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(_KhaozNativeAssetsImported)' != 'true'">
-    <_KhaozStageWorldDataOnly>true</_KhaozStageWorldDataOnly>
+    <_KhaozStageForTestDomains>true</_KhaozStageForTestDomains>
   </PropertyGroup>
-  <Import Project="$(MSBuildThisFileDirectory)build/StageNativeAssets.targets" Condition="'$(_KhaozStageWorldDataOnly)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)build/StageNativeAssets.targets" Condition="'$(_KhaozStageForTestDomains)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)build/WorldDataTestStage.targets" Condition="'$(IsTestProject)' == 'true'" />
 
   <!-- THE LINUX NATIVE LOAD PATH lives in the Foundation package's build folder, because a consumer

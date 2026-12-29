@@ -7,7 +7,7 @@ namespace KhaozEngine.Gpu
     /// <summary>
     /// The one-call bridge that fills a <see cref="TelemetrySessionInfo"/>'s GPU fields from what the engine
     /// already resolved at device creation, so a telemetry recording names the backend, its provenance, what was
-    /// asked for when that differs, the adapter, the injected overlays, and the Direct3D11 driver threading caps
+    /// asked for when that differs, the adapter and the injected overlays
     /// without the game re-deriving any of it.
     /// <para>
     /// It lives HERE rather than in <c>KhaozEngine.Diagnostics</c> because that package sits under this one
@@ -27,14 +27,14 @@ namespace KhaozEngine.Gpu
         {
             ArgumentNullException.ThrowIfNull(device);
             return info.WithGpu(device.Selection, device.AdapterDescription, device.InjectedModules,
-                device.ThreadingCaps, device.Diagnostics);
+                device.Diagnostics);
         }
 
         /// <summary>
         /// Fill <paramref name="info"/>'s GPU fields from the individual values. This is the overload a consumer
-        /// holding an <c>AppWindow</c> uses, since the window surfaces the same four facts without handing out
-        /// its device: <c>info.WithGpu(window.BackendSelection, window.AdapterDescription, window.InjectedModules,
-        /// window.ThreadingCaps)</c>.
+        /// holding an <c>AppWindow</c> uses, since the window surfaces the same facts without handing out
+        /// its device: <c>info.WithGpu(window.BackendSelection, window.AdapterDescription,
+        /// window.InjectedModules)</c>.
         /// </summary>
         /// <param name="info">The header options to fill.</param>
         /// <param name="selection">
@@ -46,15 +46,13 @@ namespace KhaozEngine.Gpu
         /// The injected-overlay scan result. Null (never scanned) and empty (scanned, clean) are opposite facts
         /// and are carried through as such.
         /// </param>
-        /// <param name="threadingCaps">The Direct3D11 driver threading caps, or null on every other backend.</param>
         /// <returns><paramref name="info"/>, so calls chain.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
         public static TelemetrySessionInfo WithGpu(
             this TelemetrySessionInfo info,
             GpuBackendSelection selection,
             string? adapterDescription,
-            IReadOnlyList<string>? injectedModules,
-            GpuThreadingCaps? threadingCaps)
+            IReadOnlyList<string>? injectedModules)
         {
             ArgumentNullException.ThrowIfNull(info);
 
@@ -73,8 +71,6 @@ namespace KhaozEngine.Gpu
 
             info.AdapterDescription = adapterDescription;
             info.InjectedModules = injectedModules;
-            info.DriverCommandLists = threadingCaps?.DriverCommandLists;
-            info.DriverConcurrentCreates = threadingCaps?.DriverConcurrentCreates;
             return info;
         }
 
@@ -94,7 +90,6 @@ namespace KhaozEngine.Gpu
         /// <param name="selection">The backend that ran, where that choice came from, and what was asked for.</param>
         /// <param name="adapterDescription">The adapter name, or blank when the backend reports none.</param>
         /// <param name="injectedModules">The injected-overlay scan result. Null and empty are opposite facts.</param>
-        /// <param name="threadingCaps">The Direct3D11 driver threading caps, or null on every other backend.</param>
         /// <param name="diagnostics">
         /// Read LIVE off the device at the moment the header is written. A value captured earlier in the session
         /// would always report a device that had not been lost yet, which is precisely the case the field exists
@@ -107,10 +102,9 @@ namespace KhaozEngine.Gpu
             GpuBackendSelection selection,
             string? adapterDescription,
             IReadOnlyList<string>? injectedModules,
-            GpuThreadingCaps? threadingCaps,
             GpuDeviceDiagnostics diagnostics)
         {
-            info.WithGpu(selection, adapterDescription, injectedModules, threadingCaps);
+            info.WithGpu(selection, adapterDescription, injectedModules);
             info.SoftwareAdapter = diagnostics.SoftwareAdapter;
             info.DeviceLossReason = diagnostics.DeviceLossReason;
             return info;

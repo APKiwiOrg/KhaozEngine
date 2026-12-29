@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using KhaozEngine.Imaging;
 using KhaozEngine.Native.Interop;
 using StbImageSharp;
@@ -19,6 +20,25 @@ internal static class RuntimeImageCodec
 
     internal static JpegThumbnail DecodeJpegThumbnail(ReadOnlySpan<byte> encoded) =>
         IsNative ? NativeJpegThumbnailCodec.Decode(encoded) : JpegThumbnailDecoder.DecodeEighthScale(encoded);
+
+    internal static unsafe ulong ProbeRgbaBytes(ReadOnlySpan<byte> encoded)
+    {
+        if (IsNative)
+        {
+            try { return (ulong)NativeVisualImageCodec.Probe(encoded).RgbaBytes; }
+            catch (ImageDecodeException error) when (error.Status == ImageDecodeStatus.CapacityExceeded)
+            {
+                // The codec stops before publishing dimensions too large for its RGBA array.
+            }
+        }
+        fixed (byte* bytes = encoded)
+        {
+            using var stream = new UnmanagedMemoryStream(bytes, encoded.Length);
+            if (ImageInfo.FromStream(stream) is not { Width: > 0, Height: > 0 } info)
+                throw new ImageDecodeException(ImageDecodeStatus.Invalid, "Visual image header is invalid.");
+            return 4UL * (uint)info.Width * (uint)info.Height;
+        }
+    }
 
     internal static ImageRgba Decode(ReadOnlySpan<byte> encoded, ImageDecodeInfo? admitted = null,
         long maxPeakBytes = 0, int maxPixels = 0)

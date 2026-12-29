@@ -21,7 +21,7 @@ namespace KhaozEngine.Tests.Gpu
             var selection = new GpuBackendSelection(
                 GpuBackendKind.Direct3D11, GpuBackendSource.FallbackAfterFailure, "vulkan", GpuBackendKind.Vulkan);
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "NVIDIA GeForce RTX 4070", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "NVIDIA GeForce RTX 4070", null);
 
             Assert.Equal("Direct3D11", info.GpuBackend);
             Assert.Equal("FallbackAfterFailure", info.GpuBackendSource);
@@ -36,7 +36,7 @@ namespace KhaozEngine.Tests.Gpu
             var selection = new GpuBackendSelection(
                 GpuBackendKind.Direct3D11, GpuBackendSource.FallbackAfterFailure, "vulkan", GpuBackendKind.Vulkan);
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "", null);
 
             Assert.Equal("Vulkan", info.GpuRequestedBackend);
             Assert.Equal("vulkan", info.GpuRequestedOverride);
@@ -50,7 +50,7 @@ namespace KhaozEngine.Tests.Gpu
             var original = new GpuBackendSelection(GpuBackendKind.Vulkan, GpuBackendSource.UserPreference, null);
             GpuBackendSelection afterFallback = GpuBackendSelector.AfterFallback(original, GpuBackendKind.Metal);
 
-            var info = new TelemetrySessionInfo().WithGpu(afterFallback, "Apple M2", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(afterFallback, "Apple M2", null);
 
             Assert.Equal("Metal", info.GpuBackend);
             Assert.Equal("FallbackAfterFailure", info.GpuBackendSource);
@@ -63,7 +63,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             var selection = new GpuBackendSelection(GpuBackendKind.Metal, GpuBackendSource.OsProbe, null);
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "Apple M2", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "Apple M2", null);
 
             Assert.Null(info.GpuRequestedBackend);
             Assert.Null(info.GpuRequestedOverride);
@@ -75,27 +75,10 @@ namespace KhaozEngine.Tests.Gpu
             // The typo IS the diagnostic here, so it must not be normalized on the way into the header.
             GpuBackendSelection selection = GpuBackendSelector.Resolve("vulcan", OSPlatformKind.Windows);
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "", null);
 
             Assert.Equal("UnrecognizedOverride", info.GpuBackendSource);
             Assert.Equal("vulcan", info.GpuRequestedOverride);
-        }
-
-        [Fact]
-        public void WithGpu_CarriesTheThreadingCapsApart()
-        {
-            var selection = new GpuBackendSelection(GpuBackendKind.Direct3D11, GpuBackendSource.OsProbe, null);
-
-            var withCaps = new TelemetrySessionInfo()
-                .WithGpu(selection, "", null, new GpuThreadingCaps(DriverCommandLists: false, DriverConcurrentCreates: true));
-            Assert.True(withCaps.HasThreadingCaps);
-            Assert.False(withCaps.DriverCommandLists);
-            Assert.True(withCaps.DriverConcurrentCreates);
-
-            var withoutCaps = new TelemetrySessionInfo().WithGpu(selection, "", null, null);
-            Assert.False(withoutCaps.HasThreadingCaps);
-            Assert.Null(withoutCaps.DriverCommandLists);
-            Assert.Null(withoutCaps.DriverConcurrentCreates);
         }
 
         [Fact]
@@ -103,15 +86,15 @@ namespace KhaozEngine.Tests.Gpu
         {
             var selection = new GpuBackendSelection(GpuBackendKind.Metal, GpuBackendSource.OsProbe, null);
 
-            Assert.Null(new TelemetrySessionInfo().WithGpu(selection, "Apple M2", null, null).InjectedModules);
+            Assert.Null(new TelemetrySessionInfo().WithGpu(selection, "Apple M2", null).InjectedModules);
 
             IReadOnlyList<string>? clean =
-                new TelemetrySessionInfo().WithGpu(selection, "Apple M2", Array.Empty<string>(), null).InjectedModules;
+                new TelemetrySessionInfo().WithGpu(selection, "Apple M2", Array.Empty<string>()).InjectedModules;
             Assert.NotNull(clean);
             Assert.Empty(clean);
 
             IReadOnlyList<string>? hooked = new TelemetrySessionInfo()
-                .WithGpu(selection, "Apple M2", new[] { "RTSSHooks64.dll" }, null).InjectedModules;
+                .WithGpu(selection, "Apple M2", new[] { "RTSSHooks64.dll" }).InjectedModules;
             Assert.Equal(new[] { "RTSSHooks64.dll" }, hooked);
         }
 
@@ -121,7 +104,7 @@ namespace KhaozEngine.Tests.Gpu
             var info = new TelemetrySessionInfo { AppName = "ConsumerGame" };
             var selection = new GpuBackendSelection(GpuBackendKind.Vulkan, GpuBackendSource.EnvironmentOverride, "vulkan");
 
-            TelemetrySessionInfo returned = info.WithGpu(selection, "llvmpipe", null, null);
+            TelemetrySessionInfo returned = info.WithGpu(selection, "llvmpipe", null);
 
             Assert.Same(info, returned);
             Assert.Equal("ConsumerGame", returned.AppName);

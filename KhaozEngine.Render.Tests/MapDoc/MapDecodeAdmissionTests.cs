@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Linq;
+using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Render2D;
@@ -105,6 +106,48 @@ public sealed class MapDecodeAdmissionTests
         Assert.Equal(0, budget.PeakBytes);
         Assert.Throws<ArgumentOutOfRangeException>(() => budget.ReleaseOwned(1));
         Assert.False(budget.TryReserve(long.MaxValue, 1));
+    }
+
+    [Fact]
+    public void Strict_peak_funds_both_complete_surface_tables()
+    {
+        byte[] glb = NativeRenderAssetFixtures.Glb();
+        var json = GltfDecodeAdmission.JsonChunk(glb, out var binary);
+        var root = JsonNode.Parse(json.Span)!.AsObject();
+        var materials = root["materials"]!.AsArray();
+        for (int i = 0; i < 4096; i++) materials.Add(new JsonObject());
+        glb = NativeRenderAssetFixtures.Pack(root, binary.ToArray());
+
+        long twoSurfaceTables = 2L * 56 * materials.Count;
+        var shortBudget = new GltfDecodeBudget(new(MaxPeakBytes: twoSurfaceTables - 1));
+        int before = GltfDecodeAdmission.ModelDecodeEntries;
+        Assert.False(GltfDecodeAdmission.Measure(glb, shortBudget).Allowed);
+        Assert.Equal(GltfDecodeStatus.CapacityExceeded, Assert.Throws<GltfDecodeRefusal>(() =>
+            GltfLoader.LoadPartsWithMaterialsStrict(glb, "all-surfaces", shortBudget)).Status);
+        Assert.Equal(before, GltfDecodeAdmission.ModelDecodeEntries);
+
+        var measured = GltfDecodeAdmission.Measure(glb, new(new()));
+        Assert.True(measured.Allowed);
+        var exact = new GltfDecodeBudget(new(MaxPeakBytes: measured.PeakBytes));
+        Assert.Equal(2, GltfLoader.LoadPartsWithMaterialsStrict(glb, "all-surfaces", exact).Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Strict_geometry_refusal_keeps_its_identity_with_or_without_a_texture(bool textured)
+    {
+        byte[] glb = NativeRenderAssetFixtures.Glb();
+        var json = GltfDecodeAdmission.JsonChunk(glb, out var binary);
+        var root = JsonNode.Parse(json.Span)!.AsObject();
+        if (!textured)
+            root["materials"]![0]!["pbrMetallicRoughness"]!.AsObject().Remove("baseColorTexture");
+        byte[] invalid = binary.ToArray();
+        BinaryPrimitives.WriteSingleLittleEndian(invalid, -3);
+        var refusal = Assert.Throws<GltfImportStateException>(() =>
+            GltfLoader.LoadPartsWithMaterialsStrict(NativeRenderAssetFixtures.Pack(root, invalid), "position-bounds", new(new())));
+        Assert.Equal(GltfImportRefusal.ValidationFailed, refusal.Reason);
+        Assert.Equal("position-bounds", refusal.Identity);
     }
 
     [Theory]

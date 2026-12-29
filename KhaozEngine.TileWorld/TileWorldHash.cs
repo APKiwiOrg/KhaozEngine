@@ -22,14 +22,12 @@ public static class TileWorldHash
     /// <summary>Lower-hex SHA-256 of a region file's exact bytes.</summary>
     public static string OfRegionBytes(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    /// <summary>The hash a save of this region would record. Hashing TRIMS the region, because it hashes the
-    /// canonical write, which drops layers that are all-default. That is content-preserving and exactly what a
-    /// save does, but a layer a caller took from an <c>OrAlloc</c> accessor before the hash can be left
-    /// orphaned by it, so re-take the reference afterwards.</summary>
+    /// <summary>Trims the region and hashes its canonical file bytes.</summary>
     public static string OfRegion(TileRegion region)
     {
         ArgumentNullException.ThrowIfNull(region);
-        return OfRegionBytes(TileRegionFile.WriteCanonical(region));
+        region.Trim();
+        return TileNativeRegionHash.Of(region);
     }
 
     /// <summary>The world identity of a document, from loaded regions' canonical bytes plus stored hashes for
@@ -40,6 +38,14 @@ public static class TileWorldHash
         ArgumentNullException.ThrowIfNull(doc);
         IEnumerable<(RegionCoord, string)> regions = doc.Regions.Values.Select(r => (r.Coord, OfRegion(r)))
             .Concat(doc.UnloadedRegionHashes.Select(k => (k.Key, k.Value)));
+        return OfWorldRegions(doc, regions);
+    }
+
+    internal static string OfSavedWorld(TileWorldDocument doc, IReadOnlyDictionary<RegionCoord, string> hashes) =>
+        OfWorldRegions(doc, hashes.Select(pair => (pair.Key, pair.Value)));
+
+    private static string OfWorldRegions(TileWorldDocument doc, IEnumerable<(RegionCoord, string)> regions)
+    {
         string terrain = OfManifestRegions(doc.TileSize, doc.PlaneCount, doc.PlaneHeight, regions);
         if (doc.FoliageLayers.Count == 0) return terrain;
 

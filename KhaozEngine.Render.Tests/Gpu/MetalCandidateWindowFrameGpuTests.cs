@@ -145,7 +145,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             device.Submit(commands, fence);
             var pending = Assert.Throws<MetalPresentationException>(() => device.DrainForClose(0));
             Assert.Equal(MetalPresentationRefusal.CloseInconclusive, pending.Reason);
-            Assert.True(((IGpuCloseOutcome)pending) is { CloseInconclusive: true, MayHideWindow: false });
+            Assert.True(((IGpuCloseOutcome)pending) is { CloseRefusal: GpuCloseRefusal.WorkPending, MayHideWindow: false });
             Assert.Equal(device.Identity, pending.SubjectHandle);
             Assert.Equal(windowed ? GpuWindowKind.Cocoa : (GpuWindowKind?)null, pending.WindowKind);
             Assert.Equal("MTLCommandBuffer.renderCompletion", pending.NativeOperation);
@@ -477,7 +477,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     static AppWindow CreateWindowWithSubmission(IWindow host, CppMetalDevice device, Action release)
     {
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var commands = device.Factory.CreateCommandList();
         var frame = new Frame { Commands = commands };

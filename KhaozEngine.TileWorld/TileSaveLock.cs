@@ -11,7 +11,7 @@ internal sealed unsafe class TileSaveLock : IDisposable
 {
     private readonly TileFileHandle _handle = new();
 
-    private TileSaveLock(string directory, bool create)
+    private TileSaveLock(string directory, bool create, khaoz_tiles_folder_id? identityOverride)
     {
         Directory = directory;
         AbsoluteDirectory = Path.GetFullPath(directory);
@@ -29,6 +29,7 @@ internal sealed unsafe class TileSaveLock : IDisposable
                 _handle.Own(token);
                 string source = Path.Combine(directory, ".tileworld-save.lock");
                 TileNativeRefusal.ThrowIfFileFailed(status, refusal, source);
+                Folder = new(identityOverride ?? folder);
                 Exclusive = exclusive != 0;
             }
         }
@@ -42,8 +43,21 @@ internal sealed unsafe class TileSaveLock : IDisposable
     internal string Directory { get; }
     internal string AbsoluteDirectory { get; }
     internal bool Exclusive { get; }
+    internal TileFolderId Folder { get; }
 
-    internal static TileSaveLock Acquire(string directory, bool create) => new(directory, create);
+    internal static TileSaveLock Acquire(string directory, bool create, khaoz_tiles_folder_id? identityOverride = null) =>
+        new(directory, create, identityOverride);
+
+    internal static TileSaveLock AcquireForSave(string directory, bool create)
+    {
+        try { return Acquire(directory, create); }
+        catch (TileWorldException error)
+        {
+            throw error.WithSaveResult(error.Message, directory, TileWorldSaveOutcome.Refused);
+        }
+    }
+
+    internal TResult Borrow<TResult>(Func<ulong, TResult> use) => _handle.Borrow(use);
 
     internal TileWorldFinishSaveResult Finish(bool verify) => _handle.Borrow(token =>
     {

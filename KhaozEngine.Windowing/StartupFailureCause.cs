@@ -57,6 +57,28 @@ internal static class StartupFailureCauses
         return StartupFailureCause.Other;
     }
 
+    internal static bool TryGetDirect3D11Redirect(Exception failure, out IReadOnlyList<string>? names)
+    {
+        while (failure is not null)
+        {
+            if (failure is VulkanBackendCreationStateException { RequestedBackend: not null } state)
+            {
+                names = state.CandidateNames;
+                return true;
+            }
+            if (failure is VulkanBackendCreationUnsupportedException { RequestedBackend: not null })
+            {
+                names = null;
+                return true;
+            }
+            Exception? next = failure.InnerException;
+            if (next is null) break;
+            failure = next;
+        }
+        names = null;
+        return false;
+    }
+
     static Enum? ReasonOf(Exception failure) => failure switch
     {
         VulkanBackendCreationUnsupportedException refusal => refusal.Reason,

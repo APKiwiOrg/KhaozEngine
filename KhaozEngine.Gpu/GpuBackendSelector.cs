@@ -50,14 +50,9 @@ namespace KhaozEngine.Gpu
         /// this build and clearing it is what gets the player off it.
         /// </para>
         /// <para>
-        /// A STORED PREFERENCE for a RETIRED member reports this as well, since 18.0.0, and it is the reason the
-        /// retirement is safe for a player. The four members the removed incumbent backend used to own
-        /// (<see cref="GpuBackendKind.Metal"/>, <see cref="GpuBackendKind.Vulkan"/>,
-        /// <see cref="GpuBackendKind.Direct3D11"/>, <see cref="GpuBackendKind.OpenGL"/>) still parse and still
-        /// deserialize, so a settings file written by an older build loads. Selection rejects them ahead of the
-        /// provider registry and self-heals to that API's native backend through
-        /// <see cref="GpuBackendSelector.NativeReplacementFor"/>, the same map the environment token takes, and
-        /// the game clears the stored choice on exactly the signal it already handles.
+        /// A STORED PREFERENCE for a RETIRED member (<see cref="GpuBackendSelector.IsRetired"/>) reports this as
+        /// well, so a game clears it. The member still parses and deserializes, and selection answers its
+        /// replacement through <see cref="GpuBackendSelector.NativeReplacementFor"/>.
         /// </para>
         /// </summary>
         FallbackAfterFailure = 4,
@@ -71,7 +66,7 @@ namespace KhaozEngine.Gpu
         /// What removed it is that there is no incumbent to create instead. Every backend is provider-backed
         /// since 18.0.0, so a default with no registered provider is a wiring gap with no second answer, and it
         /// throws <see cref="GpuBackendProviderMissingException"/> naming the package and the one call. In
-        /// practice a game does not reach that either: the three native packages ship in the
+        /// practice a game does not reach that either: the two native packages ship in the
         /// <c>KhaozEngine.Game2D</c> and <c>KhaozEngine.Game3D</c> umbrellas, and <c>AppWindow</c> registers the
         /// platform's own at boot, so a repinned game boots with no new call of its own.
         /// </para>
@@ -91,11 +86,11 @@ namespace KhaozEngine.Gpu
     /// </param>
     /// <param name="RequestedBackend">
     /// The backend that was ASKED for but did not run, set whenever the engine took a different one:
-    /// <see cref="GpuBackendSource.FallbackAfterFailure"/>, and since 18.0.0 also a RETIRED member redirected to
-    /// its native replacement on either the environment-override or the stored-preference path. Null otherwise.
+    /// <see cref="GpuBackendSource.FallbackAfterFailure"/>, and also a RETIRED member redirected to
+    /// its replacement on either the environment-override or the stored-preference path. Null otherwise.
     /// Paired with
     /// <paramref name="Backend"/>, which is what actually runs, this is what lets a consuming game say "your
-    /// Vulkan choice failed, you are on Direct3D11" and clear the stored preference that caused it. Added in
+    /// stored choice failed, you are on Vulkan" and clear the preference that caused it. Added in
     /// 17.23.0 with a default so every existing three-argument construction still compiles.
     /// </param>
     public readonly record struct GpuBackendSelection(
@@ -129,7 +124,7 @@ namespace KhaozEngine.Gpu
         /// package or the <c>Register()</c> line would then throw at boot with the setting that caused it
         /// unreachable from inside the game. It falls back with
         /// <see cref="GpuBackendSource.FallbackAfterFailure"/> instead, which is precisely the signal a game
-        /// clears a stored preference on, and a stored RETIRED member takes that same path since 18.0.0.
+        /// clears a stored preference on, and a stored RETIRED member takes that same path.
         /// </para>
         /// <para>
         /// <see cref="GpuBackendSource.UnrecognizedOverride"/> is deliberately NOT pinned: the raw value was
@@ -142,8 +137,8 @@ namespace KhaozEngine.Gpu
 
         /// <summary>
         /// True when a PLAYER'S STORED CHOICE is what put this backend here: either honoured as it stands
-        /// (<see cref="GpuBackendSource.UserPreference"/>), or already redirected off a member retired in
-        /// 18.0.0, which reports <see cref="GpuBackendSource.FallbackAfterFailure"/> with the retired member on
+        /// (<see cref="GpuBackendSource.UserPreference"/>), or already redirected off a retired member,
+        /// which reports <see cref="GpuBackendSource.FallbackAfterFailure"/> with the retired member on
         /// <see cref="RequestedBackend"/>.
         /// <para>
         /// The mirror of <see cref="WasPinnedByEnvironment"/>, deciding the same question from the other side:
@@ -168,17 +163,17 @@ namespace KhaozEngine.Gpu
     /// <summary>
     /// Centralizes graphics-backend selection. <see cref="Select()"/> reads the <c>KE_GRAPHICS_BACKEND</c>
     /// environment variable as an override (case-insensitive, one of
-    /// <c>metal-native</c>/<c>vulkan-native</c>/<c>d3d11-native</c>, with the retired
-    /// <c>metal</c>/<c>vulkan</c>/<c>d3d11</c>/<c>gl</c> tokens still accepted and redirected) and otherwise
+    /// <c>metal-native</c>/<c>vulkan-native</c>, with the retired
+    /// <c>metal</c>/<c>vulkan</c>/<c>d3d11</c>/<c>d3d11-native</c>/<c>gl</c> tokens still accepted and redirected) and otherwise
     /// probes the OS (macOS -> MetalNative, everything else -> VulkanNative). <see cref="Resolve()"/> answers the
     /// same question but also reports WHERE the answer came from, via <see cref="GpuBackendSelection"/>. The pure
     /// overloads <see cref="Select(string?, OSPlatformKind)"/> / <see cref="Resolve(string?, OSPlatformKind)"/>
     /// make the logic headless-testable without touching the real environment.
     /// <para>
-    /// RETIREMENT LIVES HERE, and deliberately not in the provider registry. The four members the removed
-    /// Veldrid incumbent owned still parse, still deserialize and still name a backend a player may have stored,
+    /// RETIREMENT LIVES HERE, and deliberately not in the provider registry. A retired member
+    /// still parses, still deserializes and still names a backend a player may have stored,
     /// so <see cref="Resolve(string?, OSPlatformKind, GpuBackendKind?)"/> rejects them AHEAD of
-    /// <see cref="GpuBackendProviders.Require"/> and answers that API's native backend instead, by the one map
+    /// <see cref="GpuBackendProviders.Require"/> and answers its replacement instead, by the one map
     /// <see cref="NativeReplacementFor"/>, whichever of the two paths named it. A retired
     /// member that reaches device creation by being NAMED outright throws
     /// <see cref="GpuBackendRetiredException"/> rather than being redirected, because a caller that named one
@@ -260,7 +255,7 @@ namespace KhaozEngine.Gpu
             bool hasOverride = !string.IsNullOrWhiteSpace(envOverride);
             if (hasOverride && TryParseBackend(envOverride, out GpuBackendKind overridden))
             {
-                // A retired token still names an API a tester means, so it runs that API's native backend and
+                // A retired token still names a backend a tester means, so it runs the replacement and
                 // says so. The alternative, refusing the boot, would turn every soak script, CI leg and shell
                 // alias in the fleet that still says KE_GRAPHICS_BACKEND=metal into a crash, for a variable whose
                 // whole purpose is to get a run going. What it must NOT do is run silently: the redirect is
@@ -287,8 +282,7 @@ namespace KhaozEngine.Gpu
                 // ahead of GpuBackendProviders.Require, is decision 5.2 of the removal design: Require throws by
                 // contract, and a saved settings file must never be able to make the engine throw at boot.
                 //
-                // It takes the same map as the environment token, so the API the player named is never swapped
-                // for the platform default here. Creation falls back to that default when the API cannot run.
+                // It takes the same map as the environment token.
                 if (IsRetired(preferred))
                 {
                     return new GpuBackendSelection(NativeReplacementFor(preferred, os),
@@ -302,50 +296,40 @@ namespace KhaozEngine.Gpu
             return new GpuBackendSelection(ProbeOS(os), source, raw);
         }
 
-        /// <summary>
-        /// Whether <paramref name="backend"/> is one of the four members RETIRED in 18.0.0 with the Veldrid
-        /// incumbent that implemented them: <see cref="GpuBackendKind.Metal"/>,
-        /// <see cref="GpuBackendKind.Vulkan"/>, <see cref="GpuBackendKind.Direct3D11"/> and
-        /// <see cref="GpuBackendKind.OpenGL"/>.
-        /// <para>
-        /// The members are kept because the enum is append-only and a consuming game has persisted them as a
-        /// player's saved choice. They are not repointed at the native implementations, which is the tidy-looking
-        /// move the removal design rules out by name: repointing would silently move every Windows tester's
-        /// stored <c>Direct3D11</c> onto a different implementation with no rebuild signal and no player notice.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether <paramref name="backend"/> names an implementation the engine no longer has. The member stays, because games store it.</summary>
         public static bool IsRetired(GpuBackendKind backend) => backend is GpuBackendKind.Metal
-            or GpuBackendKind.Vulkan or GpuBackendKind.Direct3D11 or GpuBackendKind.OpenGL;
+            or GpuBackendKind.Vulkan or GpuBackendKind.Direct3D11 or GpuBackendKind.OpenGL
+            or GpuBackendKind.Direct3D11Native;
 
-        /// <summary>
-        /// The live backend a RETIRED member's API is served by now: Metal -&gt;
-        /// <see cref="GpuBackendKind.MetalNative"/>, Vulkan -&gt; <see cref="GpuBackendKind.VulkanNative"/>,
-        /// Direct3D11 -&gt; <see cref="GpuBackendKind.Direct3D11Native"/>.
-        /// <para>
-        /// <see cref="GpuBackendKind.OpenGL"/> has NO native replacement, because the engine never had an OpenGL
-        /// implementation of its own and is not gaining one, so it answers <paramref name="os"/>'s own default
-        /// through <see cref="ProbeOS"/>. Anything not retired answers itself, so this is safe to call blind.
-        /// </para>
-        /// </summary>
+        /// <summary>The live backend that runs in place of a retired member on <paramref name="os"/>. A live member answers itself.</summary>
         public static GpuBackendKind NativeReplacementFor(GpuBackendKind backend, OSPlatformKind os) => backend switch
         {
             GpuBackendKind.Metal => GpuBackendKind.MetalNative,
             GpuBackendKind.Vulkan => GpuBackendKind.VulkanNative,
-            GpuBackendKind.Direct3D11 => GpuBackendKind.Direct3D11Native,
-            GpuBackendKind.OpenGL => ProbeOS(os),
+            // No Direct3D 11 implementation is left, so a stored or typed Direct3D 11 takes the platform default.
+            GpuBackendKind.Direct3D11 or GpuBackendKind.Direct3D11Native or GpuBackendKind.OpenGL => ProbeOS(os),
             _ => backend,
         };
 
-        /// <summary>
-        /// The one sentence a reader gets when a retired member was asked for and something else ran, built here
-        /// rather than at the log call so a test reads exactly what a session log does. It names the retirement,
-        /// the release, what is running instead, and the token to move to.
-        /// </summary>
+        /// <summary>The release that removed the implementation a retired member names.</summary>
+        internal static Version RetirementVersionOf(GpuBackendKind retired)
+            => retired == GpuBackendKind.Direct3D11Native ? new Version(25, 0, 0) : new Version(18, 0, 0);
+
+        /// <summary>What a retired member named, with the release that removed it.</summary>
+        internal static string RemovedImplementationOf(GpuBackendKind retired) => retired switch
+        {
+            GpuBackendKind.Direct3D11Native => "the Direct3D 11 backend removed in 25.0.0",
+            GpuBackendKind.Direct3D11 =>
+                "the Veldrid backend removed in 18.0.0, and Direct3D 11 itself was removed in 25.0.0",
+            _ => "the Veldrid backend removed in 18.0.0",
+        };
+
+        /// <summary>The warning for a retired member that was asked for while another backend runs.</summary>
         public static string RetirementWarning(GpuBackendKind retired, GpuBackendKind replacement)
-            => $"{retired} names the Veldrid backend removed in 18.0.0. Running {replacement} instead. "
-                + $"The {retired} enum member is kept so a stored graphics preference still loads, and it no "
-                + $"longer has an implementation behind it: set KE_GRAPHICS_BACKEND to one of "
-                + $"{RecognizedTokens} and store {replacement} instead.";
+            => $"{retired} names {RemovedImplementationOf(retired)}. Running {replacement} instead. "
+                + $"The {retired} enum member is kept so a stored graphics preference still loads, and it has "
+                + $"no implementation behind it: set KE_GRAPHICS_BACKEND to one of {RecognizedTokens} "
+                + $"and store {replacement} instead.";
 
         /// <summary>
         /// Map a <c>KE_GRAPHICS_BACKEND</c> value to a backend. Case-insensitive, and it trims whitespace.
@@ -353,15 +337,7 @@ namespace KhaozEngine.Gpu
         /// Every backend is reachable by name, including the ones this platform's probe never answers, because
         /// naming one variable is the whole ergonomic story of a field soak.
         /// </para>
-        /// <para>
-        /// THE FOUR RETIRED TOKENS STILL PARSE, to the retired member, and that is what keeps this function a
-        /// pure lookup rather than a policy. <c>metal</c>, <c>vulkan</c>, <c>d3d11</c> and <c>gl</c> named the
-        /// Veldrid implementations removed in 18.0.0, and a token map that quietly answered a DIFFERENT member
-        /// than the one it has always answered would make a log line and a telemetry header disagree with the
-        /// variable that produced them. The redirect onto the API's native backend, and the warning that says so,
-        /// belong to <see cref="Resolve(string?, OSPlatformKind, GpuBackendKind?)"/>, which is the layer allowed
-        /// to have a policy.
-        /// </para>
+        /// <para>Retired names still parse to their own member, and <c>Resolve</c> redirects them.</para>
         /// </summary>
         public static bool TryParseBackend(string? value, out GpuBackendKind backend)
         {
@@ -370,9 +346,6 @@ namespace KhaozEngine.Gpu
                 case "metal": backend = GpuBackendKind.Metal; return true;
                 case "vulkan": backend = GpuBackendKind.Vulkan; return true;
                 case "d3d11": case "direct3d11": backend = GpuBackendKind.Direct3D11; return true;
-                // Suffixed rather than a second variable. The whole token is matched, so these can never be
-                // confused with the two above, and a tester who typo'd the suffix gets the UnrecognizedOverride
-                // diagnostic rather than a silent run on a different implementation under the new name.
                 case "d3d11-native":
                 case "direct3d11-native":
                     backend = GpuBackendKind.Direct3D11Native; return true;
@@ -394,26 +367,8 @@ namespace KhaozEngine.Gpu
             }
         }
 
-        /// <summary>
-        /// One canonical token per LIVE backend. This is the list the unrecognized-override WARN prints, and it
-        /// lives HERE, one screen from the switch above, because it lived as a literal inside
-        /// <see cref="GpuDeviceContext"/> and both native appends walked past it. The result was a warning that
-        /// named five tokens while the parser accepted six.
-        /// <para>
-        /// This list and <see cref="TryParseBackend"/> must agree, and the pair of rows in
-        /// <c>GpuBackendKindAppendAuditTests</c> named after the warning is what holds them together: every token
-        /// here has to parse, TO A DISTINCT AND LIVE BACKEND, and every live <see cref="GpuBackendKind"/> has to
-        /// be named by one of them. The aliases (<c>vk-native</c>, <c>mtl-native</c>, <c>direct3d11-native</c>)
-        /// are deliberately absent, since this is what a reader is asked to type rather than everything the
-        /// parser tolerates.
-        /// </para>
-        /// <para>
-        /// THE FOUR RETIRED TOKENS ARE ABSENT TOO, since 18.0.0, and that is the point of the list rather than an
-        /// omission: a diagnostic that offers <c>metal</c> as a choice is offering a backend that no longer
-        /// exists. They still PARSE, so a script that sets one keeps working, and the redirect warns.
-        /// </para>
-        /// </summary>
-        internal const string RecognizedTokens = "metal-native/vulkan-native/d3d11-native";
+        /// <summary>One canonical token per live backend, as the unrecognized-override warning prints them.</summary>
+        internal const string RecognizedTokens = "metal-native/vulkan-native";
 
         /// <summary>The default backend and fallback target of a system: Metal on macOS and Vulkan everywhere else, whether or not a provider is registered.</summary>
         public static GpuBackendKind ProbeOS(OSPlatformKind os)
@@ -435,7 +390,6 @@ namespace KhaozEngine.Gpu
         {
             GpuBackendKind.MetalNative,
             GpuBackendKind.VulkanNative,
-            GpuBackendKind.Direct3D11Native,
         };
 
         // A probe can open a whole device, so each answer is kept. The answerer is kept with it, because a probe that

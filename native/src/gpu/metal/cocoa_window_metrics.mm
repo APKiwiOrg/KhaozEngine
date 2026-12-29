@@ -70,7 +70,8 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
             for (NSNotificationName name in @[
                      NSWindowDidResizeNotification, NSWindowDidChangeBackingPropertiesNotification,
                      NSWindowDidChangeOcclusionStateNotification, NSWindowDidMiniaturizeNotification,
-                     NSWindowDidDeminiaturizeNotification, NSWindowDidExposeNotification
+                     NSWindowDidDeminiaturizeNotification, NSWindowDidExposeNotification,
+                     NSWindowDidChangeScreenNotification
                  ]) {
                 const bool renew = [name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
                                    [name isEqualToString:NSWindowDidExposeNotification];
@@ -78,6 +79,17 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
                            selector:renew ? @selector(windowRenewed:) : @selector(windowChanged:)
                                name:name
                              object:window];
+            }
+            [center addObserver:self
+                       selector:@selector(windowWillEnterFullScreen:)
+                           name:NSWindowWillEnterFullScreenNotification
+                         object:window];
+            // AppKit posts the failure notification without declaring its name in the SDK.
+            for (NSNotificationName name in @[
+                     NSWindowDidEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+                     NSWindowDidExitFullScreenNotification, @"NSWindowDidFailToEnterFullScreenNotification"
+                 ]) {
+                [center addObserver:self selector:@selector(fullScreenEntryEnded:) name:name object:window];
             }
         }
         [self sample:sample_trigger::refresh];
@@ -97,6 +109,16 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
     [self sample:sample_trigger::renewal];
 }
 
+- (void)windowWillEnterFullScreen:(NSNotification*)notification {
+    _publisher->begin_fullscreen_entry();
+    [self sample:sample_trigger::refresh];
+}
+
+- (void)fullScreenEntryEnded:(NSNotification*)notification {
+    if (_publisher->finish_fullscreen_entry())
+        [self sample:sample_trigger::refresh];
+}
+
 - (void)sample:(sample_trigger)trigger {
     khaoz::metal::require_cocoa_main_thread();
     if (_sampling) {
@@ -112,7 +134,7 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
     _sampling = true;
     @try {
         for (int pass = 0; pass < max_metrics_passes; ++pass) {
-            const auto epoch = _publisher->snapshot().epoch;
+            const auto epoch = _publisher->sample_epoch();
             if (_publisher->publish_if_current(epoch, read_metrics(_view, _window)))
                 break;
         }
@@ -125,8 +147,9 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
 
 namespace khaoz::metal {
 
-cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity)
-    : pixels_(initial), epoch_(initial.sequence) {
+cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity,
+                                           cocoa_metrics_clock clock)
+    : pixels_(initial), epoch_(initial.sequence), fullscreen_entry_(clock) {
     if (view != nullptr) {
         @autoreleasepool {
             auto* observer = [[KhaozCocoaWindowObserver alloc] initWithView:(__bridge NSView*)view
@@ -145,7 +168,7 @@ cocoa_window_metrics::~cocoa_window_metrics() {
 
 cocoa_metrics_snapshot cocoa_window_metrics::snapshot() const {
     const std::lock_guard lock(mutex_);
-    return {pixels_, epoch_, dirty_};
+    return {pixels_, epoch_, dirty_ || fullscreen_entry_.expired()};
 }
 
 void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
@@ -163,16 +186,44 @@ void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
 
 void cocoa_window_metrics::invalidate(bool renew) {
     const std::lock_guard lock(mutex_);
+    invalidate_locked(renew);
+}
+
+void cocoa_window_metrics::invalidate_locked(bool renew) noexcept {
     ++epoch_;
     dirty_ = true;
     if (renew)
         pixels_.sequence = epoch_;
 }
 
+void cocoa_window_metrics::begin_fullscreen_entry() {
+    const std::lock_guard lock(mutex_);
+    fullscreen_entry_.begin();
+    invalidate_locked(false);
+}
+
+bool cocoa_window_metrics::finish_fullscreen_entry() {
+    const std::lock_guard lock(mutex_);
+    if (!fullscreen_entry_.finish())
+        return false;
+    invalidate_locked(true);
+    return true;
+}
+
+uint64_t cocoa_window_metrics::sample_epoch() {
+    const std::lock_guard lock(mutex_);
+    if (fullscreen_entry_.expired()) {
+        fullscreen_entry_.finish();
+        invalidate_locked(true);
+    }
+    return epoch_;
+}
+
 bool cocoa_window_metrics::publish_if_current(uint64_t epoch, gpu::drawable_pixels next) {
     const std::lock_guard lock(mutex_);
     if (epoch != epoch_)
         return false;
+    next.available = next.available && !fullscreen_entry_.active();
     next.sequence = same_metrics(next, pixels_) ? pixels_.sequence : ++epoch_;
     pixels_ = next;
     dirty_ = false;

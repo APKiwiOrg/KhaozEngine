@@ -322,7 +322,7 @@ package KhaozEngine.App 1.0.0 "$TAG_COMMIT"
 package KhaozEngine.Gui 1.0.0 "$TAG_COMMIT"
 package KhaozEngine.App 1.1.0 "$TAG_COMMIT"
 package KhaozEngine.Gui 1.1.0 "$WRONG_COMMIT"
-package KhaozEngine.Gpu.D3D11 3.0.0 "$WRONG_COMMIT"
+package KhaozEngine.Render2D 3.0.0 "$WRONG_COMMIT"
 # Times deliberately contradict the commit stamps. The matching 1.0.0 files look newer than the tag,
 # while the mismatched 1.1.0 files look older. Commit identity must decide both classifications.
 touch -t 209901010000 "$FEED/KhaozEngine.App.1.0.0.nupkg" "$FEED/KhaozEngine.Gui.1.0.0.nupkg"
@@ -620,28 +620,18 @@ if [ "${GH_FORBID:-}" = 1 ]; then
   touch "$GH_FIXTURE/unexpected-request"
   exit 2
 fi
-[ "$1" = run ]
-case "$2" in
-  list)
-    [ "$3 $4 $5 $6 $7 $8" = '--repo APKiwiOrg/KhaozEngine --workflow product-ci.yml --status success' ]
+case "$1" in
+  run)
+    [ "$2 $3 $4 $5 $6 $7 $8" = 'list --repo APKiwiOrg/KhaozEngine --workflow product-ci.yml --status success' ]
     cat "$GH_FIXTURE/runs.json"
     ;;
-  download)
-    id=$3
-    shift 3
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        --name|--pattern) artifact=$2; shift 2 ;;
-        --dir) dest=$2; shift 2 ;;
-        --repo) [ "$2" = APKiwiOrg/KhaozEngine ]; shift 2 ;;
-        *) exit 2 ;;
-      esac
-    done
-    case "$artifact" in
-      khaoz-native-package) cp -R "$GH_FIXTURE/$id/package/." "$dest" ;;
-      'khaoz-native-stage-*') cp -R "$GH_FIXTURE/$id/parts/." "$dest" ;;
-      *) exit 2 ;;
-    esac
+  api)
+    [ "$2" = --include ]
+    for endpoint do :; done
+    case "$endpoint" in repos/APKiwiOrg/KhaozEngine/*) ;; *) exit 2 ;; esac
+    file=$(printf '%s' "${endpoint#repos/APKiwiOrg/KhaozEngine/}" | tr / _)
+    printf 'HTTP/2 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n'
+    cat "$GH_FIXTURE/$file"
     ;;
   *) exit 2 ;;
 esac
@@ -654,27 +644,11 @@ python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$stale_stage" stale-inpu
 newer_stage="$TMPROOT/newer-native-stage"
 python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$newer_stage"
 newer_commit=$(git -C "$REPO" rev-parse HEAD)
-mkdir -p "$GH_FIXTURE/1/package" "$GH_FIXTURE/2/package" "$GH_FIXTURE/2/parts" \
-  "$GH_FIXTURE/3/package" "$GH_FIXTURE/3/parts"
+python3 -B "$here/pack-stage-fixture.py" publish "$GH_FIXTURE" 1 "$stale_stage" "$newer_commit"
+python3 -B "$here/pack-stage-fixture.py" publish "$GH_FIXTURE" 2 "$FIXTURE_STAGE" "$build_commit"
+python3 -B "$here/pack-stage-fixture.py" publish "$GH_FIXTURE" 3 "$newer_stage" "$newer_commit"
 printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":1,"createdAt":"2026-11-30T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":3,"createdAt":"2026-11-29T00:00:00Z","event":"push","headSha":"%s"}]\n' \
   "$build_commit" "$newer_commit" "$newer_commit" > "$GH_FIXTURE/runs.json"
-cp "$stale_stage/inventory.json" "$GH_FIXTURE/1/package/"
-hosted_parts() {
-  fixture=$1
-  fixture_run=$2
-  cp "$fixture/inventory.json" "$GH_FIXTURE/$fixture_run/package/"
-  for rid_dir in "$fixture"/lib/*; do
-    rid=$(basename "$rid_dir")
-    part="$GH_FIXTURE/$fixture_run/parts/khaoz-native-stage-$rid"
-    mkdir -p "$part/lib" "$part/symbols"
-    cp -R "$rid_dir" "$part/lib/"
-    cp -R "$fixture/symbols/$rid" "$part/symbols/"
-    python3 -B -c 'import json, sys; data=json.load(sys.stdin); print(json.dumps({sys.argv[1]: data[sys.argv[1]]}))' "$rid" \
-      < "$fixture/inventory.json" > "$part/inventory.json"
-  done
-}
-hosted_parts "$FIXTURE_STAGE" 2
-hosted_parts "$newer_stage" 3
 
 native_pack() {
   rm -f "$log" "$log.native"

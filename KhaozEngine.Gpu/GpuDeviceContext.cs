@@ -59,29 +59,7 @@ namespace KhaozEngine.Gpu
         /// </summary>
         public GpuCapabilities Capabilities { get; }
 
-        /// <summary>The threading capabilities supplied by the backend at creation, or null when unavailable.</summary>
-        public GpuThreadingCaps? ThreadingCaps { get; }
-
-        /// <summary>
-        /// Why the Direct3D11 driver-threading probe produced no answer, or null when it answered or there was
-        /// nothing to ask (any other backend, off Windows). <see cref="ThreadingCaps"/> being null cannot tell
-        /// those two apart on its own, and the difference is exactly whether a WARN belongs under the threading
-        /// line, so the reason is carried rather than discarded. Internal because the public surface exposes the
-        /// ANSWER and not the plumbing behind it: the reason is already in the session log.
-        /// </summary>
-        internal string? ThreadingProbeFailure { get; }
-
-        /// <summary>
-        /// The adapter the device is running on, as the backend reports it, or an empty string when it reports
-        /// nothing. On Direct3D11 this is EXACTLY the DXGI adapter description
-        /// (<c>IDXGIAdapter::GetDesc().Description</c>), which is the string that identifies the physical card in
-        /// a bug report.
-        /// <para>
-        /// The same value as <see cref="GpuCapabilities.DeviceName"/> on <see cref="Capabilities"/>, which stays
-        /// the single source. It is named again here because "adapter description" is what a reader chasing a
-        /// Direct3D11 problem goes looking for, and they will not guess to look under capabilities.
-        /// </para>
-        /// </summary>
+        /// <summary>The adapter name the backend reports, the same value as <see cref="GpuCapabilities.DeviceName"/>.</summary>
         public string AdapterDescription => Capabilities.DeviceName;
 
         /// <summary>
@@ -90,8 +68,8 @@ namespace KhaozEngine.Gpu
         /// null: the scan ran and the process is clean. Render it with
         /// <see cref="GpuInjectedModules.Describe"/>, which keeps those two apart.
         /// <para>
-        /// Worth surfacing because software of this kind hooks Direct3D and causes stutter, corrupted frames, and
-        /// driver-level crashes that read as engine bugs. The engine logs a warning for a non-empty list at device
+        /// Worth surfacing because software of this kind hooks the graphics driver and causes stutter, corrupted
+        /// frames, and driver-level crashes that read as engine bugs. The engine logs a warning for a non-empty list at device
         /// creation, so a debug overlay row is for the player who never opens a log.
         /// </para>
         /// </summary>
@@ -119,44 +97,17 @@ namespace KhaozEngine.Gpu
         /// </summary>
         public IGpuDevice GpuDevice { get; }
 
-        /// <summary>
-        /// Adopt the <see cref="IGpuDevice"/> a backend package built. This is the ONE path a device arrives on:
-        /// the registered provider creates it, probes its own driver capabilities (via the raw-pointer entry on
-        /// <see cref="Internal.D3D11ThreadingProbe"/>), and hands both here.
-        /// <para>
-        /// Everything a consumer or a session log observes is decided here rather than by the backend: the same
-        /// capabilities-from-the-device rule, the same four ordered diagnostic lines, the same
-        /// <see cref="GpuTelemetry"/> feed, and the same process-wide lifecycle gate around disposal.
-        /// </para>
-        /// <para>
-        /// <paramref name="threadingCaps"/> null means "no answer", and
-        /// <paramref name="threadingProbeFailure"/> is the reason when the probe was ATTEMPTED and did not answer
-        /// (null when it answered, and null when there was nothing to ask). That pair is precisely what the
-        /// raw-pointer entry on <see cref="Internal.D3D11ThreadingProbe"/> hands back, so a provider whose probe
-        /// faulted still gets the WARN line rather than a bare "unknown" INFO line that reads like an ordinary
-        /// non-Direct3D11 session. <paramref name="ownsDevice"/> false makes disposal a no-op, so a caller can hand
-        /// in a device it keeps owning.
-        /// </para>
-        /// <para>
-        /// <paramref name="device"/>'s own <see cref="IGpuDevice.Backend"/> MUST agree with
-        /// <paramref name="selection"/>'s, and a mismatch throws. The two arrive independently, and different
-        /// consumers downstream read different halves of the pair (the golden image filename, the telemetry session
-        /// header, the Direct3D11 threading gate), so a mismatched pair would not fail the run, it would
-        /// misattribute it. Silent misattribution is the worst outcome for a rollout whose whole purpose is
-        /// attributing field measurements to a backend.
-        /// </para>
-        /// </summary>
-        internal GpuDeviceContext(IGpuDevice device, GpuThreadingCaps? threadingCaps, string? threadingProbeFailure,
-            GpuBackendSelection selection, bool ownsDevice)
+        /// <summary>Adopts a provider's device, whose backend must match the selection or the session would be misattributed.</summary>
+        internal GpuDeviceContext(IGpuDevice device, GpuBackendSelection selection, bool ownsDevice)
         {
             if (device.Backend != selection.Backend)
             {
                 throw new ArgumentException(
                     $"The adopted device reports backend {device.Backend}, but the selection it is being adopted "
                     + $"with says {selection.Backend}. Everything that attributes this session to a backend reads "
-                    + "one or the other of those two (the golden image filename, the telemetry session header, the "
-                    + "Direct3D11 threading line), so a mismatched pair misattributes the run instead of failing "
-                    + "it. Hand in the selection the device was actually created on.",
+                    + "one or the other of those two (the golden image filename, the telemetry session header), so "
+                    + "a mismatched pair misattributes the run instead of failing it. Hand in the selection the "
+                    + "device was actually created on.",
                     nameof(selection));
             }
 
@@ -164,22 +115,16 @@ namespace KhaozEngine.Gpu
             _ownsDevice = ownsDevice;
             GpuDevice = device;
             Capabilities = device.Capabilities;
-            ThreadingCaps = threadingCaps;
-            ThreadingProbeFailure = threadingProbeFailure;
             InjectedModules = Internal.InjectedModuleProbe.TryScan(out string? scanFailure);
-            LogCreation(selection, Capabilities, ThreadingCaps, ThreadingProbeFailure, InjectedModules, scanFailure);
+            LogCreation(selection, Capabilities, InjectedModules, scanFailure);
         }
 
-        // The four diagnostic lines every created device emits, in this order, whichever backend created it. One
-        // place, so two backends' logs answer the same questions in the same order. Two copies of this sequence
-        // would be two logs a reader cannot compare, which is the whole reason the lines exist.
+        // One place, so two backends' logs answer the same questions in the same order.
         static void LogCreation(GpuBackendSelection selection, GpuCapabilities capabilities,
-            GpuThreadingCaps? threadingCaps, string? probeFailure, IReadOnlyList<string>? modules,
-            string? scanFailure)
+            IReadOnlyList<string>? modules, string? scanFailure)
         {
             LogSelection(selection);
             LogAdapter(capabilities);
-            LogThreadingCaps(selection.Backend, threadingCaps, probeFailure);
             LogInjectedModules(modules, scanFailure);
         }
 
@@ -194,10 +139,7 @@ namespace KhaozEngine.Gpu
             if (selection.RequestedOverride != null && selection.Source != GpuBackendSource.EnvironmentOverride)
                 log.Warn(UnrecognizedOverrideWarning(selection.RequestedOverride, selection.Backend));
 
-            // The 18.0.0 retirement, said out loud once per device. A redirect that only showed up as a changed
-            // backend name in the boot line would be exactly the silent implementation swap the removal design
-            // refuses: a tester who set KE_GRAPHICS_BACKEND=metal, or a player whose settings file still says
-            // Direct3D11, has to be told the backend they named is gone and which one ran.
+            // A retirement is said out loud, so a redirect never reads as a silent swap of backend.
             if (Retired(selection.RequestedBackend))
             {
                 log.Warn(GpuBackendSelector.RetirementWarning(
@@ -270,32 +212,13 @@ namespace KhaozEngine.Gpu
             => $"{GpuBackendSelector.EnvVarName}='{requestedOverride}' is not a recognized backend "
                 + $"({GpuBackendSelector.RecognizedTokens}). Using {chosen} instead.";
 
-        // Which physical adapter the session actually ran on, right under the backend line. Logged on EVERY
-        // backend, unlike the D3D11 lines below, because an adapter name means something everywhere and a bug
-        // report that does not say which GPU rendered is a bug report nobody can reproduce. On Direct3D11 the
-        // string IS the DXGI adapter description (see AdapterDescription).
+        // A bug report that does not name the GPU cannot be reproduced.
         static void LogAdapter(GpuCapabilities capabilities)
         {
             string name = string.IsNullOrWhiteSpace(capabilities.DeviceName)
                 ? "unknown (the backend reported no adapter name)"
                 : capabilities.DeviceName;
             log.Info($"GPU adapter: {name}");
-        }
-
-        // The Direct3D11 companion to the backend line. Silent on every other backend: a Metal or Vulkan log
-        // gains nothing from a line saying a D3D11 capability is unknown. The WARN arm is the one that matters,
-        // and it is a WARN precisely so it cannot be lost in a tester's log among the INFO chatter. Which warning
-        // (if any) belongs there is GpuThreadingDiagnostics.WarningFor, pure so both creation paths can be pinned
-        // headlessly rather than only the one a Windows Direct3D11 machine can reach.
-        static void LogThreadingCaps(GpuBackendKind backend, GpuThreadingCaps? caps, string? probeFailure)
-        {
-            // Via IsDirect3D11, which still covers both members: the retired GpuBackendKind.Direct3D11 never
-            // reaches a created device, and the predicate is about the DRIVER rather than an implementation.
-            if (!backend.IsDirect3D11()) return;
-
-            log.Info($"D3D11 driver threading: {GpuThreadingDiagnostics.Describe(caps)}");
-            string? warning = GpuThreadingDiagnostics.WarningFor(caps, probeFailure);
-            if (warning != null) log.Warn(warning);
         }
 
         // Which third-party overlays were hooked into the process when the device was made. Gated on the SCAN
@@ -323,6 +246,7 @@ namespace KhaozEngine.Gpu
             if (GpuDevice is IGpuCloseDrain drain) drain.DrainForClose();
         }
 
+        /// <summary>Closes the owned device and reports whether a failure left the device or its window ownership in place.</summary>
         public void Dispose()
         {
             if (!_ownsDevice) return;
@@ -339,23 +263,17 @@ namespace KhaozEngine.Gpu
 
         void DisposeDevice()
         {
-            // Latch the device first so any later straggling drain from a
-            // resource wrapper disposed after this context no-ops instead of waiting on a dead device.
-            // Through IGpuDeviceLifecycle rather than a cast to any one implementation, which is what keeps
-            // this context free of every backend. A device with nothing to latch skips it.
             var failures = System.Collections.Immutable.ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
-            void Release(string stage, Action release)
-            {
-                try { release(); }
-                catch (Exception error)
-                {
-                    if (error is GpuDiagnosticFailureException transport) failures.AddRange(transport.Failures);
-                    else failures.Add(new(stage, error));
-                }
-            }
-            Release("gpu.context.dispose.mark", () => (GpuDevice as IGpuDeviceLifecycle)?.MarkDeviceDisposed());
             // Backend teardown retains its own drain and liveness prerequisites.
-            Release("gpu.context.dispose.native", GpuDevice.Dispose);
+            try { GpuDevice.Dispose(); }
+            catch (Exception error)
+            {
+                GpuDiagnosticFailureException.Append(failures, "gpu.context.dispose.native", error);
+                if (error is IGpuCloseOutcome { CloseRefusal: { } reason } outcome)
+                    throw new GpuCloseException(failures.ToImmutable(), reason, outcome.MayHideWindow, outcome.WindowKind);
+                if (GpuDevice is IGpuDeviceCloseState { FailedClose: { } state })
+                    throw new GpuCloseException(failures.ToImmutable(), state.Reason, state.MayHideWindow, state.WindowKind);
+            }
             if (failures.Count != 0) throw new GpuDiagnosticFailureException(failures.ToImmutable());
         }
     }

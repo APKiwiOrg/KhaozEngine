@@ -7,6 +7,8 @@ namespace KhaozEngine.TileWorld;
 internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 {
     private TileNativeBlock? _rows;
+    private object? _stepMark;
+    private int _first = int.MaxValue, _end;
 
     private protected TileRowKeeper(TileRegion region) => (Region, List) = (region, new(this));
 
@@ -26,8 +28,22 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         Mark();
     }
 
-    public void Changed()
+    public void Changed() => Changed(0, List.Count);
+
+    public void Changed(int first, int end)
     {
+        if (this is TileObjectRows) Region.World?.ObjectIndexMayBeStale();
+        var items = List.Items;
+        for (int i = first; i < end; i++) SetSlot(items[i], i);
+        Invalidate(first, end);
+    }
+
+    internal void ChangedAt(int slot) => Invalidate(slot, slot + 1);
+
+    private void Invalidate(int first, int end)
+    {
+        _first = Math.Min(_first, first);
+        _end = Math.Max(_end, end);
         if (!IsMarked) return;
         IsMarked = false;
         _rows = null;
@@ -54,10 +70,51 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         foreach (var item in items) Place(item);
     }
 
+    public void BeforeRelease(T item) => Region.World?.NoteLeaving(item);
+
+    public void TakeFresh(ReadOnlySpan<T> items)
+    {
+        foreach (var item in items) Place(item);
+    }
+
+    internal bool KeptStepMark(object mark) => _first == int.MaxValue && ReferenceEquals(_stepMark, mark);
+
+    internal TileListMark<T, TValue> MarkForStep<TValue>(Func<T, TValue> capture) where TValue : class
+    {
+        var mark = _stepMark as TileListMark<T, TValue>;
+        if (mark is not null && _first == int.MaxValue) return mark;
+        var result = new TileListMark<T, TValue>(List.Items, capture, mark, _first, _end) { Rows = _rows };
+        IsMarked = true;
+        _stepMark = result;
+        (_first, _end) = (int.MaxValue, 0);
+        return result;
+    }
+
+    internal void ClearForRollback()
+    {
+        foreach (var item in List.Items) Release(item);
+        List.PutBack([]);
+        _stepMark = null;
+    }
+
+    internal void PutBack(T item)
+    {
+        Place(item);
+        SetSlot(item, List.Count);
+        List.AddForRollback(item);
+    }
+
+    internal void PutBackBlock(TileNativeBlock? block)
+    {
+        _rows = block;
+        IsMarked = true;
+    }
+
     private protected abstract TileRowKeeper<T>? GetPlace(T item);
     private protected abstract TileNativeBlock Write(TileRowWriter writer);
     private protected abstract TileWorldException AlreadyPlaced(T item, RegionCoord region);
     private protected abstract void Place(T item);
+    private protected abstract void SetSlot(T item, int slot);
     public abstract void Release(T item);
 }
 
@@ -69,6 +126,7 @@ internal sealed class TileObjectRows(TileRegion region) : TileRowKeeper<TileObje
         new(TileWorldRefusal.ObjectAlreadyPlaced, "The object is already placed. Use Copy() for a second placement.")
         { ObjectId = item.Id, Region = region };
     private protected override void Place(TileObject item) => item.Place = this;
+    private protected override void SetSlot(TileObject item, int slot) => item.Slot = slot;
     public override void Release(TileObject item) => item.Place = null;
 }
 
@@ -80,5 +138,6 @@ internal sealed class TileMarkerRows(TileRegion region) : TileRowKeeper<TileMark
         new(TileWorldRefusal.MarkerAlreadyPlaced, "The marker is already placed. Use Copy() for a second placement.")
         { MarkerName = item.Name, Region = region };
     private protected override void Place(TileMarker item) => item.Place = this;
+    private protected override void SetSlot(TileMarker item, int slot) => item.Slot = slot;
     public override void Release(TileMarker item) => item.Place = null;
 }

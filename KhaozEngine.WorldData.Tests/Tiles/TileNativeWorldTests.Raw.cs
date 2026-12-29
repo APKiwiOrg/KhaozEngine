@@ -40,7 +40,7 @@ public sealed partial class TileNativeWorldTests
     [InlineData(2)]
     public void PublicationPreservesAuthoredZerosAndNormalizesOnlyTheFile(int planeCount)
     {
-        var doc = new TileWorldDocument { PlaneCount = planeCount };
+        var doc = new TileWorldDocument { Id = "authored-zeros", PlaneCount = planeCount };
         var region = doc.GetOrCreateRegion(Home);
         foreach (var plane in region.Planes)
         {
@@ -54,7 +54,7 @@ public sealed partial class TileNativeWorldTests
         region.Dirty = false;
         var instances = Layers();
         var expectedRows = TileFormatCorpus.Body(region);
-        var expectedFile = TileRegionFile.PreviewCanonical(region);
+        string expectedHash = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(region));
         var trimmed = new TileWorldDocument { PlaneCount = planeCount };
         var canonicalRegion = trimmed.GetOrCreateRegion(Home);
         if (planeCount > 1) canonicalRegion.Plane(1).HeightsOrAlloc();
@@ -69,7 +69,7 @@ public sealed partial class TileNativeWorldTests
             Assert.All(instances.Zip(Layers()), pair => Assert.Same(pair.First, pair.Second));
             Assert.False(region.Dirty);
             Assert.Equal(expectedRows, TileFormatCorpus.Body(Region(in hold, Home).Region));
-            Assert.Equal(expectedFile, RegionFile(in hold, Home));
+            Assert.Equal(expectedHash, PreparedRegionHash(in hold, Home));
             Assert.Equal(expectedIdentity, hold.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
             Assert.Same(shown, world.Publish());
         }
@@ -85,12 +85,12 @@ public sealed partial class TileNativeWorldTests
     [InlineData("tags")]
     public void EqualCanonicalBytesCanHideAChangedBlockOrRawField(string edit)
     {
-        var doc = new TileWorldDocument { PlaneCount = 1 };
+        var doc = new TileWorldDocument { Id = "canonical", PlaneCount = 1 };
         var region = doc.GetOrCreateRegion(Home);
         doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, 9);
         var item = doc.AddObject("tree", Home.OriginX, Home.OriginZ, 0, 1);
         item.Rotation = 5;
-        var expectedFile = TileRegionFile.PreviewCanonical(region);
+        string expectedHash = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(region));
         var world = TileNativeWorld.Of(doc);
         try
         {
@@ -112,8 +112,8 @@ public sealed partial class TileNativeWorldTests
             var retained = Assert.Single(Region(in old, Home).Region.Objects);
             Assert.Equal(5, retained.Rotation);
             Assert.Null(retained.Tags);
-            Assert.Equal(expectedFile, RegionFile(in old, Home));
-            Assert.Equal(expectedFile, RegionFile(in next, Home));
+            Assert.Equal(expectedHash, PreparedRegionHash(in old, Home));
+            Assert.Equal(expectedHash, PreparedRegionHash(in next, Home));
             Assert.Same(updated, world.Ask());
         }
         finally { world.End(); }

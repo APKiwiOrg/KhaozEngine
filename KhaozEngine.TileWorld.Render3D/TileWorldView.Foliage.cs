@@ -25,15 +25,6 @@ public sealed partial class TileWorldView
         return TileCoverBuildInput.Generate(_doc, _catalogs, region, _mesher.SmoothNormals, _doc.FoliageLayers);
     }
 
-    void RebuildCover(RegionCoord region, RegionHandles handles)
-    {
-        IReadOnlyList<GroundCoverInstance> cover = BuildCover(region);
-        _scene.ReleaseGroundCover(handles.Cover);
-        GeneratedCoverCount -= handles.Cover.Count;
-        handles.Cover = cover;
-        GeneratedCoverCount += handles.Cover.Count;
-    }
-
     void DrawCover(Vector3 focus)
     {
         int drawn = 0;

@@ -62,7 +62,7 @@ build-slot --kind test --label coverage-exact-tool -- dotnet test tools/Coverage
 
 The executable supports three offline commands. They use a consumer-authored pose manifest and never sample
 an animation or infer a key. Exit codes are 0 for complete accepted work, 1 for validation or output
-publication failure, and 2 for malformed input. Holes are explicit in the in-memory build result, but a
+publication failure, and 2 for malformed input or a missing native library. Holes are explicit in the in-memory build result, but a
 CLI run containing a hole publishes neither table nor evidence. Refused runs preserve existing outputs.
 Outputs publish through one recoverable transaction, described under Publication and recovery.
 Every evidence root and part has one inclusive 67,108,864-byte bound. A logical document within it
@@ -88,7 +88,10 @@ Format 1 manifests require `formatVersion`, `host`, `map`, `configuration`, `inv
 `stateSchemaSha256`, `domains`, `candidateSampleIds` and `samples`. Every external reference is an
 object with `path` and lowercase `sha256`, checked against exact bytes before parsing. References resolve
 beside their declaring file. Host and part assets are self-contained GLBs. The verifier validates geometry
-in every material slice without decoding textures, so source runs need no native image library.
+in every material slice without decoding textures. The engine's native library reads the GLBs. The packaged tool
+brings it for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`, and a source build needs a staged one beside
+the tool, which `scripts/build-release-tests.sh` provides. A missing or incompatible library refuses all three
+commands with `NativeLibraryUnavailable` and exit code 2, and leaves existing outputs as they are.
 `inverseBind` must equal the imported host palette. Matrices are arrays of sixteen finite
 binary32 values in row-major order. Duplicate and unknown members, invalid digests, nonfinite numbers,
 invalid membership and over-capacity inventories refuse with `CoverageBuildDataException.Reason` and a

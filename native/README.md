@@ -79,14 +79,17 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
-| `linux-x64-asan` | The sanitizer and lint job |
+| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
 refuses the variable, and its receipt names the preset it used.
+
+The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -348,7 +351,10 @@ runtime-floor auditor cannot decode that FDO note type.
 The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
 use verified header and library paths and installed version metadata. The vendor sources stay
 unchanged, and other domains can use CMake's normal pkg-config commands. The image's
-`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+`wayland-scanner` reads copies of the vendored protocol XML in the build directory. The copies leave out
+`frozen`, which no scanner knows, and `deprecated-since`, which the image's 1.21 does not know. Neither
+changes the generated code. The scanner runs with `--strict`, so any other content that its DTD refuses
+fails the build. A qualified build also checks each copy against its vendored file. Configuration requires the
 offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
 loading paths.
 
@@ -2099,8 +2105,8 @@ than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose ba
 submission.
 
 Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
-under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
-offsets in 256.
+under the unculled flag, and gives each uniform row a 512-byte slot (image kind 88) aligned to the
+renderer's 256-byte dynamic uniform offset boundary.
 
 A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
 pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
@@ -2479,27 +2485,37 @@ zero, the shader returns before sampling it.
 
 ### Model files (glTF)
 
-`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
-engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+`src/render/gltf/` reads a glTF or GLB model into checked tables. The [glTF ABI](include/khaoz/khaoz_gltf.h) owns
+a token per document. `GltfLoader` in `KhaozEngine.Render3D` reads models through this ABI.
 
-A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
-`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
-path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
-that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
-all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
-carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
-that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
-loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
-index against the vertices once more, so an index that changed after the load is refused.
+Call `khaoz_gltf_open` with the model bytes. With `KHAOZ_GLTF_OPEN_FILES`, a file starting with the GLB magic uses the
+binary container. Other files use UTF-8 JSON without a byte order mark and have no binary chunk. Without that flag
+the model must be GLB. With `KHAOZ_GLTF_OPEN_LOAD_IF_LOCAL` the reader also loads a model that has no requests.
+
+With external files enabled, the reader asks for each path once. A request carries the decoded, normalized path
+relative to the model's folder, the number of levels it climbs above the folder, and the stated URI, table and
+index of its first reference. Before opening a resource the caller checks its parent traversal and applies
+any file policy. The caller reads regular files into bounded buffers
+using `KHAOZ_GLTF_MAX_FILE_BYTES` and `KHAOZ_GLTF_MAX_EXTERNAL_BYTES`, and supplies them to `khaoz_gltf_load` in
+request order. The reader performs no file I/O. A refused load keeps its requests and accepts a retry.
+
+The caller owns the model and external bytes. They stay in memory, valid and unchanged from open or successful load
+until release. Never use a mapped file or return the storage to a pool during that interval. The token owns decoded
+data URIs, the image URI strings and the last successful build. Only one call may use a token at a time. A competing
+call returns `KHAOZ_GLTF_REASON_BUSY`. Calls on different tokens can overlap.
+
+`khaoz_gltf_surfaces` returns encoded image locations, material rows and the single material selection.
+`khaoz_gltf_build` takes a kind mask for geometry, coverage, rigs, skeletons, animation clips and named nodes. Each
+load has one work counter. Each build starts a fresh counter and shares its corner, vertex and key budgets across
+the whole mask. `khaoz_gltf_read` copies the result into caller arrays after validating every output capacity.
+A short array returns `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` before any array is written.
 
 A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
 Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
 alike.
 
-A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
-refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
-`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
-the part that ran out.
+A refused file returns `KHAOZ_ERROR_INVALID_ARGUMENT` with a reason, table, index and applicable diagnostic values.
+A failed allocation returns `KHAOZ_ERROR_OUT_OF_MEMORY`. Refusal details carry no file name or path.
 
 The limits are constants in `limits.hpp`, with no option. Each has its own reason.
 
@@ -2507,7 +2523,7 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 |---|---|
 | Model file, and each external file | 256 MiB |
 | All external files together, each path once | 512 MiB |
-| JSON chunk | 16 MiB |
+| JSON chunk or entire text file | 16 MiB |
 | All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
 | JSON nesting, `extras` included | 64 |
 | Entries of any one table | 65,536 |
@@ -2517,10 +2533,9 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Elements of one accessor, with or without a view | 16,777,216 |
 | Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
 | Elements all checks visit, counted for each use | 268,435,456 |
-| Potential triangle corners of one geometry call | 8,388,608 |
-| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
-| Vertices copied by one skinned geometry call | 4,194,304 |
-| Keys read by one animation call | 8,388,608 |
+| Potential triangle corners across a build | 8,388,608 |
+| Welded and skinned vertices together across a build | 4,194,304 |
+| Animation keys across a build | 8,388,608 |
 | Entries of a sparse part | the accessor's count |
 | Each label, listed extension name or external URI | 4,096 bytes |
 
@@ -2549,10 +2564,10 @@ It refuses, among others:
   not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
   cannot be decomposed.
 - NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
-  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
+  that moves a node. The format forbids them in a vertex attribute.
 - An image in a view with a GPU target.
 - A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
-  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
+  occlusion strength, normal scale and alpha cutoff have no range here.
 
 An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
 refusal. Names are labels, never joined into a key or a path.
@@ -2620,8 +2635,10 @@ requested. Rebuilding and validating coverage topology belongs to the managed ca
 
 `material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
 metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
-`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
-image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`.
+When that extension is optional and its bytes are neither PNG nor JPEG, a usable core `source` takes its place.
+The material row and its textured flag describe the same texture selection. A material has the selected image only
+if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
 SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
 leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
 cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
@@ -2644,8 +2661,8 @@ with a refusal after 256 probes for a single lookup or insertion.
 
 `render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
 that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
-undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
-clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+undefined behaviour sanitizers. `render.Cpu.GltfAbi` exercises the token, external requests, image selection, buffer
+checks and build budgets. `render.Cpu.GltfMemory` fails every C++ allocation in turn in the reader and at the ABI. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
 written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
 repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
 no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
@@ -2706,7 +2723,8 @@ palette or channel conversion. It refuses CgBI PNG because its stored channels a
 alpha would not produce straight RGBA. Progressive JPEG frees its coefficient planes after the final transform and before
 resampling. The managed [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) model these allocation
 stages. The `image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
-`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID.
+`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID. A JPEG with more than 256 scans is refused as unsupported before
+its pixels are decoded, because stb passes over the whole picture for each scan and a scan takes only 12 bytes of file.
 Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
 has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
@@ -2950,6 +2968,9 @@ relative to a held parent. It follows up to 40 links within the caller-selected 
 identity between reads. Content references use
 the same walk and return a resolved path within the selected content root. The caller's starting
 directory is located beneath that root by folder identity, even when the caller uses an alias.
+On POSIX, identity includes the device, inode and birth time in nanoseconds. When birth time is
+unavailable, it is zero. This lets a save distinguish a new folder from a previously saved
+destination whose inode was recycled.
 Absolute links compare the drive or share as text and verify alternate component spellings
 against entries under trusted ancestors. Windows verifies the identity of a directory reopened
 from a fallback handle name.
@@ -3002,6 +3023,15 @@ The shares stay valid after the region token is released.
 until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
 placements and dense-layer lengths before handing over any rows.
 
+`khaoz_tiles_save_prefab` encodes canonical prefab JSON and reads it back under the
+file limits before writing. It follows the caller's parent
+path and publishes a flushed, closed sibling file by replacing the destination. A folder
+barrier records the replacement. A refused write removes its own scratch file, and a
+publication whose durability could not be established reports `Uncertain`.
+
+`khaoz_tiles_hash_region_blocks` borrows the immutable layer and row blocks. It streams
+canonical region JSON into the digest in the same order and spelling as the region writer.
+
 `khaoz_tiles_open_catalog` reads a caller-selected file of up to 64 MiB with BOM detection and
 UTF replacement fallback. It validates the schema before binding catalog entries and returns
 `KHAOZ_TILES_FILE_CATALOG_ROWS` through the file token. Every row's source text is empty because
@@ -3017,7 +3047,58 @@ completes a stopped save under that lock. `REPAIR` promotes staged regions whose
 manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
 checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
 files that the manifest does not name stay, because a stopped addition and a stopped removal look the same. The reply
-counts promoted, removed and leftover scratch files.
+counts promoted, removed and leftover scratch files. A failed directory listing names the
+directory in the refusal source during planning and recovery.
+
+`khaoz_tiles_plan_version_save` reserves the lock for one operation. The plan compares the
+destination's manifest against the caller's known revisions, verifies retained region bytes and
+encodes and reads back the replacement in memory. A resident region kept by canonical equality
+passes the write path's limits and readback unless the tracked home revision already proves it
+under the same layout. A carried region needs a matching entry and
+payload in the destination, and must decode under the new layout. The caller can read the old and
+new manifest snapshots and the region receipt before committing. Releasing the plan ends the
+reservation. A commit spends the plan and ends its reservation. The caller releases its token
+once after any outcome.
+
+The native commit first flushes the selected manifest and its folders before recovering any
+stage it needs. An interrupted publication can be visible before it is durable. The barrier
+preserves the prior revision's payloads until the published revision is durable. Each changed
+region is written to a new exclusive scratch file, flushed, closed,
+then renamed to its digest-qualified stage. A matching stage from an earlier attempt supplies no
+durability evidence. The regions directory barrier records the stages before publication. On a
+first save, the world folder and parent barriers record the path to the regions folder, even
+when an earlier attempt already created it. A save that adds the first region to an empty
+world also records the regions directory entry before publication.
+
+The manifest scratch file is flushed and closed before it replaces `world.json`. This rename
+selects the new revision. POSIX then flushes the published manifest and world directory before
+promoting any new region or deleting a departed region. Windows uses the handle-relative rename
+as the process-exit boundary. Cleanup flushes the directories it changed. A normal region file
+can be removed only when a manifest known to this save named it. Exact obsolete stage and scratch
+names can be cleaned once the new manifest barrier has completed.
+A blocked deletion leaves an unlisted normal region file. Recovery preserves it, and so does a save that starts
+from the committed revision. The reply names only the first file that failed, which can be a stage. Never remove
+a stage by hand, because it can be the only copy of a selected region. After `SavedWithLeftovers`, a normal region
+file can go by hand only when `world.json` no longer lists its region.
+A later addition at the same coordinate can replace it.
+
+`Refused` leaves the prior revision selected and removes this attempt's scratch files and
+unselected stages where the filesystem permits. When the revision changed, it removes only
+its scratch files. `Uncertain` reports a publication whose durability
+could not be established and stops before cleanup. A retry can accept either known revision.
+`SavedWithLeftovers` records a durable new revision with pending cleanup. `Saved` completes both.
+The process-exit guarantee applies on supported platforms. Power-loss durability applies on
+local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
+the same ordering with no power-loss guarantee.
+
+`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
+visible and durable state distinct. It checks region selection after each stop, each modeled
+power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+`worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. The native build jobs of Product CI, one
+for each of the four shipping RIDs, set it and refuse a skip through `check-required-tests.py --require-save-kills`.
+`KE_SAVE_STRACE=1` also checks the order of the flushes in a real system call trace. It needs `strace` on
+Linux, which the offline build image does not have, so it runs by hand.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
@@ -5413,28 +5494,11 @@ code units against the lease. A null hash reports the region before hashing. Cat
 selection and an empty hash span. Combined identity checks both requirements. The scheme spells nonfinite numbers
 independently of the JSON writer.
 
-`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
-files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
-Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
-A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
-A change to one side needs the same change to the other. Ask with capacity zero for the size, then
-again on the same lease.
-
-A region and a manifest come from a leased version. A manifest needs two more things that no
-version holds, as rows with the field numbers of the manifest rows: the hashes of regions
-(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
-fields 16 to 22).
-
-- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
-  its file alone keeps the hash of the last manifest. The writer checks every resident region in
-  publication order, including regions with a supplied hash. Without a row it gets the hash of the
-  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
-  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
-  of the same region is an invalid argument.
-- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
-  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
-  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
-  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
+World saves encode canonical region and manifest JSON from a leased version. Manifest region rows
+go by Z and then X. A verified retained region keeps the selected manifest's hash. A rewritten
+region gets the SHA-256 of its canonical bytes. A marker from the document's source carries forward
+only for an unloaded region. Loaded markers take precedence by name. Among loaded regions the
+last one by Z and then X wins, and names are ordered by their UTF-16 units.
 
 A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
 Every list and every entry of one can be null, and a null entry has no rows after its presence.
@@ -5449,18 +5513,15 @@ Every list and every entry of one can be null, and a null entry has no rows afte
 | 205, 206, 207 | The same for the markers |
 | 208 to 213 | Name, x, z, plane, tag count, tag |
 
-What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+A save checks the document before it writes any bytes. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
 for what no file can hold, such as a number that is not finite, whose field names the place. What
 the next load would refuse, such as an object outside its region, has the reason and the
-identifiers of that load. A refused write leaves the sizes zero.
+identifiers of that load. A refused plan returns no plan token.
 
-[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
-publishes the document after every save of the judge's scripts, writes each region, the manifest
-and each prefab, and compares them with the files of the save. Its diagnostic does the same with
-every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
-holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
-world of those tests, because native builds do not see the managed fixtures. A managed test keeps
-both equal.
+[SavedWorldJudgeTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldJudgeTests.cs)
+compares saves of worlds and prefabs with the frozen fixtures and their recorded allowances. It
+also checks changed world bytes against an independent C# encoder. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+checks the encoder rules on every platform.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
@@ -6310,6 +6371,12 @@ and publication reuses an existing matching product if another caller publishes 
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 #### Versions that nobody else sees yet
+
+Tile world saves take a held tile version and a native folder lock. The planner verifies the destination
+revision, checks carried regions, encodes the next manifest and region files and reads them back before
+writing. Commit durably stages changed regions by digest, publishes the manifest, then promotes region
+files and cleans up. Readers verify the hash selected by the captured manifest and can load a matching
+staged payload. A committed outcome is acknowledged by C# before cleanup errors reach the caller.
 
 A writer of the internal C++ store can build a version, check it and only then show it, or throw it away.
 
@@ -7492,6 +7559,14 @@ and their widened sum against the span size before dividing by two for code unit
 World data owns shared geometry, collision-facing bounds and source residency. The
 renderer owns mesh packing, LOD, water optics, render residency and job scheduling.
 
+## Mesh outline normals
+
+`khaoz_assets_outline_normals` builds the rigid outline stream with no renderer or GPU. Pass all the
+material parts of a prop together to share angle-weighted geometric normals across exact positions.
+The grouping equates both signs of zero and all NaN payloads in a position component. The corner
+angle uses the same portable arccosine as `PortableMath.Acos`. The call validates the sizes and
+strides of every part before building and writes the normal streams only on success.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it
@@ -7523,8 +7598,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -7533,15 +7608,12 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
-the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
-while minimized. The required-results checker verifies the completion record written after close, including the selected
-adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
-The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
-replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
-beside other test classes.
+replay and the [Vulkan window life replay](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+Product CI requires the Vulkan replay on the pinned software driver in its Windows managed native job.
+Each visible step records a fresh present. The required-results checker verifies the completion record
+written after close, including the active adapter and pinned lavapipe driver and compiler.
+The host state and window life replays stay in the serial `NativeDeviceLifecycle` collection. The other
+window replays start a child on a driver that opens no window and leave the test host's state alone.
 
 A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
 the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
@@ -7551,11 +7623,13 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `Test: native-managed-<rid>` waits for its own
+`Build: native-<rid>` and runs the listed projects against that shipping library. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
@@ -7566,11 +7640,11 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
-test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+test jobs can qualify an in-job host library when a retained stage is
 unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
 they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
 artifact.
@@ -7640,15 +7714,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. Splitting the jobs by RID lets a stage consumer start when its
+own build passes. The shipping package still waits for every stage.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -7729,7 +7801,9 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
+same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
@@ -7750,12 +7824,28 @@ image copies the script, and any change to it rebuilds the sanitizer image from 
 The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
 builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
 The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. The
+[cache workflow](#sanitizer-cache) keeps the image layers, so other runs can skip downloads from the Ubuntu
+snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
-job allows 90 minutes for the build and the lint run after it.
+and sanitizer jobs allow 90 minutes for the image and the work after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+#### Sanitizer cache
+
+[`build-sanitized.sh`](scripts/build-sanitized.sh) compiles through ccache. It reuses an object only for the same
+compiler, options and source with every header it includes, and never stores a failed compile. It does not use ccache's
+direct mode, which checks the headers of the last compile and so misses a new header that now comes first.
+[`preprocess-for-cache.sh`](scripts/preprocess-for-cache.sh) adds a digest of the arguments and of the text before and
+after macro expansion to what ccache compares. The expanded text can stay the same while a column moves, and ccache
+skips lines that start with ten underscores. Tests always run.
+Nothing that ships reads the cache, and the qualified shipping builds compile every source from nothing.
+
+Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
+the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
+tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
+compiles from nothing until a run on `main` saves new ones.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

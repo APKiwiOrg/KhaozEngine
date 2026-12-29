@@ -1,3 +1,4 @@
+using System.Linq;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using Xunit;
@@ -163,17 +164,176 @@ public class ObjectCommandTests
         Assert.False(Blocked(ed, 5, 5));
         Assert.False(Blocked(ed, 6, 5));
 
-        // The surviving command is the only one left to revert, so it has to carry A, B AND C or the middle of
-        // the gesture keeps its stale collision after the undo.
-        Assert.Contains(new TileDirtyRect(new TileRect(5, 5, 1, 1), 0), first.DirtyRects);
-        Assert.Contains(new TileDirtyRect(new TileRect(6, 5, 1, 1), 0), first.DirtyRects);
-        Assert.Contains(new TileDirtyRect(new TileRect(7, 5, 1, 1), 0), first.DirtyRects);
-
+        ed.AcknowledgeRebuilds();
         Assert.True(ed.Undo());
         Assert.Equal(5, doc.FindObject(id)!.X);
         Assert.True(Blocked(ed, 5, 5));
         Assert.False(Blocked(ed, 6, 5));
         Assert.False(Blocked(ed, 7, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(5, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(6, 5));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(7, 5));
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_folded_drag_replays_only_its_endpoints_and_preserves_row_order_and_identity()
+    {
+        RegionCoord middle = new(1, 0), last = new(2, 0);
+        var doc = TileWorldTestData.FlatWorld(1, default, middle, last);
+        var origin = doc.GetRegion(default)!.Objects;
+        var destination = doc.GetRegion(last)!.Objects;
+        var first = doc.AddObject("tree", 3, 4, 0, 0);
+        var moved = doc.AddObject("tree", 4, 4, 0, 0);
+        var third = doc.AddObject("tree", 5, 4, 0, 0);
+        var neighbour = doc.AddObject("tree", 130, 4, 0, 0);
+        var history = new TileEditHistory();
+        history.Execute(doc, new MoveObjectCommand(Cat, moved.Id, 65, 4, 0));
+        history.Execute(doc, new MoveObjectCommand(Cat, moved.Id, 133, 4, 0));
+        history.Execute(doc, new MoveObjectCommand(Cat, moved.Id, 139, 4, 0));
+        Assert.Equal(1, history.UndoDepth);
+        Assert.True(doc.RemoveRegion(middle));
+
+        moved.Tags = ["outside history"];
+        var refusal = Assert.Throws<TileWorldException>(() => history.Undo(doc));
+        Assert.Equal(TileWorldRefusal.EditConflict, refusal.Reason);
+        Assert.Equal(moved.Id, refusal.ObjectId);
+        Assert.Equal((1, 0), (history.UndoDepth, history.RedoDepth));
+        Assert.Equal(139, moved.X);
+        moved.Tags = null;
+
+        Assert.True(history.Undo(doc));
+        Assert.Equal(new[] { first, moved, third }, origin);
+        Assert.Same(moved, origin[1]);
+        Assert.Equal(4, moved.X);
+        Assert.True(history.Redo(doc));
+        Assert.Equal(new[] { neighbour, moved }, destination);
+        Assert.Same(moved, destination[1]);
+        Assert.Equal(139, moved.X);
+    }
+
+    [Theory]
+    [Trait("Issue", "2300")]
+    [InlineData(new[] { 11, 12, 13 })]
+    [InlineData(new[] { 11, 12, 12 })]
+    [InlineData(new[] { 11, 12, 12, 14 })]
+    [InlineData(new[] { 11, 11, 12 })]
+    [InlineData(new[] { 11, 70, 13 })]
+    [InlineData(new[] { 11, 70, 13, 14, 15 })]
+    public void Undo_of_a_drag_returns_to_its_first_tile_and_the_step_below_still_goes(int[] path)
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var history = new TileEditHistory();
+        var place = new PlaceObjectCommand(Cat, "tree", 10, 4, 0, 0);
+        history.Execute(doc, place);
+        long id = place.ObjectId!.Value;
+        TileObject dragged = doc.FindObject(id)!;
+        TileObject other = doc.AddObject("tree", 20, 4, 0, 0);
+
+        foreach (int x in path) history.Execute(doc, new MoveObjectCommand(Cat, id, x, 4, 0));
+
+        Assert.Equal(2, history.UndoDepth);
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.True(history.Undo(doc));
+            Assert.Equal(10, dragged.X);
+            Assert.Equal(new[] { dragged, other }, doc.GetRegion(default)!.Objects);
+            Assert.True(history.Redo(doc));
+            Assert.Equal(path[^1], dragged.X);
+        }
+        Assert.True(history.Undo(doc));
+        Assert.True(history.Undo(doc));
+        Assert.Null(doc.FindObject(id));
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_drag_with_equal_key_twins_keeps_its_group_replay()
+    {
+        RegionCoord middle = new(1, 0), last = new(2, 0);
+        var doc = TileWorldTestData.FlatWorld(1, default, middle, last);
+        var twin = doc.AddObject("tree", 4, 4, 0, 0, ["first"]);
+        var again = doc.AddObject("tree", 4, 4, 0, 0, ["second"]);
+        again.Id = twin.Id;
+        doc.RebuildObjectIndex();
+        var history = new TileEditHistory();
+        history.Execute(doc, new MoveObjectCommand(Cat, twin.Id, 65, 4, 0));
+        history.Execute(doc, new MoveObjectCommand(Cat, twin.Id, 133, 4, 0));
+        Assert.True(doc.RemoveRegion(middle));
+
+        var refusal = Assert.Throws<TileWorldException>(() => history.Undo(doc));
+
+        Assert.Equal(TileWorldRefusal.EditConflict, refusal.Reason);
+        Assert.Equal(middle, refusal.Region);
+        Assert.Equal((1, 0), (history.UndoDepth, history.RedoDepth));
+        Assert.Single(doc.GetRegion(last)!.Objects);
+        doc.GetOrCreateRegion(middle);
+        Assert.True(history.Undo(doc));
+        Assert.Equal(new[] { "first", "second" },
+            doc.GetRegion(default)!.Objects.Select(row => Assert.Single(row.Tags!)).ToArray());
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_drag_back_to_its_origin_keeps_one_entry_and_restores_its_original_slot()
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var moved = doc.AddObject("tree", 4, 4, 0, 0);
+        var other = doc.AddObject("tree", 5, 4, 0, 0);
+        var rows = doc.GetRegion(default)!.Objects;
+        var history = new TileEditHistory();
+        history.Execute(doc, new MoveObjectCommand(Cat, moved.Id, 65, 4, 0));
+        history.Execute(doc, new MoveObjectCommand(Cat, moved.Id, 4, 4, 0));
+        Assert.Equal(1, history.UndoDepth);
+        Assert.Equal(new[] { other, moved }, rows);
+        Assert.True(history.Undo(doc));
+        Assert.Equal(new[] { moved, other }, rows);
+        Assert.True(history.Redo(doc));
+        Assert.Equal(new[] { other, moved }, rows);
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Undo_of_a_drag_refuses_a_foreign_row_edit_between_its_moves()
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        var item = doc.AddObject("tree", 4, 4, 0, 0);
+        var history = new TileEditHistory();
+        history.Execute(doc, new MoveObjectCommand(Cat, item.Id, 5, 4, 0));
+        item.Tags = ["authored outside history"];
+        history.Execute(doc, new MoveObjectCommand(Cat, item.Id, 6, 4, 0));
+
+        var refusal = Assert.Throws<TileWorldException>(() => history.Undo(doc));
+
+        Assert.Equal(TileWorldRefusal.EditConflict, refusal.Reason);
+        Assert.Equal(item.Id, refusal.ObjectId);
+        Assert.Equal(6, item.X);
+        Assert.Equal("authored outside history", Assert.Single(item.Tags!));
+        Assert.Equal((1, 0), (history.UndoDepth, history.RedoDepth));
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Grouping_a_reused_move_keeps_the_earlier_redo_destination()
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        long id = Place(ed, "tree", 5, 5);
+        var reused = new MoveObjectCommand(Cat, id, 6, 5, 0);
+        ed.Execute(reused);
+        ed.SealGesture();
+        ed.Execute(new MoveObjectCommand(Cat, id, 5, 5, 0));
+        ed.SealGesture();
+        ed.Execute(reused);
+        ed.Execute(new MoveObjectCommand(Cat, id, 7, 5, 0));
+        Assert.Equal(4, ed.History.UndoDepth);
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.Equal(5, doc.FindObject(id)!.X);
+
+        Assert.True(ed.Redo());
+
+        Assert.Equal(6, doc.FindObject(id)!.X);
     }
 
     [Fact]

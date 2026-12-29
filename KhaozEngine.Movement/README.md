@@ -1,6 +1,7 @@
 # KhaozEngine.Movement
 
-Opt-in composition of Locomotion, Navigation and Physics. Add this package explicitly to a client or
+Opt-in composition of Locomotion, Navigation and Physics, with shared exact arithmetic from Primitives.
+Add this package explicitly to a client or
 server that needs body-aware movement geometry, absolute-coordinate ground movement, a physics-backed
 ground navigation profile, a baked profile set loaded without physics, or a route-free approach. It stays
 outside every umbrella and carries no backend, input or rendering dependency.
@@ -941,7 +942,14 @@ No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
 synchronized certificate cache without physics and is safe for concurrent callers. First use can exceed a frame
-or tick budget. Preparation caches immutable topology only and never replaces the live preview or actual Hold.
+or tick budget. During preparation, links reuse clipped column geometry and exact floor heights.
+The column proof compares binary64 coordinates against axis-aligned borders, computes crossings with exact
+fractions and uses one exact height plane per clipped floor face. Each link checks its own height band and
+body clearance. The cache keeps up to 32 obstacle records per column and 1,024 per preparation to bound
+memory on dense geometry. Columns that exceed either limit are checked afresh on each visit.
+Links with the same steep faces also share an immutable fringe index. The temporary lookup tables are
+released after the call. The persistent certificate cache holds immutable topology. The live preview and
+actual Hold still run.
 An `ExcludingAreas` view prepares that same source cache. Terrain ownership is read through the source rather
 than copied, so later attachment or evidence rebinding remains visible. Internal attach and rebind calls on a
 view forward to the source, preserving its single owner and original profile footprint.

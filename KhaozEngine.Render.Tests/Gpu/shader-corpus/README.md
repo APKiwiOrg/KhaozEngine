@@ -11,12 +11,9 @@ different toolchains in separate processes.
 MSL pins have archived pulled graphics GLSL pairs as provenance. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
-opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
-foliage listings and archived GLSL captures live with the
-[foliage DXBC fixtures](../../Fixtures/foliage-opaque-dxbc/). Its outline table covers silhouette hulls and
+opaque and motion variants, both cascade caster pairs and the prepared point caster. Its outline table covers silhouette hulls and
 rigid and skinned target outlines. Its temporal table covers the checked and certified Display passes,
-Fine history, the depth and visibility stores, debug and count probes, and sharpening. The current
-[captured FXC listings](../../Fixtures/taa-visibility-dxbc-active/), archived
+Fine history, the depth and visibility stores, debug and count probes, and sharpening. The archived
 [visibility input](../../Fixtures/taa-visibility-frozen/) and [pre-fold Fine input](../../Fixtures/taa-fine-frozen/)
 keep their own source and listing hashes.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)
@@ -81,8 +78,7 @@ decoration, so `Water`'s uniform block at `binding = 6` emitted as `register(b6)
 (`b0`, and `s0`, `s1`, `s2`), which is what `D3D11RegisterScheme` binds against, so the swap left the
 CPU side binding a texture at `t0` that the shader reads at `t1`. Every shader still compiled and the
 Windows leg went black: 165 pixel assertions with no compile error. The historical fix used
-`HlslRegisterRemap` to assign the per-file numbering. Today `D3D11HlslRegisterAgreementTests` checks the
-registers in bundled HLSL against the backend's register scheme.
+`HlslRegisterRemap` to assign the per-file numbering.
 
 **Layout.** All 86 hashes moved and not one shape did.
 `ShaderCorpusTests.TheLayoutsReflectedByBothToolchains_HaveTheSameShapeOnceNamesAreStripped` asserts

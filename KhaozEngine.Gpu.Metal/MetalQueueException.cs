@@ -23,7 +23,7 @@ public sealed class MetalQueueException : InvalidOperationException, IGpuCloseOu
     internal MetalQueueException(MetalQueueRefusal reason, string command, string message) : base(message)
         => (Reason, Command) = (reason, command);
 
-    bool IGpuCloseOutcome.CloseInconclusive => false;
+    GpuCloseRefusal? IGpuCloseOutcome.CloseRefusal => null;
 
     /// <summary>The queue refusal.</summary>
     public MetalQueueRefusal Reason { get; }

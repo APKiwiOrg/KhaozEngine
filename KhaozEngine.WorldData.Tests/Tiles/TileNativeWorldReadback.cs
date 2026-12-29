@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -47,17 +50,24 @@ internal static unsafe class TileNativeWorldReadback
         return Region(in hold, key).Region;
     }
 
-    internal static byte[] RegionFile(in TileVersionHold hold, RegionCoord key)
+    internal static string PreparedRegionHash(in TileVersionHold hold, RegionCoord key)
     {
-        ulong lease = hold.ProductLease(out _);
-        var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
-        khaoz_tiles_file_info info;
-        khaoz_tiles_refusal refusal;
-        Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, khaoz_tiles_write_region(lease, coord, null, 0, &info, &refusal));
-        var bytes = new byte[info.required];
-        fixed (byte* destination = bytes)
-            TileNativeRefusal.ThrowIfFailed(khaoz_tiles_write_region(lease, coord, destination, (uint)bytes.Length, &info, &refusal), refusal);
-        return bytes;
+        string directory = Directory.CreateTempSubdirectory("tile-held-plan-").FullName;
+        try
+        {
+            using var lease = TileSaveLock.Acquire(directory, create: false);
+            return PreparedRegionHashes(in hold, lease)[key];
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    internal static IReadOnlyDictionary<RegionCoord, string> PreparedRegionHashes(in TileVersionHold hold, TileSaveLock lease)
+    {
+        var destination = TileSaveState.Empty.Destination(lease.Directory, lease.AbsoluteDirectory, lease.Folder,
+            force: true, replace: false);
+        using var plan = TileNativeVersionSave.Instance.Prepare(lease, destination, hold, [], create: false);
+        var regions = plan.Next.Rows!.Manifest.Regions;
+        return regions.ToDictionary(row => new RegionCoord(row.Rx, row.Rz), row => row.Hash);
     }
 
     internal static TileCatalogRows Catalog(TileVersion version)

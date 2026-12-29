@@ -11,7 +11,7 @@ RUN --mount=type=bind,from=host-ca,source=ca-certificates.crt,target=/run/bootst
     && sed -i 's|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/20261129T000000Z/|' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::https::CaInfo=/run/bootstrap-ca.crt -o Acquire::Check-Valid-Until=false update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::CaInfo=/run/bootstrap-ca.crt \
-        install -y --no-install-recommends ca-certificates "$CC" g++ git "$CLANG_RUNTIME_PACKAGE" python3-venv \
+        install -y --no-install-recommends ca-certificates ccache "$CC" g++ git "$CLANG_RUNTIME_PACKAGE" python3-venv \
     && DEBIAN_FRONTEND=noninteractive bash /tmp/khaoz-native/scripts/install-linux-build-packages.sh "$DOMAINS" ubuntu \
     && python3 -m venv /opt/native-tools \
     && /opt/native-tools/bin/pip install --no-deps "$CLANG_FORMAT_PACKAGE" "$CLANG_TIDY_PACKAGE" \

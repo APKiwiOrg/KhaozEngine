@@ -18,6 +18,7 @@ from native_source import NATIVE
 from native_stage import domain_set
 
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
+CTEST_SUITES = {"ctest", "ctest-gpu-abi", "ctest-gpu"}
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
@@ -116,7 +117,7 @@ TILE_COMPANIONS = {
         "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
         "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
         "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
-        "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+        "streaming": "TileFormatParityTests.ComparisonReadsPreserveAuthoredSavesAndRollback",
         "productHold": "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
         "rawHandover": "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
@@ -1163,8 +1164,6 @@ REQUIRED = {
     "managed-tileworld": {
         *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
           for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
-        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
-          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
         "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
@@ -2078,6 +2077,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
     "gpu.Metal.MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame",
     "gpu.Metal.MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires",
+    "gpu.Metal.MetalCocoaFullScreenEntrySkipsDrawablesUntilTheHostRecovers",
     "gpu.Metal.MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent",
     "gpu.Metal.MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested",
     "gpu.Metal.MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample",
@@ -2225,7 +2225,6 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
 WINDOW_LIFE_CASES = {
-    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life": "d3d11-native",
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life": "vulkan-native",
 }
 WINDOW_LIFE_STEPS = ("show", "resize", "borderless", "windowed after borderless",
@@ -2292,8 +2291,7 @@ def check_window_life_proof(root):
                 or (step["Presents"] > 0) != (expected != "minimize")
                 for step, expected in zip(steps, WINDOW_LIFE_STEPS)):
             raise ValueError(f"Invalid window life steps for {name}")
-        if backend == "vulkan-native" and (
-                driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
+        if (driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
                 or pin["compiler"] not in adapter):
             raise ValueError(f"Unexpected active Vulkan driver {driver} on {adapter} for {name}")
 
@@ -2506,6 +2504,11 @@ def tile_families(directory, inventory):
     return summary, digest
 
 
+def tile_witness_companions(inventory):
+    steps = (witness["step"] for witness in inventory["pending"] if witness["opcode"] == 2)
+    return {f"w0c{step}": f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})" for step in steps}
+
+
 def check_tile_trace(root, side, counts, native):
     managed = side == "managed"
     name = TILE_FQN if managed else TILE_CTEST
@@ -2531,10 +2534,7 @@ def check_tile_trace(root, side, counts, native):
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
     companions = dict(TILE_COMPANIONS[side])
     if managed:
-        for witness in inventory["pending"]:
-            if witness["opcode"] == 2:
-                step = witness["step"]
-                companions[f"w0c{step}"] = f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})"
+        companions.update(tile_witness_companions(inventory))
     if any(counts[prefix + case] != 1 for case in companions.values()):
         raise ValueError(f"Missing or duplicated TileWorld companion for {name}")
     for role in companions:
@@ -2547,25 +2547,33 @@ def native_renderer_planner():
     return runpy.run_path(str(NATIVE.parent / "scripts/gpu-test-shards.py"))
 
 
-def ctest_passed(case):
+def ctest_passed(case, require_save_kills=False):
     """Whether a case ran without a fault, or is one of those that may exit with their own skip code."""
     if any(case.find(fault) is not None for fault in ("failure", "error")):
         return False
     if (skipped := case.find("skipped")) is not None:
-        return case.attrib["name"] in TIMESTAMP_CTESTS and skipped.get("message") == "SKIP_RETURN_CODE=77"
+        if skipped.get("message") != "SKIP_RETURN_CODE=77":
+            return False
+        name = case.attrib["name"]
+        if name in TIMESTAMP_CTESTS:
+            return True
+        return name == "worlddata.TilesSaveKills" and not require_save_kills and (
+            case.findtext("system-out", "").strip() == "Hosted save process stops are disabled"
+        )
     return case.get("status") == "run"
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False,
+                  require_save_kills=False, fault_part=None,
                   native_part=None):
-    if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
+    if suite not in CTEST_SUITES:
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
                    for result in root.findall(".//{*}UnitTestResult")]
         if counters is None or len(results) != int(counters.attrib["total"]):
             raise ValueError("TRX total does not match the recorded results")
     else:
-        results = [(case.attrib["name"], ctest_passed(case)) for case in root.findall(".//testcase")]
+        results = [(case.attrib["name"], ctest_passed(case, require_save_kills)) for case in root.findall(".//testcase")]
 
     if not results:
         raise ValueError("No native test cases executed")
@@ -2577,7 +2585,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         part_of = native_renderer_planner()["native_renderer_part"]
         required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
-    if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
+    if suite in CTEST_SUITES:
         selected = domain_set(domains)
         if suite != "ctest" and "gpu" not in selected:
             selected.append("gpu")
@@ -2642,6 +2650,8 @@ def main():
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
+    parser.add_argument("--require-save-kills", action="store_true",
+                        help="refuse a skip of worlddata.TilesSaveKills")
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
                         help="renderer fault part, or all when results is the artifact directory")
@@ -2661,6 +2671,8 @@ def main():
         parser.error("--rid requires the ctest suite")
     if args.require_cocoa and args.suite != "ctest":
         parser.error("--require-cocoa requires the ctest suite")
+    if args.require_save_kills and args.suite != "ctest":
+        parser.error("--require-save-kills requires the ctest suite")
     try:
         if args.fault_part == "all":
             count = check_fault_artifacts(args.results)
@@ -2669,7 +2681,7 @@ def main():
         else:
             count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid,
                                   require_cocoa=args.require_cocoa, fault_part=args.fault_part,
-                                  native_part=args.native_part)
+                                  native_part=args.native_part, require_save_kills=args.require_save_kills)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

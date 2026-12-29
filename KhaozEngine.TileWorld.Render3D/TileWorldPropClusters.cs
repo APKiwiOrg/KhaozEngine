@@ -11,6 +11,7 @@ namespace KhaozEngine.TileWorld;
 public sealed partial class TileWorldPropClusters : IDisposable
 {
     readonly ITileWorldScene _scene;
+    readonly TileSceneRelease _release;
     readonly TileWorldCatalogs _catalogs;
     readonly LayerResources[] _layers;
     readonly Dictionary<string, int> _archetypeLayers;
@@ -21,9 +22,11 @@ public sealed partial class TileWorldPropClusters : IDisposable
                                    IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> fullMeshes,
                                    ValidatedLayers validated, float tileSize,
                                    TileWorldBuildQueueOptions? buildQueueOptions,
-                                   IChunkBuildDispatcher? dispatcher, TileCameraFadeState cameraFades)
+                                   IChunkBuildDispatcher? dispatcher, TileCameraFadeState cameraFades,
+                                   TileSceneRelease release)
     {
         _scene = scene;
+        _release = release;
         _catalogs = catalogs;
         _archetypeLayers = validated.ArchetypeLayers;
         _layers = new LayerResources[validated.Layers.Length];
@@ -36,10 +39,12 @@ public sealed partial class TileWorldPropClusters : IDisposable
                 _layers[i] = Resolve(validated.Layers[i], lodResolver, fullMeshes);
             InitializeRendering(tileSize, buildQueueOptions, dispatcher);
         }
-        catch
+        catch (Exception failure)
         {
+            using var releases = _release.Enter();
+            _release.Fail(failure);
             DisposeRendering();
-            for (int i = 0; i < _layers.Length; i++) _layers[i]?.Dispose(_scene);
+            foreach (LayerResources? layer in _layers) layer?.Release(_scene, _release);
             throw;
         }
     }
@@ -259,7 +264,7 @@ public sealed partial class TileWorldPropClusters : IDisposable
         }
         catch
         {
-            foreach (IReadOnlyList<MeshHandle> handles in uploaded) _scene.UnloadPropMeshes(handles);
+            foreach (IReadOnlyList<MeshHandle> handles in uploaded) _release.Add(_scene.UnloadPropMeshes, handles);
             throw;
         }
         return new LayerResources(definition, validated.IsRoofLayer,
@@ -274,8 +279,9 @@ public sealed partial class TileWorldPropClusters : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        using var releases = _release.Enter();
         DisposeRendering();
-        foreach (LayerResources layer in _layers) layer.Dispose(_scene);
+        foreach (LayerResources layer in _layers) layer.Release(_scene, _release);
         _generations.Clear();
     }
 
@@ -330,9 +336,9 @@ public sealed partial class TileWorldPropClusters : IDisposable
                     Definition.HlodCrossfadeWidth);
         }
 
-        public void Dispose(ITileWorldScene scene)
+        public void Release(ITileWorldScene scene, TileSceneRelease release)
         {
-            foreach (IReadOnlyList<MeshHandle> handles in _uploadedLod) scene.UnloadPropMeshes(handles);
+            foreach (IReadOnlyList<MeshHandle> handles in _uploadedLod) release.Add(scene.UnloadPropMeshes, handles);
         }
     }
 }

@@ -40,7 +40,6 @@ namespace KhaozEngine.Gpu
         // Diagnostic data only. An appended or unnamed backend keeps the generic convention and needs no entry.
         static readonly Dictionary<GpuBackendKind, string> RegistrationMethods = new()
         {
-            [GpuBackendKind.Direct3D11Native] = "KhaozEngineD3D11.Register()",
             [GpuBackendKind.VulkanNative] = "KhaozEngineVulkan.Register()",
             [GpuBackendKind.MetalNative] = "KhaozEngineMetal.Register()",
         };
@@ -73,19 +72,13 @@ namespace KhaozEngine.Gpu
         {
         }
 
-        // The naming CONVENTION rather than one package's name, and rather than a switch. When this message was
-        // written there was one provider-backed backend, so naming its entry point read as generic. The second
-        // one arrived and the same sentence started telling a Vulkan tester to call KhaozEngineD3D11.Register().
-        // A switch on the kind would fix that and would add another append site to the audit, for a diagnostic
-        // string. The convention is real and holds for every package (KhaozEngine.Gpu.<Backend> exposes
-        // KhaozEngine<Backend>.Register()), so stating it degrades correctly for a backend added later: that
-        // reader is told the rule, not somebody else's entry point.
+        // Names the convention, not one package, so the text stays right for a backend added later.
         internal static string BuildMessage(GpuBackendKind backend)
             => $"No graphics backend provider is registered for {backend}. That backend lives in an opt-in package "
                 + "outside KhaozEngine.Gpu, one package per backend, and registering it is one explicit call the "
                 + "consuming app makes at startup: KhaozEngine.Gpu.<Backend> exposes a single static "
-                + "KhaozEngine<Backend>.Register(), so KhaozEngine.Gpu.D3D11 exposes KhaozEngineD3D11.Register() "
-                + "and KhaozEngine.Gpu.Vulkan exposes KhaozEngineVulkan.Register(). Referencing the package is "
+                + "KhaozEngine<Backend>.Register(), so KhaozEngine.Gpu.Vulkan exposes "
+                + "KhaozEngineVulkan.Register(). Referencing the package is "
                 + "not enough on its own: the CLR loads an assembly lazily on first type reference, so a "
                 + "self-registering module initializer would run on some machines and not others. A windowed game "
                 + "gets this for free, because AppWindow calls GpuBackends.RegisterResolvedIfUnregistered() at "
@@ -119,7 +112,7 @@ namespace KhaozEngine.Gpu
 
         /// <summary>
         /// Register the provider that creates devices for <paramref name="backend"/>. Called once at consumer
-        /// startup, from the backend package's own entry point (<c>KhaozEngineD3D11.Register()</c>).
+        /// startup, from the backend package's own entry point (<c>KhaozEngineVulkan.Register()</c>).
         /// <para>
         /// The kind is a parameter rather than a property of the provider so there is exactly one statement of
         /// which backend this is. The remaining half of that invariant is enforced where it matters: adopting a
@@ -175,7 +168,7 @@ namespace KhaozEngine.Gpu
         /// fallback onto a different backend.
         /// <para>
         /// A RETIRED backend throws <see cref="GpuBackendRetiredException"/> instead, and the check sits AHEAD of
-        /// the registry lookup for the reason decision 5.2 gives: the four members retired in 18.0.0 have no
+        /// the registry lookup for the reason decision 5.2 gives: a retired member has no
         /// provider and never will, so the missing-provider message would send a reader off to add a package
         /// reference that cannot help. <c>GpuDeviceContext.PreflightProvider</c> makes the same check first, and
         /// this one is what covers a consumer calling <see cref="Require"/> directly to drive a backend
@@ -193,7 +186,7 @@ namespace KhaozEngine.Gpu
                 {
                     Backend = backend,
                     Replacement = replacement,
-                    RetirementVersion = new Version(18, 0, 0),
+                    RetirementVersion = GpuBackendSelector.RetirementVersionOf(backend),
                 };
             }
 

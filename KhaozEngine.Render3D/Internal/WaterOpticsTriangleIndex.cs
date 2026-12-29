@@ -11,7 +11,6 @@ internal static class WaterOpticsTriangleIndex
 
     internal readonly record struct Packed(float[] Scalars, int Width, int Height, int Lines, int References,
         int MaximumOccupancy, float ReconstructionErrorBound);
-    private readonly record struct LineKey(BigInteger A, BigInteger B, BigInteger C);
 
     private sealed class Line
     {
@@ -36,13 +35,14 @@ internal static class WaterOpticsTriangleIndex
         long fixedScalars = checked(16L + 2L * binCount + 12L * sources.Length);
         CheckCapacity(fixedScalars);
         var triangles = new WaterOpticsExactTriangle[sources.Length];
-        var lines = new Dictionary<LineKey, Line>();
+        var triangleLines = new (Line AB, Line BC, Line CA)[sources.Length];
+        var lines = new Dictionary<WaterOpticsLineKey, Line>();
         for (int i = 0; i < sources.Length; i++)
         {
             triangles[i] = new(sources[i]);
-            AddLine(lines, sources[i].A, sources[i].B);
-            AddLine(lines, sources[i].B, sources[i].C);
-            AddLine(lines, sources[i].C, sources[i].A);
+            WaterOpticsExactTriangle t = triangles[i];
+            triangleLines[i] = (AddLine(lines, t.A, t.B, t.Source.A, t.Source.B),
+                AddLine(lines, t.B, t.C, t.Source.B, t.Source.C), AddLine(lines, t.C, t.A, t.Source.C, t.Source.A));
         }
         fixedScalars = checked(fixedScalars + 4L * lines.Count);
         CheckCapacity(fixedScalars);
@@ -86,9 +86,9 @@ internal static class WaterOpticsTriangleIndex
             Store(atlas, offset, t.A);
             Store(atlas, offset + 3, t.B);
             Store(atlas, offset + 6, t.C);
-            atlas[offset + 9] = EdgeReference(lines, t.A, t.B, t.C);
-            atlas[offset + 10] = EdgeReference(lines, t.B, t.C, t.A);
-            atlas[offset + 11] = EdgeReference(lines, t.C, t.A, t.B);
+            atlas[offset + 9] = EdgeReference(triangleLines[i].AB, t.C);
+            atlas[offset + 10] = EdgeReference(triangleLines[i].BC, t.A);
+            atlas[offset + 11] = EdgeReference(triangleLines[i].CA, t.B);
         }
         foreach (Line line in orderedLines)
         {
@@ -151,34 +151,26 @@ internal static class WaterOpticsTriangleIndex
 
     private static int Compare(Vector2 a, Vector2 b) => a.X.CompareTo(b.X) is int order && order != 0 ? order : a.Y.CompareTo(b.Y);
 
-    private static void AddLine(Dictionary<LineKey, Line> lines, Vector3 a, Vector3 b)
+    private static Line AddLine(Dictionary<WaterOpticsLineKey, Line> lines, WaterOpticsExactPoint first,
+        WaterOpticsExactPoint second, Vector3 a, Vector3 b)
     {
-        LineKey key = Key(a, b);
-        if (!lines.TryGetValue(key, out Line? line)) lines.Add(key, new(new(a.X, a.Z), new(b.X, b.Z)));
+        WaterOpticsLineKey key = WaterOpticsLineKey.Through(first, second);
+        if (!lines.TryGetValue(key, out Line? line))
+        {
+            line = new(new(a.X, a.Z), new(b.X, b.Z));
+            lines.Add(key, line);
+        }
         else
         {
             line.Include(new(a.X, a.Z));
             line.Include(new(b.X, b.Z));
         }
+        return line;
     }
 
-    private static int EdgeReference(Dictionary<LineKey, Line> lines, Vector3 a, Vector3 b, Vector3 opposite)
+    private static int EdgeReference(Line line, Vector3 opposite)
     {
-        Line line = lines[Key(a, b)];
         int sign = WaterOpticsTriangleMath.Orient(line.Lo.X, line.Lo.Y, line.Hi.X, line.Hi.Y, opposite.X, opposite.Z);
         return sign * (line.Ordinal + 1);
-    }
-
-    private static LineKey Key(Vector3 a, Vector3 b)
-    {
-        BigInteger ax = WaterOpticsExact.FloatInteger(a.X), az = WaterOpticsExact.FloatInteger(a.Z);
-        BigInteger bx = WaterOpticsExact.FloatInteger(b.X), bz = WaterOpticsExact.FloatInteger(b.Z);
-        BigInteger x = az - bz, z = bx - ax, constant = ax * bz - bx * az;
-        BigInteger gcd = BigInteger.GreatestCommonDivisor(BigInteger.GreatestCommonDivisor(BigInteger.Abs(x), BigInteger.Abs(z)), BigInteger.Abs(constant));
-        x /= gcd;
-        z /= gcd;
-        constant /= gcd;
-        if (x.Sign < 0 || (x.IsZero && z.Sign < 0)) (x, z, constant) = (-x, -z, -constant);
-        return new(x, z, constant);
     }
 }

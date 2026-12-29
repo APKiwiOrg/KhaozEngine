@@ -481,8 +481,9 @@ Product CI runs only a golden subset of the GPU suites on Vulkan. After a change
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
-well, because `renderer=native` skips them. Start the runs by hand once Product CI has built the commit, one after the
-other, since a new run on a branch cancels the last one.
+well, because `renderer=native` skips them. Start the runs by hand once the whole Product CI run of the commit is
+green, because they take its native build and most of their jobs fail at once without it. Start one after the other,
+since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|

@@ -245,7 +245,8 @@ struct dirty_plane {
 
 struct dirty_plane_hash {
     std::size_t operator()(dirty_plane tile) const noexcept {
-        return local_region_hash{}(tile.region) ^ (static_cast<std::uint32_t>(tile.plane) * 0x85ebca6bU);
+        const auto salt = static_cast<std::uint32_t>(tile.plane) * 0x85ebca6bU;
+        return local_region_hash{}(tile.region) ^ static_cast<std::size_t>(salt);
     }
 };
 
@@ -253,7 +254,8 @@ using row_masks = std::array<std::uint64_t, region_edge>;
 using dirty_masks = std::unordered_map<dirty_plane, row_masks, dirty_plane_hash>;
 
 std::uint64_t columns(const local_area& area) noexcept {
-    return (UINT64_MAX >> (region_edge - (area.x1 - area.x0))) << area.x0;
+    const auto shift = static_cast<std::uint32_t>(region_edge - (area.x1 - area.x0));
+    return (UINT64_MAX >> shift) << static_cast<std::uint32_t>(area.x0);
 }
 
 void join_mask(row_masks& rows, const local_area& area) noexcept {
@@ -345,13 +347,13 @@ class rebake_canvas {
                                                (setting_values && (setting_values[cell] & tile_setting::Blocked) != 0);
                 if (outcome.failed())
                     return;
-                write(body.coord, target, cell, blocked ? blocked_flags : std::uint16_t{0}, false);
+                write(body.coord, target, {cell, blocked ? blocked_flags : std::uint16_t{0}}, false);
             }
     }
 
     void mark(tile_coord tile, std::uint16_t bits) {
         const auto region = region_of(tile.x, tile.z);
-        write(region, lookup(region, tile.plane), static_cast<std::size_t>(local_index(tile)), bits, true);
+        write(region, lookup(region, tile.plane), {static_cast<std::size_t>(local_index(tile)), bits}, true);
     }
 
     void block(const tile_rect& area, std::int32_t plane) {
@@ -360,9 +362,11 @@ class rebake_canvas {
             if (!target.flags)
                 return true;
             const auto tiles = part_of(region, area);
-            for (auto z = tiles.z0; z < tiles.z1; ++z)
+            for (auto z = tiles.z0; z < tiles.z1; ++z) {
+                const auto row = static_cast<std::size_t>(z) * region_edge;
                 for (auto x = tiles.x0; x < tiles.x1; ++x)
-                    write(region, target, static_cast<std::size_t>(z * region_edge + x), blocked_flags, true);
+                    write(region, target, {row + static_cast<std::size_t>(x), blocked_flags}, true);
+            }
             return true;
         });
     }
@@ -390,6 +394,11 @@ class rebake_canvas {
         local_region_edit* edit;
     };
 
+    struct cell_flags {
+        std::size_t cell;
+        std::uint16_t bits;
+    };
+
     [[nodiscard]] plane_edit lookup(region_coord region, std::int32_t plane) noexcept {
         const auto offset = static_cast<std::size_t>(plane) * plane_tiles;
         const auto found = edits_.find(region);
@@ -400,10 +409,11 @@ class rebake_canvas {
         return {edit.removed ? nullptr : flags, offset, &edit};
     }
 
-    void write(region_coord region, plane_edit target, std::size_t cell, std::uint16_t bits, bool combine) {
+    void write(region_coord region, plane_edit target, cell_flags update, bool combine) {
         if (!target.flags)
             return;
-        const auto index = target.offset + cell;
+        const auto index = target.offset + update.cell;
+        auto bits = update.bits;
         auto& flag = target.flags[index];
         if (target.edit && target.edit->added) {
             flag = combine ? static_cast<std::uint16_t>(flag | bits) : bits;
@@ -514,7 +524,9 @@ bool rebake_union(const product_view& view, rebake_canvas& canvas, std::span<con
         if (is_empty(dirty))
             continue;
         const auto clear = expanded(dirty, 1);
-        const auto reach = clear ? expanded(*clear, margin) : std::nullopt;
+        if (!clear)
+            return false;
+        const auto reach = expanded(*clear, margin);
         if (!reach || area.plane < 0 || area.plane >= canvas.plane_count())
             return false;
         if (!region_window(*clear).visit([&](region_coord region) {

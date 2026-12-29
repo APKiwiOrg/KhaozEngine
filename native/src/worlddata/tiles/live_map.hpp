@@ -70,7 +70,7 @@ class live_map {
     [[nodiscard]] prepared_regions prepare(std::span<const live_map_change> changes);
 
     /// Swaps the prepared nodes and flags with the live values if no intervening write has changed this revision.
-    [[nodiscard]] bool exchange(prepared_regions& prepared, std::span<live_flag_change> flags) noexcept;
+    [[nodiscard]] bool exchange(prepared_regions& prepared, std::span<live_flag_change> flags);
 
     /// Waits until any reading already open has closed.
     void wait_for_readers() const;

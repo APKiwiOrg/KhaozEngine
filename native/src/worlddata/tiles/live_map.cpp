@@ -71,7 +71,7 @@ live_map::prepared_regions live_map::prepare(std::span<const live_map_change> ch
     return prepared;
 }
 
-bool live_map::exchange(prepared_regions& prepared, std::span<live_flag_change> flags) noexcept {
+bool live_map::exchange(prepared_regions& prepared, std::span<live_flag_change> flags) {
     const std::unique_lock hold(mutex_);
     if (revision_ != prepared.before_)
         return false;

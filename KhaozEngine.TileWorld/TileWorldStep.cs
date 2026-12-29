@@ -89,10 +89,10 @@ internal sealed class TileWorldStep : IDisposable
         _items.ChooseReplacements();
 
         if (_joined is not null)
-            foreach (var join in _joined.Values) Release(join.Start);
+            foreach (var (_, join) in _joined) Release(join.Start);
         foreach (var start in _start.Starts) Release(start);
         if (_joined is not null)
-            foreach (var join in _joined.Values) Restore(join.Start, null);
+            foreach (var (_, join) in _joined) Restore(join.Start, null);
         foreach (var start in _start.Starts) Restore(start, _document);
         _document.PutBack(_start, _indexPlace);
         if (_joined is not null)

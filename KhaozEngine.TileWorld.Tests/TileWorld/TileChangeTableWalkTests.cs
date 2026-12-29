@@ -7,18 +7,20 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-public sealed class TileChangeTableWalkTests
+public sealed partial class TileChangeTableWalkTests
 {
     private static readonly RegionCoord Home = default, East = new(1, 0);
     private enum Kind { Region, Tile, Object, Marker, Name }
     private readonly record struct Key(Kind Kind, RegionCoord Region, int Index = 0);
+    private sealed record ObjectRow(long Id, string Archetype, int X, int Z, int Plane, int Rotation, string? Tag);
+    private sealed record MarkerRow(string Name, int X, int Z, int Plane, string? Tag);
 
     [NativeTheory]
     [InlineData(118)]
     [InlineData(815)]
     public void TheTablePredictsReplayAndConflictsBeforeTheCall(int seed)
     {
-        var world = new TileWorldDocument { Id = "walk", PlaneCount = 1 };
+        var world = new TileWorldDocument { Id = "walk", PlaneCount = 2 };
         world.GetOrCreateRegion(Home);
         var table = new Dictionary<Key, object> { [new(Kind.Region, Home)] = true, [new(Kind.Name, Home)] = "" };
         var undo = new Stack<Transition>();
@@ -39,7 +41,10 @@ public sealed class TileChangeTableWalkTests
             {
                 var before = new Dictionary<Key, object>(table);
                 var record = TileWorldChangeTests.Record(world, () => Edit(world, table, random));
-                if (record.HasChanges)
+                bool changed = before.Count != table.Count ||
+                    before.Any(entry => !Equals(entry.Value, table.GetValueOrDefault(entry.Key)));
+                Assert.Equal(changed, record.HasChanges);
+                if (changed)
                 {
                     undo.Push(new(record, before, new(table)));
                     redo.Clear();
@@ -53,7 +58,8 @@ public sealed class TileChangeTableWalkTests
                 var source = forward ? redo : undo;
                 if (source.TryPeek(out var entry))
                 {
-                    if (entry.TryApply(table, forward, out var projected))
+                    var conflict = entry.Project(table, forward, out var projected);
+                    if (conflict is null)
                     {
                         Replay(entry.Change, world, forward);
                         source.Pop();
@@ -64,7 +70,7 @@ public sealed class TileChangeTableWalkTests
                     else
                     {
                         var refusal = Assert.Throws<TileWorldException>(() => Replay(entry.Change, world, forward));
-                        Assert.Equal(TileWorldRefusal.EditConflict, refusal.Reason);
+                        AssertConflict(conflict.Value.Key, conflict.Value.Row, refusal);
                         refused++;
                     }
                 }
@@ -120,25 +126,64 @@ public sealed class TileChangeTableWalkTests
         else if (operation == 4)
         {
             var marker = new Key(Kind.Marker, key);
+            var actual = world.GetRegion(key)!.Markers;
             string name = key == Home ? "home" : "east";
-            if (table.Remove(marker)) world.RemoveMarker(name);
+            int field = random.Next(5);
+            if (table.TryGetValue(marker, out var prior))
+            {
+                var row = (MarkerRow)prior;
+                var item = actual[0];
+                switch (field)
+                {
+                    case 0: actual.RemoveAt(0); table.Remove(marker); break;
+                    case 1: table[marker] = row with { X = item.X = key.OriginX + random.Next(4) }; break;
+                    case 2: table[marker] = row with { Z = item.Z = random.Next(4) }; break;
+                    case 3: table[marker] = row with { Plane = item.Plane = random.Next(2) }; break;
+                    case 4:
+                        string tag = $"tag{random.Next(4)}";
+                        item.Tags = [tag];
+                        table[marker] = row with { Tag = tag };
+                        break;
+                }
+            }
             else
             {
-                int local = random.Next(4);
-                world.SetMarker(name, key.OriginX + local, 1, 0);
-                table.Add(marker, local);
+                int x = key.OriginX + random.Next(4);
+                world.SetMarker(name, x, 1, 0);
+                table.Add(marker, new MarkerRow(name, x, 1, 0, null));
             }
         }
         else
         {
             var objectKey = new Key(Kind.Object, key);
             long id = key == Home ? 101 : 102;
-            if (table.Remove(objectKey)) world.RemoveObject(id);
+            var actual = world.GetRegion(key)!.Objects;
+            int field = random.Next(7);
+            if (table.TryGetValue(objectKey, out var prior))
+            {
+                var row = (ObjectRow)prior;
+                var item = actual[0];
+                switch (field)
+                {
+                    case 0: actual.RemoveAt(0); table.Remove(objectKey); break;
+                    case 1: table[objectKey] = row with { X = item.X = key.OriginX + random.Next(4) }; break;
+                    case 2: table[objectKey] = row with { Z = item.Z = random.Next(4) }; break;
+                    case 3: table[objectKey] = row with { Plane = item.Plane = random.Next(2) }; break;
+                    case 4: table[objectKey] = row with { Rotation = item.Rotation = random.Next(4) }; break;
+                    case 5: table[objectKey] = row with { Archetype = item.ArchetypeId = "tree" + random.Next(3) }; break;
+                    case 6:
+                        string tag = $"tag{random.Next(4)}";
+                        item.Tags = [tag];
+                        table[objectKey] = row with { Tag = tag };
+                        break;
+                }
+                world.RebuildObjectIndex();
+            }
             else
             {
                 int rotation = random.Next(4);
                 world.AddObjectWithId(id, "tree", key.OriginX + 3, 1, 0, rotation, null);
-                table.Add(objectKey, rotation);
+                table.Add(objectKey, new ObjectRow(id, "tree", key.OriginX + 3, 1, 0, rotation, null));
             }
         }
     }
@@ -156,13 +201,13 @@ public sealed class TileChangeTableWalkTests
             }
             foreach (var item in region.Objects)
             {
-                Assert.Equal(key == Home ? 101 : 102, item.Id);
-                actual.Add(new(Kind.Object, key), item.Rotation);
+                actual.Add(new(Kind.Object, key), new ObjectRow(item.Id, item.ArchetypeId, item.X, item.Z,
+                    item.Plane, item.Rotation, item.Tags is null ? null : Assert.Single(item.Tags)));
             }
             foreach (var marker in region.Markers)
             {
-                Assert.Equal(key == Home ? "home" : "east", marker.Name);
-                actual.Add(new(Kind.Marker, key), marker.X - key.OriginX);
+                actual.Add(new(Kind.Marker, key), new MarkerRow(marker.Name, marker.X, marker.Z,
+                    marker.Plane, marker.Tags is null ? null : Assert.Single(marker.Tags)));
             }
         }
         return actual;
@@ -174,9 +219,25 @@ public sealed class TileChangeTableWalkTests
         foreach (var (key, value) in expected) Assert.Equal(value, actual.GetValueOrDefault(key));
     }
 
+    private static void AssertConflict(Key key, object? row, TileWorldException refusal)
+    {
+        Assert.Equal(TileWorldRefusal.EditConflict, refusal.Reason);
+        Assert.Equal(key.Kind == Kind.Name ? null : (RegionCoord?)key.Region, refusal.Region);
+        switch (key.Kind)
+        {
+            case Kind.Name: Assert.Equal(nameof(TileWorldDocument.DisplayName), refusal.Field); break;
+            case Kind.Tile:
+                Assert.Equal(new TileCoord(key.Region.OriginX + key.Index, key.Region.OriginZ, 0), refusal.Tile);
+                Assert.Equal("underlay", refusal.LayerName);
+                break;
+            case Kind.Object: Assert.Equal(((ObjectRow)row!).Id, refusal.ObjectId); break;
+            case Kind.Marker: Assert.Equal(((MarkerRow)row!).Name, refusal.MarkerName); break;
+        }
+    }
+
     private sealed record Transition(TileWorldChange Change, Dictionary<Key, object> Before, Dictionary<Key, object> After)
     {
-        internal bool TryApply(Dictionary<Key, object> current, bool forward, out Dictionary<Key, object> projected)
+        internal (Key Key, object? Row)? Project(Dictionary<Key, object> current, bool forward, out Dictionary<Key, object> projected)
         {
             var (expected, target) = forward ? (Before, After) : (After, Before);
             projected = new(current);
@@ -185,14 +246,24 @@ public sealed class TileChangeTableWalkTests
             {
                 var regionKey = new Key(Kind.Region, key.Region);
                 if (key.Kind is Kind.Tile or Kind.Object or Kind.Marker &&
-                    expected.ContainsKey(regionKey) == target.ContainsKey(regionKey) && !current.ContainsKey(regionKey)) return false;
-                if (!Equals(current.GetValueOrDefault(key), expected.GetValueOrDefault(key))) return false;
-                if (key.Kind == Kind.Region && current.Keys.Any(other => other.Region == key.Region &&
-                    !Equals(current.GetValueOrDefault(other), expected.GetValueOrDefault(other)))) return false;
+                    expected.ContainsKey(regionKey) == target.ContainsKey(regionKey) && !current.ContainsKey(regionKey))
+                    return (regionKey, null);
+                var before = expected.GetValueOrDefault(key);
+                var after = target.GetValueOrDefault(key);
+                var found = current.GetValueOrDefault(key);
+                if (!Equals(found, before)) return (key, before ?? after);
+                if (key.Kind == Kind.Region && before is not null)
+                    foreach (var other in expected.Keys.Union(current.Keys).Where(other => other.Region == key.Region).OrderBy(other => other.Kind))
+                    {
+                        var wanted = expected.GetValueOrDefault(other);
+                        var actual = current.GetValueOrDefault(other);
+                        if (!Equals(wanted, actual)) return (other, wanted ?? actual);
+                    }
                 if (target.TryGetValue(key, out var next)) projected[key] = next;
                 else projected.Remove(key);
             }
-            return true;
+            return null;
         }
+
     }
 }

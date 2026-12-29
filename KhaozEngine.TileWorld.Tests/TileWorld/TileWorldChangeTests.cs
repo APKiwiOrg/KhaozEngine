@@ -32,6 +32,22 @@ public sealed class TileWorldChangeTests
     }
 
     [NativeFact]
+    public void GroundReplayIncludesAFloorReleasedAfterRecording()
+    {
+        var world = TileWorldTestData.FlatWorld(planeCount: 3);
+        var region = world.GetRegion(Home)!;
+        world.FillDerivedHeights(region, 1);
+        var change = Record(world, () => world.SetCornerHeightCm(3, 4, 0, 20));
+        Assert.DoesNotContain(change.Areas(world), area => area.Plane == 1);
+        region.Plane(1).Heights = null;
+        world.FillDerivedHeights(region, 2);
+        Assert.Contains(change.Areas(world), area => area.Plane == 1 && area.Rect == new TileRect(2, 3, 2, 2));
+        Assert.Contains(change.Areas(world), area => area.Plane == 2);
+        change.Undo(world);
+        Assert.Equal(world.PlaneHeightCm, world.CornerHeightCm(3, 4, 1));
+    }
+
+    [NativeFact]
     public void ReplayCanOnlyFixAFollowingFloorOverItsRecordedGround()
     {
         var world = TileWorldTestData.FlatWorld(planeCount: 2);
@@ -463,7 +479,7 @@ public sealed class TileWorldChangeTests
         Assert.Equal("beside", world.Clearance.WaiverTag);
     }
 
-    private static TileFoliageLayer Foliage(string id, byte density) =>
+    internal static TileFoliageLayer Foliage(string id, byte density) =>
         new(id, 0, 0f, 0f, 1f, 1, 1, [density], 1, 1f, 1f, 1f, 0f, [new("grass", 1f)]);
 
     internal static TileWorldChange Record(TileWorldDocument world, Action work)

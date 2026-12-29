@@ -16,9 +16,39 @@ internal sealed class TileWorldChange
     /// <summary>Null when the step left everything beside the regions alone.</summary>
     internal TilePartsChange? Parts { get; init; }
     /// <summary>Where collision and drawing can have changed. An object counts with its whole region, because only a catalog knows its size.</summary>
-    internal required IReadOnlyList<TileChangedArea> Areas { get; init; }
+    internal required IReadOnlyList<TileChangedArea> RecordedAreas { get; init; }
     internal bool HasChanges => Regions.Length != 0 || Objects.Length != 0 || Markers.Length != 0 ||
         ObjectGroups.Length != 0 || MarkerGroups.Length != 0 || Parts is not null;
+
+    /// <summary>Includes floors that followed the ground at recording or follow it now.</summary>
+    internal IReadOnlyList<TileChangedArea> Areas(TileWorldDocument document)
+    {
+        List<TileChangedArea>? areas = null;
+        foreach (var region in Regions)
+        {
+            var current = document.GetRegion(region.Coord);
+            if (current is null || current.Planes.Length <= 1) continue;
+            foreach (var layer in region.Layers)
+            {
+                if (layer.Plane != 0 || layer.Layer != 0) continue;
+                var rect = TileChangeRecorder.HeightArea(TileLayerRecorder.Area(region.Coord, layer.Tiles));
+                for (int plane = 1; plane < current.Planes.Length; plane++)
+                {
+                    var area = new TileChangedArea(rect, plane, false);
+                    if (current.Plane(plane).Heights is not null || HasRecordedArea(area)) continue;
+                    (areas ??= new(RecordedAreas)).Add(area);
+                }
+            }
+        }
+        return areas ?? RecordedAreas;
+    }
+
+    private bool HasRecordedArea(TileChangedArea area)
+    {
+        for (int i = 0; i < RecordedAreas.Count; i++)
+            if (RecordedAreas[i] == area) return true;
+        return false;
+    }
 
     /// <summary>Checks that each thing stands as the step left it, and then puts each back as it was before. Runs inside a step.</summary>
     internal void Undo(TileWorldDocument document) => TileChangeReplay.Run(this, document, forward: false);
@@ -71,6 +101,8 @@ internal sealed record TileItemChange<TValues>(TValues? Before, RegionCoord? Reg
     int IndexAfter) where TValues : class
 {
     internal int RemainingCopies { get; init; }
+    internal int RankBefore { get; init; }
+    internal int RankAfter { get; init; }
 }
 
 internal sealed record TileItemGroup<TValue>(RegionCoord Region, TValue[] Before, TValue[] After) where TValue : class;

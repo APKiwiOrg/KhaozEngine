@@ -19,9 +19,9 @@ internal static class TileChangeParts
     }
 
     private static bool SameHeader(TileHeaderValues a, TileHeaderValues b) =>
-        a.Id == b.Id && a.DisplayName == b.DisplayName && a.PlaneCount == b.PlaneCount &&
+        TileFileText.Same(a.Id, b.Id) && TileFileText.Same(a.DisplayName, b.DisplayName) && a.PlaneCount == b.PlaneCount &&
         TileValueEquality.SameBits(a.TileSize, b.TileSize) && TileValueEquality.SameBits(a.PlaneHeight, b.PlaneHeight) &&
-        a.CatalogPaths.AsSpan().SequenceEqual(b.CatalogPaths);
+        TileFileText.SameSequence(a.CatalogPaths, b.CatalogPaths);
 
     private static bool SameFoliage(TileFoliageLayer[] a, TileFoliageLayer[] b)
     {
@@ -35,15 +35,35 @@ internal static class TileChangeParts
     private static bool SameFoliage(TileFoliageLayer? a, TileFoliageLayer? b)
     {
         if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null || a.Id != b.Id) return false;
-        static byte[] Encode(TileFoliageLayer layer) =>
-            TileManifestRows.Stage(new() { FoliageLayers = [TileWorldFile.FoliageToDto(layer)] }, "").Encode();
+        if (a is null || b is null || !TileFileText.Same(a.Id, b.Id)) return false;
+        static byte[] Encode(TileFoliageLayer layer)
+        {
+            var row = TileWorldFile.FoliageToDto(layer);
+            row.Id = TileFileText.Spelling(row.Id);
+            foreach (var archetype in row.Archetypes) archetype.Id = TileFileText.Spelling(archetype.Id);
+            return TileManifestRows.Stage(new() { FoliageLayers = [row] }, "").Encode();
+        }
         return Encode(a).AsSpan().SequenceEqual(Encode(b));
     }
 
     private static bool SameClearance(TileClearanceSettings? a, TileClearanceSettings? b) =>
-        ReferenceEquals(a, b) || (a is not null && b is not null && a.MeshRoot == b.MeshRoot &&
-            a.WaiverTag == b.WaiverTag && TileValueEquality.SameBits(a.CellSize, b.CellSize) && a.Rules.SequenceEqual(b.Rules));
+        ReferenceEquals(a, b) || (a is not null && b is not null && TileFileText.Same(a.MeshRoot, b.MeshRoot) &&
+            TileFileText.Same(a.WaiverTag, b.WaiverTag) && TileValueEquality.SameBits(a.CellSize, b.CellSize) && SameRules(a.Rules, b.Rules));
+
+    private static bool SameRules(IReadOnlyList<TileClearanceRule> before, IReadOnlyList<TileClearanceRule> after)
+    {
+        if (ReferenceEquals(before, after)) return true;
+        if (before.Count != after.Count) return false;
+        for (int i = 0; i < before.Count; i++)
+        {
+            var a = before[i];
+            var b = after[i];
+            if (!TileFileText.Same(a.Name, b.Name) || a.Tolerance != b.Tolerance ||
+                !TileFileText.SameSequence(a.SubjectTags, b.SubjectTags) ||
+                !TileFileText.SameSequence(a.ObstacleTags, b.ObstacleTags)) return false;
+        }
+        return true;
+    }
 
     internal static void ValidateRecordedPlanes(TileWorldDocument world)
     {
@@ -83,7 +103,7 @@ internal static class TileChangeParts
         internal int PlaneCount => _header.Planes ? _header.Target.PlaneCount : _world.PlaneCount;
         internal bool ChangesPlaneCount => _header.Planes;
 
-        private readonly record struct Foliage(string Id, int Index, TileFoliageLayer? Layer);
+        private readonly record struct Foliage(TileFoliageLayer? Current, int Index, TileFoliageLayer? Layer, bool Moved = false);
 
         internal Replay(TileWorldDocument world, TilePartsChange parts, bool forward, bool matchesOnly)
         {
@@ -101,7 +121,7 @@ internal static class TileChangeParts
         {
             if (ChangesPlaneCount)
                 foreach (var layer in _world.FoliageLayers)
-                    if ((uint)layer.Plane >= (uint)PlaneCount && !_foliage.Exists(change => change.Id == layer.Id))
+                    if ((uint)layer.Plane >= (uint)PlaneCount && !_foliage.Exists(change => ReferenceEquals(change.Current, layer)))
                         throw TileEditConflicts.Field(nameof(TileWorldDocument.PlaneCount), layerId: layer.Id);
             foreach (var change in _foliage)
                 if (change.Layer is { } layer && (uint)layer.Plane >= (uint)PlaneCount)
@@ -113,9 +133,19 @@ internal static class TileChangeParts
         internal void Apply()
         {
             _header.Apply(_world);
-            foreach (var change in _foliage) _world.RemoveFoliageLayer(change.Id);
+            HashSet<TileFoliageLayer>? moves = null;
+            foreach (var change in _foliage)
+            {
+                if (change.Current is not { } current) continue;
+                if (change.Layer is null) _world.RemoveFoliageLayer(current.Id);
+                else if (change.Moved) (moves ??= new(ReferenceEqualityComparer.Instance)).Add(current);
+                else _world.ReplaceFoliageForReplay(current, change.Layer);
+            }
+            if (moves is not null)
+                _world.MoveFoliageForReplay(moves, _foliage.Where(change => change.Moved)
+                    .OrderBy(change => change.Index).Select(change => change.Layer!).ToArray());
             foreach (var change in _foliage.OrderBy(change => change.Index))
-                if (change.Layer is { } layer) _world.PlaceFoliageForReplay(layer, change.Index);
+                if (change.Current is null && change.Layer is { } layer) _world.PlaceFoliageForReplay(layer, change.Index);
             if (_writeClearance) _world.SetClearance(_clearance);
         }
 
@@ -123,24 +153,44 @@ internal static class TileChangeParts
         {
             List<Foliage> changes = [];
             if (SameFoliage(before, after)) return changes;
-            var sharedBefore = before.Where(layer => Array.Exists(after, other => other.Id == layer.Id)).Select(layer => layer.Id).ToArray();
-            var sharedAfter = after.Where(layer => Array.Exists(before, other => other.Id == layer.Id)).Select(layer => layer.Id).ToArray();
+            var sharedBefore = SharedIds(before, after);
+            var sharedAfter = SharedIds(after, before);
+            if (!sharedBefore.AsSpan().SequenceEqual(sharedAfter)) CheckFoliageOrder(world, sharedBefore);
             foreach (var old in before)
             {
-                int index = Array.FindIndex(after, layer => layer.Id == old.Id);
+                int index = Array.FindIndex(after, layer => TileFileText.Same(layer.Id, old.Id));
                 var layer = index < 0 ? null : after[index];
-                if (SameFoliage(old, layer) && Array.IndexOf(sharedBefore, old.Id) == Array.IndexOf(sharedAfter, old.Id)) continue;
-                if (!SameFoliage(old, world.GetFoliageLayer(old.Id))) throw TileEditConflicts.Foliage(old.Id);
-                changes.Add(new(old.Id, index, layer));
+                string id = TileFileText.Spelling(old.Id);
+                bool moved = layer is not null && Array.IndexOf(sharedBefore, id) != Array.IndexOf(sharedAfter, id);
+                if (!moved && SameFoliage(old, layer)) continue;
+                var current = FindFoliage(world, old.Id);
+                if (!SameFoliage(old, current)) throw TileEditConflicts.Foliage(old.Id);
+                changes.Add(new(current, index, layer, moved));
             }
             for (int i = 0; i < after.Length; i++)
             {
                 var layer = after[i];
-                if (Array.Exists(before, old => old.Id == layer.Id)) continue;
-                if (world.GetFoliageLayer(layer.Id) is not null) throw TileEditConflicts.Foliage(layer.Id);
-                changes.Add(new(layer.Id, i, layer));
+                if (Array.Exists(before, old => TileFileText.Same(old.Id, layer.Id))) continue;
+                if (FindFoliage(world, layer.Id) is not null) throw TileEditConflicts.Foliage(layer.Id);
+                changes.Add(new(null, i, layer));
             }
             return changes;
+        }
+
+        private static string[] SharedIds(TileFoliageLayer[] first, TileFoliageLayer[] second) =>
+            first.Where(layer => Array.Exists(second, other => TileFileText.Same(other.Id, layer.Id)))
+                .Select(layer => TileFileText.Spelling(layer.Id)).ToArray();
+
+        private static TileFoliageLayer? FindFoliage(TileWorldDocument world, string id) =>
+            world.FoliageLayers.FirstOrDefault(layer => TileFileText.Same(layer.Id, id));
+
+        private static void CheckFoliageOrder(TileWorldDocument world, string[] shared)
+        {
+            var current = world.FoliageLayers.Select(layer => TileFileText.Spelling(layer.Id))
+                .Where(id => Array.IndexOf(shared, id) >= 0).ToArray();
+            var expected = shared.Where(id => Array.IndexOf(current, id) >= 0).ToArray();
+            for (int i = 0; i < expected.Length; i++)
+                if (current[i] != expected[i]) throw TileEditConflicts.Foliage(expected[i]);
         }
     }
 
@@ -155,8 +205,8 @@ internal static class TileChangeParts
         bool root = Check(before.MeshRoot, after.MeshRoot, now.MeshRoot, nameof(now.MeshRoot));
         bool waiver = Check(before.WaiverTag, after.WaiverTag, now.WaiverTag, nameof(now.WaiverTag));
         bool size = CheckBits(before.CellSize, after.CellSize, now.CellSize, nameof(now.CellSize));
-        bool rules = !before.Rules.SequenceEqual(after.Rules);
-        if (rules && !before.Rules.SequenceEqual(now.Rules)) throw TileEditConflicts.Field(nameof(now.Rules));
+        bool rules = !SameRules(before.Rules, after.Rules);
+        if (rules && !SameRules(before.Rules, now.Rules)) throw TileEditConflicts.Field(nameof(now.Rules));
         if (matchesOnly) return now;
         try
         {
@@ -183,8 +233,8 @@ internal static class TileChangeParts
             _size = CheckBits(before.TileSize, after.TileSize, world.TileSize, nameof(world.TileSize));
             Planes = Check(before.PlaneCount, after.PlaneCount, world.PlaneCount, nameof(world.PlaneCount));
             _height = CheckBits(before.PlaneHeight, after.PlaneHeight, world.PlaneHeight, nameof(world.PlaneHeight));
-            _catalogs = !before.CatalogPaths.AsSpan().SequenceEqual(after.CatalogPaths);
-            if (_catalogs && !world.CatalogPaths.Items.SequenceEqual(before.CatalogPaths))
+            _catalogs = !TileFileText.SameSequence(before.CatalogPaths, after.CatalogPaths);
+            if (_catalogs && !TileFileText.SameSequence(world.CatalogPaths, before.CatalogPaths))
                 throw TileEditConflicts.Field(nameof(world.CatalogPaths));
         }
 
@@ -208,6 +258,13 @@ internal static class TileChangeParts
         var comparer = EqualityComparer<T>.Default;
         if (comparer.Equals(before, after)) return false;
         if (!comparer.Equals(before, now)) throw TileEditConflicts.Field(field);
+        return true;
+    }
+
+    private static bool Check(string? before, string? after, string? now, string field)
+    {
+        if (TileFileText.Same(before, after)) return false;
+        if (!TileFileText.Same(before, now)) throw TileEditConflicts.Field(field);
         return true;
     }
 

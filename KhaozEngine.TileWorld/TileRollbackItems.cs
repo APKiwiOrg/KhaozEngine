@@ -14,9 +14,19 @@ internal sealed class TileRollbackItems(Func<TileRegion, bool> owns)
     internal static TileRollbackItems Originals { get; } = new(static _ => true);
 
     private readonly Dictionary<object, Replacement> _replacements = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<TileRegionMark, Dictionary<object, TileTagValues?>>? _rowReservations;
+    [ThreadStatic]
+    private static int _failLayerReservation;
+
+    internal static void FailLayerReservationForTests(int attempt) => _failLayerReservation = attempt;
 
     internal void Reserve(TileRegionMark mark, object thing, bool wholeRegion)
     {
+        if (thing is TileObject or TileMarker or TileList<string>)
+        {
+            ReserveRow(mark, thing);
+            return;
+        }
         foreach (var plane in mark.Planes)
         {
             bool wholePlane = wholeRegion || ReferenceEquals(thing, plane.Plane);
@@ -27,6 +37,7 @@ internal sealed class TileRollbackItems(Func<TileRegion, bool> owns)
                 if (plane.Layers[i] is not { } layer || (!wholePlane && !ReferenceEquals(thing, layer))) continue;
                 if (!_replacements.ContainsKey(layer))
                 {
+                    if (_failLayerReservation > 0 && --_failLayerReservation == 0) throw new OutOfMemoryException();
                     var block = plane.Blocks[i]!;
                     object copy = layer switch
                     {
@@ -38,25 +49,39 @@ internal sealed class TileRollbackItems(Func<TileRegion, bool> owns)
                 }
             }
         }
+        if (!wholeRegion) return;
         for (int i = 0; i < mark.Objects.Items.Length; i++)
-        {
-            var item = mark.Objects.Items[i];
-            bool wholeItem = wholeRegion || ReferenceEquals(thing, item);
-            if (wholeItem && !_replacements.ContainsKey(item)) _replacements.Add(item, new(new TileObject()));
-            ReserveTags(mark.Objects.Values[i].Tags, thing, wholeItem);
-        }
+            ReserveRow(mark.Objects.Items[i], mark.Objects.Values[i].Tags);
         for (int i = 0; i < mark.Markers.Items.Length; i++)
-        {
-            var item = mark.Markers.Items[i];
-            bool wholeItem = wholeRegion || ReferenceEquals(thing, item);
-            if (wholeItem && !_replacements.ContainsKey(item)) _replacements.Add(item, new(new TileMarker()));
-            ReserveTags(mark.Markers.Values[i].Tags, thing, wholeItem);
-        }
+            ReserveRow(mark.Markers.Items[i], mark.Markers.Values[i].Tags);
     }
 
-    private void ReserveTags(TileTagValues? values, object thing, bool wholeItem)
+    private void ReserveRow(TileRegionMark mark, object thing)
     {
-        if (values is { } tags && (wholeItem || ReferenceEquals(thing, tags.List)) && !_replacements.ContainsKey(tags.List))
+        _rowReservations ??= [];
+        if (!_rowReservations.TryGetValue(mark, out var rows))
+        {
+            rows = new(mark.Objects.Items.Length + mark.Markers.Items.Length, ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < mark.Objects.Items.Length; i++)
+                IndexRow(rows, mark.Objects.Items[i], mark.Objects.Values[i].Tags);
+            for (int i = 0; i < mark.Markers.Items.Length; i++)
+                IndexRow(rows, mark.Markers.Items[i], mark.Markers.Values[i].Tags);
+            _rowReservations.Add(mark, rows);
+        }
+        if (rows.TryGetValue(thing, out var tags)) ReserveRow(thing, tags);
+    }
+
+    private static void IndexRow(Dictionary<object, TileTagValues?> rows, object item, TileTagValues? tags)
+    {
+        rows.Add(item, tags);
+        if (tags is not null) rows.Add(tags.List, tags);
+    }
+
+    private void ReserveRow(object item, TileTagValues? tags)
+    {
+        if (item is not TileList<string> && !_replacements.ContainsKey(item))
+            _replacements.Add(item, new(item is TileObject ? new TileObject() : new TileMarker()));
+        if (tags is not null && !_replacements.ContainsKey(tags.List))
             _replacements.Add(tags.List, new(TileList<string>.Of(tags.Items)));
     }
 

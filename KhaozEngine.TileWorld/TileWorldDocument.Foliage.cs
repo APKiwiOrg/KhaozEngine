@@ -61,6 +61,20 @@ public sealed partial class TileWorldDocument
         _foliageLayers.Insert(index, layer);
     }
 
+    internal void ReplaceFoliageForReplay(TileFoliageLayer current, TileFoliageLayer replacement)
+    {
+        _foliageLayers[_foliageLayers.IndexOf(current)] = replacement;
+        Touch(TileWorldPart.Foliage);
+    }
+
+    internal void MoveFoliageForReplay(HashSet<TileFoliageLayer> moves, TileFoliageLayer[] order)
+    {
+        int next = 0;
+        for (int i = 0; i < _foliageLayers.Count; i++)
+            if (moves.Contains(_foliageLayers[i])) _foliageLayers[i] = order[next++];
+        Touch(TileWorldPart.Foliage);
+    }
+
     internal void AttachFoliageRows(IReadOnlyList<TileFoliageLayerDto> layers)
     {
         if (layers.Count == 0) return;

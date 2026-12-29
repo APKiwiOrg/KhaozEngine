@@ -6,15 +6,17 @@ namespace KhaozEngine.TileWorld;
 internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart start)
 {
     private readonly List<TileRegionChange> _regions = [];
-    private readonly TileRecordedRows<TileObject, TileObjectValues, long> _objects = new(static row => row.Id, TileEditRows.Same, static item => item.MarkValues());
-    private readonly TileRecordedRows<TileMarker, TileMarkerValues, string> _markers = new(static row => row.Name, TileEditRows.Same, static item => item.MarkValues());
+    private readonly TileRecordedRows<TileObject, TileObjectValues, long, (int, int, int, long)> _objects =
+        new(static row => row.Id, TileEditRows.ObjectKey, TileEditRows.Same, static item => item.MarkValues());
+    private readonly TileRecordedRows<TileMarker, TileMarkerValues, string, (int, int, int, string)> _markers =
+        new(static row => TileFileText.Spelling(row.Name), TileEditRows.MarkerKey, TileEditRows.Same, static item => item.MarkValues());
     private TileOrderedGroups<TileObject, TileObjectValues, (int, int, int, long)>? _objectGroups;
     private TileOrderedGroups<TileMarker, TileMarkerValues, (int, int, int, string)>? _markerGroups;
     private readonly List<TileChangedArea> _areas = [];
 
     internal static TileWorldChange Record(TileWorldDocument world, TileWorldStart start,
         Dictionary<TileRegion, TileRegionJoin>? joined) =>
-        world.Now == start.At ? new() { Document = world, Regions = [], Areas = [] } : new TileChangeRecorder(world, start).Read(joined);
+        world.Now == start.At ? new() { Document = world, Regions = [], RecordedAreas = [] } : new TileChangeRecorder(world, start).Read(joined);
 
     private TileWorldChange Read(Dictionary<TileRegion, TileRegionJoin>? joined)
     {
@@ -38,7 +40,7 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         return new()
         {
             Document = world, Regions = _regions.ToArray(), Objects = objects, Markers = markers,
-            ObjectGroups = objectGroups, MarkerGroups = markerGroups, Parts = parts, Areas = _areas.ToArray(),
+            ObjectGroups = objectGroups, MarkerGroups = markerGroups, Parts = parts, RecordedAreas = _areas.ToArray(),
         };
     }
 
@@ -52,7 +54,7 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
                     before.TryAdd(join.Start.Region.Coord, join.Start);
 
         foreach (var (key, _) in start.Known.Order)
-            if (!before.ContainsKey(key) && world.GetRegion(key) is null && !world.UnloadedRegionHashes.ContainsKey(key))
+            if (!before.ContainsKey(key) && (world.GetRegion(key) is not null || !world.UnloadedRegionHashes.ContainsKey(key)))
                 throw TileEditConflicts.Unloaded(key);
 
         foreach (var (key, previous) in before)
@@ -107,7 +109,7 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         }
     }
 
-    private static TileRect HeightArea(TileRect rect)
+    internal static TileRect HeightArea(TileRect rect)
     {
         int x = rect.X == int.MinValue ? 0 : 1;
         int z = rect.Z == int.MinValue ? 0 : 1;

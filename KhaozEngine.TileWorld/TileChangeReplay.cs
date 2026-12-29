@@ -10,10 +10,12 @@ internal sealed class TileChangeReplay
     private readonly TileWorldChange _change;
     private readonly HashSet<RegionCoord> _remove = [];
     private readonly List<(RegionCoord Key, TileRegion? Instance, TileRegionMark Content)> _add = [];
-    private readonly TileReplayRows<TileObject, TileObjectValues> _objects = new(static region => region.Objects, static item => item.MarkValues(),
-        TileEditRows.Same, TileEditRows.Create, static (key, row) => TileEditConflicts.Object(key, row.Id));
-    private readonly TileReplayRows<TileMarker, TileMarkerValues> _markers = new(static region => region.Markers, static item => item.MarkValues(),
-        TileEditRows.Same, TileEditRows.Create, static (key, row) => TileEditConflicts.Marker(key, row.Name));
+    private readonly TileReplayRows<TileObject, TileObjectValues, (int, int, int, long)> _objects = new(
+        static region => region.Objects, static item => item.MarkValues(), TileEditRows.ObjectKey, TileEditRows.Same,
+        TileEditRows.Create, static (key, row) => TileEditConflicts.Object(key, row.Id));
+    private readonly TileReplayRows<TileMarker, TileMarkerValues, (int, int, int, string)> _markers = new(
+        static region => region.Markers, static item => item.MarkValues(), TileEditRows.MarkerKey, TileEditRows.Same,
+        TileEditRows.Create, static (key, row) => TileEditConflicts.Marker(key, row.Name));
     private readonly TileChangeParts.Replay? _parts;
 
     internal static void Run(TileWorldChange change, TileWorldDocument document, bool forward)
@@ -34,8 +36,8 @@ internal sealed class TileChangeReplay
 
         CheckResidency();
         CheckRegions(matchesOnly);
-        _objects.CheckGroups(world, change.ObjectGroups, TileEditRows.ObjectKey, forward);
-        _markers.CheckGroups(world, change.MarkerGroups, TileEditRows.MarkerKey, forward);
+        _objects.CheckGroups(world, change.ObjectGroups, forward);
+        _markers.CheckGroups(world, change.MarkerGroups, forward);
         _objects.Check(world, change.Objects, forward, matchesOnly);
         _markers.Check(world, change.Markers, forward, matchesOnly);
         if (change.Parts is { } parts) _parts = new(world, parts, forward, matchesOnly);
@@ -130,11 +132,11 @@ internal sealed class TileChangeReplay
         var ids = new TileReplayKeys<long>();
         var names = new TileReplayKeys<string>();
         _objects.CountIncoming(ids, static row => row.Id);
-        _markers.CountIncoming(names, static row => row.Name);
+        _markers.CountIncoming(names, static row => TileFileText.Spelling(row.Name));
         foreach (var (key, _, content) in _add)
         {
             foreach (var row in content.Objects.Values) ids.Add(row.Id, key);
-            foreach (var row in content.Markers.Values) names.Add(row.Name, key);
+            foreach (var row in content.Markers.Values) names.Add(TileFileText.Spelling(row.Name), key);
         }
         if (!ids.Any && !names.Any) return;
         foreach (var region in _world.LoadedRegions)
@@ -145,7 +147,7 @@ internal sealed class TileChangeReplay
                     if (!_objects.Removes(region, item)) ids.Retain(item.Id, region.Coord);
             if (names.Any)
                 foreach (var marker in region.Markers.Items)
-                    if (!_markers.Removes(region, marker)) names.Retain(marker.Name, region.Coord);
+                    if (!_markers.Removes(region, marker)) names.Retain(TileFileText.Spelling(marker.Name), region.Coord);
         }
         var memory = _world.EditMemory!;
         ids.Check(memory.Unloaded, memory.Brought, TileEditConflicts.Object);

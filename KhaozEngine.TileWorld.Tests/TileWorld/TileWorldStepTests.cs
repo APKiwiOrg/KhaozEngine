@@ -170,7 +170,7 @@ public sealed class TileWorldStepTests
         Assert.Equal((ushort)2, Assert.Single(layer.Tiles));
         Assert.Equal((ushort)0, Assert.Single(layer.Before));
         Assert.Equal((ushort)4, Assert.Single(layer.After));
-        Assert.Equal(new TileRect(2, 0, 1, 1), Assert.Single(record.Areas).Rect);
+        Assert.Equal(new TileRect(2, 0, 1, 1), Assert.Single(record.Areas(world)).Rect);
     }
 
     [Fact]

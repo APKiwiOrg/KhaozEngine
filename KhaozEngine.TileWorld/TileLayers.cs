@@ -77,22 +77,21 @@ public sealed partial class TilePlaneData
     public void Trim(int planeIndex)
     {
         bool ground = Region is { } region ? ReferenceEquals(region.Planes[0], this) : planeIndex == 0;
-        bool removed = ground && DropZero(ref _heights);
-        removed |= DropZero(ref _underlay);
-        removed |= DropZero(ref _overlay);
-        removed |= DropZero(ref _overlayShape);
-        removed |= DropZero(ref _overlayRotation);
-        removed |= DropZero(ref _settings);
-        if (removed) Region?.TouchKeepingFile();
+        if (ground) DropZero(ref _heights);
+        DropZero(ref _underlay);
+        DropZero(ref _overlay);
+        DropZero(ref _overlayShape);
+        DropZero(ref _overlayRotation);
+        DropZero(ref _settings);
     }
 
-    private bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
+    private void DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
-        if (slot is not { } layer || !IsAllZero(layer)) return false;
+        if (slot is not { } layer || !IsAllZero(layer)) return;
         Region?.World?.NoteLeaving(layer);
         layer.Plane = null;
         slot = null;
-        return true;
+        Region?.TouchKeepingFile();
     }
 
     internal static bool IsAllZero<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>

@@ -67,9 +67,10 @@ prefab_surface walk_surface(const walk& visit, prefab_path path, const prefab_su
     std::optional<record_ref> parent;
     if (value.indoor_span)
         parent = visit.ref(path, "/indoorSpan/parentSpace", value.indoor_span->parent_space, true);
+    prefab_surface mapped{};
     if (!visit.edit)
-        return {};
-    auto mapped = value;
+        return mapped;
+    mapped = value;
     mapped.id = visit.own(mapped.id);
     mapped.frame.row_direction = visit.own(mapped.frame.row_direction);
     mapped.frame.datum = visit.own(mapped.frame.datum);

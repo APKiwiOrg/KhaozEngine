@@ -170,10 +170,9 @@ std::string answer(const body_case& row, std::string_view digests) {
     const auto top = row.variant == body_fixture::posed_opening ? bound_ref{bound_kind::horizontal_opening, {}, lip}
                      : has_roof                                 ? bound_ref{bound_kind::ceiling, "roof", {}}
                                                                 : bound_ref{row.upper, upper_surface, {}};
-    std::vector rows{
-        topology_record{"footprint", space_footprint{covers.front(), lattice, footprint_slots, low, top}},
-        topology_record{"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}},
-    };
+    std::vector<topology_record> rows;
+    rows.push_back({"footprint", space_footprint{covers.front(), lattice, footprint_slots, low, top}});
+    rows.push_back({"pond", space_record{space_kind::exterior, {}, {}, {}, {}, {}, {}}});
     const auto add_room = [&](std::string_view volume, prism_domain room_shape) {
         rows.push_back({room_shape.space.id, space_record{space_kind::room, room_shape.parent, {}, {}, {}, {}, {}}});
         rows.push_back({volume, room_shape});

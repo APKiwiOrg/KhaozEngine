@@ -150,6 +150,14 @@ bool same_ref(const std::optional<record_ref>& first, record_ref second) {
     return first && first->id == second.id && first->anchor == second.anchor;
 }
 
+std::vector<const topology_record*> ordered_by_id(std::span<const topology_record* const> rows) {
+    // GCC 15 reports a false -Wfree-nonheap-object when the range constructor is inlined into its caller.
+    std::vector<const topology_record*> ordered;
+    ordered.insert(ordered.end(), rows.begin(), rows.end());
+    std::ranges::sort(ordered, [](const auto* a, const auto* b) { return ordinal_compare(a->id, b->id) < 0; });
+    return ordered;
+}
+
 class rooms {
   public:
     rooms(const fp::FpScope& scope, const map_effective_view& view, water_occupied_storage& storage,
@@ -158,9 +166,7 @@ class rooms {
           storeys_(view, prisms, prisms.size()) {}
 
     void run() {
-        std::vector<const topology_record*> roots(prisms_.begin(), prisms_.end());
-        std::ranges::sort(roots, [](const auto* a, const auto* b) { return ordinal_compare(a->id, b->id) < 0; });
-        for (const auto* root : roots) {
+        for (const auto* root : ordered_by_id(prisms_)) {
             push(*root, 0);
             while (!pending_.empty()) {
                 auto& top = pending_.back();

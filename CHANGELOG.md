@@ -415,6 +415,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Fixed the one-second game freeze when the green window button enters full screen on macOS. (Closes #2400)
+- GPU hosts can read whether a failed close still holds their window, whether they may hide it, and how to proceed. (Closes #2402)
+- `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
+  rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
   `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive

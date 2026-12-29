@@ -12,6 +12,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Render3D;
 using static KhaozEngine.Tests.Native.ImageCodecTestProcess;
 using Xunit;
 
@@ -170,7 +171,25 @@ internal static class ImageDecodeProcess
         Assert.Equal(ImageDecodeStatus.BackendUnavailable, bounded.Status);
         Assert.Equal(failure, bounded.BackendFailure);
         VerifyStaleComposedLoads(failure, NativeProbeStatus.AbiMismatch);
+        VerifyStaleAvatar(failure);
     }
+
+    // The avatar is obsolete and still public.
+#pragma warning disable CS0618
+    private static void VerifyStaleAvatar(NativeImageBackendFailure failure)
+    {
+        string rig = GltfMaterialAutoReadTests.WriteTexturedRiggedGlb();
+        try
+        {
+            string? reason = null;
+            var refused = Assert.Throws<ImageDecodeException>(() => CharacterAvatar.TryLoadGltf(
+                CharacterAvatarHandleOwnershipTests.NewScene(out _), rig, new CharacterController3D(), onFailure: text => reason = text));
+            Assert.Equal((ImageDecodeStatus.BackendUnavailable, (NativeImageBackendFailure?)failure), (refused.Status, refused.BackendFailure));
+            Assert.Null(reason);
+        }
+        finally { File.Delete(rig); }
+    }
+#pragma warning restore CS0618
 
     private static void VerifyStaleComposedLoads(NativeImageBackendFailure failure, NativeProbeStatus probeStatus)
     {

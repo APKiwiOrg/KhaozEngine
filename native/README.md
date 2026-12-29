@@ -351,7 +351,10 @@ runtime-floor auditor cannot decode that FDO note type.
 The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
 use verified header and library paths and installed version metadata. The vendor sources stay
 unchanged, and other domains can use CMake's normal pkg-config commands. The image's
-`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+`wayland-scanner` reads copies of the vendored protocol XML in the build directory. The copies leave out
+`frozen`, which no scanner knows, and `deprecated-since`, which the image's 1.21 does not know. Neither
+changes the generated code. The scanner runs with `--strict`, so any other content that its DTD refuses
+fails the build. A qualified build also checks each copy against its vendored file. Configuration requires the
 offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
 loading paths.
 

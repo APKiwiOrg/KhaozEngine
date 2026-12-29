@@ -7045,7 +7045,8 @@ pieces on their own):
 ```csharp
 var controller = new CharacterController3D { CapsuleHalfHeight = 0.9f, CapsuleRadius = 0.4f };
 controller.SetXZ(spawnX, spawnZ);
-// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule); null on failure.
+// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule).
+// A rig it cannot use gives null.
 CharacterAvatar? avatar = CharacterAvatar.TryLoadGltf(scene, "player.glb", controller,
     onFailure: reason => Console.WriteLine($"rig load failed ({reason}); using a greybox"));
 
@@ -7057,8 +7058,9 @@ avatar?.Draw(scene);   // draws the skinned mesh at the capsule's feet with the 
 It faces the player's INTENDED move direction (`CharacterFacing`, input steered by camera yaw), never the
 collision-slid velocity, so a wall/prop the capsule scrapes cannot spin the model; it feeds the animator the REAL
 collision-clamped horizontal speed plus the controller's grounded / vertical-velocity / swim state; and
-`TryLoadGltf` returns `null` (never throws) on a missing/unreadable/skeleton-less/clip-less asset so you can keep a
-greybox capsule fallback, and it leaves no GPU resource behind when it does: the skinned mesh is uploaded partway
+`TryLoadGltf` returns `null` on a missing/unreadable/skeleton-less/clip-less asset so you can keep a greybox capsule
+fallback. A missing or incompatible native library is not content, so it throws `ImageDecodeException` with status
+`BackendUnavailable`. A null answer leaves no GPU resource behind: the skinned mesh is uploaded partway
 through the load, so a failure after that point releases the upload before returning null. Only a returned avatar
 owns a handle, and you free that one through `avatar.Mesh`. Tune facing turn speed with `avatar.MaxTurnRate`. The composed pieces stay usable alone -
 `CharacterController3D` for a movement-only game, `ReplicatedCharacterAnimators` (below) for remote players, the
@@ -22078,6 +22080,14 @@ promise that it does, and a device built around the outside of that gate races e
 The resulting `Selection.Source` is `UserPreference`, the same provenance the windowed named-backend overload
 reports, since neither the environment nor the probe chose it.
 
+### Closing a GPU context over your own window
+
+`GpuDeviceContext.Dispose()` throws `GpuCloseException` exactly when the device or its hold on the window remains.
+Keep the window alive and hide it only if `MayHideWindow` is true. Process events and retry after `WorkPending`,
+wait for the active call to return after `DeviceBusy`, and retry on the window owner thread after
+`OwnerThreadRequired`. For `Unrecoverable`, keep the window until the process ends. A successful return or
+a plain `GpuDiagnosticFailureException` allows the host to destroy the window.
+
 ### Applying the change
 
 The backend is chosen once, at device creation, so applying a new one means restarting. Use
@@ -22439,18 +22449,20 @@ live too: `GpuDeviceContext.CreateForWindow` builds a real one over a Cocoa `NSW
 refusing member left either.
 
 **The swapchain was built to behave like the deleted Veldrid Metal backend's in configuration and unlike it in
-four places, all of them visible from your frame loop.** A frame whose drawable came back nil (a minimised or zero-sized window is
-the ordinary cause) renders into a device-owned ORPHAN TARGET at the current size and is submitted and completed
-like any other frame with only its PRESENT skipped, so it counts into `GpuDeviceCounters.FramesBegun` and the
-first skip WARNs once per device. The incumbent instead reports its framebuffer unrenderable and silently
-discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
+four places, all of them visible from your frame loop.** A frame with no drawable renders into a device-owned
+ORPHAN TARGET at the current size and is submitted and completed like any other frame with only its PRESENT skipped,
+so it counts into `GpuDeviceCounters.FramesBegun`. The managed device WARNs about the first skip, and the C++ device
+logs no line. The incumbent instead reports its framebuffer unrenderable and silently discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
 `displaySyncEnabled` only inside three values of an enum deprecated since macOS 10.15 and so does nothing at all
 on a machine outside that set. `ResizeSwapchain` and a `SyncToVerticalBlank` write both QUEUE and apply at the
 next `Present` after a drain, so they take no lock, make no native call and are safe from any thread, and a
 burst of thirty size events between two presents costs one apply. And the drawable acquire is counted and timed
 into `AcquireWaitCount` and `AcquireWaitMs`, one entry per acquired frame, because `-nextDrawable` BLOCKS and
-Metal offers no zero-timeout probe. Acquisition happens at the first swapchain framebuffer bind, including a
-cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
+Metal offers no zero-timeout probe. The C++ Metal backend skips acquisition on windows with no drawable,
+including while macOS takes a window into full screen. It refreshes the window metrics when the entry ends or,
+if the completion notification is missing, two seconds after the latest entry notification. `AppWindow` keeps the
+loop paced while rendering into the private target. Acquisition happens at the first swapchain framebuffer bind,
+including a cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
 With `RendererInitializesSwapchain` enabled, offscreen rendering can precede acquisition at final composition.
 Repeated binds reuse the resolved frame, including nil.
 Construction publishes metadata only, and `Present` leaves the next frame unresolved. A present-only call
@@ -22714,8 +22726,9 @@ work or an earlier deferred write touches the same bytes, and that can be the cu
 write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
 drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
 acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
-minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
-attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
+minimised window or one entering full screen asks for no drawable, so `AcquireWaitCount` stands still
+where the managed device counts one attempt per frame. Each return from minimised presents once more and raises
+`FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -31637,8 +31650,9 @@ custody failures. When the C++ backend cannot load a matching native library, he
 throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The C++ backend opens borrowed Cocoa windows through
-`GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
-Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window once the GPU has finished its
+`GpuDeviceContext.CreateForWindow`. For a host that owns the window, see
+[closing a GPU context over your own window](#closing-a-gpu-context-over-your-own-window).
+`AppWindow` hides the window once the GPU has finished its
 last frame or is lost, processes events and repeats the close for up to two seconds, and keeps the context if it
 still remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).

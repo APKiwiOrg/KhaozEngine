@@ -2,7 +2,6 @@ using System;
 using System.Reflection;
 using System.Threading;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Windowing;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -43,10 +42,7 @@ public sealed partial class SilkWindowLifecycleTests
     [InlineData(GpuBackendKind.MetalNative, true)]
     public void InconclusiveGpuCloseKeepsTheBorrowedWindowForRetry(GpuBackendKind backend, bool hideFails)
     {
-        Exception failure = backend == GpuBackendKind.VulkanNative
-            ? new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result")
-              { Call = "vkWaitForFences (present)", ResultCode = -1 }
-            : new PendingCloseException();
+        var failure = new PendingCloseException();
         var host = new Host { Backend = backend, GpuCloseFailure = failure, HideFails = hideFails };
         var window = host.Open();
         window.Run(_ => throw new InvalidOperationException());
@@ -416,7 +412,7 @@ public sealed partial class SilkWindowLifecycleTests
         void IDisposable.Dispose()
         {
             GpuClosedWhileWindowAlive = Alive;
-            if (GpuCloseFailure is IGpuCloseOutcome { CloseInconclusive: true }) throw GpuCloseFailure;
+            if (GpuCloseFailure is IGpuCloseOutcome { CloseRefusal: not null }) throw GpuCloseFailure;
             GpuHoldsWindow = false;
             if (GpuCloseFailure is not null) throw GpuCloseFailure;
         }
@@ -433,7 +429,7 @@ public sealed partial class SilkWindowLifecycleTests
 
         void IGpuDevice.WaitForIdle()
         {
-            if (!_closeDrainCompleted && DrainFailure is IGpuCloseOutcome { CloseInconclusive: true })
+            if (!_closeDrainCompleted && DrainFailure is IGpuCloseOutcome { CloseRefusal: not null })
                 throw new InvalidOperationException("An unbounded wait reached a pending GPU submission.");
         }
         void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) => throw new NotSupportedException();
@@ -449,10 +445,12 @@ public sealed partial class SilkWindowLifecycleTests
         void IGpuDevice.Unmap(IGpuBuffer staging) => throw new NotSupportedException();
     }
 
-    sealed class PendingCloseException(bool mayHideWindow = true) : Exception, IGpuCloseOutcome
+    sealed class PendingCloseException(bool mayHideWindow = true, GpuCloseRefusal reason = GpuCloseRefusal.WorkPending)
+        : Exception, IGpuCloseOutcome
     {
-        bool IGpuCloseOutcome.CloseInconclusive => true;
+        GpuCloseRefusal? IGpuCloseOutcome.CloseRefusal => reason;
         bool IGpuCloseOutcome.MayHideWindow => mayHideWindow;
+        GpuWindowKind? IGpuCloseOutcome.WindowKind => GpuWindowKind.Cocoa;
     }
 
     public class CallbackProxy : DispatchProxy

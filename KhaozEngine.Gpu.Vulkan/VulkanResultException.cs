@@ -18,7 +18,9 @@ public sealed class VulkanResultException : InvalidOperationException, IGpuClose
     /// <summary>The rule that refused the operation.</summary>
     public VulkanResultRefusal Reason { get; }
 
-    bool IGpuCloseOutcome.CloseInconclusive => Reason == VulkanResultRefusal.PresentationCloseInconclusive;
+    internal GpuCloseRefusal? CloseRefusal { get; init; }
+
+    GpuCloseRefusal? IGpuCloseOutcome.CloseRefusal => CloseRefusal;
 
     /// <summary>Call associated with the refused operation, when applicable.</summary>
     public string? Call { get; init; }

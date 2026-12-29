@@ -114,9 +114,9 @@ std::optional<membership_part> membership_observer_input::portal(std::size_t ind
     if (band.bottom == nullptr)
         return std::nullopt;
     std::optional<exact_value> lower, upper;
-    const auto bottom_status = membership_height(fp_, band.bottom->height.faces, point_, lower);
+    const auto bottom_status = membership_height(fp_, {&band.bottom->height, 1}, point_, lower);
     const auto top_status =
-        band.top == nullptr ? exact_status::ok : membership_height(fp_, band.top->height.faces, point_, upper);
+        band.top == nullptr ? exact_status::ok : membership_height(fp_, {&band.top->height, 1}, point_, upper);
     if (bottom_status != exact_status::ok || top_status != exact_status::ok || !lower ||
         (band.top != nullptr && !upper)) {
         status_ = bottom_status != exact_status::ok || top_status != exact_status::ok

@@ -82,6 +82,12 @@ class membership_cells {
     membership_prepare_limits remaining_;
 };
 
+/// Writes a face for each triangle and keeps exactly the coefficient bytes that no face holds itself.
+[[nodiscard]] membership_prepare_status prepare_faces(const fp::FpScope& scope,
+                                                      std::span<const std::array<exact_point, 3>> triangles,
+                                                      std::span<membership_triangle> faces,
+                                                      std::vector<std::byte>& coefficients, std::size_t& bytes,
+                                                      membership_byte_refusal* byte_refusal = nullptr);
 [[nodiscard]] membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                                           std::span<const std::array<exact_point, 3>> triangles,
                                                           std::size_t& bytes, membership_prepared_triangles& result,

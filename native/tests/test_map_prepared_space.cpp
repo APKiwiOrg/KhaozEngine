@@ -170,7 +170,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
                 if (found == nullptr)
                     return std::string("-");
                 std::optional<map::exact_value> value;
-                REQUIRE(map::membership_height(scope, found->height.faces, point, value) == map::exact_status::ok);
+                REQUIRE(map::membership_height(scope, {&found->height, 1}, point, value) == map::exact_status::ok);
                 auto result = format(value) + ",";
                 for (std::size_t i = 0; i < found->cell_count; ++i) {
                     if (i != 0)

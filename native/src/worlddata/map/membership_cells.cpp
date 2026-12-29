@@ -105,6 +105,32 @@ membership_prepare_status prepare_legacy_chart(const fp::FpScope& scope, const c
 
 } // namespace
 
+membership_prepare_status prepare_faces(const fp::FpScope& scope, std::span<const std::array<exact_point, 3>> triangles,
+                                        std::span<membership_triangle> faces, std::vector<std::byte>& coefficients,
+                                        std::size_t& bytes, membership_byte_refusal* byte_refusal) {
+    std::array<std::byte, 4 * exact_affine::storage_bytes> scratch;
+    std::size_t stored = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        if (membership_triangle::prepare(scope, triangles[i], scratch, faces[i]) != exact_status::ok)
+            return not_representable;
+        stored += faces[i].stored_bytes();
+    }
+    if (stored == 0)
+        return complete;
+    if (!reserve_membership_bytes(stored, 1, bytes, byte_refusal))
+        return capacity_exceeded;
+    coefficients.resize(stored);
+    auto free = std::span{coefficients};
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        if (faces[i].stored_bytes() == 0)
+            continue;
+        if (membership_triangle::prepare(scope, triangles[i], free, faces[i]) != exact_status::ok)
+            return not_representable;
+        free = free.subspan(faces[i].stored_bytes());
+    }
+    return complete;
+}
+
 membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                             std::span<const std::array<exact_point, 3>> triangles, std::size_t& bytes,
                                             membership_prepared_triangles& result,
@@ -112,31 +138,7 @@ membership_prepare_status prepare_triangles(const fp::FpScope& scope,
     if (!reserve_membership_bytes(triangles.size(), membership_byte_sizes::triangle, bytes, byte_refusal))
         return capacity_exceeded;
     result.faces.resize(triangles.size());
-    std::size_t overflow = 0;
-    for (std::size_t i = 0; i < triangles.size(); ++i) {
-        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
-        if (status == exact_status::capacity)
-            ++overflow;
-        else if (status != exact_status::ok)
-            return not_representable;
-    }
-    constexpr auto stride = 4 * exact_affine::storage_bytes;
-    if (!reserve_membership_bytes(overflow, stride, bytes, byte_refusal))
-        return capacity_exceeded;
-    if (overflow == 0)
-        return complete;
-    result.coefficients.resize(overflow * stride);
-    std::size_t used = 0;
-    for (std::size_t i = 0; i < triangles.size(); ++i) {
-        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
-        if (status == exact_status::ok)
-            continue;
-        const auto backing = std::span{result.coefficients}.subspan(used * stride, stride);
-        if (membership_triangle::prepare(scope, triangles[i], backing, result.faces[i]) != exact_status::ok)
-            return not_representable;
-        ++used;
-    }
-    return complete;
+    return prepare_faces(scope, triangles, result.faces, result.coefficients, bytes, byte_refusal);
 }
 
 bool membership_cell_product::contains(const fp::FpScope& scope, exact_xz point) const noexcept {

@@ -77,6 +77,8 @@ jobs:
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
+      reuse-objects: ${{ steps.objects.outputs.reuse }}
+      objects-hash: ${{ steps.objects.outputs.hash }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-linux-x64-matrix: ${{ steps.native-recipe.outputs.linux-x64-matrix }}
@@ -313,6 +315,15 @@ jobs:
         run: |
           domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)
           echo "domains=$domains" >> "$GITHUB_OUTPUT"
+      - id: objects
+        name: Read the native object cache switch
+        if: steps.plan.outputs.native == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_HASH: >-
+            ${{ hashFiles('native/ci/build-recipe.json', 'native/ci/manylinux.Dockerfile', 'native/ci/linux-packages/**',
+                'native/scripts/install-linux-build-packages.sh') }}
+        run: python3 -B scripts/native-object-cache.py switch >> "$GITHUB_OUTPUT"
       - id: native-recipe
         name: Read the native build recipe
         env:
@@ -763,6 +774,15 @@ jobs:
         run: |
           python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
             --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: Restore native objects
+        id: objects
+        if: contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: native-objects-v1-build-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
+          restore-keys: native-objects-v1-build-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-
       - name: Provision pinned Linux build image
         if: runner.os == 'Linux'
         shell: bash
@@ -781,8 +801,12 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          OBJECTS: ${{ steps.objects.outcome == 'success' && 'reuse' || '' }}
+          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
+          mkdir -p "$RUNNER_TEMP/native-objects"
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -v "$RUNNER_TEMP/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
             -e KHAOZ_REPOSITORY_ROOT=/src -e KE_SAVE_KILLS -e GITHUB_ACTIONS \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
@@ -791,8 +815,12 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
+          objects=()
+          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
+          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata ${objects[@]+"${objects[@]}"}
+          if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests --without-tests worlddata
           "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
@@ -1086,6 +1114,15 @@ jobs:
         run: |
           docker build --build-arg BASE_IMAGE="$IMAGE" --build-arg DOMAINS \
             --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+      - name: Restore native objects
+        id: objects
+        if: contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-objects
+          key: native-objects-v1-worlddata-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
+          restore-keys: native-objects-v1-worlddata-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-
       - name: 'Test: native world data on Linux offline'
         if: runner.os == 'Linux'
         shell: bash
@@ -1096,8 +1133,12 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          OBJECTS: ${{ steps.objects.outcome == 'success' && 'reuse' || '' }}
+          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
+          mkdir -p "$RUNNER_TEMP/native-objects"
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -v "$RUNNER_TEMP/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
             -e KHAOZ_REPOSITORY_ROOT=/src -e KE_SAVE_KILLS -e GITHUB_ACTIONS \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
@@ -1106,8 +1147,12 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
+          objects=()
+          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
+          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" ${objects[@]+"${objects[@]}"}
+          if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \

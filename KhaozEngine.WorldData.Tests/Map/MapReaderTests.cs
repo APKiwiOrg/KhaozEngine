@@ -11,6 +11,7 @@ using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_map_digest_kind;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -218,5 +219,12 @@ public sealed class MapReaderTests
         string[] lines = File.ReadAllLines(MapPageTrace.Fixture("refusal-record.tsv"));
         MapDocumentFinding finding = MapRefusalRecord.Read(Convert.FromHexString(lines[0]));
         Assert.Equal(lines[1], MapRefusalRow.Of(finding));
+    }
+
+    [Fact]
+    public void ARefusalThatNativeMemoryCannotHoldIsNotAMissingRecord()
+    {
+        Assert.Throws<InsufficientMemoryException>(() => MapReaderRefusal.RequireRecord((int)KHAOZ_ERROR_OUT_OF_MEMORY, 0));
+        Assert.Throws<InvalidOperationException>(() => MapReaderRefusal.RequireRecord((int)KHAOZ_OK, 0));
     }
 }

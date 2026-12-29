@@ -15,6 +15,14 @@ internal static unsafe class MapReaderRefusal
         if (status != (int)KHAOZ_OK) throw new InvalidOperationException($"The native map reader returned {(khaoz_status_code)status}.");
     }
 
+    /// <summary>Accepts only the short buffer that a read without one reports for a record that exists.</summary>
+    internal static void RequireRecord(int status, ulong record)
+    {
+        if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) return;
+        Check(status);
+        throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The refusal of the native map reader has no record {record}."));
+    }
+
     internal static void ThrowIfRefused(int status, in khaoz_map_refusal refusal)
     {
         Check(status);
@@ -30,8 +38,7 @@ internal static unsafe class MapReaderRefusal
     static MapDocumentFinding ReadRecord(MapRefusalHandle detail, ulong record) => detail.Use(token =>
     {
         uint required;
-        if (khaoz_map_read_refusal(token, record, null, 0, &required) != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The refusal of the native map reader has no record {record}."));
+        RequireRecord(khaoz_map_read_refusal(token, record, null, 0, &required), record);
         var bytes = new byte[required];
         fixed (byte* first = bytes) Check(khaoz_map_read_refusal(token, record, first, required, &required));
         return MapRefusalRecord.Read(bytes);

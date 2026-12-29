@@ -39,6 +39,7 @@ struct found_patches {
     std::optional<refusal> capacity;
 };
 
+class scene_acquisition_admission;
 class surface_session;
 using surface_session_result = std::variant<std::unique_ptr<surface_session>, refusal>;
 
@@ -47,6 +48,7 @@ struct surface_session_options {
     /// Selected ordinal ranks in the generation's surface table, strictly increasing.
     std::optional<std::span<const std::size_t>> discovery_rows;
     bool charge_skipped_rows = true;
+    scene_acquisition_admission* scene_admission = nullptr;
 };
 
 /// One acquisition over one generation, C#'s IMapSurfaceAcquisitionSession, for one thread. A call that ran out of
@@ -103,6 +105,7 @@ class surface_session {
     std::shared_ptr<surface_page_budget> shared_budget_;
     std::optional<std::vector<std::size_t>> discovery_rows_;
     bool charge_skipped_rows_;
+    scene_acquisition_admission* scene_admission_;
     std::int32_t pages_read_ = 0;
     std::set<surface_page_key, surface_detail::key_less> reserved_;
     std::map<surface_page_key, record_rows, surface_detail::key_less> served_;

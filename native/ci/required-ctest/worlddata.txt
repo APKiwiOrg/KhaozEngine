@@ -194,5 +194,6 @@ worlddata.MapSceneFoliageKernelSeeds
 worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
+worlddata.MapSceneSharedAdmission
 worlddata.MapSceneAcquisitionSeeds
 worlddata.MapSceneAcquisitionAllocations

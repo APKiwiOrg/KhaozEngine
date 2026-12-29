@@ -36,6 +36,8 @@ struct scene_foliage_result {
 /// Resolves the selected foliage reads using the same pinned generation and admission at the end of discovery.
 [[nodiscard]] scene_foliage_result
 acquire_scene_foliage(const scene_demand_result& demand, scene_demand_limits limits = {},
-                      std::optional<std::span<const scene_foliage_chunk_request>> explicit_chunks = {}) noexcept;
+                      std::optional<std::span<const scene_foliage_chunk_request>> explicit_chunks = {},
+                      scene_acquisition_admission* shared = nullptr,
+                      scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

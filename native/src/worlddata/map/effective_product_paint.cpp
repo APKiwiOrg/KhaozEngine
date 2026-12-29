@@ -165,6 +165,11 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
                                                        scene_surface_admission* admission) noexcept {
     try {
         const auto input = context.source();
+        std::optional<scene_acquisition_admission::workspace> workspace;
+        if (admission && admission->shared()) {
+            workspace.emplace(admission->shared()->begin());
+            workspace->reserve(64U * input.surfaces.size() + 64U * input.patches.size());
+        }
         std::set<std::string_view, ordinal_less> targets;
         std::set<std::string_view, ordinal_less> discovery;
         for (const auto& row : input.surfaces)
@@ -195,7 +200,10 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
                 admission->before_scope(complete.scope);
             const std::vector<std::string_view> selected(discovery.begin(), discovery.end());
             const std::array lens{input.digest};
-            const auto window = acquire_effective(*composed, {complete.scope, lens, 2, 2}, {std::span(selected)});
+            const auto window = acquire_effective(
+                *composed, {complete.scope, lens, 2, 2, workspace ? &*workspace : nullptr},
+                {.discovery_surfaces = std::span(selected),
+                 .scene_admission = admission ? admission->shared() : nullptr});
             if (const auto* error = std::get_if<refusal>(&window))
                 return *error;
             const auto* read = std::get_if<std::shared_ptr<const scoped_acquisition>>(&window);

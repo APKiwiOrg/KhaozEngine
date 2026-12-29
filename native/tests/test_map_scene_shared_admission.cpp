@@ -1,0 +1,148 @@
+#include "map_prefab_inventory_trace.hpp"
+#include "map_session_folder.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <optional>
+
+namespace {
+
+using namespace map_prefab_inventory_trace;
+using map_session::number_of;
+constexpr std::array scene_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+
+std::shared_ptr<const scene_generation> capture(const open_map& map) {
+    const auto assets = verify_assets(map_prefab_inventory_trace::source(*map.lease().picture().root, "cave"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
+    const auto captured = scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(assets));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+    return std::get<std::shared_ptr<const scene_generation>>(captured);
+}
+
+std::string_view status_name(scoped_scene_status value) {
+    constexpr std::array<std::string_view, 10> labels{
+        "CompleteForScope", "WholeWorldComplete", "Incomplete", "Missing", "Corrupt", "Stale",
+        "CapacityExceeded", "NotRepresentable", "Invalid", "OutOfMemory"};
+    return labels.at(static_cast<std::size_t>(value));
+}
+
+scene_scope admission_window(float low, float high) {
+    return {{{}, {low, low}, {high, high}, {}, {}, scene_roles, {}, {}},
+            {low, -128, low, high, 128, high}, scene_channels::all};
+}
+
+void set_scene_admission_limit(scene_acquisition_limits& limits, std::string_view field, std::int64_t amount) {
+    if (field == "MaxPatchScopes")
+        limits.patch_scopes = static_cast<std::int32_t>(amount);
+    else if (field == "MaxPreparedFaces")
+        limits.prepared_faces = static_cast<std::int32_t>(amount);
+    else if (field == "MaxSelectedResources")
+        limits.demand.selected_resources = static_cast<std::int32_t>(amount);
+    else
+        limits.demand.prepared_bytes = amount;
+}
+
+void check_admission_row(const scene_acquisition_result& result, const scene_acquisition_admission& admission,
+                         std::span<const std::string_view, 13> row) {
+    const auto count = admission.counts();
+    CHECK(status_name(result.status) == row[3]);
+    CHECK(count.patch_scopes == number_of<std::int32_t>(row[7]));
+    CHECK(count.prepared_faces == number_of<std::uint64_t>(row[8]));
+    CHECK(count.selected_resources == number_of<std::size_t>(row[9]));
+    CHECK(count.peak_bytes <= number_of<std::uint64_t>(row[10]));
+    CHECK(count.retained_bytes <= number_of<std::uint64_t>(row[11]));
+    CHECK(count.transient_bytes == 0);
+    CHECK(bool(result.capacity) == (row[4] != "-"));
+    if (result.capacity && row[4] != "-") {
+        CHECK(result.capacity->budget().view() == row[4]);
+        CHECK(result.capacity->actual_count() == number_of<std::int64_t>(row[5]));
+        CHECK(result.capacity->limit() == number_of<std::int64_t>(row[6]));
+    }
+}
+
+} // namespace
+
+TEST_CASE("scene admission preserves cumulative work and replacement inventory" *
+          doctest::test_suite("map_scene_shared_admission")) {
+    std::optional<std::string> root;
+    for (const auto& line : map_session::lines_of("fixtures/map/effective-products.tsv"))
+        if (line.starts_with("partial-paint-product\t"))
+            root.emplace(columns<4>(line, '\t')[2]);
+    REQUIRE(root.has_value());
+    const auto map = map_trace::opened(open_map::from_memory(*root));
+    const auto source = capture(*map);
+    const auto first = admission_window(40, 41);
+    const auto second = admission_window(-1, 7);
+    std::optional<scene_acquisition_admission> admission;
+    std::shared_ptr<const scoped_scene> current;
+    std::uint64_t replacement_peak = 0;
+    std::uint64_t first_peak = 0;
+    std::uint64_t current_bytes = 0;
+    std::optional<std::int64_t> managed_byte_limit;
+    auto tested = 0;
+    for (const auto& line : map_session::lines_of("fixtures/map/scene-shared-admission.tsv")) {
+        if (line.starts_with("baseline-prefix\t"))
+            continue;
+        const auto row = columns<13>(line, '\t');
+        const auto amount = number_of<std::int64_t>(row[1]);
+        if (row[0] == "MaxPreparedBytes") {
+            if (!managed_byte_limit)
+                managed_byte_limit = amount;
+            if (amount != *managed_byte_limit)
+                continue;
+        }
+        CAPTURE(row[0]);
+        CAPTURE(amount);
+        CAPTURE(row[2]);
+        if (row[2] == "1") {
+            current.reset();
+            scene_acquisition_limits limits;
+            set_scene_admission_limit(limits, row[0], amount);
+            admission.emplace(limits);
+        }
+        REQUIRE(admission.has_value());
+        const auto result = row[2] == "2"
+            ? acquire_scene_dependencies(*map, *current, second, &*admission)
+            : acquire_scene(*map, source, first, {}, {}, &*admission);
+        check_admission_row(result, *admission, row);
+        if (row[2] == "1")
+            REQUIRE(result.scene);
+        if (row[2] == "2" && result.scene) {
+            CHECK(admission->counts().retained_bytes == current_bytes + result.work.retained_bytes);
+            current = result.scene;
+        } else if (row[2] == "1") {
+            current = result.scene;
+            current_bytes = result.work.retained_bytes;
+        }
+        if (row[0] == "MaxPreparedBytes") {
+            if (row[2] == "1")
+                first_peak = admission->counts().peak_bytes;
+            if (row[2] == "2")
+                replacement_peak = admission->counts().peak_bytes;
+        }
+        ++tested;
+    }
+    CHECK(tested == 21);
+    CHECK(current_bytes > 0);
+    scene_acquisition_limits limits;
+    scene_acquisition_admission isolated(limits);
+    const auto only_second = acquire_scene(*map, source, second, {}, {}, &isolated);
+    REQUIRE(only_second.scene);
+    const auto peak = current_bytes + isolated.counts().peak_bytes;
+    REQUIRE(peak > first_peak);
+    CHECK(replacement_peak == peak);
+    limits.demand.prepared_bytes = static_cast<std::int64_t>(peak - 1);
+    scene_acquisition_admission capped(limits);
+    const auto initial = acquire_scene(*map, source, first, {}, {}, &capped);
+    REQUIRE(initial.scene);
+    const auto refused = acquire_scene_dependencies(*map, *initial.scene, second, &capped);
+    CHECK(refused.status == scoped_scene_status::capacity_exceeded);
+    REQUIRE(refused.capacity);
+    CHECK(refused.capacity->budget().view() == "MaxPreparedBytes");
+    CHECK(refused.capacity->actual_count() == static_cast<std::int64_t>(peak));
+    CHECK(refused.capacity->limit() == limits.demand.prepared_bytes);
+    CHECK(capped.counts().retained_bytes == initial.work.retained_bytes);
+    CHECK(capped.counts().transient_bytes == 0);
+}

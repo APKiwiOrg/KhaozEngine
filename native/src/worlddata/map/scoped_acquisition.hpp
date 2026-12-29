@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scene_acquisition_admission.hpp"
 #include "space_effective_view.hpp"
 #include "surface_session.hpp"
 
@@ -53,6 +54,7 @@ struct acquisition_request {
     std::span<const std::string_view> asset_sha256{};
     std::int32_t query_policy_version = 1;
     std::int32_t build_policy_version = 1;
+    scene_acquisition_admission::workspace* scene_workspace = nullptr;
 };
 
 class acquisition_window;

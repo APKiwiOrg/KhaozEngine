@@ -407,20 +407,22 @@ def check_tooling_and_census_routes(matcher, rules):
     assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
+    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text().replace(' # serial\n', '\n')
+    assert 'run: python3 -B scripts/run-script-tests.py --all --jobs 4\n' in stage
     problems = []
     action = (ROOT / '.github/actions/native-ci-scope/action.yml').read_text()
     pin = re.search(r'/ci-scope@([0-9a-f]{40})', action)[1]
     assert f'ref: {pin}\n          path: obj/ci-workflows' in workflow
-    assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in stage
-    assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
-    assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
-    assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
-    assert 'python3 -B scripts/tests/check-required-test-names.test.py' in stage
+    assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in roster
+    assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in roster
+    assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in roster
+    assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in roster
+    assert 'python3 -B scripts/tests/check-required-test-names.test.py' in roster
     check = 'python3 -B scripts/check-required-test-names.py'
     conventions = workflow.partition("      - name: 'Test: conventions'\n")[2].split('\n      - ', 1)[0]
     assert check in conventions and check in legacy
     assert 'python3 -B scripts/tests/check-required-test-names.test.py' in legacy
-    if command.findall(stage) != expected:
+    if command.findall(textwrap.indent(roster, '          ')) != expected:
         problems.append('Test: tooling must execute the twenty legacy fixture commands in order')
 
     for path in (
@@ -444,6 +446,7 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/tests/packed-gpu-sizes.test.py',
         'scripts/tests/packed-gpu-gate-roster.test.py', 'scripts/tests/packed_gpu_gate_workflows.py',
         'scripts/gpu-test-shards.py', 'scripts/ci_product_pr_routes.py', 'scripts/ci-product-build.py',
+        'scripts/run-script-tests.py', 'scripts/script_test_reach.py', 'scripts/tests/tooling-tests.txt',
         'scripts/ci-product-physics-stage.sh', 'native/ci/build-recipe.json', 'native/scripts/native_build_recipe.py',
     ):
         full, segments, _ = matcher.select(rules, [path])

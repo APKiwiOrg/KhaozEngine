@@ -316,6 +316,21 @@ g" asm("nop"); )tag";
         self.assert_rejected(result, WORKER_POOL)
         self.assertIn(leaf, result.stderr.replace("\\", "/"))
 
+    def test_numeric_in_an_include_directory_of_the_build_is_refused(self):
+        root = "src/worlddata/include"
+        header = f"{root}/khaoz/worlddata/read.hpp"
+        self.write_source(header, "#include <numeric>\n")
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include "khaoz/worlddata/read.hpp"\n')
+        self.assert_passed(self.run_guard())
+        for option in (f"-I{root}", f"-I {root}", f'-I "{self.native / root}"'):
+            with self.subTest(option=option):
+                self.entries[ABI_VERSION]["command"] = f"clang++ {option} -c {ABI_VERSION}"
+                result = self.run_guard()
+                self.assert_rejected(result, WORKER_POOL)
+                self.assertIn(header, result.stderr.replace("\\", "/"))
+        self.write_source(header, "\n")
+        self.assert_passed(self.run_guard())
+
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (
             r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '

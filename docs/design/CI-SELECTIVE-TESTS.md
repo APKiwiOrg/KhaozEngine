@@ -174,10 +174,19 @@ native tree and records the replacement receipt. A miss directs the operator to 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected
 test and compile-only roots. A full run includes every canonical solution root and every tracked
 project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
-that share a root compile it once. The temporary test solution uses only canonical test roots, keeps
-solution-level parallelism and writes one TRX per assembly. The Release build refuses Debug
-outputs. The default filter excludes LiveSocket and Diagnostic. Foundation and FloatingPoint
-determinism rerun under tiering 0 and 1 when their assemblies are selected.
+that share a root compile it once in that solution. This job also checks conventions, runs the native
+physics canary and lists test names for full landings. Foundation and FloatingPoint determinism rerun
+under tiering 0 and 1 when their assemblies are selected.
+
+The default-filter tests run in parallel jobs named `Test: product (N)`. Scope asks
+`scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped at
+three and at the number of test assemblies. A selection with no test assembly runs no parts. The
+planner uses each test segment's optional `seconds` weight in `.github/ci-projects.json`, or 30 when
+absent. It gives the heaviest assembly to the lightest part first, breaking equal weights by project
+path. This keeps long assemblies from accumulating on one runner. The shared `product-build` action
+sets up and builds Release for both jobs and guards the package graph and Debug outputs. Each test
+part builds its own roots, keeps solution-level parallelism and verifies a TRX for every selected
+assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
@@ -214,9 +223,10 @@ Linux product builds stage a verified host part when they include a physics test
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
 host part. Native build jobs upload current parts. Scope reuses verified retained parts where
-possible and schedules a native build on a lookup miss. The physics selection runs the Jolt
-canary to verify the staged library before the normal test filter. Physics, ABI and core runtime inputs select physics-dependent
-segments even where the managed project reference graph has no direct edge to those inputs.
+possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
+verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and
+core runtime inputs select physics-dependent segments even where the managed project reference
+graph has no direct edge to those inputs.
 
 The render segment requires the Linux x64 native Vulkan and macOS ARM64 Metal candidate gates. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
@@ -329,7 +339,8 @@ instead.
   says which of them the entry means.
 - **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
   `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
-  rerun of a job replaces its archive. A request that fails, breaks off or brings damaged data is repeated after 5, 15
+  rerun of a job replaces its archive. The product parts keep separate `product-ci-linux-x64-N` archives.
+  A request that fails, breaks off or brings damaged data is repeated after 5, 15
   and 45 seconds, or as late as GitHub asks for with a rate limit. If a file is still missing then, or GitHub still
   shows a job as open, the message says that, and blames no test.
 
@@ -377,11 +388,12 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   reuse, because the PR run that saw the same diff may have stayed partial.
 - Every route the group selects (GPU, terrain, tooling or nav) must have run its call wrapper in that
   attempt, with a passing job and no failed one. A hold label skips the wrapper, so a held PR run
-  cannot vouch for a route its hold skipped. Product CI also requires `Linux x64 product` to pass in that attempt, because a
-  label-removal run reruns only the lanes it releases and carries the rest from another tree.
+  cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
+  `Test: product (N)` part selected by the group to pass in that attempt. A label-removal run reruns
+  only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
-`scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
+`scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product build and test parts,
 tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
 output and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal

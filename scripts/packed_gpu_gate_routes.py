@@ -41,8 +41,10 @@ class Row:
 
 
 def product():
-    yield Row("product", "tests", "Linux x64 product", "linux-x64", tier="Release",
-              steps=("Build", "Test: product"))
+    yield Row("product", "build", "Linux x64 product", "linux-x64", tier="Release", steps=("Build",))
+    for part in (1, 2, 3):
+        yield Row("product", f"tests/{part}", f"Test: product ({part})", "linux-x64", tier="Release",
+                  artifacts=(f"product-ci-linux-x64-{part}",), steps=("Build", "Test: product"))
     yield Row("product", "tooling", "Test: tooling", "linux-x64", tier="scripts", steps=("Test: tooling",))
     yield Row("product", "water", "Linux x64 water", "linux-x64", tier="Release",
               steps=("Build", "Test: water-kernel", "Test: water-census"))

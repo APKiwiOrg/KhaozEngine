@@ -91,7 +91,10 @@ class Campaign:
             return dict(id=index, sha256=sha256(archive), job=job["id"], bytes=archive.stat().st_size)
 
     def product(self):
-        self.job("product", "Linux x64 product", ["Build", "Test: product"])
+        self.job("product", "Linux x64 product", ["Build"])
+        for part in (1, 2, 3):
+            self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
+                     [f"product-ci-linux-x64-{part}"])
         self.job("product", "Test: tooling", ["Test: tooling"])
         self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
         self.job("product", "Test: native-lint", ["Check native sources offline", "Check generated bindings",

@@ -2477,6 +2477,187 @@ materials before their textures. Destroying the renderer drains the device befor
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
 
+### Model files (glTF)
+
+`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
+engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+
+A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
+`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
+path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
+that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
+all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
+carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
+that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
+loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
+index against the vertices once more, so an index that changed after the load is refused.
+
+A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
+Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
+alike.
+
+A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
+refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
+`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
+the part that ran out.
+
+The limits are constants in `limits.hpp`, with no option. Each has its own reason.
+
+| Limit | Most |
+|---|---|
+| Model file, and each external file | 256 MiB |
+| All external files together, each path once | 512 MiB |
+| JSON chunk | 16 MiB |
+| All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
+| JSON nesting, `extras` included | 64 |
+| Entries of any one table | 65,536 |
+| Primitives of all meshes | 65,536 |
+| Attributes of one primitive | 64 |
+| Node depth | 256 |
+| Elements of one accessor, with or without a view | 16,777,216 |
+| Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
+| Elements all checks visit, counted for each use | 268,435,456 |
+| Potential triangle corners of one geometry call | 8,388,608 |
+| Vertices welded by one rigid geometry call, over all its meshes | 4,194,304 |
+| Vertices copied by one skinned geometry call | 4,194,304 |
+| Keys read by one animation call | 8,388,608 |
+| Entries of a sparse part | the accessor's count |
+| Each label, listed extension name or external URI | 4,096 bytes |
+
+The content checks cache the facts from each accessor scan and each paired weight scan, which counts the elements of both. When the facts report an
+out-of-range index, a triangle pass finds the largest drawn index for that accessor and primitive mode. It caches the
+maximum so later primitives can compare it against their own vertex counts. If the maximum is out of range, one final
+pass identifies the first bad drawn corner before refusing the file. Separate output budgets bound instance and
+animation sampler expansion. Duplicate member names are found by sorting. The tests check counts of visited elements
+and compared names.
+
+Numbers from the file go through checked arithmetic and every index is checked once against its table. Integers are
+digits only and fit 32 bits. A float is finite. Node transforms, matrices, base colour and emissive factors are rounded
+to a float once. Weights, accessor `min` and `max` and the other material factors are read as `double` and narrowed,
+which is how `GltfLoader` rounds them.
+
+It refuses, among others:
+
+- A GLB whose first chunk is not JSON, a binary chunk anywhere but second, a chunk that is empty or unpadded, and any
+  byte after the declared length. Other chunks after the first are skipped.
+- JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
+  not know, an extension object missing from `extensionsUsed`, and a primitive or morph target without an attribute.
+- A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
+  outside its accessor's `min` or `max`. An accessor offset has only to be a multiple of its component size. SharpGLTF
+  asks for four in the typed arrays it opens, so it refuses some files that this reader reads.
+- A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
+  not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
+  cannot be decomposed.
+- NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
+  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
+- An image in a view with a GPU target.
+- A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
+  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
+
+An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
+refusal. Names are labels, never joined into a key or a path.
+
+`load_geometry`, `load_groups` and `load_material_parts` turn a checked document into welded meshes. Whole geometry
+uses mesh order, then node order within a mesh. Groups use node order and then unplaced meshes in mesh order.
+Unplaced meshes use the identity matrix. Parts use the first reference to each material, with one shared part for
+primitives without a material. The caller can supply a base colour for every material. `load_named_nodes` returns
+named nodes, including empties, in node order.
+
+A build also refuses a product that is not finite, so nothing it hands out is. `arithmetic_overflow` names the node that
+moves a position past every float, the primitive of a skinned tangent, the material of an emissive factor or no table
+for a welded normal or tangent. `invalid_world_transform` names a node whose own world matrix is not finite.
+
+Each geometry call admits up to 8,388,608 potential corners before allocating output. The reader visit budget
+includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle
+is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
+triangles returns `no_triangles`.
+
+Skinned geometry budgets count every vertex of each eligible primitive, including unindexed vertices. Index-only
+reads charge corners without charging vertices. Animation budgets count the keys of each translation, rotation and
+scale channel with a target node, even when a later channel replaces it. Reusing an accessor or sampler charges
+each use to the output and reader visit budgets.
+
+`load_skinned` flattens eligible primitives into one directly indexed mesh. `load_skinned_part_geometry` groups
+them by material in first use order. A primitive needs positions, joints and weights to contribute to either call.
+The first eligible mesh chooses the first skin attached to it in node order, falling back to the first skin in the
+file. The same skin supplies every part. These calls refuse a missing skin, a selected skin above 128 joints, or
+the first out-of-range joint index in part and vertex order. `load_skinned_part_indices` returns the same rebased
+index lists without reading any vertex or requiring a skin.
+
+Skinned vertices retain their local positions and authored normals. Missing normals use the up axis. The four
+weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
+order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
+
+All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order. Missing
+inverse binds use identity. Supplied matrices keep their stored fourth column. They are read, checked and handed out
+from their base data alone, as SharpGLTF does: a sparse part is ignored, and an accessor without a view is zeros,
+which the matrix rule refuses. Only the joint nodes ask for a world matrix. `load_attachment_skeleton` builds the
+first skin's skeleton without decoding geometry or applying the draw joint cap. The joint set includes every ancestor
+and follows the managed depth sort, including its ordering of ties. Rest poses decompose the local matrix. A
+decomposition failure retains the translation and uses identity rotation and unit scale.
+
+`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order. A
+`KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
+number is read as `int.Parse` reads it. A pointer to a node that the file does not have loads, and only
+`read_animations` refuses it, with `index_out_of_range`. A later channel for the same node and property replaces the
+earlier one, while both contribute to the duration. A rotation sampler over a sparse accessor is refused with
+`animation_sparse_rotation`, as SharpGLTF cannot read one. Morph and other non-pose channels alone produce no track.
+Clip arrays hold the original times and values, with cubic tangents discarded and only step channels marked as step.
+The duration is the maximum of the last time of each contributing channel and zero. A channel's presence is
+independent of its key count.
+
+Material part calls can also return a coverage source record. Each primitive use gives its mesh, ordinal in the mesh,
+node or unplaced marker, part, element range and triangle range. For rigid parts, each surviving corner records its
+source accessor index. The corresponding displayed vertex comes from the part's index list. For skinned parts, each
+source vertex records its joint indices and weights before normalization. Its displayed vertex is in the primitive's
+contiguous vertex range. The triangle range identifies that primitive's surviving triangles in the part's index list.
+Source triangle numbering starts at zero for each primitive use and skips discarded triangles.
+
+An occurrence also carries its baked world matrix, or identity for an unplaced or skinned mesh. Each material part
+carries its source material index and whether its alpha mode is opaque. Skinned coverage requires every eligible
+mesh to resolve to the same skin, with no mesh referencing two distinct skins. Record storage is allocated only when
+requested. Rebuilding and validating coverage topology belongs to the managed caller.
+
+`material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
+metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
+image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
+leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
+cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
+factor of zero leaves the emissive map out. A part without a material has no map and only zeros.
+
+`single_material` picks the material of the loads that give one mesh: the first in file order with a map, else the
+material of the first primitive that has one. `image_of` hands out an image as its encoded bytes where they lie, in
+the model file, in a data URI or in a given file, and for an external file also its URI as the text states it and its
+request. Nothing is decoded or copied. Decoding, the shared image cache and the identity of an image stay with the
+managed caller.
+
+The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
+call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
+loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.
+Positions use the world transform. Normals and tangent directions use the transposed inverse, or the world matrix
+when inversion fails. Identity placements skip the transform step. Welding preserves the first corner for each key.
+Finalization still normalizes usable normals and tangent directions, smooths missing normals and derives missing
+tangents from sums accumulated in triangle order. Probing uses a per-process seed and stops
+with a refusal after 256 probes for a single lookup or insertion.
+
+`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
+that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
+undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
+clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
+no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
+`tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
+`render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and
+repository models with `materials.txt`, which `GltfLoader` wrote. `render.Cpu.GltfRefusalFiles` checks the reason
+for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are tested in `KhaozEngine.Render.Tests`.
+`render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
+arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
+It reports a skip when the root has none. Hosted checks require it to pass.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -5147,8 +5328,9 @@ one fused step where the processor has one, in `Vector3.Transform` and in the SS
 origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
 matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
 the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
-[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
-managed check does. The cofactor form then stays for every machine.
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. The
+[shared inverse](src/common/matrix_inverse.cpp) keeps both forms available for glTF geometry while it needs to match
+the managed loader.
 
 `plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
 settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is

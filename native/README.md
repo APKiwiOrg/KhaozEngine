@@ -2714,7 +2714,8 @@ palette or channel conversion. It refuses CgBI PNG because its stored channels a
 alpha would not produce straight RGBA. Progressive JPEG frees its coefficient planes after the final transform and before
 resampling. The managed [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) model these allocation
 stages. The `image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
-`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID.
+`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID. A JPEG with more than 256 scans is refused as unsupported before
+its pixels are decoded, because stb passes over the whole picture for each scan and a scan takes only 12 bytes of file.
 Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
 has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.

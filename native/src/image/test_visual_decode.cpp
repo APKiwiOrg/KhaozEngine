@@ -1,3 +1,4 @@
+#include "jpeg_scans.hpp"
 #include "khaoz/khaoz_image.h"
 #include "test_player_jpeg.hpp"
 #include "visual_decode.hpp"
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <doctest/doctest.h>
 #include <limits>
+#include <span>
 #include <vector>
 
 TEST_SUITE_BEGIN("image");
@@ -41,6 +43,39 @@ khaoz_image_limits unrestricted() {
     return limits;
 }
 
+// A progressive JPEG of one grey sample whose scans all carry zero coefficients.
+std::vector<uint8_t> progressive_jpeg(size_t scans, std::span<const uint8_t> comment = {}) {
+    std::vector<uint8_t> jpeg{0xFF, 0xD8};
+    const auto segment = [&](uint8_t marker, std::span<const uint8_t> payload) {
+        const size_t length = payload.size() + 2;
+        jpeg.insert(jpeg.end(), {0xFF, marker, static_cast<uint8_t>(length >> 8U), static_cast<uint8_t>(length)});
+        jpeg.insert(jpeg.end(), payload.begin(), payload.end());
+    };
+    if (!comment.empty())
+        segment(0xFE, comment);
+    std::array<uint8_t, 65> quantization{};
+    quantization.fill(1);
+    quantization[0] = 0;
+    segment(0xDB, quantization);
+    segment(0xC2, std::array<uint8_t, 9>{8, 0, 1, 0, 1, 1, 1, 0x11, 0});
+    std::array<uint8_t, 18> huffman{0, 1};
+    segment(0xC4, huffman);
+    huffman[0] = 0x10;
+    segment(0xC4, huffman);
+    for (size_t scan = 0; scan < scans; ++scan) {
+        segment(0xDA, std::array<uint8_t, 6>{1, 1, 0, 0, 0, 0});
+        jpeg.insert(jpeg.end(), {0, 0, 0xFF});
+    }
+    jpeg.insert(jpeg.end(), {0xFF, 0xD9});
+    return jpeg;
+}
+
+khaoz_status decode_one_pixel(const std::vector<uint8_t>& encoded, khaoz_image_info& info) {
+    const auto limits = unrestricted();
+    std::array<uint8_t, 4> output{};
+    return khaoz_image_visual_decode(encoded.data(), encoded.size(), &limits, output.data(), output.size(), &info);
+}
+
 } // namespace
 
 TEST_CASE("JPEG fixed workspace fits the bounded decode allowance" * doctest::test_suite("image_jpeg_workspace")) {
@@ -66,6 +101,29 @@ TEST_CASE("Image probe stops before PNG pixel data") {
             KHAOZ_OK);
     const std::array<uint8_t, 4> expected{11, 22, 33, 44};
     CHECK(output == expected);
+}
+
+TEST_CASE("A JPEG decodes up to the scan limit and is refused above it") {
+    using khaoz::image::max_jpeg_scans;
+    auto info = result_record();
+    CHECK(decode_one_pixel(progressive_jpeg(max_jpeg_scans), info) == KHAOZ_OK);
+
+    CHECK(decode_one_pixel(progressive_jpeg(max_jpeg_scans + 1), info) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(info.reason == KHAOZ_IMAGE_REASON_UNSUPPORTED);
+
+    auto filled = progressive_jpeg(max_jpeg_scans + 1);
+    filled.insert(filled.begin(), 3, 0xFF);
+    CHECK(decode_one_pixel(filled, info) == KHAOZ_ERROR_UNSUPPORTED);
+}
+
+TEST_CASE("Scan markers in a JPEG comment or after its end are data") {
+    std::vector<uint8_t> markers;
+    for (size_t index = 0; index <= khaoz::image::max_jpeg_scans; ++index)
+        markers.insert(markers.end(), {0xFF, 0xDA});
+    auto jpeg = progressive_jpeg(1, markers);
+    jpeg.insert(jpeg.end(), markers.begin(), markers.end());
+    auto info = result_record();
+    CHECK(decode_one_pixel(jpeg, info) == KHAOZ_OK);
 }
 
 TEST_CASE("Top-down BMP decode rejects truncated rows after a successful probe") {

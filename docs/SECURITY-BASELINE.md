@@ -131,7 +131,8 @@ that is the transport's and the game's responsibility.
   joint indices before skinning. For path imports, managed code opens declared external resources,
   checks the opened file type and caps bytes per file and across the load. Ordinary material loading
   limits distinct encoded image ranges and decoded RGBA8 bytes to 1 GiB each per load. Strict loading
-  also applies its configured decode allowance. The default file
+  limits the encoded ranges the same way and decodes within the image and peak allowances of its caller.
+  A JPEG with more than 256 scans is refused, because each scan costs a pass over the whole picture. The default file
   resolution follows filesystem links. The internal policy receives the normalized requested path
   with links still in it. A policy for a restricted content root must resolve links before allowing
   the path it returns. See

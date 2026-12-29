@@ -299,7 +299,8 @@ water_aperture_result wall_aperture(const fp::FpScope& scope, const map_effectiv
 } // namespace
 
 water_aperture_result compile_water_aperture(const fp::FpScope& scope, const map_effective_view& view,
-                                             const water_aperture& aperture) {
+                                             const water_aperture& aperture,
+                                             scene_acquisition_admission::workspace* work) {
     const auto source = view.record(aperture.record);
     if (source.record == nullptr)
         return missing_record(aperture.record, source, "MapTopologyRecord");
@@ -319,7 +320,10 @@ water_aperture_result compile_water_aperture(const fp::FpScope& scope, const map
             error.finding.detail.patch(aperture.record.anchor).subject_kind("vertical link");
             return error;
         }
-        auto plane = water_opening_plane(scope, view, aperture.record, *opening);
+        std::optional<scene_acquisition_admission::workspace> preparation;
+        if (work)
+            preparation.emplace(work->subscope());
+        auto plane = water_opening_plane(scope, view, aperture.record, *opening, preparation ? &*preparation : nullptr);
         if (auto* error = std::get_if<water_relation_failure>(&plane)) {
             const auto code = error->finding.detail.reason;
             if (code != reason::patch_unavailable && code != reason::reference_missing) {

@@ -3968,6 +3968,9 @@ The water planner selects owner-local cells in body and cell order. A draw crop 
 selects cells, then each leaf acquires the complete cell extent and compiles it with its own water
 work meter. Paired leaves and sliced schedules retain identical dependency witnesses, body digests
 and work in the managed comparison. The leaf owns one arena for retained exact rational limbs.
+Opening-plane preparation admits four faces per named cell before constructing the plane.
+Room clipping releases discarded exact limb storage between half planes, and retained
+occupied parts and region polygons carry row and corner charges.
 
 A scoped water compile admits each native patch and query-limit profile once. Consecutive
 leaves with the same selected owners, declarations and native queries share their resolution.

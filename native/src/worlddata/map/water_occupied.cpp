@@ -375,8 +375,9 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     if (patch_capacity)
         return bound_gap(std::move(*patch_capacity));
 
-    auto storage = std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs);
-    water_occupied_collector raw(storage->exact(), limits);
+    auto storage =
+        std::make_unique<water_occupied_storage>(*std::pmr::new_delete_resource(), input.limbs, meter.scene());
+    water_occupied_collector raw(storage->exact(), limits, storage->workspace());
     water_pair_budget pairs(limits.pair_checks, water_budget_mode::validation, &meter.pairs());
     const auto& held = std::get<membership_bound_context>(context);
     water_bound_planner planned(held, limits, meter);

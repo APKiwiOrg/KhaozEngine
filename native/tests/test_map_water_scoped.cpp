@@ -12,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <ostream>
 #include <string>
 
 namespace {
@@ -86,7 +87,7 @@ std::string witness_digest(const water_scope_witness& witness) {
 void compare_window(const open_map& map, const scoped_scene& acquired,
                     const std::shared_ptr<const scene_witness>& witness, const scene_scope& scope,
                     std::span<const std::string_view, 20> row, std::span<const std::string> lines, std::size_t& at,
-                    const std::array<std::string_view, 8>& receipt) {
+                    const std::array<std::string_view, 9>& receipt) {
     water_scoped_request request{scope, coordinate(row[9])};
     request.limits.pair_checks = number_of<std::int32_t>(row[10]);
     auto byte_limits = acquired.limits();
@@ -99,6 +100,7 @@ void compare_window(const open_map& map, const scoped_scene& acquired,
     CHECK(receipt[2] == row[3]);
     CHECK(admission.counts().retained_bytes <= number_of<std::uint64_t>(receipt[3]));
     CHECK(admission.peak_transient_bytes() <= number_of<std::uint64_t>(receipt[4]));
+    CHECK(admission.counts().prepared_faces == number_of<std::uint64_t>(receipt[8]));
     CHECK(witness_digest(result.witness.acquired()) == receipt[5]);
     CHECK(witness_digest(result.witness.requested()) == receipt[6]);
     CHECK(name(result.status) == row[11]);
@@ -174,7 +176,7 @@ TEST_CASE("public water windows keep canonical cells and typed scope limits" *
         REQUIRE(acquired.scene);
         REQUIRE(checked < receipts.size());
         const auto witness = std::make_shared<const scene_witness>(std::move(acquired.witness));
-        compare_window(*map, *acquired.scene, witness, scope, row, rows, at, columns<8>(receipts[checked], '\t'));
+        compare_window(*map, *acquired.scene, witness, scope, row, rows, at, columns<9>(receipts[checked], '\t'));
         ++checked;
     }
     CHECK(checked == 30);
@@ -202,7 +204,7 @@ TEST_CASE("generated shaped water retains exact cells and fragment digests" *
         REQUIRE(scene.scene);
         REQUIRE(checked < receipts.size());
         const auto witness = std::make_shared<const scene_witness>(std::move(scene.witness));
-        compare_window(*map, *scene.scene, witness, scope, row, rows, at, columns<8>(receipts[checked], '\t'));
+        compare_window(*map, *scene.scene, witness, scope, row, rows, at, columns<9>(receipts[checked], '\t'));
         ++checked;
     }
     CHECK(checked == 8);

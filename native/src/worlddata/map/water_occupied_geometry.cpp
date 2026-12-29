@@ -1,5 +1,6 @@
 #include "water_occupied_geometry.hpp"
 
+#include "membership_byte_sizes.hpp"
 #include "paint_clip.hpp"
 #include "polygon_half_plane.hpp"
 #include "refusal_error.hpp"
@@ -14,10 +15,33 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using polygon = paint::polygon;
+constexpr std::uint64_t part_bytes = 544;
+constexpr std::uint64_t point_bytes = 80;
+constexpr std::uint64_t rank_bytes = 8;
+constexpr std::uint64_t view_bytes = 16;
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(water_occupied_part) <= part_bytes);
+static_assert(sizeof(wide_xz) <= point_bytes);
+static_assert(sizeof(std::string_view) <= view_bytes);
+static_assert(sizeof(std::size_t) <= rank_bytes);
+static_assert(sizeof(std::unique_ptr<water_occupied_part>) <= rank_bytes);
+
+template <typename Row>
+void reserve_slot(std::vector<Row>& rows, std::size_t& slots, scene_acquisition_admission::workspace* work) {
+    if (rows.size() < slots)
+        return;
+    const auto next = slots + std::max<std::size_t>(1, slots / 2);
+    if (work)
+        work->reserve(rank_bytes * next);
+    rows.reserve(next);
+    if (work)
+        work->release(rank_bytes * slots);
+    slots = next;
+}
 
 class occupied_geometry {
   public:
-    occupied_geometry() : memory_(*std::pmr::new_delete_resource()), math_(memory_), heights_(memory_) {}
+    explicit occupied_geometry(scene_acquisition_admission::workspace* work)
+        : memory_(*std::pmr::new_delete_resource()), math_(memory_, work), heights_(memory_, work), work_(work) {}
 
     wide_rational at(const water_part_boundary& boundary, const wide_xz& point) {
         if (const auto& height = boundary.height; height) {
@@ -55,11 +79,24 @@ class occupied_geometry {
     }
 
     polygon intersect(std::span<const wide_xz> parent, std::span<const wide_xz> child) {
-        return paint::intersect(math_, {parent, child}, memory_);
+        std::array<std::optional<paint::arithmetic>, 2> stages;
+        polygon current(&memory_);
+        for (std::size_t edge = 0; edge < child.size() && !parent.empty(); ++edge) {
+            auto& stage = stages[edge % 2].emplace(memory_, work_);
+            current = paint::half_plane(stage, parent, child[edge], child[(edge + 1) % child.size()], 1, memory_, true);
+            parent = current;
+            stages[(edge + 1) % 2].reset();
+        }
+        polygon result(&memory_);
+        result.reserve(parent.size());
+        for (const auto& point : parent)
+            result.push_back({math_.copy(point.x), math_.copy(point.z)});
+        return result;
     }
 
     bool positive(std::span<const wide_xz> points) {
-        return points.size() >= 3 && paint::area_sign(math_, points) != 0;
+        paint::arithmetic area(memory_, work_);
+        return points.size() >= 3 && paint::area_sign(area, points) != 0;
     }
 
     template <typename Distance> bool above(std::span<const wide_xz> points, Distance distance) {
@@ -71,21 +108,29 @@ class occupied_geometry {
     }
 
     template <typename Emit> void outside(paint::intersection difference, Emit emit) {
-        const auto input = difference.source;
+        auto inside = difference.source;
         const auto removed = difference.clip;
-        polygon remaining(input.begin(), input.end(), &memory_);
-        for (std::size_t i = 0; i < removed.size() && !remaining.empty(); ++i) {
+        std::array<std::optional<paint::arithmetic>, 2> stages;
+        polygon remaining(&memory_);
+        for (std::size_t i = 0; i < removed.size() && !inside.empty(); ++i) {
             const auto& a = removed[i];
             const auto& b = removed[(i + 1) % removed.size()];
-            auto out = paint::half_plane(math_, remaining, a, b, -1, memory_);
-            if (positive(out))
-                emit(std::move(out));
-            remaining = paint::half_plane(math_, remaining, a, b, 1, memory_);
+            {
+                paint::arithmetic outside(memory_, work_);
+                auto out = paint::half_plane(outside, inside, a, b, -1, memory_);
+                if (positive(out))
+                    emit(std::move(out));
+            }
+            auto& stage = stages[i % 2].emplace(memory_, work_);
+            remaining = paint::half_plane(stage, inside, a, b, 1, memory_, true);
+            inside = remaining;
+            stages[(i + 1) % 2].reset();
         }
     }
 
     void emit(water_occupied_collector& target, water_occupied_part description, polygon points) {
-        paint::normalize(math_, points);
+        paint::arithmetic canonical(memory_, work_);
+        paint::normalize(canonical, points);
         target.append(std::move(description), points);
     }
 
@@ -93,6 +138,7 @@ class occupied_geometry {
     std::pmr::memory_resource& memory_;
     paint::arithmetic math_;
     water_exact_storage heights_;
+    scene_acquisition_admission::workspace* work_;
 };
 
 } // namespace
@@ -107,27 +153,56 @@ void water_occupied_collector::append(water_occupied_part description, std::span
                    .actual_count(too_many_faces ? next_face : count)
                    .limit(too_many_faces ? limits_.faces : limits_.vertices)
                    .space_id(description.space));
+    const auto bytes = part_bytes + point_bytes * normalized.size() + view_bytes * description.path.size();
+    if (work_)
+        work_->reserve(bytes);
     description.polygon.reserve(normalized.size());
     for (const auto& point : normalized)
         description.polygon.push_back(storage_.keep(point));
-    by_space_[description.space].push_back(parts_.size());
-    parts_.push_back(std::move(description));
+
+    auto at = by_space_.lower_bound(description.space);
+    if (at == by_space_.end() || at->first != description.space) {
+        if (work_)
+            work_->reserve(space_index_bytes);
+        at = by_space_.try_emplace(at, description.space);
+    }
+    auto& space = at->second;
+    reserve_slot(space.ranks, space.slots, workspace());
+    space.ranks.push_back(parts_.size());
+    reserve_slot(parts_, slots_, workspace());
+    parts_.push_back(std::make_unique<water_occupied_part>(std::move(description)));
+    part_inventory_ += bytes;
     vertices_ = count;
 }
 
 std::span<const std::size_t> water_occupied_collector::for_space(std::string_view space) const noexcept {
     const auto found = by_space_.find(space);
-    return found == by_space_.end() ? std::span<const std::size_t>{} : std::span<const std::size_t>(found->second);
+    return found == by_space_.end() ? std::span<const std::size_t>{}
+                                    : std::span<const std::size_t>(found->second.ranks);
 }
 
-std::vector<water_occupied_part> water_occupied_collector::take() && {
-    return {std::make_move_iterator(parts_.begin()), std::make_move_iterator(parts_.end())};
+std::vector<water_occupied_part> water_occupied_collector::take(scene_acquisition_admission::workspace* keep) && {
+    const auto bytes = part_bytes * parts_.size();
+    if (work_)
+        work_->reserve(bytes);
+    std::vector<water_occupied_part> result;
+    result.reserve(parts_.size());
+    for (auto& part : parts_) {
+        result.push_back(std::move(*part));
+        part.reset();
+    }
+    if (work_) {
+        work_->release(bytes);
+        if (keep)
+            work_->transfer_to(*keep, part_inventory_);
+    }
+    return result;
 }
 
 void carve_water_part(water_occupied_collector& target, const water_occupied_part& parent,
                       const water_occupied_part& child, water_pair_budget& budget) {
     budget.charge(1);
-    occupied_geometry geometry;
+    occupied_geometry geometry(target.workspace());
     auto inside = geometry.intersect(parent.polygon, child.polygon);
     const auto keep_parent = [&] {
         target.append({parent.space, parent.lower, parent.upper, {}, parent.path, parent.parent}, parent.polygon);
@@ -170,7 +245,7 @@ void carve_water_part(water_occupied_collector& target, const water_occupied_par
 void intersect_water_room(water_occupied_collector& target, const water_occupied_part& parent,
                           const water_room_volume& room, water_pair_budget& budget) {
     budget.charge(1);
-    occupied_geometry geometry;
+    occupied_geometry geometry(target.workspace());
     const auto intersection = geometry.intersect(parent.polygon, room.polygon);
     if (!geometry.positive(intersection))
         return;

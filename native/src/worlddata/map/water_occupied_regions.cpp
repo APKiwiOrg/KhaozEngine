@@ -110,7 +110,12 @@ void water_region_builder::add(const water_occupied_part& part) {
             if (!inserted)
                 stored->second.bounds = combine(stored->second.bounds, extent);
             auto& regions = regions_[stored->first];
+            const auto reserve_polygon = [&](std::size_t corners) {
+                if (auto* work = meter_.scene())
+                    work->reserve(24U + 80U * corners);
+            };
             if (!part.upper.height) {
+                reserve_polygon(wet.size());
                 auto& surface = regions[free_index].emplace_back();
                 surface.reserve(wet.size());
                 for (const auto& point : wet)
@@ -125,6 +130,7 @@ void water_region_builder::add(const water_occupied_part& part) {
                 lifted.push_back({point.x, height(scratch, part.upper, point), point.z});
             const auto split = water_geometry::split_at_height(scratch, lifted, level);
             const auto append = [&](std::size_t kind, const std::vector<wide_point>& points) {
+                reserve_polygon(points.size());
                 auto& polygon = regions[kind].emplace_back();
                 polygon.reserve(points.size());
                 for (const auto& point : points)

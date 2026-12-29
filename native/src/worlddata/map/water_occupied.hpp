@@ -20,9 +20,15 @@ struct water_occupied_input {
 };
 
 struct water_occupied_storage {
-    explicit water_occupied_storage(std::pmr::memory_resource& upstream, water_exact_storage* limbs = nullptr)
+    explicit water_occupied_storage(std::pmr::memory_resource& upstream, water_exact_storage* limbs = nullptr,
+                                    scene_acquisition_admission::workspace* work = nullptr)
         : owned_(limbs ? nullptr : std::make_unique<water_exact_storage>(upstream)),
-          exact_(limbs ? limbs : owned_.get()) {}
+          exact_(limbs ? limbs : owned_.get()) {
+        if (work)
+            work_.emplace(work->subscope());
+    }
+
+    [[nodiscard]] scene_acquisition_admission::workspace* workspace() noexcept { return work_ ? &*work_ : nullptr; }
 
     [[nodiscard]] water_exact_storage& exact() noexcept { return *exact_; }
 
@@ -39,6 +45,7 @@ struct water_occupied_storage {
     void seal_digests();
 
   private:
+    std::optional<scene_acquisition_admission::workspace> work_;
     std::vector<char> digest_text_;
     std::unique_ptr<water_exact_storage> owned_;
     water_exact_storage* exact_;

@@ -16,16 +16,12 @@ bool overlaps(paint::arithmetic& math, const water_geometry::bounds& a, const wa
     return paint::overlaps(math, {a.minimum, a.maximum}, {b.minimum, b.maximum});
 }
 
-water_geometry::bounds combine(paint::arithmetic& math, const water_geometry::bounds& old,
-                               const water_geometry::bounds& next) {
-    const auto minimum = [&](const wide_rational& a, const wide_rational& b) {
-        return math.compare(a, b) <= 0 ? a : b;
-    };
-    const auto maximum = [&](const wide_rational& a, const wide_rational& b) {
-        return math.compare(a, b) >= 0 ? a : b;
-    };
-    return {{minimum(old.minimum.x, next.minimum.x), minimum(old.minimum.z, next.minimum.z)},
-            {maximum(old.maximum.x, next.maximum.x), maximum(old.maximum.z, next.maximum.z)}};
+std::size_t nodes_for(std::size_t count) noexcept {
+    if (count == 0)
+        return 0;
+    if (count <= leaf_bounds)
+        return 1;
+    return 1 + nodes_for(count / 2) + nodes_for(count - count / 2);
 }
 
 } // namespace
@@ -35,12 +31,22 @@ class water_bounds_index::build {
     explicit build(water_bounds_index& target) : target_(target), math_(*std::pmr::new_delete_resource()) {}
 
     std::size_t append(std::span<std::size_t> ranks, bool split_x) {
-        auto extent = target_.bounds_[ranks.front()];
-        for (const auto rank : ranks.subspan(1))
-            extent = combine(math_, extent, target_.bounds_[rank]);
+        const auto initial = ranks.front();
+        std::array extremes{initial, initial, initial, initial};
+        const auto bounds = target_.bounds_;
+        for (const auto rank : ranks.subspan(1)) {
+            if (math_.compare(bounds[rank].minimum.x, bounds[extremes[0]].minimum.x) < 0)
+                extremes[0] = rank;
+            if (math_.compare(bounds[rank].minimum.z, bounds[extremes[1]].minimum.z) < 0)
+                extremes[1] = rank;
+            if (math_.compare(bounds[rank].maximum.x, bounds[extremes[2]].maximum.x) > 0)
+                extremes[2] = rank;
+            if (math_.compare(bounds[rank].maximum.z, bounds[extremes[3]].maximum.z) > 0)
+                extremes[3] = rank;
+        }
         const auto current = target_.nodes_.size();
         const auto begin = static_cast<std::size_t>(ranks.data() - target_.order_.data());
-        target_.nodes_.push_back({extent, begin, begin + ranks.size(), no_child, no_child});
+        target_.nodes_.push_back({extremes, begin, begin + ranks.size(), no_child, no_child});
         if (ranks.size() <= leaf_bounds)
             return current;
 
@@ -63,7 +69,22 @@ class water_bounds_index::build {
     paint::arithmetic math_;
 };
 
-water_bounds_index::water_bounds_index(std::span<const water_geometry::bounds> bounds) : bounds_(bounds) {
+water_geometry::bounds water_bounds_index::extent(const node& value) const noexcept {
+    const auto& r = value.extremes;
+    return {{bounds_[r[0]].minimum.x, bounds_[r[1]].minimum.z}, {bounds_[r[2]].maximum.x, bounds_[r[3]].maximum.z}};
+}
+
+water_bounds_index::water_bounds_index(std::span<const water_geometry::bounds> bounds,
+                                       scene_acquisition_admission::workspace* work)
+    : bounds_(bounds) {
+    constexpr std::uint64_t node_bytes = 64;
+    constexpr std::uint64_t rank_bytes = 8;
+    static_assert(sizeof(node) <= node_bytes);
+    static_assert(sizeof(std::size_t) <= rank_bytes);
+    const auto nodes = nodes_for(bounds_.size());
+    if (work)
+        work->reserve(rank_bytes * bounds_.size() + node_bytes * nodes);
+    nodes_.reserve(nodes);
     order_.reserve(bounds_.size());
     for (std::size_t rank = 0; rank < bounds_.size(); ++rank)
         order_.push_back(rank);
@@ -84,7 +105,7 @@ std::vector<std::size_t> water_bounds_index::overlapping(const water_geometry::b
             budget->charge(1);
         const auto& next = nodes_[pending.back()];
         pending.pop_back();
-        if (!overlaps(math, next.extent, query))
+        if (!overlaps(math, extent(next), query))
             continue;
         if (next.left != no_child) {
             pending.push_back(next.left);

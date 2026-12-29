@@ -227,9 +227,14 @@ class rooms {
         const auto hi = water_occupied_boundary(storage_, view_, top.row->id, "prism-upper");
         const auto owner = water_space_owner(view_, *top.space);
         const auto matching = raw_.for_space(top.owner);
-        const std::vector selected(matching.begin(), matching.end());
-        if (selected.empty())
+        if (matching.empty())
             return;
+        std::optional<scene_acquisition_admission::workspace> index_work;
+        if (auto* work = raw_.workspace()) {
+            index_work.emplace(work->subscope());
+            index_work->reserve(8U * matching.size() + 160U * domain.pieces.size());
+        }
+        const std::vector selected(matching.begin(), matching.end());
         std::vector<water_geometry::bounds> bounds;
         bounds.reserve(domain.pieces.size());
         for (auto& piece : domain.pieces) {
@@ -237,10 +242,11 @@ class rooms {
             bounds.push_back({wide_xz::from(piece.extent().minimum), wide_xz::from(piece.extent().maximum)});
         }
 
-        const water_bounds_index near(bounds);
+        const water_bounds_index near(bounds, index_work ? &*index_work : nullptr);
         paint::arithmetic math(*std::pmr::new_delete_resource());
+        const auto parts = raw_.parts();
         for (auto index : selected) {
-            const auto& parent = raw_.parts()[index];
+            const auto& parent = parts[static_cast<std::ptrdiff_t>(index)];
             const auto box = extent(math, parent.polygon);
             for (const auto i : near.overlapping(box))
                 for (const auto& part : domain.pieces[i].convex_parts(scope_, pairs_))
@@ -358,23 +364,26 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
         return at->second;
     };
 
-    const auto& input = raw.parts();
+    auto input = raw.parts();
+    const auto part_at = [&](std::size_t index) -> const water_occupied_part& {
+        return input[static_cast<std::ptrdiff_t>(index)];
+    };
     std::vector<water_geometry::bounds> boxes;
     boxes.reserve(input.size());
     for (const auto& part : input)
         boxes.push_back(extent(math, part.polygon));
     std::vector<std::vector<std::size_t>> children(input.size());
     static_cast<void>(visit_water_bound_pairs(boxes, pairs, memory, [&](auto a, auto b) {
-        if (input[a].space != input[b].space) {
-            if (is_ancestor(input[a].space, input[b].space))
+        if (part_at(a).space != part_at(b).space) {
+            if (is_ancestor(part_at(a).space, part_at(b).space))
                 children[a].push_back(b);
-            if (is_ancestor(input[b].space, input[a].space))
+            if (is_ancestor(part_at(b).space, part_at(a).space))
                 children[b].push_back(a);
         }
         return false;
     }));
 
-    water_occupied_collector result(storage.exact(), limits);
+    water_occupied_collector result(storage.exact(), limits, storage.workspace());
     for (std::size_t index = 0; index < input.size(); ++index) {
         auto& cuts = children[index];
         std::vector<std::pair<std::size_t, std::size_t>> order;
@@ -382,30 +391,36 @@ std::vector<water_occupied_part> finish_water_partitions(const map_effective_vie
         for (std::size_t i = 0; i < cuts.size(); ++i)
             order.emplace_back(cuts[i], i);
         std::ranges::sort(order, [&](auto a, auto b) {
-            const auto& first = input[a.first];
-            const auto& second = input[b.first];
+            const auto& first = part_at(a.first);
+            const auto& second = part_at(b.first);
             if (const auto ids = ordinal_compare(first.space, second.space); ids != 0)
                 return ids < 0;
             const auto vertex = math.compare(first.polygon.front(), second.polygon.front());
             return vertex == 0 ? a.second < b.second : vertex < 0;
         });
-        std::span<const water_occupied_part> pieces{&input[index], 1};
-        std::vector<water_occupied_part> owned;
+        std::span<const water_occupied_part> pieces{&part_at(index), 1};
+        std::unique_ptr<scene_acquisition_admission::workspace> working_charge;
         std::unique_ptr<water_exact_storage> working;
+        std::vector<water_occupied_part> owned;
         for (auto [cut, rank] : order) {
-            auto local = std::make_unique<water_exact_storage>(memory);
-            water_occupied_collector next(*local, limits);
+            auto charge =
+                storage.workspace()
+                    ? std::make_unique<scene_acquisition_admission::workspace>(storage.workspace()->subscope())
+                    : nullptr;
+            auto local = std::make_unique<water_exact_storage>(memory, charge.get());
+            water_occupied_collector next(*local, limits, charge.get());
             for (const auto& part : pieces)
-                carve_water_part(next, part, input[cut], pairs);
-            owned = std::move(next).take();
+                carve_water_part(next, part, part_at(cut), pairs);
+            owned = std::move(next).take(charge.get());
             pieces = owned;
             working = std::move(local);
+            working_charge = std::move(charge);
         }
         for (const auto& part : pieces)
             result.append({part.space, part.lower, part.upper, {}, part.path, part.parent}, part.polygon);
     }
     const water_geometry::bounds rectangle{wide_xz::from(area.minimum), wide_xz::from(area.maximum)};
-    auto output = std::move(result).take();
+    auto output = std::move(result).take(storage.workspace());
     for (auto& part : output) {
         paint::polygon points(&memory);
         const auto clipped = water_geometry::clip_to_rect(storage.exact(), part.polygon, rectangle);

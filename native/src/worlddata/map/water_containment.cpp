@@ -63,7 +63,7 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
                              const water_containment_request& request, water_domain_shape& shape,
                              water_footprints& declaration, const water_containment_geometry& geometry,
                              std::optional<water_connectivity>& graph, water_pair_budget& pairs,
-                             water_containment_report& result) {
+                             water_containment_report& result, scene_acquisition_admission::workspace* work) {
     const auto body = request.body;
     const std::string label = "water body '" + std::string(body) + "'";
     const bool effective = static_cast<bool>(geometry.occupied);
@@ -134,7 +134,7 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
         if (!graph)
             graph.emplace(view);
         auto connected = graph->join(body, request.level, covered, [&](const water_aperture& aperture) {
-            return compile_water_aperture(scope, view, aperture);
+            return compile_water_aperture(scope, view, aperture, work);
         });
         for (auto& finding : connected.invalid)
             result.findings.push_back(std::move(finding));

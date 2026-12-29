@@ -429,7 +429,7 @@ void body_compile::build_regions(water_domain_shape& shape) {
     };
     try {
         check_water_containment(scope_, view_, {input_.authored.id, input_.authored.covers, level_}, shape, footprints,
-                                sources, graph, meter_.pairs(), checked);
+                                sources, graph, meter_.pairs(), checked, meter_.scene());
     } catch (const occupied_failure& error) {
         unverified(error.gap.finding, error.gap.detail);
     } catch (const water_work_refusal& error) {

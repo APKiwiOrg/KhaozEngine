@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <memory_resource>
 #include <optional>
 #include <ranges>
@@ -17,8 +18,11 @@ namespace khaoz::worlddata::map {
 namespace {
 
 struct line {
-    wide_xz a;
-    wide_xz b;
+    const exact_xz* start;
+    const exact_xz* stop;
+
+    [[nodiscard]] wide_xz a() const noexcept { return wide_xz::from(*start); }
+    [[nodiscard]] wide_xz b() const noexcept { return wide_xz::from(*stop); }
 };
 
 struct band_line {
@@ -47,16 +51,22 @@ struct band {
     line high;
 };
 
-using polygon = std::array<wide_xz, 3>;
+using polygon = std::array<exact_xz, 3>;
+
+constexpr std::uint64_t cut_node_bytes = 72;
+constexpr std::uint64_t triangle_workspace_bytes = 384;
+static_assert(sizeof(wide_rational) + 32 <= cut_node_bytes);
+static_assert(sizeof(polygon) + 3 * (sizeof(line) + cut_node_bytes) <= triangle_workspace_bytes);
 
 wide_rational at(paint::arithmetic& math, const line& line, const wide_rational& x) {
-    return math.add(line.a.z, math.divide(math.multiply(math.subtract(x, line.a.x), math.subtract(line.b.z, line.a.z)),
-                                          math.subtract(line.b.x, line.a.x)));
+    return math.add(line.a().z,
+                    math.divide(math.multiply(math.subtract(x, line.a().x), math.subtract(line.b().z, line.a().z)),
+                                math.subtract(line.b().x, line.a().x)));
 }
 
 band_line canonical(paint::arithmetic& math, const line& line) {
-    const auto slope = math.divide(math.subtract(line.b.z, line.a.z), math.subtract(line.b.x, line.a.x));
-    return {slope, math.subtract(line.a.z, math.multiply(slope, line.a.x))};
+    const auto slope = math.divide(math.subtract(line.b().z, line.a().z), math.subtract(line.b().x, line.a().x));
+    return {slope, math.subtract(line.a().z, math.multiply(slope, line.a().x))};
 }
 
 int compare_line(paint::arithmetic& math, const band_line& a, const band_line& b) {
@@ -65,37 +75,44 @@ int compare_line(paint::arithmetic& math, const band_line& a, const band_line& b
 }
 
 std::optional<wide_rational> crossing(paint::arithmetic& math, const line& a, const line& b) {
-    const auto first_x = math.subtract(a.b.x, a.a.x);
-    const auto first_z = math.subtract(a.b.z, a.a.z);
-    const auto second_x = math.subtract(b.b.x, b.a.x);
-    const auto second_z = math.subtract(b.b.z, b.a.z);
+    const auto first_x = math.subtract(a.b().x, a.a().x);
+    const auto first_z = math.subtract(a.b().z, a.a().z);
+    const auto second_x = math.subtract(b.b().x, b.a().x);
+    const auto second_z = math.subtract(b.b().z, b.a().z);
     const auto cross = math.subtract(math.multiply(first_x, second_z), math.multiply(first_z, second_x));
     if (cross.sign() == 0)
         return std::nullopt;
 
-    const auto x = math.subtract(b.a.x, a.a.x);
-    const auto z = math.subtract(b.a.z, a.a.z);
+    const auto x = math.subtract(b.a().x, a.a().x);
+    const auto z = math.subtract(b.a().z, a.a().z);
     const auto t = math.divide(math.subtract(math.multiply(x, second_z), math.multiply(z, second_x)), cross);
     const auto u = math.divide(math.subtract(math.multiply(x, first_z), math.multiply(z, first_x)), cross);
     const auto one = wide_rational::from(1);
     if (t.sign() <= 0 || u.sign() <= 0 || math.compare(t, one) >= 0 || math.compare(u, one) >= 0)
         return std::nullopt;
-    return math.add(a.a.x, math.multiply(t, first_x));
+    return math.add(a.a().x, math.multiply(t, first_x));
 }
 
-std::vector<wide_rational> cuts(paint::arithmetic& comparisons, std::span<const polygon> polygons,
-                                water_pair_budget& pairs, water_exact_storage& retained,
-                                scene_acquisition_admission::workspace* workspace) {
-    const auto less = [&](const auto& a, const auto& b) { return comparisons.compare(a, b) < 0; };
-    std::set<wide_rational, decltype(less)> positions(less);
+struct cut_less {
+    paint::arithmetic* math;
+    bool operator()(const wide_rational& left, const wide_rational& right) const {
+        return math->compare(left, right) < 0;
+    }
+};
+
+std::set<wide_rational, cut_less> cuts(paint::arithmetic& comparisons, std::span<const polygon> polygons,
+                                       water_pair_budget& pairs, water_exact_storage& retained,
+                                       scene_acquisition_admission::workspace* workspace) {
+    std::set<wide_rational, cut_less> positions(cut_less{&comparisons});
     std::vector<line> edges;
+    edges.reserve(3 * polygons.size());
     for (const auto& triangle : polygons) {
         for (std::size_t i = 0; i < triangle.size(); ++i) {
             const auto& a = triangle[i];
             const auto& b = triangle[(i + 1) % triangle.size()];
-            positions.insert(a.x);
+            positions.insert(wide_rational::from(a.x));
             if (a.x != b.x)
-                edges.push_back({a, b});
+                edges.push_back({&a, &b});
         }
     }
     if (!edges.empty())
@@ -109,16 +126,16 @@ std::vector<wide_rational> cuts(paint::arithmetic& comparisons, std::span<const 
             paint::arithmetic intersection(scratch);
             if (const auto x = crossing(intersection, edges[i], edges[j]); x && !positions.contains(*x)) {
                 if (workspace)
-                    workspace->reserve(64);
+                    workspace->reserve(cut_node_bytes);
                 positions.insert(retained.keep(*x));
             }
         }
-    return {positions.begin(), positions.end()};
+    return positions;
 }
 
 bool spans(paint::arithmetic& math, const line& edge, const wide_rational& x) {
-    const auto a = math.compare(edge.a.x, x);
-    const auto b = math.compare(edge.b.x, x);
+    const auto a = math.compare(edge.a().x, x);
+    const auto b = math.compare(edge.b().x, x);
     return a * b < 0;
 }
 
@@ -128,7 +145,7 @@ std::vector<interval> slab(paint::arithmetic& math, std::span<const polygon> pol
         std::array<line, 3> lines;
         std::size_t count = 0;
         for (std::size_t i = 0; i < polygon.size(); ++i) {
-            const line edge{polygon[i], polygon[(i + 1) % polygon.size()]};
+            const line edge{&polygon[i], &polygon[(i + 1) % polygon.size()]};
             if (spans(math, edge, middle))
                 lines[count++] = edge;
         }
@@ -177,9 +194,12 @@ std::vector<band> bands(paint::arithmetic& math, std::span<const polygon> polygo
     };
     std::set<band_key, band_order> previous(band_order{&math}), next(band_order{&math});
     std::vector<band> result;
-    for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
-        const auto& left = xs[i];
-        const auto& right = xs[i + 1];
+    if (xs.empty())
+        return result;
+    std::size_t i = 0;
+    for (auto right_edge = std::next(xs.begin()); right_edge != xs.end(); ++right_edge, ++i) {
+        const auto& left = *std::prev(right_edge);
+        const auto& right = *right_edge;
         paint::arithmetic intervals(upstream);
         const auto middle = intervals.divide(intervals.add(left, right), wide_rational::from(2));
         pairs.charge(polygons.size());
@@ -229,18 +249,18 @@ std::vector<surface_triangle> union_cell(const fp::FpScope& scope, Triangles& in
     if (count == 0)
         return {};
     auto& memory = *std::pmr::new_delete_resource();
-    paint::arithmetic math(memory);
-    water_exact_storage retained(memory);
     std::optional<scene_acquisition_admission::workspace> workspace;
     if (scene) {
         workspace.emplace(scene->subscope());
-        workspace->reserve(512U + 384U * count);
+        workspace->reserve(512U + triangle_workspace_bytes * count);
     }
+    paint::arithmetic math(memory);
+    water_exact_storage retained(memory, workspace ? &*workspace : nullptr);
     std::vector<polygon> polygons;
     polygons.reserve(count);
     for (const auto& triangle : input)
-        polygons.push_back({wide_point::from(triangle[0]).xz(), wide_point::from(triangle[1]).xz(),
-                            wide_point::from(triangle[2]).xz()});
+        polygons.push_back({exact_xz{triangle[0].x, triangle[0].z}, exact_xz{triangle[1].x, triangle[1].z},
+                            exact_xz{triangle[2].x, triangle[2].z}});
     const auto strips = bands(math, polygons, pairs, retained, workspace ? &*workspace : nullptr);
     if (6 * static_cast<std::int64_t>(strips.size()) > vertex_allowance)
         throw water_cell_capacity{water_cell_limit::vertices};

@@ -38,6 +38,6 @@ void check_water_containment(const fp::FpScope& scope, const map_effective_view&
                              const water_containment_request& request, water_domain_shape& shape,
                              water_footprints& declaration, const water_containment_geometry& geometry,
                              std::optional<water_connectivity>& graph, water_pair_budget& pairs,
-                             water_containment_report& result);
+                             water_containment_report& result, scene_acquisition_admission::workspace* work = nullptr);
 
 } // namespace khaoz::worlddata::map

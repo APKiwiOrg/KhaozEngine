@@ -39,8 +39,13 @@ class partition {
         polygon_view polygon;
     };
 
+    struct room_visit {
+        std::size_t rank;
+        std::size_t depth;
+    };
+
     void build_footprints(const source_rooms& input);
-    void build_room(std::size_t rank, std::size_t depth, std::span<const room_domain> rooms, pair_budget& work);
+    void build_room(room_visit visit, std::span<const room_domain> rooms, pair_budget& work);
     void add_room(const clipped_room& input, arithmetic& math, std::pmr::memory_resource& scratch);
     void append(std::size_t owner, polygon points, vertical_bounds vertical, std::size_t initially_reserved);
 

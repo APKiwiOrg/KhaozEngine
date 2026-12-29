@@ -303,9 +303,14 @@ void coverage_checks::check_part(const room_domain& room, const vertical_bounds&
     }
 }
 
-bool ancestor(const membership_space_index& spaces, std::size_t parent, std::size_t child) {
-    for (auto next = spaces[child].parent; next != absent; next = spaces[next].parent)
-        if (spaces[next].owner == parent)
+struct owner_relationship {
+    std::size_t ancestor;
+    std::size_t child;
+};
+
+bool ancestor(const membership_space_index& spaces, owner_relationship owners) {
+    for (auto next = spaces[owners.child].parent; next != absent; next = spaces[next].parent)
+        if (spaces[next].owner == owners.ancestor)
             return true;
     return false;
 }
@@ -344,7 +349,7 @@ void coverage_checks::peers(const membership_space_index& spaces) {
                 continue;
             const auto& a = pieces[i];
             const auto& b = pieces[j];
-            if (a.owner == b.owner || ancestor(spaces, a.owner, b.owner) || ancestor(spaces, b.owner, a.owner))
+            if (a.owner == b.owner || ancestor(spaces, {a.owner, b.owner}) || ancestor(spaces, {b.owner, a.owner}))
                 continue;
             work_.charge();
             workspace::charge clipping(bytes_);

@@ -137,6 +137,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MaxTerrainFeatherEdgeChecks`.
 - **Breaking.** Water containment indexes body pieces once for its footprint rectangles. Standalone
   validation now shares the existing water pair allowance across all rectangles of a body.
+- **Breaking.** Strict room coverage and occupied water preparation cap long polygon cuts at
+  262,144 corner checks under `MaxOccupiedClipWork`. A capacity refusal reports the limit and
+  requested count. Simplify the outlines or prepare a smaller window.
 - Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
   rooms that cover an entire flat floor piece.
 - Room point and column queries are faster when many spaces overlap or share ancestors.

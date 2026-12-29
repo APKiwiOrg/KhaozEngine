@@ -191,9 +191,9 @@ internal static class MapOccupiedPartitions
     }
 
     internal static MapOccupiedPartitionResult BuildWide(MapScopedSurfaces view, MapExactXz min, MapExactXz max,
-        MapRefinementLimits limits, bool carve, MapWaterWorkMeter? meter = null)
+        MapRefinementLimits limits, bool carve, MapWaterWorkMeter? meter = null, MapOccupiedClipWork? clips = null)
     {
-        try { return new(MapRefinementStatus.Complete, BuildCore(view, min, max, limits, carve, meter), null, view.ReadWitness); }
+        try { return new(MapRefinementStatus.Complete, BuildCore(view, min, max, limits, carve, meter, clips ?? new()), null, view.ReadWitness); }
         catch (Exception error) when (error is MapDocumentException or MapExactOverflowException or OverflowException)
         {
             var status = error is MapDocumentException capacity && MapGeometryRefusals.Capacity(capacity)
@@ -209,7 +209,7 @@ internal static class MapOccupiedPartitions
     }
 
     static IReadOnlyList<MapOccupiedPiece> BuildCore(MapScopedSurfaces view, MapExactXz min, MapExactXz max,
-        MapRefinementLimits limits, bool carve, MapWaterWorkMeter? meter)
+        MapRefinementLimits limits, bool carve, MapWaterWorkMeter? meter, MapOccupiedClipWork clips)
     {
         if (!view.Witness.Complete) throw new MapDocumentException(MapDocumentRefusal.AcquisitionIncomplete, "missing geometry: occupied partition acquisition")
         { AcquireStatus = view.Status };
@@ -332,7 +332,7 @@ internal static class MapOccupiedPartitions
                 foreach (var piece in pieces)
                 {
                     work.Charge(1);
-                    var inside = Intersect(piece.Polygon, child.Polygon);
+                    var inside = Intersect(piece.Polygon, child.Polygon, clips);
                     if (!Positive(inside)) { Add(next, piece); continue; }
                     if (child.UpperFaces is not null || child.UpperPlane is not null)
                         inside = Clip(inside, p => Height(child, p, true).Subtract(Height(piece, p, false)));
@@ -342,7 +342,7 @@ internal static class MapOccupiedPartitions
                         (child.UpperFaces is not null || child.UpperPlane is not null) && !inside.Any(p => Height(child, p, true).CompareTo(Height(piece, p, false)) > 0) ||
                         (piece.UpperFaces is not null || piece.UpperPlane is not null) && !inside.Any(p => Height(piece, p, true).CompareTo(Height(child, p, false)) > 0))
                     { Add(next, piece); continue; }
-                    foreach (var outside in Difference(piece.Polygon, inside)) Add(next, piece with { Polygon = outside });
+                    foreach (var outside in Difference(piece.Polygon, inside, clips)) Add(next, piece with { Polygon = outside });
                     var below = Clip(inside, p => Height(child, p, false).Subtract(Height(piece, p, false)));
                     if (Positive(below) && below.Any(p => Height(child, p, false).CompareTo(Height(piece, p, false)) > 0)) Add(next, Make(piece.SpaceId, piece.LowerBoundary, child.LowerBoundary, below,
                         piece.LowerFaces, child.LowerFaces, piece.LowerPlane, child.LowerPlane, piece.Path) with
@@ -474,7 +474,7 @@ internal static class MapOccupiedPartitions
                             Add(raw, shared);
                             continue;
                         }
-                        var polygon = Intersect(parent.Polygon, convex);
+                        var polygon = Intersect(parent.Polygon, convex, clips);
                         if (!Positive(polygon)) continue;
                         foreach (bool parentLow in new[] { true, false })
                         {
@@ -535,16 +535,20 @@ internal static class MapOccupiedPartitions
         }
         return result.Distinct().ToList();
     }
-    internal static List<MapWideXz> Intersect(IReadOnlyList<MapWideXz> a, IReadOnlyList<MapWideXz> b) =>
-        MapEffectiveGeometry.Intersect(a, b);
-    internal static IEnumerable<IReadOnlyList<MapWideXz>> Difference(IReadOnlyList<MapWideXz> polygon, IReadOnlyList<MapWideXz> clip)
+    internal static List<MapWideXz> Intersect(IReadOnlyList<MapWideXz> a, IReadOnlyList<MapWideXz> b, MapOccupiedClipWork? work = null) =>
+        MapEffectiveGeometry.Intersect(a, b, work?.For(a.Count, b.Count));
+    internal static IEnumerable<IReadOnlyList<MapWideXz>> Difference(IReadOnlyList<MapWideXz> polygon, IReadOnlyList<MapWideXz> clip,
+        MapOccupiedClipWork? work = null)
     {
+        work = work?.For(polygon.Count, clip.Count);
         var remaining = polygon.ToList();
         for (int i = 0; i < clip.Count && remaining.Count != 0; i++)
         {
             var a = clip[i]; var b = clip[(i + 1) % clip.Count];
+            work?.Charge(remaining.Count);
             var outside = Clip(remaining, p => MapWaterPolygons.Cross(a, b, p).Negate());
             if (Positive(outside)) yield return outside;
+            work?.Charge(remaining.Count);
             remaining = Clip(remaining, p => MapWaterPolygons.Cross(a, b, p));
         }
     }

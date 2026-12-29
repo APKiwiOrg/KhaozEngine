@@ -29,7 +29,7 @@ public static class MapPrismCoverage
     }
 
     internal static IReadOnlyList<string> Validate(MapScopedSurfaces view, MapRefinementLimits limits,
-        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null, bool throwOnFragmentBudget = false)
+        List<MapDocumentFinding>? typedFindings, List<MapSpaceDiagnostic>? diagnostics = null, bool throwOnClippingBudget = false)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(limits);
@@ -75,7 +75,8 @@ public static class MapPrismCoverage
         {
             var min = new MapExactXz(domains.Values.Min(d => d.Min.X), domains.Values.Min(d => d.Min.Z));
             var max = new MapExactXz(domains.Values.Max(d => d.Max.X), domains.Values.Max(d => d.Max.Z));
-            var partition = MapOccupiedPartitions.BuildWide(view, min, max, limits, carve: false);
+            var clips = new MapOccupiedClipWork();
+            var partition = MapOccupiedPartitions.BuildWide(view, min, max, limits, carve: false, clips: clips);
             if (partition.Status != MapRefinementStatus.Complete) throw MapOccupiedPartitions.Refusal(partition.Status, partition.Detail, partition.Finding!);
             MapPrismValidationWorkspace.ReleasePartitionIndexes();
             var fragmentWork = new MapPrismFragmentWork();
@@ -119,7 +120,7 @@ public static class MapPrismCoverage
                                 separated = MapWideRational.Max(MapWideRational.From(floor), lo).CompareTo(hi) >= 0;
                             else
                             {
-                                var clip = MapOccupiedPartitions.Intersect(polygon, parent.Polygon);
+                                var clip = MapOccupiedPartitions.Intersect(polygon, parent.Polygon, clips);
                                 if (!MapOccupiedPartitions.Positive(clip)) continue;
                                 separated = clip.Any(p => MapWideRational.Min(parent.Top(p) ?? hi, hi).CompareTo(MapWideRational.Max(parent.Bottom(p), lo)) <= 0);
                             }
@@ -141,9 +142,9 @@ public static class MapPrismCoverage
                 }
             }
             parentIndexes.Dispose();
-            MapPrismCoveragePeers.Validate(view, raw, bounds, work, Add);
+            MapPrismCoveragePeers.Validate(view, raw, bounds, work, clips, Add);
         }
-        catch (MapDocumentException error) when (throwOnFragmentBudget && error.Budget == MapPrismFragmentWork.Budget)
+        catch (MapDocumentException error) when (throwOnClippingBudget && error.Budget is MapPrismFragmentWork.Budget or MapOccupiedClipWork.Budget)
         {
             throw;
         }

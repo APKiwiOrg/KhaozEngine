@@ -107,6 +107,12 @@ candidate sweep and exact intersections use the same cumulative `MaxPairChecks` 
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
 count during the cut. This is cumulative across a strict room coverage pass.
 
+`MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
+half-plane pass of a polygon intersection or difference. The charge applies when either starting
+polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
+Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
+has its own `MaxPrismFragmentWork` charge.
+
 | Limit | Evaluated sites |
 | --- | --- |
 | `Array.MaxLength` | `MapRenderExtentValidator` |
@@ -171,6 +177,7 @@ count during the cut. This is cumulative across a strict room coverage pass.
 | `MaxPreparedFaces` | `MapBoundFaceContext (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedSides` | `MapFoliageDependents` |
 | `MaxPrismFragmentWork` | `MapPrismFragmentWork` |
+| `MaxOccupiedClipWork` | `MapOccupiedClipWork` |
 | `MaxProofBytes` | `MapRenderExtentValidator` |
 | `MaxQueryChunks` | `MapFoliageDistribution` |
 | `MaxQueryRetainedBytes` | `MapFoliageColumnBudget`, `MapFoliageGenerationAdmission`, `MapFoliageRenderCache`, `MapFoliageRetentionBudget` |

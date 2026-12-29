@@ -8,7 +8,7 @@ namespace KhaozEngine.MapDoc.Spaces;
 internal static class MapPrismCoveragePeers
 {
     internal static void Validate(MapScopedSurfaces view, IReadOnlyList<MapOccupiedPiece> raw,
-        MapWaterPolygons.Bounds[] bounds, MapWaterWorkBudget work, System.Action<MapDocumentFinding> add)
+        MapWaterPolygons.Bounds[] bounds, MapWaterWorkBudget work, MapOccupiedClipWork clips, System.Action<MapDocumentFinding> add)
     {
         var admission = MapPrismValidationWorkspace.Admission;
         using var indexWorkspace = admission?.BeginPreparation();
@@ -26,7 +26,7 @@ internal static class MapPrismCoveragePeers
                 if (a.SpaceId == b.SpaceId || MapOccupiedPartitions.Ancestor(view, a.SpaceId, b.SpaceId) || MapOccupiedPartitions.Ancestor(view, b.SpaceId, a.SpaceId)) continue;
                 work.Charge(1);
                 using var clipping = MapPrismValidationWorkspace.Kernel(a.Polygon.Count + b.Polygon.Count);
-                var polygon = MapOccupiedPartitions.Intersect(a.Polygon, b.Polygon);
+                var polygon = MapOccupiedPartitions.Intersect(a.Polygon, b.Polygon, clips);
                 if (!MapOccupiedPartitions.Positive(polygon)) continue;
                 if (a.UpperFaces is not null || a.UpperPlane is not null)
                     polygon = MapOccupiedPartitions.Clip(polygon, p => MapOccupiedPartitions.Height(a, p, true).Subtract(MapOccupiedPartitions.Height(b, p, false)));

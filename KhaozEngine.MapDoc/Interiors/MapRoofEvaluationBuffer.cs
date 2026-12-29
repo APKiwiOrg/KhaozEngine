@@ -100,7 +100,7 @@ public sealed class MapRoofEvaluationBuffer
                 // The dependency remains charged in this view throughout validation and membership.
                 // A refusal releases only our borrowed attribution, preserving the original receipt.
                 using var validation = new MapPrismValidationWorkspace(admission, counts, demand.Records);
-                var errors = MapPrismCoverage.Validate(scene.SurfaceView, scene.Scope.Surfaces.Limits.Refinement ?? new(), null, throwOnFragmentBudget: true);
+                var errors = MapPrismCoverage.Validate(scene.SurfaceView, scene.Scope.Surfaces.Limits.Refinement ?? new(), null, throwOnClippingBudget: true);
                 if (errors.Count != 0) return new(MapSceneStatus.Invalid, null, "Incomplete canonical roof policy. " + string.Join("\n", errors)) { Counts = counts };
             }
             interval.Stage(counts.Planner);
@@ -129,7 +129,7 @@ public sealed class MapRoofEvaluationBuffer
         catch (Exception error) when (error is MapExactOverflowException or OverflowException) { return Refused(MapSceneStatus.NotRepresentable, counts); }
         catch (MapSceneCapacityException error) { return Refused(error.Capacity, counts); }
         catch (MapDocumentException error) when (error is
-            { Reason: MapDocumentRefusal.WorkCapacityExceeded, Budget: MapMembershipWorkLimit.CellTestsBudget or MapPrismFragmentWork.Budget })
+            { Reason: MapDocumentRefusal.WorkCapacityExceeded, Budget: MapMembershipWorkLimit.CellTestsBudget or MapPrismFragmentWork.Budget or MapOccupiedClipWork.Budget })
         {
             return Refused(new MapSceneCapacity(error.Budget!, error.ActualCount!.Value, error.Limit!.Value), counts)
                 with { Finding = MapDocumentFinding.FromException(error) };

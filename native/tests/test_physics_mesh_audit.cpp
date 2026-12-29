@@ -8,7 +8,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -52,6 +51,13 @@ JPH::RefConst<JPH::Shape> cook(const AuthoredMesh& mesh) {
     return result.Get();
 }
 
+struct Comparison {
+    AuthoredMesh packed = two_triangles();
+    AuthoredMesh authored = packed;
+    std::vector<bool> expected{true, true};
+    size_t count = 2;
+};
+
 struct Audit {
     bool accepted;
     khaoz_shape_refusal_reason refusal;
@@ -59,13 +65,13 @@ struct Audit {
     size_t triangles;
 };
 
-Audit audit(const AuthoredMesh& packed, const AuthoredMesh& authored, std::vector<bool> expected, size_t count) {
-    const auto shape = cook(packed);
+Audit audit(const Comparison& meshes) {
+    const auto shape = cook(meshes.packed);
     khaoz::physics::RepresentedGeometry geometry;
     Audit result{false, KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED, 0, 0};
-    result.accepted =
-        khaoz::physics::audit_mesh(static_cast<const JPH::MeshShape&>(*shape), authored.points, authored.indices,
-                                   std::move(expected), count, geometry, result.error, result.refusal);
+    result.accepted = khaoz::physics::audit_mesh(static_cast<const JPH::MeshShape&>(*shape), meshes.authored.points,
+                                                 meshes.authored.indices, meshes.expected, meshes.count, geometry,
+                                                 result.error, result.refusal);
     result.triangles = geometry.triangles.size();
     return result;
 }
@@ -75,14 +81,11 @@ Audit audit(const AuthoredMesh& packed, const AuthoredMesh& authored, std::vecto
 TEST_SUITE("physics_mesh_audit") {
     TEST_CASE("A packed mesh that differs from its authored mesh is refused") {
         const SolverWorld solver;
-        const auto intact = two_triangles();
-        auto packed = intact;
-        auto authored = intact;
-        std::vector<bool> expected(2, true);
-        size_t count = 2;
+        Comparison meshes;
+        auto& [packed, authored, expected, count] = meshes;
         auto refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
 
-        const auto accepted = audit(intact, intact, expected, count);
+        const auto accepted = audit(meshes);
         REQUIRE(accepted.accepted);
         REQUIRE(accepted.triangles == 2);
 
@@ -114,18 +117,18 @@ TEST_SUITE("physics_mesh_audit") {
             authored = packed;
         }
 
-        const auto broken = audit(packed, authored, expected, count);
+        const auto broken = audit(meshes);
         CHECK_FALSE(broken.accepted);
         CHECK(broken.refusal == refusal);
     }
 
     TEST_CASE("A packed mesh within a millimetre is accepted with its error") {
         const SolverWorld solver;
-        auto authored = two_triangles();
-        authored.points[4].y = 0.0005f;
-        const auto result = audit(two_triangles(), authored, {true, true}, 2);
+        Comparison meshes;
+        meshes.authored.points[4].y = 0.0005f;
+        const auto result = audit(meshes);
         CHECK(result.accepted);
-        CHECK(result.error >= authored.points[4].y);
+        CHECK(result.error >= meshes.authored.points[4].y);
         CHECK(result.error <= 0.001f);
     }
 

@@ -4,7 +4,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <new>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -115,21 +114,22 @@ int dense_static_query(khaoz_world_desc desc) {
 
 // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2453
 size_t seam_allocations(uint32_t cells) {
+    const size_t row = size_t(cells) + 1;
     std::vector<khaoz_vec3> points;
-    std::vector<uint32_t> indices;
-    std::vector<khaoz_geometry_triangle> triangles;
+    points.reserve(row * row);
     for (uint32_t z = 0; z <= cells; ++z)
         for (uint32_t x = 0; x <= cells; ++x)
             points.push_back({float(x), 0, float(z)});
-    const uint32_t row = cells + 1;
+    std::vector<uint32_t> indices;
+    indices.reserve(size_t(cells) * cells * 6);
     for (uint32_t z = 0; z < cells; ++z)
         for (uint32_t x = 0; x < cells; ++x) {
-            const uint32_t corner = z * row + x;
-            indices.insert(indices.end(),
-                           {corner, corner + 1, corner + row, corner + 1, corner + row + 1, corner + row});
+            const uint32_t corner = z * (cells + 1) + x, next = corner + cells + 1;
+            indices.insert(indices.end(), {corner, corner + 1, next, corner + 1, next + 1, next});
         }
-    for (uint32_t feature = 0; feature < indices.size() / 3; ++feature)
-        triangles.push_back({0, feature, {}, {}, {}});
+    std::vector<khaoz_geometry_triangle> triangles(indices.size() / 3);
+    for (uint32_t feature = 0; feature < triangles.size(); ++feature)
+        triangles[feature].feature_id = feature;
 
     khaoz::physics::MeshRaySeams seams;
     const size_t before = heap_allocations;
@@ -172,15 +172,16 @@ void attempt_allocation(std::string_view mode) {
 
 void* operator new(size_t size) {
     ++heap_allocations;
-    if (void* block = std::malloc(size == 0 ? 1 : size))
-        return block;
-    throw std::bad_alloc();
+    void* block = std::malloc(size == 0 ? 1 : size);
+    if (!block)
+        std::abort();
+    return block;
 }
 
 void operator delete(void* block) noexcept { std::free(block); }
 void operator delete(void* block, size_t) noexcept { std::free(block); }
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     if (argc != 2)
         return EXIT_FAILURE;
     JPH::RegisterDefaultAllocator();
@@ -215,4 +216,6 @@ int main(int argc, char** argv) {
         worker.join();
     }
     return khaoz_physics_world_destroy(token) == KHAOZ_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+} catch (...) {
+    return EXIT_FAILURE;
 }

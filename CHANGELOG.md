@@ -8,6 +8,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
+  edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
@@ -89,8 +91,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   of a saved region.
 - **Breaking.** A region changed without setting `Dirty` is saved. Use an independent document for edits that
   should stay out of the saved world.
-- Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
-  edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
 
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.

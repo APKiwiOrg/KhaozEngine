@@ -34,8 +34,8 @@ A memory-safety bug in this code can affect the game process. Consumers republis
 to bundled native code. The engine-owned C ABI checks descriptor sizes and versions, token kinds,
 ownership and lifetimes before dispatch.
 
-Restore Jolt checkpoints only from trusted snapshots emitted by the same engine build. Keep restore
-out of untrusted network, content and save ingestion. The build and schema checks establish compatibility.
+Restore only trusted Jolt snapshots whose build identity matches the running engine. Keep restore out
+of untrusted network, content and save ingestion. The build and schema checks establish compatibility.
 Unkeyed integrity checks detect corruption. The host establishes provenance before passing bytes to the
 [checkpoint interface](../native/README.md#checkpoint-area).
 

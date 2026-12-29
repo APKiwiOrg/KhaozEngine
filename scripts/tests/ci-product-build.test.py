@@ -237,6 +237,7 @@ def check_test_stage_routing(matcher, rules, scratch):
             assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
 
     check_tooling_stage_handoff(scratch)
+    check_vulkan_candidate_stage_handoff(scratch)
 
 
 def check_tooling_stage_handoff(scratch):
@@ -328,6 +329,55 @@ def check_stage_resolver(scratch, resolver, context, source, arguments, download
         assert json.loads(recording.read_text()) == [arguments, expected_stage], (arguments, result)
         assert exports.read_text().splitlines() == [
             f'KhaozNativeLibPath={scratch.resolve() / "selected/lib"}', 'KhaozNativeLibraryOnly=true'], (source, exports.read_text())
+
+
+def check_vulkan_candidate_stage_handoff(scratch):
+    workflow = ROOT / '.github/workflows/cross-platform-gpu.yml'
+    steps = Document(workflow.name, workflow.read_text()).read()['jobs']['gpu-golden']['steps']
+    download_index, = (i for i, step in enumerate(steps) if step.get('id') == 'vulkan-build-candidate')
+    select_index, = (i for i, step in enumerate(steps)
+                     if step.get('name') == 'Select the verified Vulkan candidate for the build')
+    build_index, = (i for i, step in enumerate(steps) if step.get('name') == 'Build the shard in Release')
+    probe_index, = (i for i, step in enumerate(steps) if step.get('uses') == './.github/actions/vulkan-suite-setup')
+    assert download_index < select_index < build_index < probe_index
+
+    download, select, probe = steps[download_index], steps[select_index], steps[probe_index]
+    action = ROOT / '.github/actions/vulkan-suite-setup/action.yml'
+    downloads = [step for step in Document(action.name, action.read_text()).read()['runs']['steps']
+                 if step.get('uses', '').startswith('actions/download-artifact@')]
+    existing, = downloads
+    assert download['with'] == existing['with']
+    for native, evidence, provider, runner, expected in (
+        (True, True, 'candidate', 'Linux', True),
+        (False, True, 'candidate', 'Linux', False),
+        (True, False, 'candidate', 'Linux', False),
+        (True, True, 'control', 'Linux', False),
+        (True, True, 'candidate', 'Windows', False),
+    ):
+        run = ScopedRun({'matrix.nativeRenderer': native, 'matrix.vulkanEvidence': evidence,
+                         'matrix.provider': provider, 'runner.os': runner,
+                         'steps.vulkan-build-candidate.outcome': 'success' if expected else 'skipped'})
+        assert run.holds(run.condition(download['if'])) is expected
+        assert run.holds(run.condition(select['if'])) is expected
+        downloaded = run.text(probe['with']['candidate-downloaded'])
+        composite = ScopedRun({'inputs.provider': provider, 'inputs.candidate-downloaded': downloaded})
+        assert composite.holds(composite.condition(existing['if'])) is (provider == 'candidate' and not expected)
+
+    library = scratch / 'vulkan-suite-native/libkhaoz_native.so'
+    library.parent.mkdir()
+    library.write_bytes(b'provider image')
+    digest = sha256(library.read_bytes()).hexdigest()
+    exports = scratch / 'vulkan-stage-env'
+    for given, expected in ((digest, True), ('0' * len(digest), False)):
+        exports.write_text('')
+        run = ScopedRun({'needs.vulkan-stage.outputs.digest': given})
+        selected = subprocess.run(
+            ['bash', '-c', select['run']], cwd=scratch, capture_output=True, text=True,
+            env={**os.environ, **run.value(select['env']), 'RUNNER_TEMP': str(scratch), 'GITHUB_ENV': str(exports)},
+        )
+        assert (selected.returncode == 0) is expected, selected
+        expected_env = [f'KhaozNativeLibPath={library.parent}', 'KhaozNativeLibraryOnly=true'] if expected else []
+        assert exports.read_text().splitlines() == expected_env
 
 
 def check_pr_physics_routes():

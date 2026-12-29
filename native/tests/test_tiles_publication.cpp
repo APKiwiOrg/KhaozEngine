@@ -366,9 +366,9 @@ TEST_SUITE("tiles_publication") {
         renewed.add_loaded(test::empty_region(home), true, KHAOZ_WORLDSTORE_RESIDENCY);
         const auto reordered = document.prepare(renewed, 2);
         check_order_cause(paired.lease, reordered, KHAOZ_WORLDSTORE_RESIDENCY);
-        const auto* order = tile_part<std::vector<region_coord>>(*reordered.snapshot, order_kind);
+        const auto order = order_of(*reordered.snapshot);
         REQUIRE(order);
-        CHECK((*order == std::vector{east, home}));
+        CHECK(std::ranges::equal(*order, std::array{east, home}));
     }
 
     TEST_CASE("AnAbandonedTileProductLeavesTheCacheAfterItsLastReader") {

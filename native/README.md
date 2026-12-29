@@ -5576,7 +5576,9 @@ starts with a default block. A draft reference is valid until the key is removed
 drafts, or the next version is prepared. When edits and residency changes touch the same key
 before the next version is shown, the edit cause wins, also over versions that were only prepared.
 
-A new version gets a new generation and shares unchanged blocks with older versions.
+A new version gets a new generation and shares unchanged pages of its ordered block table with older versions.
+Preparing a version copies the paths to its draft keys. Each page owns its blocks, and a change comparison skips
+shared pages. A subtree records its live count and newest generation, including removal stamps.
 Readers acquire immutable versions using leases, including across document destruction.
 Acquiring a lease and swapping the current version share a mutex. Building a version
 and releasing retired blocks take place outside that mutex. The internal
@@ -5590,6 +5592,8 @@ frees a block on whichever thread it runs. An absent layer uses token zero.
 
 A hand-over names the blocks of each changed region by token. Two layers in one block are equal without a look at their
 values. A region whose blocks all match keeps its generation. A refused prepare leaves no new holder behind.
+Resident order keeps a coordinate index and an arrival-ordered index. A hand-over updates just the places that
+leave or are appended. A view that requires a contiguous copy builds it only when requested.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.

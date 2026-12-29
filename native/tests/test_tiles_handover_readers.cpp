@@ -813,22 +813,17 @@ TEST_SUITE("tiles_handover_readers") {
                    tile_key(geometry_kind)},
             broken{"missing order", [](document& owner) { owner.remove(tile_key(order_kind), edit); },
                    tile_key(order_kind)},
-            broken{"short order",
-                   [](document& owner) {
-                       owner.draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), edit).value.pop_back();
-                   },
+            broken{"short order", [](document& owner) { test::draft_broken_order(owner).pop_back(); },
                    tile_key(order_kind)},
             broken{"unloaded in order",
                    [](document& owner) {
-                       auto& order =
-                           owner.draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), edit).value;
+                       auto& order = test::draft_broken_order(owner);
                        order.back() = known;
                    },
                    tile_key(order_kind)},
             broken{"repeated order",
                    [](document& owner) {
-                       auto& order =
-                           owner.draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), edit).value;
+                       auto& order = test::draft_broken_order(owner);
                        order.back() = order.front();
                    },
                    tile_key(order_kind)},

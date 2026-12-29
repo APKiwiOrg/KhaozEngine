@@ -4,9 +4,11 @@
 #include "admission.hpp"
 #include "catalog_rows.hpp"
 #include "common/fp_scope.hpp"
+#include "version_facts.hpp"
 #include "wire.hpp"
 
 #include <cstring>
+#include <stdexcept>
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
@@ -25,7 +27,14 @@ khaoz_tiles_publication_info publish_catalog(document& owner, const version& pre
             owner.draft<catalog_block>(tile_key(catalog_kind), cause) = std::move(*replacement);
         if (changed)
             owner.draft<admission_block>(tile_key(admission_kind), cause).value = std::move(next);
-        info.generation = owner.publish()->generation();
+        const auto snapshot = owner.prepare();
+        for (const auto fact :
+             {version_fact::complete, version_fact::consistent, version_fact::readable, version_fact::foliage_sound})
+            if (previous.remembers(fact))
+                snapshot->remember(fact);
+        if (!owner.publish(*snapshot))
+            throw std::logic_error("A staged catalog version must be the newest version");
+        info.generation = snapshot->generation();
         return info;
     } catch (...) {
         owner.discard_drafts();

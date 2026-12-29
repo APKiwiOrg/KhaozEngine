@@ -14,6 +14,22 @@
 
 namespace khaoz::test {
 
+inline std::vector<tiles::region_coord>& draft_broken_order(worlddata::document& owner) {
+    constexpr auto key = tiles::tile_key(tiles::order_kind);
+    constexpr auto cause = worlddata::change_cause::edit;
+    using legacy_order = tiles::tile_block<std::vector<tiles::region_coord>>;
+    const auto base = owner.lease_newest();
+    if (tiles::tile_part<tiles::resident_order>(*base, tiles::order_kind)) {
+        const auto order = tiles::order_of(*base);
+        std::vector<tiles::region_coord> rows(order->begin(), order->end());
+        owner.remove(key, cause);
+        auto& drafted = owner.draft<legacy_order>(key, cause).value;
+        drafted = std::move(rows);
+        return drafted;
+    }
+    return owner.draft<legacy_order>(key, cause).value;
+}
+
 class handover_document {
   public:
     handover_document() { REQUIRE(worlddata::acquire_document(owner_.token, writer_) == KHAOZ_OK); }

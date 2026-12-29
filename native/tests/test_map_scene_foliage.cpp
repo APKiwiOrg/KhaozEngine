@@ -1,13 +1,16 @@
 #include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_acquire.hpp"
 
 #include <doctest/doctest.h>
 
 #include <charconv>
+#include <cstddef>
 #include <fstream>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -48,7 +51,8 @@ std::string layers(const scene_foliage_result& result) {
             if (index != 0)
                 text.push_back(',');
             REQUIRE(density.chunk.has_value());
-            text.append(chunk_text(density.chunk->key)).append("=").append(hex_text(density.chunk->sha256));
+            const auto& chunk = filled(density.chunk);
+            text.append(chunk_text(chunk.key)).append("=").append(hex_text(chunk.sha256));
         }
     }
     return text;
@@ -128,8 +132,9 @@ TEST_CASE("foliage demands retain the same chunks and equivalent charges across 
         CHECK(actual.source_bytes == static_cast<std::uint64_t>(amount(row[9])));
         if (row[10] != "-") {
             REQUIRE(actual.detail.has_value());
-            CHECK(actual.detail->budget().view() == row[10]);
-            CHECK(actual.detail->actual_count() == amount(row[11]));
+            const auto& detail = filled(actual.detail);
+            CHECK(detail.budget().view() == row[10]);
+            CHECK(detail.actual_count() == amount(row[11]));
         }
         if (row[0] == "whole" || row[1] == "pack-charge")
             CHECK(actual.file_reads == 0);
@@ -144,8 +149,9 @@ TEST_CASE("foliage demands retain the same chunks and equivalent charges across 
                 acquire_scene_foliage(discovery, prepared, std::span<const scene_foliage_chunk_request>(wanted));
             CHECK(refused.status == scene_status::capacity_exceeded);
             REQUIRE(refused.detail.has_value());
-            CHECK(refused.detail->budget().view() == "MaxPreparedBytes");
-            CHECK(refused.detail->actual_count() == 2240);
+            const auto& detail = filled(refused.detail);
+            CHECK(detail.budget().view() == "MaxPreparedBytes");
+            CHECK(detail.actual_count() == 2240);
             CHECK(refused.file_reads == 0);
         }
         ++tested;
@@ -167,8 +173,9 @@ TEST_CASE("a missing advertised pack leaves its foliage chunk unavailable" * doc
     const auto key = bank->chunks.front().key;
     const auto location = source.lookup("bank", key);
     REQUIRE(location.has_value());
-    REQUIRE(location->stored != nullptr);
-    const auto& pack = *location->stored;
+    const auto* stored = filled(location).stored;
+    REQUIRE(stored != nullptr);
+    const auto& pack = *stored;
     const auto filename = folder.path / "tiles" / "foliage" /
                           ("r_" + std::to_string(pack.region.x) + "_" + std::to_string(pack.region.z)) /
                           (std::string(pack.sha256) + ".pack");
@@ -188,20 +195,20 @@ TEST_CASE("a missing advertised pack leaves its foliage chunk unavailable" * doc
     const auto short_pack = source.read("bank", key, reads);
     REQUIRE(short_pack.detail.has_value());
     CHECK(short_pack.status == foliage::density_read_status::invalid);
-    CHECK(short_pack.detail->field_path().view() == "ByteLength");
+    CHECK(filled(short_pack.detail).field_path().view() == "ByteLength");
 
-    bytes.back() ^= 1;
+    std::as_writable_bytes(std::span(bytes)).back() ^= std::byte{1};
     map_trace::write_bytes(filename, bytes);
     const auto corrupted = source.read("bank", key, reads);
     REQUIRE(corrupted.detail.has_value());
     CHECK(corrupted.status == foliage::density_read_status::invalid);
-    CHECK(corrupted.detail->reason == refusal_reason::digest_mismatch);
+    CHECK(filled(corrupted.detail).reason == refusal_reason::digest_mismatch);
 
     fs::resize_file(filename, foliage::pack_max_bytes + 1);
     const auto large = source.read("bank", key, reads);
     REQUIRE(large.detail.has_value());
     CHECK(large.status == foliage::density_read_status::capacity_exceeded);
-    CHECK(large.detail->limit() == static_cast<std::int64_t>(foliage::pack_max_bytes));
+    CHECK(filled(large.detail).limit() == static_cast<std::int64_t>(foliage::pack_max_bytes));
     CHECK(reads == 3);
 }
 
@@ -242,7 +249,7 @@ TEST_CASE("unavailable density preserves later keys and capacity refusals" * doc
         map_trace::write_bytes(work.path / deck_file, bytes);
         if (row[0] == "damaged-and-missing") {
             auto damaged = map_trace::bytes_of(work.path / bank_file);
-            damaged.back() ^= 1;
+            std::as_writable_bytes(std::span(damaged)).back() ^= std::byte{1};
             map_trace::write_bytes(work.path / bank_file, damaged);
         } else {
             REQUIRE(fs::remove(work.path / bank_file));

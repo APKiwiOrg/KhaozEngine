@@ -62,10 +62,9 @@ std::string_view scene_owners::text(std::string_view value) { return *strings_.e
 
 scene_dependency_key scene_owners::key(scene_dependency_key value) { return {text(value.kind), text(value.id)}; }
 
-std::pair<std::string_view, scene_owner&> scene_owners::start(std::string_view kind, std::string_view id,
-                                                              map_tile_coord storage) {
-    std::string owner_id(kind);
-    owner_id.append(":").append(id);
+std::pair<std::string_view, scene_owner&> scene_owners::start(scene_dependency_key name, map_tile_coord storage) {
+    std::string owner_id(name.kind);
+    owner_id.append(":").append(name.id);
     const auto [found, fresh] = owners.try_emplace(std::move(owner_id));
     if (!fresh)
         reject(refusal(refusal_reason::identity_duplicate)
@@ -108,17 +107,21 @@ void scene_owners::complete_edges() {
     };
     for (const auto key : encounter) {
         const auto& row = rows.find(key)->second;
-        if (!row.owner)
+        const auto origin = row.owner;
+        if (!origin)
             continue;
-        const auto& source = owners.find(*row.owner)->second;
+        const auto& source = owners.find(*origin)->second;
         for (const auto dependency : row.dependencies) {
             const auto target = rows.find(dependency);
-            if (target == rows.end() || !target->second.owner)
+            if (target == rows.end())
                 continue;
-            add_edge(*row.owner, *target->second.owner);
+            const auto destination = target->second.owner;
+            if (!destination)
+                continue;
+            add_edge(*origin, *destination);
             if (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Light" ||
                 (key.kind == "Surface" && (source.instance || !source.attachments.empty())))
-                add_edge(*target->second.owner, *row.owner);
+                add_edge(*destination, *origin);
         }
     }
     for (const auto key : encounter) {

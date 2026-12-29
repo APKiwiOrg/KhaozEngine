@@ -194,7 +194,7 @@ prefab_placement scene_owner_capture::own_placement(prefab_placement value) {
 }
 
 void scene_owner_capture::add_placement(prefab_placement value, map_tile_coord storage) {
-    const auto [id, owner] = output_.start("Placement", value.id, storage);
+    const auto [id, owner] = output_.start({.kind = "Placement", .id = value.id}, storage);
     require_prospective_scene_rows(scan_, 1);
     owner.placement = own_placement(std::move(value));
     std::set<std::string_view, ordinal_less> selected;
@@ -231,7 +231,7 @@ void scene_owner_capture::add_instance(const prefab_instance& instance) {
                    .expected_hash(instance.resource_sha256)
                    .actual_hash(std::string_view(entry.reference.sha256)));
     const map_tile_grid grid{root_->tile_size(), root_->sculpt_cell_size()};
-    const auto [id, owner] = output_.start("Prefab", instance.id,
+    const auto [id, owner] = output_.start({.kind = "Prefab", .id = instance.id},
                                            grid.coord_of(instance.transform.position.x, instance.transform.position.z));
     owner.instance = &instance;
     capture_rows(id, owner);
@@ -273,7 +273,7 @@ void scene_owner_capture::add_globals() {
     if (const auto* block = root_->building_intent()) {
         const auto& intent = block->data();
         for (const auto& light : intent.lights) {
-            const auto [id, owner] = output_.start("Light", light.id, {});
+            const auto [id, owner] = output_.start({.kind = "Light", .id = light.id}, {});
             require_prospective_scene_rows(scan_, 1);
             owner.light = &light;
             const auto explicit_pose = native_poses_.find({"Light", light.id});
@@ -296,7 +296,7 @@ void scene_owner_capture::add_globals() {
         for (const auto& roof : intent.roofs)
             output_.roof_annotations[{roof.kind, roof.id}].push_back(&roof);
         for (const auto& marker : intent.markers) {
-            const auto [id, owner] = output_.start("Marker", marker.id, {});
+            const auto [id, owner] = output_.start({.kind = "Marker", .id = marker.id}, {});
             require_prospective_scene_rows(scan_, 1);
             owner.marker = &marker;
             const auto found = native_poses_.find({"Marker", marker.id});
@@ -311,7 +311,7 @@ void scene_owner_capture::add_globals() {
                      found == native_poses_.end() ? std::nullopt : std::optional(found->second->pose)});
         }
         for (const auto& link : intent.roof_links) {
-            const auto [id, owner] = output_.start("RoofLink", link.id, {});
+            const auto [id, owner] = output_.start({.kind = "RoofLink", .id = link.id}, {});
             require_prospective_scene_rows(scan_, 1);
             owner.roof_link = &link;
             owner_rows rows(*this, id, owner);
@@ -319,7 +319,7 @@ void scene_owner_capture::add_globals() {
             rows.finish();
         }
         for (const auto& group : intent.roof_groups) {
-            const auto [id, owner] = output_.start("RoofGroup", group.id, {});
+            const auto [id, owner] = output_.start({.kind = "RoofGroup", .id = group.id}, {});
             require_prospective_scene_rows(scan_, 1);
             owner.roof_group = &group;
             owner_rows rows(*this, id, owner);
@@ -329,7 +329,7 @@ void scene_owner_capture::add_globals() {
     }
     if (const auto* water = root_->water())
         for (const auto& body : water->bodies()) {
-            const auto [id, owner] = output_.start("WaterBody", body.id, {});
+            const auto [id, owner] = output_.start({.kind = "WaterBody", .id = body.id}, {});
             owner.water = &body;
             owner.media = water->media();
             auto block = water_block::retain_views({}, std::span(&body, 1));

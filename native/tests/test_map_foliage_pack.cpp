@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/foliage_pack_source.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
@@ -37,9 +38,10 @@ std::vector<std::byte> generated(int seed) {
         const auto z = (seed % 3 == 0 ? 32760 : seed % 17) + index / 3;
         write_int(std::span(bytes).subspan(offset - 40, 4), x);
         write_int(std::span(bytes).subspan(offset - 36, 4), z);
+        const auto start = static_cast<unsigned>(seed) * 37U + static_cast<unsigned>(index) * 19U;
         for (std::size_t byte = 0; byte < value.size(); ++byte) {
-            const auto at = static_cast<int>(byte);
-            value[byte] = static_cast<std::byte>(((seed * 37 + index * 19 + at * 3) ^ (at >> 3)) & 255);
+            const auto at = static_cast<unsigned>(byte);
+            value[byte] = static_cast<std::byte>(((start + at * 3U) ^ (at >> 3U)) & 255U);
         }
         const auto digest = sha256(value);
         std::ranges::copy(digest, std::span(bytes).subspan(offset - 32, 32).begin());
@@ -85,8 +87,14 @@ void damage(std::vector<std::byte>& bytes, std::string_view kind) {
     }
 }
 
-std::vector<std::byte> bytes_for(std::string_view form, std::string_view key) {
-    if (form == "file") {
+struct pack_fixture {
+    std::string_view form;
+    std::string_view key;
+};
+
+std::vector<std::byte> bytes_for(pack_fixture input) {
+    const auto key = input.key;
+    if (input.form == "file") {
         const auto raw = file(std::filesystem::path("fixtures/map") / key);
         const auto bytes = std::as_bytes(std::span(raw));
         return {bytes.begin(), bytes.end()};
@@ -105,19 +113,21 @@ std::string compare_pack(std::vector<std::byte> bytes) {
     const auto& pack = *std::get<std::shared_ptr<const foliage::density_pack>>(result);
     std::string text;
     for (std::size_t index = 0; index < pack.size(); ++index) {
-        const auto row = pack.at(index);
-        REQUIRE(row.has_value());
-        const auto found = pack.find(row->key);
+        const auto entry = pack.at(index);
+        REQUIRE(entry.has_value());
+        const auto& row = filled(entry);
+        const auto found = pack.find(row.key);
         REQUIRE(found.has_value());
-        CHECK(found->sha256 == row->sha256);
-        CHECK(std::ranges::equal(found->values, row->values));
+        const auto& lookup = filled(found);
+        CHECK(lookup.sha256 == row.sha256);
+        CHECK(std::ranges::equal(lookup.values, row.values));
         if (index != 0)
             text.push_back(';');
-        text.append(std::to_string(row->key.x))
+        text.append(std::to_string(row.key.x))
             .append("/")
-            .append(std::to_string(row->key.z))
+            .append(std::to_string(row.key.z))
             .append("/")
-            .append(hex_text(row->sha256));
+            .append(hex_text(row.sha256));
     }
     CHECK_FALSE(pack.at(pack.size()).has_value());
     CHECK_FALSE(pack.find({-1, -1}).has_value());
@@ -137,7 +147,7 @@ void replay_foliage_packs(bool seeded) {
             continue;
         CAPTURE(row[1]);
         CAPTURE(row[2]);
-        auto bytes = bytes_for(row[0], row[1]);
+        auto bytes = bytes_for({.form = row[0], .key = row[1]});
         damage(bytes, row[2]);
         CHECK(compare_pack(std::move(bytes)) == row[3]);
         ++cases;
@@ -184,8 +194,10 @@ TEST_CASE("a pinned foliage pack stays live through repeated density reads" * do
                 REQUIRE(second.chunk.has_value());
                 REQUIRE(inline_read.chunk.has_value());
                 CHECK(first.backing == second.backing);
-                CHECK(first.chunk->sha256 == inline_read.chunk->sha256);
-                CHECK(std::ranges::equal(first.chunk->values, inline_read.chunk->values));
+                const auto& packed = filled(first.chunk);
+                const auto& resident_chunk = filled(inline_read.chunk);
+                CHECK(packed.sha256 == resident_chunk.sha256);
+                CHECK(std::ranges::equal(packed.values, resident_chunk.values));
                 CHECK(file_reads == 1);
                 CHECK(resident_reads == 0);
             }

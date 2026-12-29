@@ -33,27 +33,32 @@ struct scene_foliage_work {
     scene_demand_limits limits;
     std::uint64_t chunks = 0;
 
-    void require(std::string_view limit, std::uint64_t used, std::uint64_t amount, std::int64_t maximum) const {
-        const auto requested = used + amount;
-        if (maximum >= 0 && requested >= used && requested <= static_cast<std::uint64_t>(maximum))
+    struct charge {
+        std::uint64_t used;
+        std::uint64_t amount;
+    };
+
+    void require(std::string_view limit, charge work, std::int64_t maximum) const {
+        const auto requested = work.used + work.amount;
+        if (maximum >= 0 && requested >= work.used && requested <= static_cast<std::uint64_t>(maximum))
             return;
         auto detail = refusal(reason::work_capacity_exceeded).budget(limit).limit(maximum);
-        if (requested >= used && requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+        if (requested >= work.used && requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
             detail.actual_count(static_cast<std::int64_t>(requested));
         throw limit_reached(std::move(detail));
     }
 
     void before_chunk(std::uint64_t rows) {
-        require("MaxSelectedResources", rows, 1, limits.selected_resources);
+        require("MaxSelectedResources", {.used = rows, .amount = 1}, limits.selected_resources);
         if (limits.foliage)
-            require("MaxChunkDescriptors", chunks, 1, limits.foliage->chunks);
+            require("MaxChunkDescriptors", {.used = chunks, .amount = 1}, limits.foliage->chunks);
         ++chunks;
     }
 
     void before_input(scene_foliage_result& result, std::uint64_t bytes) {
         if (limits.foliage)
-            require("MaxSourceUtf8Bytes", result.source_bytes, bytes, limits.foliage->source_bytes);
-        require("MaxPreparedBytes", result.prepared_bytes, bytes, limits.prepared_bytes);
+            require("MaxSourceUtf8Bytes", {.used = result.source_bytes, .amount = bytes}, limits.foliage->source_bytes);
+        require("MaxPreparedBytes", {.used = result.prepared_bytes, .amount = bytes}, limits.prepared_bytes);
         result.source_bytes += bytes;
         result.prepared_bytes += bytes;
     }

@@ -166,6 +166,8 @@ class enumeration {
         if (options.checked_bases && options.checked_bases->assets == output_.assets)
             checked_bases_ = options.checked_bases.get();
         const auto& authored = output_.authored;
+        if (!authored.transforms || !authored.roofs || !authored.attachments || !authored.instances)
+            reject(refusal(reason::prefab_state_unreadable));
         output_.transforms.reserve(authored.transforms->size());
         for (const auto& row : *authored.transforms)
             add_transform({own(row.kind), own(row.owner_id)}, row.pose, own(row.source_digest));
@@ -199,7 +201,7 @@ class enumeration {
                 expand(instance);
         resolve_world_lights();
         if (observer_)
-            observe();
+            observe(*observer_);
     }
 
   private:
@@ -423,15 +425,15 @@ class enumeration {
         return world;
     }
 
-    void observe() {
+    void observe(const effective_metadata_observer& observer) {
         for (std::size_t index = 0; index < projections_.size(); ++index) {
             const auto& row = projections_[index];
             const auto& result = output_.children[index];
             prefab_remap_storage scratch;
             scratch.borrow_geometry = true;
             const auto world = world_child(scratch, *row.definition, *row.bindings, row.instance, result);
-            if (auto error = observer_->visit(observer_->context, result, world))
-                reject(std::move(*error));
+            if (auto error = observer.visit(observer.context, result, world))
+                reject(*error);
         }
     }
 
@@ -458,8 +460,9 @@ class enumeration {
                 auto world = materialize(scratch, definition, bindings, &instance);
                 std::optional<patch_key_view> anchor;
                 if (const auto* record = std::get_if<prefab_record_child>(&definition.child->value)) {
-                    anchor = record->anchor;
-                    anchor->surface_id = own(bindings.id({"Surface", anchor->surface_id}));
+                    auto key = record->anchor;
+                    key.surface_id = own(bindings.id({"Surface", key.surface_id}));
+                    anchor = key;
                 }
                 const auto digest = take_prefab_digest(prefab_child_digest(world));
                 const auto pin =

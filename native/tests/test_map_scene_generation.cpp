@@ -1,4 +1,5 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/scene_generation.hpp"
 
 #include <doctest/doctest.h>
@@ -73,8 +74,9 @@ scene_scan_limits limits_from(std::string_view name, std::int64_t limit) {
     return limits;
 }
 
-std::shared_ptr<const scene_generation> capture(std::string_view scene, std::string_view form,
-                                                std::span<const std::string_view, 15> row) {
+std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 15> row) {
+    const auto scene = row[1];
+    const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
     const auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
                                         : open_map::from_folder((folder / "tiled").string());
@@ -104,9 +106,10 @@ std::shared_ptr<const scene_generation> capture(std::string_view scene, std::str
     if (row[12] != "-") {
         REQUIRE(error != nullptr);
         REQUIRE(error->detail.has_value());
-        CHECK(error->detail->budget().view() == row[12]);
-        CHECK(error->detail->actual_count() == integer(row[13]));
-        CHECK(error->detail->limit() == integer(row[14]));
+        const auto& detail = filled(error->detail);
+        CHECK(detail.budget().view() == row[12]);
+        CHECK(detail.actual_count() == integer(row[13]));
+        CHECK(detail.limit() == integer(row[14]));
     }
     return generation;
 }
@@ -149,7 +152,7 @@ TEST_CASE("generation capture publishes the managed rows, bounds and work" *
             const auto row = columns<15>(line, '\t');
             CAPTURE(row[1]);
             CAPTURE(row[2]);
-            generation = capture(row[1], row[2], row);
+            generation = capture(row);
             resources = 0;
             owners = 0;
             compare = row[3] == "default";

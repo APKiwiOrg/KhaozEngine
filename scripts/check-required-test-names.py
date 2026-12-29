@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check listed managed test names against the repository's C# sources."""
+"""Check the managed tests that receipts require: their listed names, and that no native test skips by operating system."""
 
 import argparse
 import subprocess
@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 
 from csharp_test_source import tracked
 from managed_test_index import TestIndex
+from native_test_skips import system_skips
 from required_test_lists import DATA_FILES, input_path, required_entries
 
 
@@ -56,6 +57,7 @@ def main():
         files = dict(tracked(args.root, "*.cs", "*.csproj", *DATA_FILES,
                              accept=input_path, working=not args.index))
         counts, problems = check(project_sources(files), required_entries(args.root, files))
+        problems += system_skips(files)
     except (KeyError, TypeError, ValueError, OSError, ET.ParseError, subprocess.CalledProcessError) as error:
         print(f"check-required-test-names: {error}", file=sys.stderr)
         return 1

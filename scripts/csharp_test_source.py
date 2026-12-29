@@ -16,6 +16,7 @@ NAMESPACE = re.compile(r"\s*namespace\s+([\w.]+)")
 METHOD = re.compile(r"(\w+)\s*(?:<[^<>()]*>)?\s*\(")
 ATTRIBUTE = re.compile(r"\s*(?:\w+\s*:(?!:)\s*)?(?:\w+\s*(?:\.|::)\s*)*(\w+)\s*(?:<[^()]*>)?\s*(\()?")
 
+
 def tracked(root, *paths, accept=lambda _: True, working=False):
     """Read Git blobs in bulk and optionally include working changes."""
     git = ["git", "-C", str(root)]
@@ -45,7 +46,6 @@ def tracked(root, *paths, accept=lambda _: True, working=False):
         source = root / path
         if not source.is_symlink() and source.is_file():
             yield path, source.read_text(encoding="utf-8-sig")
-
 
 
 def mask(text):

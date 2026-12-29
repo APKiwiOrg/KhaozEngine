@@ -10,6 +10,7 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+from native_test_skips import system_skips
 from required_test_lists import Entry, ORACLE, REQUIRED, TILES, WORLD_DATA, WORLD_PROJECT, required_entries
 
 CHECKER = runpy.run_path(str(SCRIPTS / "check-required-test-names.py"))
@@ -138,6 +139,31 @@ class RequiredNamesTests(unittest.TestCase):
                 Entry(f"{TILES} [companions.managed].case", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
                 Entry(f"{ORACLE} [companions.managed].restored", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
             ], [next(entries) for _ in range(4)])
+
+
+    def test_a_native_test_does_not_skip_by_operating_system_alone(self):
+        attribute = """
+            [TraitDiscoverer("KhaozEngine.Tests.Native.NativeTraitDiscoverer", "KhaozEngine.TestSupport.Native")]
+            sealed class PosixFactAttribute : FactAttribute
+            {
+                public PosixFactAttribute() => Skip = OperatingSystem.IsWindows() ? "Needs POSIX." : null;
+            }
+        """
+        ordinary = attribute.replace("NativeTraitDiscoverer", "OtherTraitDiscoverer")
+        test = "namespace Engine; public class FileTests { [PosixFact] public void Opens() { } }"
+        trait = '[Trait("Category", "Native")] '
+        for name, source, uses, refused in (
+            ("its attribute gives the category", attribute, test, True),
+            ("the method has the category", ordinary, test.replace("[PosixFact]", trait + "[PosixFact]"), True),
+            ("the class has the category", ordinary, test.replace("public class", trait + "public class"), True),
+            ("its rows skip", ordinary.replace(": FactAttribute", ": DataAttribute"), test.replace("[PosixFact]", trait + "[Theory, PosixFact]"), True),
+            ("another category", ordinary, test, False),
+            ("the skip needs a missing right as well", attribute.replace("IsWindows()", "IsWindows() && !Environment.IsPrivilegedProcess"), test, False),
+            ("the skip has another reason", attribute.replace("OperatingSystem.IsWindows()", "Missing()"), test, False),
+        ):
+            with self.subTest(name):
+                found = system_skips({"A/PosixFactAttribute.cs": source, "A/FileTests.cs": uses})
+                self.assertEqual([("A/FileTests.cs", "Engine.FileTests.Opens")] if refused else [], [each[:2] for each in found])
 
 
 if __name__ == "__main__":

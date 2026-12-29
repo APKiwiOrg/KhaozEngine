@@ -100,6 +100,7 @@ class TestIndex:
             return None
         return "xUnit writes " + describe(matches, base)
 
+
 def entries(path, text):
     code = mask(text)
     try:

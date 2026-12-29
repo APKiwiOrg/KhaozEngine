@@ -18,12 +18,14 @@ WORLD_DATA = "KhaozEngine.Tests.WorldData."
 WORLD_PROJECT = "KhaozEngine.WorldData.Tests"
 
 SCRIPT = "scripts/check-required-test-names.py"
-MODULES = ("scripts/csharp_test_source.py", "scripts/managed_test_index.py", "scripts/required_test_lists.py")
+MODULES = ("scripts/csharp_test_source.py", "scripts/managed_test_index.py", "scripts/native_test_skips.py",
+           "scripts/required_test_lists.py")
 
 NATIVE_IMPORTS = (REQUIRED, *(f"native/scripts/{name}.py" for name in (
     "native_gpu_fault_parts", "native_source", "native_stage", "native_binary_identity", "native_build_recipe",
     "native_isa", "native_notices", "compile_commands", "native_sub_builds",
 )))
+
 
 def test_folder(path):
     return any(folder.endswith("Tests") or folder.startswith("KhaozEngine.TestSupport") or folder == "test-shared"

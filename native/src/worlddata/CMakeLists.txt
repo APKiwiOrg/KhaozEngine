@@ -1,4 +1,7 @@
 add_library(khaoz_native_worlddata_objects OBJECT
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
+    nav/map.cpp
+    nav/map_input.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -305,7 +308,8 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
+    map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
     map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/ground_compile.cpp
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
@@ -493,6 +497,7 @@ target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
@@ -675,6 +680,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
     khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 9 --test-suite=map_prefab_blocks)

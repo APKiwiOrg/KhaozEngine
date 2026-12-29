@@ -1,0 +1,119 @@
+#pragma once
+
+#include "khaoz/khaoz_nav.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace khaoz::worlddata::nav {
+
+inline constexpr int page_side = 64;
+inline constexpr int page_cells = page_side * page_side;
+using cell_key = uint64_t;
+
+struct node {
+    int32_t layer, x, z;
+    friend bool operator==(node, node) = default;
+};
+
+struct direction {
+    int32_t x, z;
+};
+inline constexpr std::array<direction, 8> directions{
+    {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
+
+struct cell_state {
+    uint16_t clearance{};
+    bool accepted{};
+    uint8_t exits{};
+    float surface{std::numeric_limits<float>::quiet_NaN()};
+    float resting{std::numeric_limits<float>::quiet_NaN()};
+
+    [[nodiscard]] bool passable(float cell_size, float radius) const noexcept {
+        return clearance != 0 && clearance * cell_size * 0.5F >= radius;
+    }
+};
+
+struct link_group {
+    std::size_t offset;
+    uint32_t first, count;
+};
+
+struct page {
+    std::array<cell_state, page_cells> cells;
+    std::vector<khaoz_nav_link> links;
+    std::vector<link_group> groups;
+    std::size_t index{};
+
+    [[nodiscard]] static constexpr std::size_t offset(int x, int z) noexcept {
+        return static_cast<std::size_t>((z % page_side) * page_side + x % page_side);
+    }
+    [[nodiscard]] std::span<const khaoz_nav_link> links_at(std::size_t offset) const noexcept;
+};
+
+struct layer {
+    khaoz_nav_layer grid{};
+    cell_key first_key{};
+    std::size_t page_width{};
+    std::vector<std::unique_ptr<page>> pages;
+
+    [[nodiscard]] bool contains(int x, int z) const noexcept;
+    [[nodiscard]] cell_key key(int x, int z) const noexcept;
+    [[nodiscard]] std::size_t page_index(int x, int z) const noexcept;
+    [[nodiscard]] const page* page_at(int x, int z) const noexcept;
+    [[nodiscard]] cell_state cell(int x, int z) const noexcept;
+    [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
+    [[nodiscard]] khaoz_nav_vector feet(int x, int z) const noexcept;
+    [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
+};
+
+struct capture {
+    int32_t width{}, height{};
+    float min_x{}, min_z{}, max_x{}, max_z{}, cell_size{};
+    std::vector<uint32_t> starts;
+    std::vector<khaoz_nav_surface> surfaces;
+
+    [[nodiscard]] bool present() const noexcept { return !starts.empty(); }
+    [[nodiscard]] std::span<const khaoz_nav_surface> column(int x, int z) const noexcept;
+};
+
+class exclusion_cache;
+
+struct map {
+    map();
+    ~map();
+
+    khaoz_nav_body body{};
+    capture columns;
+    std::vector<layer> layers;
+    std::size_t page_count{};
+    [[nodiscard]] const layer* layer_at(int32_t index) const noexcept;
+    [[nodiscard]] cell_state cell(node at) const noexcept;
+    [[nodiscard]] std::span<const khaoz_nav_link> links(node at) const noexcept;
+    [[nodiscard]] std::size_t storage_bytes() const noexcept;
+};
+
+struct refused_bits {
+    bool cell{};
+    uint8_t exits{};
+};
+
+struct refusal_page;
+
+struct view {
+    std::shared_ptr<const map> owner;
+    uint32_t areas{};
+
+    [[nodiscard]] refused_bits refused(const page& source, std::size_t offset) const noexcept;
+    [[nodiscard]] bool refuses_link(const page& source, std::size_t offset) const noexcept;
+};
+
+[[nodiscard]] khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map>& result);
+
+} // namespace khaoz::worlddata::nav

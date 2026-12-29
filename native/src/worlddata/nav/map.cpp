@@ -1,0 +1,100 @@
+#include "map.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace khaoz::worlddata::nav {
+namespace {
+std::optional<int32_t> floor_cell(float value) noexcept {
+    const float floored = std::floor(value);
+    if (!(floored >= -2147483648.0F && floored < 2147483648.0F))
+        return std::nullopt;
+    return static_cast<int32_t>(floored);
+}
+} // namespace
+
+map::map() = default;
+map::~map() = default;
+
+std::span<const khaoz_nav_link> page::links_at(std::size_t offset) const noexcept {
+    const auto at = std::ranges::lower_bound(groups, offset, {}, &link_group::offset);
+    if (at == groups.end() || at->offset != offset)
+        return {};
+    return std::span(links).subspan(at->first, at->count);
+}
+
+bool layer::contains(int x, int z) const noexcept { return x >= 0 && x < grid.width && z >= 0 && z < grid.height; }
+
+cell_key layer::key(int x, int z) const noexcept {
+    return first_key + static_cast<cell_key>(z) * static_cast<cell_key>(grid.width) + static_cast<cell_key>(x);
+}
+
+std::size_t layer::page_index(int x, int z) const noexcept {
+    return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
+}
+
+const page* layer::page_at(int x, int z) const noexcept {
+    return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
+}
+
+cell_state layer::cell(int x, int z) const noexcept {
+    const auto* cells = page_at(x, z);
+    return cells ? cells->cells[page::offset(x, z)] : cell_state{};
+}
+
+std::optional<direction> layer::cell_of(float x, float z) const noexcept {
+    const float dx = x - grid.origin_x;
+    const float dz = z - grid.origin_z;
+    const auto cx = floor_cell((dx * grid.cell_yaw_cosine + dz * grid.cell_yaw_sine) / grid.cell_size);
+    const auto cz = floor_cell((-dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine) / grid.cell_size);
+    if (!cx || !cz || !contains(*cx, *cz))
+        return std::nullopt;
+    return direction{*cx, *cz};
+}
+
+khaoz_nav_vector layer::feet(int x, int z) const noexcept { return feet(x, z, cell(x, z)); }
+
+khaoz_nav_vector layer::feet(int x, int z, const cell_state& state) const noexcept {
+    const float dx = (static_cast<float>(x) + 0.5F) * grid.cell_size;
+    const float dz = (static_cast<float>(z) + 0.5F) * grid.cell_size;
+    return {grid.origin_x + dx * grid.cell_yaw_cosine - dz * grid.cell_yaw_sine,
+            std::isnan(state.resting) ? 0.0F : state.resting,
+            grid.origin_z + dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
+}
+
+std::span<const khaoz_nav_surface> capture::column(int x, int z) const noexcept {
+    if (x < 0 || z < 0 || x >= width || z >= height)
+        return {};
+    const auto i = static_cast<std::size_t>(z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    return std::span(surfaces).subspan(starts[i], starts[i + 1] - starts[i]);
+}
+
+const layer* map::layer_at(int32_t index) const noexcept {
+    return index >= 0 && static_cast<std::size_t>(index) < layers.size() ? &layers[static_cast<std::size_t>(index)]
+                                                                         : nullptr;
+}
+
+cell_state map::cell(node at) const noexcept {
+    const auto* grid = layer_at(at.layer);
+    return grid ? grid->cell(at.x, at.z) : cell_state{};
+}
+
+std::span<const khaoz_nav_link> map::links(node at) const noexcept {
+    const auto* grid = layer_at(at.layer);
+    const auto* source = grid ? grid->page_at(at.x, at.z) : nullptr;
+    return source ? source->links_at(page::offset(at.x, at.z)) : std::span<const khaoz_nav_link>{};
+}
+
+std::size_t map::storage_bytes() const noexcept {
+    std::size_t bytes = sizeof(map) + layers.capacity() * sizeof(layer) + columns.starts.capacity() * sizeof(uint32_t) +
+                        columns.surfaces.capacity() * sizeof(khaoz_nav_surface);
+    for (const auto& grid : layers) {
+        bytes += grid.pages.capacity() * sizeof(std::unique_ptr<page>);
+        for (const auto& entry : grid.pages)
+            if (entry)
+                bytes += sizeof(page) + entry->links.capacity() * sizeof(khaoz_nav_link) +
+                         entry->groups.capacity() * sizeof(link_group);
+    }
+    return bytes;
+}
+} // namespace khaoz::worlddata::nav

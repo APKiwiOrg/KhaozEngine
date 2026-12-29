@@ -21,6 +21,7 @@ enum class token_kind : uint64_t {
     clearance_result = 0x570000d000000000ULL,
     layer = 0x570000e000000000ULL,
     tile_file = 0x570000f000000000ULL,
+    nav_map = 0x5710008000000000ULL,
 };
 
 struct token_emplace {

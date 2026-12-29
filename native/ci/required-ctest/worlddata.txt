@@ -19,6 +19,7 @@ worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.NavMap
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage

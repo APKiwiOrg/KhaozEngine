@@ -6,6 +6,7 @@ checkpoint physics
 dynamics physics
 gpu gpu
 image image
+nav worlddata
 platform platform
 render render
 shapes physics

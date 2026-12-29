@@ -2937,6 +2937,11 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
+Ground navigation maps copy row-major layer and capture data into native storage. Layers use
+64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
+exits and the order of its outgoing links. Release the opaque map token with
+`khaoz_nav_map_release` when the caller is finished.
+
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path

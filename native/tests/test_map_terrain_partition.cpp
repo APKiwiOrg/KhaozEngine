@@ -153,12 +153,12 @@ class fail_partition_allocation final : public std::pmr::memory_resource {
 
 TEST_CASE("terrain partitions match the ordered managed paint and complement" *
           doctest::test_suite("map_terrain_partition")) {
-    std::ifstream fixture("fixtures/map/terrain-partitions.tsv", std::ios::binary);
-    REQUIRE(fixture.is_open());
+    std::ifstream lines("fixtures/map/terrain-partitions.tsv", std::ios::binary);
+    REQUIRE(lines.is_open());
     std::string row;
-    REQUIRE(std::getline(fixture, row));
+    REQUIRE(std::getline(lines, row));
     int count = 0;
-    while (std::getline(fixture, row)) {
+    while (std::getline(lines, row)) {
         if (row.ends_with('\r'))
             row.pop_back();
         INFO(row);

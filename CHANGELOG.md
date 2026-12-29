@@ -130,9 +130,25 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
+- **Breaking.** Strict room coverage skips clipping against floor pieces with disjoint fragment bounds.
+  Windows above the fixed `MaxPrismFragmentWork` limit report a typed capacity refusal.
+- **Breaking.** Terrain uses finer feather outline cells when they fit the preparation allowance.
+  More than 2,097,152 sample and edge checks in one terrain preparation report
+  `MaxTerrainFeatherEdgeChecks`.
+- **Breaking.** Water containment indexes body pieces once for its footprint rectangles. Standalone
+  validation now shares the existing water pair allowance across all rectangles of a body.
+- **Breaking.** Strict room coverage and occupied water preparation cap long polygon cuts at
+  262,144 corner checks under `MaxOccupiedClipWork`. A capacity refusal reports the limit and
+  requested count. Simplify the outlines or prepare a smaller window.
+- **Breaking.** Strict room coverage caps distinct overlapping peer candidates at 262,144 under
+  `MaxPrismPeerChecks`. The existing refinement pair allowance still counts only peers that
+  reach an exact comparison.
+- Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
+  rooms that cover an entire flat floor piece.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
-  bounds and coverage validation reuse boundary source checks and chain resolutions.
+  bounds and coverage validation reuse boundary source checks and chain resolutions. Seam validation
+  compares declared addresses and reads heights only for authored pairs.
 - A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.

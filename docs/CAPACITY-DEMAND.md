@@ -96,6 +96,28 @@ The same scalar can bound several different sets. These are separate sizing obse
 Derived and context sites report original profile allowances and consumed baselines.
 The source contract below also lists helper expressions whose runtime limit names come from callers.
 
+`MaxTerrainFeatherEdgeChecks` charges each feather sample's complete candidate count before
+measuring distances. The candidate count is the size of its index cell or the full outline when
+no cell index is available. The counter spans all parts in the terrain preparation.
+
+Water footprint containment charges a visit before each indexed piece-bounds node. The remaining
+candidate sweep and exact intersections use the same cumulative `MaxPairChecks` allowance.
+
+`MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
+the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
+only when the pair reaches an exact comparison. The peer pass admits the ancestry table
+as workspace and resolves each owner chain on first use.
+
+`MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
+overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
+count during the cut. This is cumulative across a strict room coverage pass.
+
+`MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
+half-plane pass of a polygon intersection or difference. The charge applies when either starting
+polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
+Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
+has its own `MaxPrismFragmentWork` charge.
+
 | Limit | Evaluated sites |
 | --- | --- |
 | `Array.MaxLength` | `MapRenderExtentValidator` |
@@ -159,6 +181,9 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxPreparedBytes` | `GltfDecodeAdmission (decode origin)`, `GltfDecodeBudget (decode origin)`, `ImageRgba (decode origin)`, `MapBoundFaceContext (native chunk origin)`, `MapFoliageColumnBudget (native chunk origin)`, `MapFoliageGenerationAdmission (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapPreparationLedger.Demand`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedFaces` | `MapBoundFaceContext (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedSides` | `MapFoliageDependents` |
+| `MaxPrismFragmentWork` | `MapPrismFragmentWork` |
+| `MaxPrismPeerChecks` | `MapPrismPeerWork` |
+| `MaxOccupiedClipWork` | `MapOccupiedClipWork` |
 | `MaxProofBytes` | `MapRenderExtentValidator` |
 | `MaxQueryChunks` | `MapFoliageDistribution` |
 | `MaxQueryRetainedBytes` | `MapFoliageColumnBudget`, `MapFoliageGenerationAdmission`, `MapFoliageRenderCache`, `MapFoliageRetentionBudget` |
@@ -182,6 +207,7 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxSourceUtf8Bytes` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
 | `MaxSupportIntersections` | `MapSupportSelection` |
 | `MaxSurfacePatches` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
+| `MaxTerrainFeatherEdgeChecks` | `MapTerrainFeatherWork` |
 | `MaxTiles` | `MapSceneSource` |
 | `MaxTransfers` | `MapPrefabPreflight` |
 | `MaxTriangles` | `MapWaterWorkBudget` |
@@ -340,6 +366,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `"MaxContextFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxFacesPerPatch"` | `"MaxFacesPerPatch"` |
+| KhaozEngine.MapDoc.Render3D/MapTerrainFeatherWork.cs | `"MapTerrainFeatherWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxContextPatches.1"` | `"MaxContextPatches"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.1"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.2"` | `"MaxSourceFacesPerBound"` |
@@ -353,6 +380,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementFaces.1"` | `"MaxRefinementFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.PrismVertices.1"` | `"MaxRefinementVertices"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismFragmentWork.cs | `"MapPrismFragmentWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapPrismGeometry.cs | `"MapPrismGeometry.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |

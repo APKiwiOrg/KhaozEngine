@@ -29,6 +29,7 @@ namespace KhaozEngine.TileWorld;
 public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 {
     readonly GltfMeshResolver _paths;
+    readonly Func<GltfExternalFileRequest, string?>? _allow;
     readonly Dictionary<string, Entry> _cache = new(StringComparer.Ordinal);
 
     // Path is null for a reference that names no usable path, and then the error stands for good. Otherwise the
@@ -37,10 +38,13 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
 
     /// <summary>A mesh source that reads every mesh reference relative to <paramref name="rootDirectory"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="rootDirectory"/> is null.</exception>
-    public GltfTileMeshGeometry(string rootDirectory)
+    public GltfTileMeshGeometry(string rootDirectory) : this(rootDirectory, allow: null) { }
+
+    internal GltfTileMeshGeometry(string rootDirectory, Func<GltfExternalFileRequest, string?>? allow)
     {
         ArgumentNullException.ThrowIfNull(rootDirectory);
         _paths = new GltfMeshResolver(rootDirectory);
+        _allow = allow;
     }
 
     /// <inheritdoc />
@@ -112,11 +116,11 @@ public sealed class GltfTileMeshGeometry : ITileMeshGeometry
         return _cache[meshRef] = Load(meshRef, path, current);
     }
 
-    static Entry Load(string meshRef, string path, (DateTime WriteTimeUtc, long Length) stamp)
+    Entry Load(string meshRef, string path, (DateTime WriteTimeUtc, long Length) stamp)
     {
         try
         {
-            GltfMesh loaded = GltfLoader.Load(path);
+            GltfMesh loaded = GltfLoader.Load(path, _allow);
             var positions = new Vector3[loaded.Vertices.Length];
             for (int i = 0; i < positions.Length; i++) positions[i] = loaded.Vertices[i].Position;
             var indices = new int[loaded.Indices32.Length];

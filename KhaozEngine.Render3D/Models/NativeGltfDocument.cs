@@ -88,7 +88,9 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
             { throw ModelReaderUnavailable(NativeImageBackend.Failure(ex)); }
             catch (EntryPointNotFoundException)
             { throw ModelReaderUnavailable(NativeImageBackend.MissingExport()); }
-            document.Check(status, refusal);
+            string? refusedPath = status == (int)KHAOZ_ERROR_INVALID_ARGUMENT && allow is not null
+                ? GltfExternalPathDiagnostic.Read(bytes, refusal) : null;
+            document.Check(status, refusal, refusedPath: refusedPath);
             document.SetHandle(unchecked((nint)token));
             if (modelPath is not null) document.LoadExternal(modelPath, allow);
             return document;
@@ -212,8 +214,8 @@ internal sealed unsafe class NativeGltfDocument : SafeHandle
     internal static string DecodeText(byte[] text, khaoz_gltf_range range) =>
         Encoding.UTF8.GetString(text, (int)range.first, (int)range.count);
 
-    void Check(int status, in khaoz_gltf_refusal refusal, khaoz_gltf_kind kind = default) =>
-        NativeGltfRefusals.Check(status, refusal, identity, entryId, kind);
+    void Check(int status, in khaoz_gltf_refusal refusal, khaoz_gltf_kind kind = default, string? refusedPath = null) =>
+        NativeGltfRefusals.Check(status, refusal, identity, entryId, kind, refusedPath);
 
     internal Lease Borrow() => new(this);
 

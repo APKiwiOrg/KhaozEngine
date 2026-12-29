@@ -41,7 +41,7 @@ internal static class GltfByteImagePolicy
     }
 
     // Container framing must pass before looking for image URIs.
-    static ReadOnlyMemory<byte> FindJsonChunk(ReadOnlyMemory<byte> glb)
+    internal static ReadOnlyMemory<byte> FindJsonChunk(ReadOnlyMemory<byte> glb)
     {
         const int fileHeaderSize = 12;
         const int chunkHeaderSize = 8;

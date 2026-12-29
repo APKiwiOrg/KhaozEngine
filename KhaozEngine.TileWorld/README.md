@@ -1247,10 +1247,10 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   `PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds`.
 - `Place(doc, prefab, x, z, plane, rotation)` checks the input shape and the turned copy, then checks the required
   tile regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
-  the world's content and allocator. Missing regions at the far corner edges are skipped because the document
+  the world's content. Missing regions at the far corner edges are skipped because the document
   extends the corresponding heights from the tile rect. The prefab's SW corner lands at the destination height.
-  Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and using a free
-  `long.MaxValue` gives `OverflowException`. Markers replace loaded markers with the same name. The result is
+  Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and moves the allocator
+  past it, as `AddObject` does, so a retry gets on. Using a free `long.MaxValue` gives `OverflowException`. Markers replace loaded markers with the same name. The result is
   the touched area for a collision rebake. If a process resource runs out during direct placement, earlier
   writes can remain. An editor step can roll those writes back.
   A translated anchor outside the signed coordinate range reports `PrefabObjectOutsideBounds` or

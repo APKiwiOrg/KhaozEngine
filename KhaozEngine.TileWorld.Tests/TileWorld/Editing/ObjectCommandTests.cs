@@ -212,6 +212,40 @@ public class ObjectCommandTests
         Assert.Equal(139, moved.X);
     }
 
+    [Theory]
+    [Trait("Issue", "2300")]
+    [InlineData(new[] { 11, 12, 13 })]
+    [InlineData(new[] { 11, 12, 12 })]
+    [InlineData(new[] { 11, 12, 12, 14 })]
+    [InlineData(new[] { 11, 11, 12 })]
+    [InlineData(new[] { 11, 70, 13 })]
+    [InlineData(new[] { 11, 70, 13, 14, 15 })]
+    public void Undo_of_a_drag_returns_to_its_first_tile_and_the_step_below_still_goes(int[] path)
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var history = new TileEditHistory();
+        var place = new PlaceObjectCommand(Cat, "tree", 10, 4, 0, 0);
+        history.Execute(doc, place);
+        long id = place.ObjectId!.Value;
+        TileObject dragged = doc.FindObject(id)!;
+        TileObject other = doc.AddObject("tree", 20, 4, 0, 0);
+
+        foreach (int x in path) history.Execute(doc, new MoveObjectCommand(Cat, id, x, 4, 0));
+
+        Assert.Equal(2, history.UndoDepth);
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.True(history.Undo(doc));
+            Assert.Equal(10, dragged.X);
+            Assert.Equal(new[] { dragged, other }, doc.GetRegion(default)!.Objects);
+            Assert.True(history.Redo(doc));
+            Assert.Equal(path[^1], dragged.X);
+        }
+        Assert.True(history.Undo(doc));
+        Assert.True(history.Undo(doc));
+        Assert.Null(doc.FindObject(id));
+    }
+
     [Fact]
     [Trait("Issue", "2300")]
     public void A_drag_with_equal_key_twins_keeps_its_group_replay()

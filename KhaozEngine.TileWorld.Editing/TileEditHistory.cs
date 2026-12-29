@@ -112,7 +112,8 @@ public sealed class TileEditHistory
         TileEditRecord first = top.Record;
         long id = ((MoveObjectCommand)first.Command).ObjectId;
         TileWorldChange? folded = TileMoveFold.TryFold(first.Change, next.Record.Change, id);
-        List<TileEditRecord>? parts = folded is null ? first.Parts as List<TileEditRecord> ?? [first] : null;
+        List<TileEditRecord>? parts = folded is not null ? null
+            : first.IsGroup ? first.Parts as List<TileEditRecord> ?? [.. first.Parts] : [first];
         parts?.EnsureCapacity(checked(parts.Count + 1));
         var areas = top.Areas as List<TileDirtyRect> ?? new(top.Areas);
         areas.EnsureCapacity(checked(areas.Count + next.Areas.Count));

@@ -476,7 +476,6 @@ public class TilePrefabTests
     [InlineData("area", typeof(ArgumentOutOfRangeException), "x1", null)]
     [InlineData("archetype", typeof(ArgumentNullException), "archetypeId", null)]
     [InlineData("object anchor", typeof(TileWorldException), null, TileWorldRefusal.RegionMissing)]
-    [InlineData("used id", typeof(TileWorldException), null, TileWorldRefusal.ObjectIdDuplicate)]
     [InlineData("used last id", typeof(TileWorldException), null, TileWorldRefusal.ObjectIdDuplicate)]
     [InlineData("last id", typeof(OverflowException), null, null)]
     [InlineData("object list busy", typeof(InvalidOperationException), null, null)]
@@ -523,10 +522,6 @@ public class TilePrefabTests
                 break;
             case "archetype": prefab.Objects[1].ArchetypeId = null!; break;
             case "object anchor": prefab.Objects[1].X = TileRegion.Size; break;
-            case "used id":
-                var occupied = world.AddObject("wall", 12, 12, 0, 0);
-                world.NextObjectId = occupied.Id;
-                break;
             case "used last id":
                 world.RegionAt(12, 12)!.Objects.Add(new TileObject { Id = long.MaxValue, ArchetypeId = "wall", X = 12, Z = 12 });
                 world.RebuildObjectIndex();
@@ -588,6 +583,54 @@ public class TilePrefabTests
             doc.SetUnderlay(20, 20, 0, 4);
         }).Apply(world);
         Assert.Equal(4, world.GetUnderlay(20, 20, 0));
+    }
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("history")]
+    [InlineData("caught in an action")]
+    public void A_stamp_over_used_ids_passes_them_over_and_then_lands(string door)
+    {
+        var world = TileWorldTestData.FlatWorld(1);
+        for (int i = 0; i < 3; i++) world.AddObject("wall", 12 + i, 12, 0, 0);
+        world.NextObjectId = 1;
+        var prefab = new TilePrefab
+        {
+            Name = "stamp", Width = 1, Height = 1, PlaneCount = 1,
+            Planes = [new TilePrefabPlane { Underlay = [7] }],
+            Objects = [new TilePrefabObject { ArchetypeId = "tree" }],
+        };
+        var history = new TileEditHistory();
+
+        for (long used = 1; used <= 3; used++)
+        {
+            var refusal = Assert.Throws<TileWorldException>(Stamp);
+            Assert.Equal(TileWorldRefusal.ObjectIdDuplicate, refusal.Reason);
+            Assert.Equal(used, refusal.ObjectId);
+            Assert.Equal((1, 3), (world.GetUnderlay(20, 20, 0), world.AllObjects().Count()));
+        }
+        Stamp();
+
+        Assert.Equal(7, world.GetUnderlay(20, 20, 0));
+        Assert.Equal(4, Assert.Single(world.AllObjects(), item => item.ArchetypeId == "tree").Id);
+
+        void Stamp()
+        {
+            switch (door)
+            {
+                case "direct": TilePrefabs.Place(world, prefab, 20, 20, 0, 0); break;
+                case "history": history.Execute(world, TileEditOps.PlacePrefab(prefab, 20, 20, 0, 0)); break;
+                default:
+                    TileWorldException? caught = null;
+                    new SnapshotRectCommand("stamp in an action", new TileRect(20, 20, 1, 1), [0], doc =>
+                    {
+                        try { TilePrefabs.Place(doc, prefab, 20, 20, 0, 0); }
+                        catch (TileWorldException refusal) { caught = refusal; }
+                    }).Apply(world);
+                    if (caught is not null) throw caught;
+                    break;
+            }
+        }
     }
 
     private sealed class PlaneChangingTags(TilePrefabObject later) : List<string>, ICollection<string>

@@ -8,8 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- **Breaking.** Prefab stamps check the full placement before writing. A duplicate object id leaves the
-  allocator at that id, and a free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
+- **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
+  stamp and moves the allocator past that id, so a retry gets on. A free `long.MaxValue` refuses with
+  `OverflowException` before a stamp can wrap it.
 - **Breaking.** Nonzero prefab turns check the shape before allocating layers. A mismatched layer now
   reports `PrefabLayerCountMismatch`, which replaces `IndexOutOfRangeException` for a short layer.
 - **Breaking.** Oversized prefab grids in extraction, rotation and stamping throw
@@ -44,6 +45,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   order before reverting its own. Undo refuses when a skipped absorbed record still stands.
 - **Breaking.** A composite of engine commands records one change. Calling an individual child's `Revert`
   throws `InvalidOperationException`. Revert the group or undo it through history.
+- **Breaking.** `CommandUndone` and `CommandRedone` hand out the first command of a drag, and its
+  `DirtyRects` name only its own move. Redraw from `PendingRebuilds`, which covers the whole drag.
 - **Breaking.** A loop of individual placement commands opens a step for each placement. Use an
   engine-only composite or place the objects through the document inside one snapshot.
 - **Breaking.** A snapshot that inserts duplicate ids or names by hand can conflict on redo. Use distinct

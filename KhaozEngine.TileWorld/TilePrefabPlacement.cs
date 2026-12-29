@@ -65,7 +65,7 @@ internal static class TilePrefabPlacement
                     $"prefab '{TileRefusalDetails.Preview(prefab.Name)}': placing '{TileRefusalDetails.Preview(item.ArchetypeId)}' at ({wx}, {wz}) would put its anchor outside the coordinate range.")
                 { PrefabName = prefab.Name, ArchetypeId = item.ArchetypeId, Tile = new(item.X, item.Z, item.Plane), Width = prefab.Width, Height = prefab.Height };
             var region = doc.RequireRegion((int)wx, (int)wz);
-            doc.RequireFreeObjectId(next, allocated: false);
+            doc.RequireFreeObjectId(next, allocated: next < long.MaxValue);
             region.Objects.ThrowIfCalling();
             next = checked(next + 1);
         }

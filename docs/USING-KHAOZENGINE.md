@@ -16324,6 +16324,7 @@ Messages are developer prose, so callers branch on `Reason`.
 |---|---|
 | A thrown command restores the world and both history stacks. | Retry the command from its start. |
 | Save, save-copy, publication, editor-state or history changes, and writes to the editor's collision map refuse with `StepRunning` inside a command. | Make those calls after the step. |
+| Undo or redo of a drag hands out its first command, whose `DirtyRects` name only its own move. | Redraw from `PendingRebuilds`, which covers the whole drag. |
 | Undo or redo can report `EditConflict` over a value changed directly. Rows recorded as a group under one writer key are checked together. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
 | A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
 | Undo preserves paint beside a stroke and restores following upper floors. Foliage value edits replay at the layer's current position, while order edits check the recorded relative order. | Use the existing undo and redo calls. |

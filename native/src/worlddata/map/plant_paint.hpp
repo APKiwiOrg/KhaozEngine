@@ -13,11 +13,6 @@ namespace khaoz::worlddata::map {
 /// The status MapPreparedFoliageSupport.Sample gives a refusal from a point transformation.
 [[nodiscard]] plant_status plant_point_transform_status(const refusal& error);
 
-/// MapSurfacePaintOverride.Apply. Paints the faces of a compiled patch from one patch of a paint surface.
-[[nodiscard]] plant_status plant_apply_world_paint(const fp::FpScope& scope, const ground_shape_view& target,
-                                                   const effective_surface& source, const surface_patch& patch,
-                                                   std::span<paint_coverage> paint);
-
 /// Applies one compiled full-face override while preserving the target face order.
 [[nodiscard]] std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& target,
                                                                 const surface_patch_view& patch,

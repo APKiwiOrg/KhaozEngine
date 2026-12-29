@@ -145,6 +145,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/plant_instances.cpp
     map/plant_normals.cpp
     map/plant_paint.cpp
+    map/plant_world_paint.cpp
     map/plant_pose_geometry.cpp
     map/plant_raster.cpp
     map/plant_scan.cpp
@@ -730,7 +731,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
-    khaoz_add_doctest(worlddata.MapPlants 19 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 21 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)

@@ -30,6 +30,7 @@ struct scene_plant_limits {
     plant_limits chunk{};
     std::int64_t bytes = 67'108'864;
     std::int32_t query_chunks = 64;
+    scene_acquisition_admission* admission = nullptr;
 };
 
 [[nodiscard]] scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,

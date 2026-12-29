@@ -4626,13 +4626,17 @@ include one density entry per advertised chunk and one owner entry per exception
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
-partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+partial-paint regions. A caller with a scene admission can retain each compact world-paint source once
+while building the floor grids. Each use still charges the source faces, checks the patch limit, and clips
+against the current target. Geometry that cannot be retained is compiled directly. A posed floor applies
+world paint before transforming the logical faces. Its
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
 refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
-input order by row position. Only the cell proof and cache may fall back to uncached selection on
-allocation failure. All other interruptions report missing memory, including diagnostic storage.
+input order by row position. The cell proof and cache can fall back to uncached selection on allocation
+failure, and the world-paint cache can fall back to direct compilation. Other interruptions report
+missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching

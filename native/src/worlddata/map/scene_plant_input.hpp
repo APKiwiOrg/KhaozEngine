@@ -11,6 +11,7 @@ struct plant_chunk_request {
     foliage::coord key;
     plant_limits limits;
     std::optional<plant_rect> clip{};
+    scene_acquisition_admission* admission = nullptr;
 };
 
 [[nodiscard]] bool valid_scene_plant_limits(const scene_plant_limits& limits) noexcept;

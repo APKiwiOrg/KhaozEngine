@@ -58,6 +58,7 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     chunk.kernel = &kernel;
     chunk.captured = kernel.require_chunk(layer.id, request.key) == plant_status::complete;
     chunk.limits = request.limits;
+    chunk.admission = request.admission;
     plant_dependency_parts parts;
     chunk.dependencies = &parts;
     scene_plant_input inputs(kernel);
@@ -89,7 +90,8 @@ scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel,
         const fp::FpScope scope;
         const auto& description = *captured->description;
         plant_compact_budget budget(description, limits.chunk, work, limits.bytes);
-        return scan_scene_plant_chunk(scope, kernel, description, {key, limits.chunk}, budget, work);
+        return scan_scene_plant_chunk(scope, kernel, description, {key, limits.chunk, {}, limits.admission}, budget,
+                                      work);
     } catch (const std::bad_alloc&) {
         return {plant_status::capacity_exceeded, refusal_reason::out_of_memory, {}, work};
     } catch (const std::length_error&) {

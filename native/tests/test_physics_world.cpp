@@ -31,7 +31,7 @@ using khaoz::test::observe_fp;
 using khaoz::test::RestoreFpEnvironment;
 
 khaoz_world_desc descriptor(uint32_t mode = KHAOZ_WORKER_SINGLE) {
-    return {sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {0, -9.81f, 0}, 16, 64, 64, 1024 * 1024, mode};
+    return {sizeof(khaoz_world_desc), khaoz_native_abi_version(), {0, -9.81f, 0}, 16, 64, 64, 1024 * 1024, mode};
 }
 
 class WorldOwner {

@@ -117,7 +117,7 @@ class handover_rows {
     }
 
     khaoz_tiles_handover desc{
-        sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0};
+        sizeof(desc), khaoz_native_abi_version(), 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0};
     khaoz_tiles_world_header header{};
     std::vector<khaoz_tiles_region_blocks> regions;
     std::vector<owned_layer> layers;
@@ -126,7 +126,7 @@ class handover_rows {
     static void set_view(khaoz_tiles_byte_view& view, std::string& bytes, std::string payload) {
         bytes = std::move(payload);
         const void* data = bytes.data();
-        view = {sizeof(view), KHAOZ_NATIVE_ABI_VERSION, static_cast<const std::uint8_t*>(data),
+        view = {sizeof(view), khaoz_native_abi_version(), static_cast<const std::uint8_t*>(data),
                 static_cast<std::uint32_t>(bytes.size()), 0};
     }
 

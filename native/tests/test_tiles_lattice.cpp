@@ -225,8 +225,8 @@ TEST_SUITE("tiles_lattice") {
         input.residents = {flat_region({0, 0}, 25)};
         const auto world = document.publish(input);
         auto context = world.context;
-        khaoz_tiles_height_request request{static_cast<std::uint32_t>(sizeof(request)), KHAOZ_NATIVE_ABI_VERSION, 0.5F,
-                                           -0.5F, 0};
+        khaoz_tiles_height_request request{static_cast<std::uint32_t>(sizeof(request)), khaoz_native_abi_version(),
+                                           0.5F, -0.5F, 0};
         struct attempt {
             std::array<std::size_t, 3> outputs{call::result, call::outcome, call::refusal};
             std::array<bool, 3> clears{true, true, true};
@@ -306,7 +306,7 @@ TEST_SUITE("tiles_lattice") {
         const auto sample = [&](float x) {
             dirty(height, outcome, refusal);
             const khaoz_tiles_height_request request{static_cast<std::uint32_t>(sizeof(request)),
-                                                     KHAOZ_NATIVE_ABI_VERSION, x, -0.5F, 0};
+                                                     khaoz_native_abi_version(), x, -0.5F, 0};
             return test::with_hostile_fp(
                 [&] { return khaoz_tiles_sample_bilinear(lease, &context, &request, &height, &outcome, &refusal); });
         };

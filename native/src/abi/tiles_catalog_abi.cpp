@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
@@ -73,7 +74,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_copy_catalog(khaoz_worldstore_token token, c
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (!clear_copy_outputs(buffers, counts, refusal, context) || !sized_descriptor(context))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (context->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+        if (context->abi_version != khaoz::current_abi_version())
             return KHAOZ_ERROR_UNSUPPORTED;
         std::shared_ptr<const version> snapshot;
         if (const auto status = acquire_leased_version(token, snapshot); status != KHAOZ_OK)

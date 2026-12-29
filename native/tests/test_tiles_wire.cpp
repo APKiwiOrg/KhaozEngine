@@ -16,7 +16,7 @@ namespace {
 
 using namespace khaoz::worlddata::tiles;
 
-constexpr auto abi_version = KHAOZ_NATIVE_ABI_VERSION;
+const auto abi_version = khaoz_native_abi_version();
 constexpr uint32_t byte_view_size = sizeof(khaoz_tiles_byte_view);
 constexpr khaoz_tiles_refusal missing_region{.present = 1,
                                              .family = KHAOZ_TILES_FAMILY_WORLD,

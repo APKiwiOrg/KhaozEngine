@@ -287,7 +287,7 @@ khaoz_tiles_placed_box supplied_record() {
 khaoz_tiles_box_request request_of(khaoz_tiles_placement_mode mode) {
     khaoz_tiles_box_request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));
-    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    request.abi_version = khaoz_native_abi_version();
     request.mode = static_cast<std::uint8_t>(mode);
     return request;
 }

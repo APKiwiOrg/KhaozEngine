@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 GUARD = Path(__file__).resolve().with_name("check-native-abi-bump.py")
+VERSION = "native/include/khaoz/khaoz_abi_version.h"
 CORE = "native/include/khaoz/khaoz_core.h"
 QUEUED_HEADER = "native/include/khaoz/khaoz_queued.h"
 QUEUED_EXPORTS = "native/exports/queued.txt"
@@ -46,7 +47,7 @@ class NativeAbiBumpTests(unittest.TestCase):
         target.write_text(content, encoding="utf-8")
 
     def write_version(self, version):
-        self.write(CORE, f"#define KHAOZ_NATIVE_ABI_VERSION {version}u\n")
+        self.write(VERSION, f"#define KHAOZ_NATIVE_ABI_VERSION {version}u\n")
 
     def commit(self, message):
         self.git("add", "--", "native")
@@ -98,6 +99,18 @@ class NativeAbiBumpTests(unittest.TestCase):
         self.assertEqual(re.findall(r"\b28\b", result.stderr), ["28", "28"])
         for path in (QUEUED_HEADER, QUEUED_EXPORTS, AREAS):
             self.assertIn(path, result.stderr)
+
+    def test_reads_the_number_of_an_older_base_from_the_core_header(self):
+        self.git("rm", "--quiet", "--", VERSION)
+        self.write(CORE, "#define KHAOZ_NATIVE_ABI_VERSION 27u\n")
+        old = self.commit("number in the core header")
+        self.write(CORE, "typedef int khaoz_status;\n")
+        for version, code in ((27, 1), (28, 0)):
+            with self.subTest(version=version):
+                self.write_version(version)
+                self.commit(f"number {version} in its own header")
+                result = self.run_guard(old)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_rejects_a_version_decrease_on_its_own(self):
         self.write_version(26)

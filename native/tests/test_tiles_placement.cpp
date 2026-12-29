@@ -224,7 +224,7 @@ test::product_input gated_world() {
 khaoz_tiles_placement_desc empty_desc() {
     khaoz_tiles_placement_desc desc{};
     desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     return desc;
 }
 
@@ -613,8 +613,8 @@ TEST_SUITE("tiles_placement") {
             {"no refusal", {at::radians, absent}, {true, false}},
             {"no desc", {at::radians, at::refusal}, {true, true}, absent},
         };
-        khaoz_tiles_yaw_desc desc{static_cast<std::uint32_t>(sizeof(khaoz_tiles_yaw_desc)), KHAOZ_NATIVE_ABI_VERSION, 1,
-                                  -143.369F};
+        khaoz_tiles_yaw_desc desc{static_cast<std::uint32_t>(sizeof(khaoz_tiles_yaw_desc)), khaoz_native_abi_version(),
+                                  1, -143.369F};
         const auto run = [&](khaoz_status status, const yaw_call& tried, float radians = 0.0F) {
             CAPTURE(tried.name);
             test::arena storage(at::bytes);

@@ -16,7 +16,7 @@ struct flat_terrain : khaoz::test::OwnedWorldDocument {
         const khaoz_terrain_biome_band band{-infinity, infinity, 3, 0, 0, {}};
         khaoz_terrain_config_desc config{};
         config.byte_size = sizeof(config);
-        config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        config.abi_version = khaoz_native_abi_version();
         config.bands = &band;
         config.band_count = 1;
         REQUIRE(khaoz_terrain_set_config(token, &config) == KHAOZ_OK);
@@ -42,7 +42,7 @@ TEST_SUITE("terrain_queries") {
         tile.deltas[4 * 32 + 2] = 10;
         khaoz_terrain_sculpt_patch_desc patch{};
         patch.byte_size = sizeof(patch);
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.abi_version = khaoz_native_abi_version();
         patch.cell_size = 1;
         patch.upserts = &tile;
         patch.upsert_count = 1;
@@ -108,7 +108,7 @@ TEST_SUITE("terrain_queries") {
             tile.deltas[0] = 2;
             khaoz_terrain_sculpt_patch_desc patch{};
             patch.byte_size = sizeof(patch);
-            patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            patch.abi_version = khaoz_native_abi_version();
             patch.cell_size = 1;
             patch.upserts = &tile;
             patch.upsert_count = 1;
@@ -123,7 +123,7 @@ TEST_SUITE("terrain_queries") {
 
         khaoz_terrain_field_sample field{};
         khaoz_terrain_ground_sample ground{};
-        constexpr khaoz_terrain_ray_desc ray{sizeof(ray), KHAOZ_NATIVE_ABI_VERSION, {0, 8, 0}, {0, -1, 0}, 8, 1, 0};
+        const khaoz_terrain_ray_desc ray{sizeof(ray), khaoz_native_abi_version(), {0, 8, 0}, {0, -1, 0}, 8, 1, 0};
         khaoz_terrain_ray_hit hit{};
         REQUIRE(khaoz_terrain_sample_field_lease(original.lease, 0, 0, KHAOZ_TERRAIN_HEIGHT, &field) == KHAOZ_OK);
         REQUIRE(khaoz_terrain_ground_lease(original.lease, 0, 0, 0, KHAOZ_TERRAIN_GROUND_HEIGHT, &ground) == KHAOZ_OK);
@@ -144,7 +144,7 @@ TEST_SUITE("terrain_queries") {
     TEST_CASE("RayMarchPreservesEndpointAndMiss") {
         const flat_terrain doc;
         constexpr khaoz_terrain_ray_desc ray{
-            sizeof(ray), KHAOZ_NATIVE_ABI_VERSION, {1, 8, -2}, {2, -4, 1}, 1.375f, 1, 0};
+            sizeof(ray), khaoz_native_abi_version(), {1, 8, -2}, {2, -4, 1}, 1.375f, 1, 0};
         khaoz_terrain_ray_hit result{};
         REQUIRE(khaoz_terrain_raycast(doc.token, &ray, &result) == KHAOZ_OK);
         CHECK(result.hit == 1);

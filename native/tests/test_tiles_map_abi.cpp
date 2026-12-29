@@ -164,7 +164,7 @@ TEST_SUITE("tiles_map_abi") {
 
         khaoz_tiles_requirement residents{};
         residents.byte_size = static_cast<std::uint32_t>(sizeof(residents));
-        residents.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        residents.abi_version = khaoz_native_abi_version();
         residents.operation = static_cast<std::uint8_t>(KHAOZ_TILES_RESIDENTS);
         khaoz_tiles_admission_result admitted{};
         khaoz_tiles_publication_info info{};
@@ -191,7 +191,7 @@ TEST_SUITE("tiles_map_abi") {
             return static_cast<const std::uint8_t*>(data);
         };
         const khaoz_tiles_manifest_desc manifest{static_cast<std::uint32_t>(sizeof(manifest)),
-                                                 KHAOZ_NATIVE_ABI_VERSION,
+                                                 khaoz_native_abi_version(),
                                                  bytes(path),
                                                  bytes(json),
                                                  static_cast<std::uint32_t>(path.size()),

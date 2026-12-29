@@ -2,6 +2,7 @@
 
 #include "filled.hpp"
 #include "map_text.hpp"
+#include "membership_byte_sizes.hpp"
 #include "refusal_error.hpp"
 
 #include <algorithm>
@@ -11,6 +12,12 @@
 #include <stdexcept>
 
 namespace khaoz::worlddata::map {
+namespace {
+
+constexpr std::size_t roof_view_bytes = 512;
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(map_effective_view) <= roof_view_bytes);
+
+} // namespace
 
 std::optional<std::size_t> placement_roof_product::index(std::string_view placement) const noexcept {
     const auto found =
@@ -29,7 +36,7 @@ prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits
     std::uint64_t occupied = 0;
     if (shared) {
         workspace.emplace(shared->begin());
-        workspace->reserve(sizeof(map_effective_view));
+        workspace->reserve(roof_view_bytes);
         const auto usage = shared->counts();
         occupied = usage.retained_bytes + usage.transient_bytes;
         limits.prepared_bytes = static_cast<std::uint64_t>(shared->limits().demand.prepared_bytes) - occupied;
@@ -52,7 +59,7 @@ prepare_placement_roofs(const scene_acquisition_result& scene, roof_scene_limits
     const auto& counts = filled(answer.counts);
     if (workspace) {
         workspace->reserve(counts.peak_bytes);
-        workspace->keep(sizeof(map_effective_view) + counts.retained_bytes);
+        workspace->keep(roof_view_bytes + counts.retained_bytes);
         workspace->reserve(intent.roofs.size() * (sizeof(std::string_view) + sizeof(std::size_t)));
     }
     std::vector<std::string_view> ids;

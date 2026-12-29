@@ -7,6 +7,8 @@ using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
+// Bounds come from the geometry, closed forms or spec invariants, never from a run, and none is finer than half the
+// contact skin. A prop face of 60 degrees or steeper meets the shell before the footprint, so a prop falls along it.
 internal static class ContactScenario
 {
     internal static readonly MoveTuning Tuning = MoveTuning.Default;

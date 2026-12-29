@@ -101,8 +101,7 @@ struct scale_case {
     std::optional<std::int32_t> limit{};
 };
 
-std::string scale_trace(const khaoz::fp::FpScope& scope, const scale_case& example,
-                        const map::space_scope& captured) {
+std::string scale_trace(const khaoz::fp::FpScope& scope, const scale_case& example, const map::space_scope& captured) {
     constexpr int seed = 6;
     instance_case made(example.posed ? 3 : 0, seed);
     made.cleared.ground.effective.scope = captured;
@@ -123,8 +122,8 @@ std::string scale_trace(const khaoz::fp::FpScope& scope, const scale_case& examp
         }
     });
     return std::string(example.name) + "\t" + std::to_string(static_cast<int>(result.status)) + "\t" +
-           std::to_string(decisions) + "\t" + std::to_string(samples) + "\t" +
-           std::to_string(result.instances.size()) + "\t" + (tilted ? "1" : "0");
+           std::to_string(decisions) + "\t" + std::to_string(samples) + "\t" + std::to_string(result.instances.size()) +
+           "\t" + (tilted ? "1" : "0");
 }
 
 void check_bases(std::istream& fixture, const khaoz::fp::FpScope& scope) {
@@ -158,8 +157,8 @@ void check_bases(std::istream& fixture, const khaoz::fp::FpScope& scope) {
 
 } // namespace
 
-void check_instance_boundaries(std::istream& fixture, const khaoz::fp::FpScope& scope,
-                               const map::space_scope& plain, const map::space_scope& posed) {
+void check_instance_boundaries(std::istream& fixture, const khaoz::fp::FpScope& scope, const map::space_scope& plain,
+                               const map::space_scope& posed) {
     constexpr float overflow = 0x1p64F;
     const std::array<scale_case, 4> cases{{
         {"overflow", overflow, false},

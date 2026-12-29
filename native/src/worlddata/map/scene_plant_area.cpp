@@ -18,7 +18,8 @@ namespace {
 
 class area_budget final : public plant_retention {
   public:
-    area_budget(const foliage::layer& layer, const scene_plant_limits& limits) noexcept : layer_(layer), limits_(limits) {}
+    area_budget(const foliage::layer& layer, const scene_plant_limits& limits) noexcept
+        : layer_(layer), limits_(limits) {}
 
     [[nodiscard]] bool begin() noexcept override {
         chunk_samples_ = 0;
@@ -58,7 +59,7 @@ class area_budget final : public plant_retention {
 };
 
 std::optional<std::vector<std::int32_t>> chunks_on_axis(const plant_chunk_axis& axis, std::int32_t first,
-                                                         std::int32_t last, std::int32_t maximum) {
+                                                        std::int32_t last, std::int32_t maximum) {
     std::vector<std::int32_t> chunks;
     for (auto index = first; index <= last;) {
         if (std::cmp_greater_equal(chunks.size(), maximum))
@@ -85,7 +86,7 @@ void accumulate(plant_work& total, const plant_work& work) noexcept {
 } // namespace
 
 scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::string_view layer, plant_rect area,
-                                   scene_plant_limits limits) noexcept {
+                                    scene_plant_limits limits) noexcept {
     plant_work work;
     const auto failed = [&](plant_failure failure) {
         return scene_plant_area{failure.status, failure.refusal, {}, work};
@@ -100,10 +101,12 @@ scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::str
         if (area.min_x == area.max_x || area.min_z == area.max_z)
             return {};
         const fp::FpScope scope;
-        const plant_chunk_axis x_axis(*captured->description, plant_axis::x), z_axis(*captured->description, plant_axis::z);
+        const plant_chunk_axis x_axis(*captured->description, plant_axis::x),
+            z_axis(*captured->description, plant_axis::z);
         constexpr auto down = -std::numeric_limits<float>::infinity();
         const auto x0 = x_axis.owner(area.min_x), z0 = z_axis.owner(area.min_z);
-        const auto x1 = x_axis.owner(std::nextafter(area.max_x, down)), z1 = z_axis.owner(std::nextafter(area.max_z, down));
+        const auto x1 = x_axis.owner(std::nextafter(area.max_x, down)),
+                   z1 = z_axis.owner(std::nextafter(area.max_z, down));
         const auto xs = chunks_on_axis(x_axis, x0, x1, limits.query_chunks);
         if (!xs)
             return failed(plant_status::capacity_exceeded);

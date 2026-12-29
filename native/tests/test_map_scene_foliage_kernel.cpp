@@ -136,8 +136,8 @@ void layer_inputs(const kernel_rows& input, std::span<const std::string_view, 9>
               plant_work work;
               const auto selected = kernel.owner_for(fp, layer, {kind, key.id}, {}, work);
               REQUIRE(selected.has_value());
-              return std::string(mask.mask->id) + "=" + std::to_string(static_cast<unsigned>(selected->refused)) +
-                     "/" + std::string(selected->seat);
+              return std::string(mask.mask->id) + "=" + std::to_string(static_cast<unsigned>(selected->refused)) + "/" +
+                     std::string(selected->seat);
           }) == row[6]);
     CHECK(masks.candidates == integer<std::size_t>(row[7]));
     CHECK(kernel.require_chunk(layer.id, {10'000, 10'000}) == static_cast<plant_status>(integer<std::uint8_t>(row[8])));
@@ -217,8 +217,8 @@ std::string column_digest(const scene_plant_batch& answer) {
 }
 
 std::string work_text(const plant_work& work) {
-    const std::array measured{work.candidates, work.samples, work.prepare_scopes, work.faces, work.rule_candidates,
-                              work.mask_candidates, work.surface_queries, work.retained_bytes};
+    const std::array measured{work.candidates,      work.samples,         work.prepare_scopes,  work.faces,
+                              work.rule_candidates, work.mask_candidates, work.surface_queries, work.retained_bytes};
     return field(measured, [](auto count) { return std::to_string(count); });
 }
 
@@ -317,8 +317,7 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
             }
         } else if (line.starts_with("V\t")) {
             const auto generated = columns<3>(line, '\t');
-            const std::array<std::string_view, 8> row{
-                "G", generated[1], "generated", "0", "0", {}, {}, generated[2]};
+            const std::array<std::string_view, 8> row{"G", generated[1], "generated", "0", "0", {}, {}, generated[2]};
             current = capture(row, "roomy");
         } else if (line.starts_with("Q\t")) {
             REQUIRE(current.kernel != nullptr);

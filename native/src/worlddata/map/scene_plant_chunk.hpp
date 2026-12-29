@@ -33,6 +33,6 @@ struct scene_plant_limits {
 };
 
 [[nodiscard]] scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,
-                                                            foliage::coord key, scene_plant_limits limits = {}) noexcept;
+                                                           foliage::coord key, scene_plant_limits limits = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

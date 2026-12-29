@@ -22,7 +22,8 @@ class plant_dependency_parts {
         parts_.emplace_back(join(kind, fields...));
     }
 
-    template <typename... Fields> [[nodiscard]] static std::string join(std::string_view kind, const Fields&... fields) {
+    template <typename... Fields>
+    [[nodiscard]] static std::string join(std::string_view kind, const Fields&... fields) {
         std::string part(kind);
         ((part.push_back('|'), append(part, fields)), ...);
         return part;
@@ -52,7 +53,7 @@ void describe_plant_support(plant_dependency_parts& parts, const fp::FpScope& sc
 void describe_plant_pose(plant_dependency_parts& parts, std::string_view section, std::string_view kind,
                          std::string_view id, const space_pose& pose);
 [[nodiscard]] std::string plant_dependency_digest(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                    const asset_graph& assets, plant_dependency_parts& parts,
-                                                    bool off_raster);
+                                                  const asset_graph& assets, plant_dependency_parts& parts,
+                                                  bool off_raster);
 
 } // namespace khaoz::worlddata::map

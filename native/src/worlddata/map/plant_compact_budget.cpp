@@ -48,8 +48,8 @@ bool plant_compact_budget::holds(std::string_view value) const {
         const auto found = names.find(value);
         return found != names.end() && same_reference(found->second, value);
     };
-    return same_reference(value, layer_.id) || same_reference(value, layer_.sampling.id) ||
-           owns(models_.names) || owns(supports_.names);
+    return same_reference(value, layer_.id) || same_reference(value, layer_.sampling.id) || owns(models_.names) ||
+           owns(supports_.names);
 }
 
 bool plant_compact_budget::intern(ordinals& table, std::optional<std::string_view> value) {

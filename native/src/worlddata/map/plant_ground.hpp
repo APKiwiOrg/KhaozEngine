@@ -33,9 +33,10 @@ struct plant_surface_point {
 class plant_ground {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_ground, plant_failure>
-    prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, bool cache_cells = true,
-            plant_work* work = nullptr) noexcept;
+    [[nodiscard]] static std::variant<plant_ground, plant_failure> prepare(const fp::FpScope& scope,
+                                                                           const plant_chunk_view& chunk,
+                                                                           bool cache_cells = true,
+                                                                           plant_work* work = nullptr) noexcept;
 
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
     [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z,

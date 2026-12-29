@@ -17,6 +17,6 @@ struct scene_plant_area {
 };
 
 [[nodiscard]] scene_plant_area query_scene_plants(const scene_foliage_kernel& kernel, std::string_view layer,
-                                                 plant_rect area, scene_plant_limits limits = {}) noexcept;
+                                                  plant_rect area, scene_plant_limits limits = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

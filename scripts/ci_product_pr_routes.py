@@ -95,7 +95,7 @@ def plan_routes(full, segments, event_path, paths):
 def tooling_stage_rids(suites):
     if 'renderer' in suites:
         return ['linux-x64', 'osx-arm64', 'win-x64']
-    return ['linux-x64'] if 'coverage' in suites else []
+    return ['linux-x64'] if {'coverage', 'items'}.intersection(suites) else []
 
 
 def group_reuse(plan, vouch):

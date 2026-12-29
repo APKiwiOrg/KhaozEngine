@@ -156,8 +156,8 @@ without skips. Coverage requires a nonempty inventory and passing tests, includi
 tests, without skips. Physics Trace requires at least one executed test in its TRX. Its archive is
 named `tooling-physics-trace-<sha>` because the native trace comparison in the same run downloads
 every `physics-trace-*` archive. Retries can
-replace evidence from previous attempts. Navigation consumes the physics stage. The other suites
-can still validate if the stage build fails. The primary matrices and test filters match the
+replace evidence from previous attempts. Renderer, Coverage, Items and Navigation require the native
+stage. Physics Trace can still validate if the stage build fails. The primary matrices and test filters match the
 standalone pull request paths they replaced.
 Every selected lane contributes to `CI passed`.
 

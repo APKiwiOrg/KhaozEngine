@@ -173,7 +173,7 @@ jobs:
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
       - uses: ./.github/actions/physics-test-stage
-        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        if: hashFiles('KhaozEngine.Render3D/Models/NativeGltfDocument.cs') != ''
         with:
           source: ${{ inputs.pr-stage-source || 'hosted' }}
           rid: ${{ runner.os == 'macOS' && 'osx-arm64' || runner.os == 'Windows' && 'win-x64' || 'linux-x64' }}
@@ -257,6 +257,13 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - uses: ./.github/actions/physics-test-stage
+        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        with:
+          source: ${{ inputs.pr-stage-source || 'hosted' }}
+          rid: linux-x64
+          world-data: 'true'
+          allow-host-build: ${{ inputs.pr-stage-source == '' }}
       - name: Build
         shell: bash
         env:
@@ -432,7 +439,7 @@ jobs:
       - uses: ./.github/actions/shader-stage-cache
         if: hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
       - uses: ./.github/actions/physics-test-stage
-        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        if: hashFiles('KhaozEngine.Render3D/Models/NativeGltfDocument.cs') != ''
         with:
           source: ${{ inputs.pr-stage-source || 'hosted' }}
           rid: linux-x64

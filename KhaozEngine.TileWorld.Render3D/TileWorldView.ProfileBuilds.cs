@@ -98,7 +98,7 @@ public sealed partial class TileWorldView
         _usedWaterStep = false;
         try
         {
-            _profileBuilds.Pump(RegionCoord.Of(x, z), CanApplyProfileBuild);
+            _profileBuilds.Pump(RegionCoord.Of(x, z), _canApplyProfileBuild);
             if (!_usedWaterStep) CaptureNextChange();
         }
         finally { DropFailedProofs(); }

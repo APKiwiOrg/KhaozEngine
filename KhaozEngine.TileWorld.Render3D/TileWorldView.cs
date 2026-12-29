@@ -215,6 +215,7 @@ public sealed partial class TileWorldView : IDisposable
             TileWorldPropClusters.Validate(catalogs, _options.PropLayers);
         _planes = Math.Max(0, doc.PlaneCount);
         _terrainPickFilter = IsRenderedTerrain;
+        _canApplyProfileBuild = CanApplyProfileBuild;
         _walkSurfacePickFilter = IsGameplayObject;
         _onCpuBuild = onCpuBuild;
         _propLayerResolver = resolver;

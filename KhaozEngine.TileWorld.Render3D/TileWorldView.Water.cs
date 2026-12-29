@@ -32,9 +32,8 @@ public sealed partial class TileWorldView
     }
 
     /// <summary>Submit this frame's water. Scene-depth planes are collected once per region-plane mesh and
-    /// cached. Authored-bed planes are those of complete prepared region generations: call
-    /// <see cref="Flush()"/> after changing a look or source data and before submitting a frame. Neither walk
-    /// prepares resources or performs I/O.</summary>
+    /// cached. Authored-bed planes are those on the screen, in the look of the last <see cref="Draw"/> or
+    /// <see cref="Flush()"/>. Neither walk prepares resources or performs I/O.</summary>
     public void DrawWaterPlanes()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

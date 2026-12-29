@@ -3795,8 +3795,8 @@ as evidence.
 
 ## 20.27.2
 
-- A Decor to Gameplay promotion in a `TileRegionResidencyProfile` builds full ground and ground cover from
-  detached snapshots on background workers. The results are applied nearest first under the
+- A Decor to Gameplay promotion in a `TileRegionResidencyProfile` no longer stalls the frame. Its full ground and
+  ground cover are built from detached snapshots on background workers and applied nearest first under the
   per-frame caps, with cover under its own cap. The coarse ground and far prop clusters keep drawing until the full
   ground replaces them, so a promotion never shows a hole. A promotion marks no neighbour.
 - `TileRegionResidency.PrimeAround` under a profile settles synchronously only the regions it loaded from `Unloaded`

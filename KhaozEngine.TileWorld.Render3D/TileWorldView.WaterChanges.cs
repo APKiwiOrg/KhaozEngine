@@ -227,6 +227,9 @@ public sealed partial class TileWorldView
         return false;
     }
 
+    // Kept, so an idle frame allocates no delegate for it.
+    readonly Func<TileWorldBuildKey, bool> _canApplyProfileBuild;
+
     bool CanApplyProfileBuild(TileWorldBuildKey key) => key.Kind != TileWorldBuildKind.WaterCertification ||
         (!_usedWaterStep && _changes.TryGetValue((key.Region, key.Plane), out TileWaterChange? change) && !HasOlderOverlap(change));
 

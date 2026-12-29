@@ -11,6 +11,14 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.TileWorld;
 
+internal static class TileWaterProducer
+{
+    /// <summary>The producer's own capture and proof, outside of any view.</summary>
+    internal static TileWaterTriangleOutcome Prove(TileWaterPreparation water, RegionCoord region, int plane,
+        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
+        TileWaterTrianglePreparation.Capture(water, region, plane, sources, context).Certify(new TileWaterProof.Gate().Permit());
+}
+
 /// <summary>An independent bed oracle: binary64 vertical-line intersection with every triangle of the actual
 /// surface geometry, in world space. It shares nothing with the field producer.</summary>
 internal static class TileWaterBedOracle
@@ -218,7 +226,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         Assert.Equal(2, scene.TriangleFields.Count);
         // The datum makes rest depth level-independent, so the level key is the only witness of which field a
         // plane binds. Build each level's field from the same accepted surface and match it by Level.
-        TileWaterTriangleOutcome expected = TileWaterTrianglePreparation.Prepare(new TileWaterPreparation(
+        TileWaterTriangleOutcome expected = TileWaterProducer.Prove(new TileWaterPreparation(
                 TileWaterPlanes.Collect(doc, TileRenderTestData.Catalogs, Origin, 0).ToArray(),
                 new TileWaterSourceStamp(doc, [], null), 0f, null), Origin, 0, r => view.AcceptedGroundSurface(r, 0),
             new TileWaterSourceContext(doc, TileRenderTestData.Catalogs, new TileGroundMesherOptions(), null));

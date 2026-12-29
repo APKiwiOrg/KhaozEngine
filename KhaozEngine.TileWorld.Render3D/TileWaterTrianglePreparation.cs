@@ -73,10 +73,6 @@ internal static partial class TileWaterTrianglePreparation
         _ => TileWaterOpticsFailureKind.UnrepresentableSurface,
     };
 
-    internal static TileWaterTriangleOutcome Prepare(TileWaterPreparation water, RegionCoord region, int plane,
-        Func<RegionCoord, TileGroundSurfaceSnapshot?> sources, in TileWaterSourceContext context) =>
-        Capture(water, region, plane, sources, context).Certify(new TileWaterProof.Gate().Permit());
-
     static TileWaterSourceStamp? Stamp(HashSet<TileWaterOpticsDependency> inspected, in TileWaterSourceContext context) =>
         context.Registry is null ? null : new TileWaterSourceStamp(context.Document, inspected, context.Registry);
 

@@ -113,10 +113,11 @@ overlapping fragment, it additionally counts the number of clip edges times the 
 count during the cut. This is cumulative across a strict room coverage pass.
 
 `MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
-half-plane pass of a polygon intersection or difference. The charge applies when either starting
-polygon has more than eight corners. Strict coverage shares this counter with its occupied partition.
-Occupied water has one counter for each occupied partition it builds. Uncovered-fragment subtraction
-has its own `MaxPrismFragmentWork` charge.
+half-plane pass of a polygon intersection or difference. The charge applies when the starting subject
+corner count times the cutter edge count exceeds 128. One pair check covers cuts at or below that
+product. Strict coverage shares this counter with its occupied partition. Occupied water has one counter
+for each occupied partition it builds. Uncovered-fragment subtraction has its own
+`MaxPrismFragmentWork` charge.
 
 | Limit | Evaluated sites |
 | --- | --- |
@@ -373,6 +374,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.3"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapCapacityDemandOrigin.cs | `site` | `LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapMembershipPointKernel.cs | `"MapMembershipPointKernel.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedClipWork.cs | `"MapOccupiedClipWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.2"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
@@ -382,6 +384,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.PrismVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapPrismFragmentWork.cs | `"MapPrismFragmentWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapPrismGeometry.cs | `"MapPrismGeometry.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismPeerWork.cs | `"MapPrismPeerWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |

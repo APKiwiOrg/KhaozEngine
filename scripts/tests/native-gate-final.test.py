@@ -106,6 +106,7 @@ class Final(GateCase):
                 self.assertEqual([command.partition(" -f ")[2] for command in self.plan((path, "// More\n"))[1].by_hand], legs)
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")
         self.assertIn("native-gate: passed, 1 known failures, but the change still needs a full hosted GPU run", self.first.output)
+        self.assertIn("the entire Product CI run for the same commit to pass", self.first.output)
 
     def test_builds_a_commit_with_the_ordinary_preset(self):
         self.assertEqual([preset for preset in self.presets if preset.endswith("-dev")], [])

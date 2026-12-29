@@ -421,8 +421,10 @@ script you change yourself. Builds for other hosts, sanitizers, packing and wind
 no run of the gate takes the focus of the desktop.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
-shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. Start
-them by hand once Product CI has built the commit, one after the other, since a new run on a branch cancels the last one.
+shaders or the C# renderer the verdict of a final run therefore includes the commands of the full hosted GPU run.
+A hosted GPU run started by hand needs the entire Product CI run for the same commit to pass because the managed
+jobs have no build of their own and the native jobs otherwise build with the runner's GCC 13.
+Start the hosted runs one after the other, since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|

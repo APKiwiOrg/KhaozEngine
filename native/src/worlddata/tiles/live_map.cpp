@@ -1,5 +1,6 @@
 #include "live_map.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <mutex>
 #include <stdexcept>
@@ -64,9 +65,10 @@ live_map::prepared_regions live_map::prepare(std::span<const live_map_change> ch
             ++capacity;
         }
     }
-    if (capacity > regions_.bucket_count() || (capacity != 0 && regions_.bucket_count() <= 1)) {
+    const auto buckets = regions_.bucket_count();
+    if (capacity > buckets || (capacity != 0 && buckets <= 1)) {
         const std::unique_lock hold(mutex_);
-        regions_.reserve(capacity);
+        regions_.reserve(std::max(capacity, std::size_t{2} * buckets));
     }
     return prepared;
 }

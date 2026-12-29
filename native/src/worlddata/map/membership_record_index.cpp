@@ -29,7 +29,7 @@ bool membership_record_index::add_surfaces(const map_effective_view& view, std::
 std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build_records(const map_effective_view& view, std::size_t& bytes,
                                        membership_byte_refusal* refusal) {
-    const membership_prepare_failure capacity{membership_prepare_status::capacity_exceeded, {}};
+    membership_prepare_failure capacity{membership_prepare_status::capacity_exceeded, {}};
     constexpr auto witness_bytes = membership_byte_sizes::rank + membership_byte_sizes::rank;
     if (!reserve_membership_bytes(view.records.size(), witness_bytes, bytes, refusal))
         return capacity;

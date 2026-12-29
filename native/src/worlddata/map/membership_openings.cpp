@@ -51,7 +51,7 @@ void visit_opening_cells(const map_effective_view& view, const membership_demand
         const auto& footprint = std::get<space_footprint>(space.footprint->value);
         const std::array bounds{footprint.lower.opening, footprint.upper.opening};
         for (std::size_t i = 0; i < bounds.size(); ++i) {
-            const auto* record = bounds[i] ? view.record(*bounds[i]).record : nullptr;
+            const auto* record = bounds[i] ? view.record(filled(bounds[i])).record : nullptr;
             const auto* opening = record == nullptr ? nullptr : std::get_if<horizontal_opening>(&record->value);
             const auto* patch = opening == nullptr ? nullptr : view.read(opening->patch);
             if (patch == nullptr)

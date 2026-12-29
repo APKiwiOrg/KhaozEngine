@@ -30,15 +30,22 @@ std::optional<std::int32_t> int32_of(const json_value& object, std::string_view 
     return static_cast<std::int32_t>(*number);
 }
 
-void read_tiles(const json_value& root, std::vector<root_tile>& tiles) {
+void read_tiles(const json_value& root, std::vector<root_tile>& tiles, std::string_view source_path) {
     const auto list = member_named(root, "tiles");
     if (!list || list->kind() != json_kind::array)
         return;
     list->for_each_element([&](std::size_t, const json_value& entry) {
         const auto index = static_cast<std::int32_t>(tiles.size());
         const auto path = "$.tiles[" + std::to_string(index) + ']';
+        const auto error = [&](reason code, std::string_view field) {
+            refusal detail(code);
+            detail.field_path(field).index(index);
+            if (!source_path.empty())
+                detail.source_name(source_path).path(source_path);
+            return detail;
+        };
         if (entry.kind() != json_kind::object)
-            reject(refusal(reason::schema_object_required).field_path(std::string_view(path)).index(index));
+            reject(error(reason::schema_object_required, path));
         const auto x = int32_of(entry, "x");
         const auto z = int32_of(entry, "z");
         std::string hash;
@@ -50,9 +57,7 @@ void read_tiles(const json_value& root, std::vector<root_tile>& tiles) {
         }
         if (!x || !z || hash.empty()) {
             const std::string_view member = !x ? ".x" : !z ? ".z" : ".hash";
-            reject(refusal(reason::schema_value_required)
-                       .field_path(std::string_view(path + std::string(member)))
-                       .index(index));
+            reject(error(reason::schema_value_required, path + std::string(member)));
         }
         tiles.push_back({*x, *z, std::move(hash)});
     });
@@ -123,12 +128,13 @@ directory_page_ref read_reference(const json_value& item, std::int32_t index) {
 
 } // namespace
 
-manifest_index read_manifest_index(const json_value& root, const fp::FpScope& document_fp) {
+manifest_index read_manifest_index(const json_value& root, const fp::FpScope& document_fp,
+                                   std::string_view source_path) {
     manifest_index index;
     index.scheme_version = int32_of(root, "schemeVersion").value_or(1);
     if (const auto size = member_named(root, "sculptCellSize"); size && size->kind() == json_kind::number)
         (void)json::parse_number(document_fp, size->number(), index.sculpt_cell_size);
-    read_tiles(root, index.tiles);
+    read_tiles(root, index.tiles, source_path);
     if (const auto storage = member_named(root, "surfaceStorage")) {
         if (storage->kind() != json_kind::array)
             reject(refusal(reason::schema_array_required).field_path("surfaceStorage"));
@@ -140,12 +146,14 @@ manifest_index read_manifest_index(const json_value& root, const fp::FpScope& do
 }
 
 void check_manifest_index(manifest_index& index, std::span<const surface_row> surfaces,
-                          std::string_view source_directory) {
+                          std::string_view source_directory, std::string_view source_path) {
     if (!(index.sculpt_cell_size > 0.0F) || std::isinf(index.sculpt_cell_size)) {
         const bool finite = std::isfinite(index.sculpt_cell_size);
-        reject(refusal(finite ? reason::value_outside_range : reason::value_nonfinite)
-                   .field_path("$.sculptCellSize")
-                   .actual_number(static_cast<double>(index.sculpt_cell_size)));
+        refusal detail(finite ? reason::value_outside_range : reason::value_nonfinite);
+        detail.field_path("$.sculptCellSize").actual_number(static_cast<double>(index.sculpt_cell_size));
+        if (!source_path.empty())
+            detail.source_name(source_path).path(source_path);
+        reject(detail);
     }
     std::vector<std::string_view> names;
     for (const auto& row : surfaces)

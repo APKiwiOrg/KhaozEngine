@@ -155,7 +155,8 @@ class open_map {
     template <typename Use> [[nodiscard]] auto with_file(Use use) const;
     /// Without a root when the bytes still have the known hash.
     [[nodiscard]] file_facts read_file(std::string_view known) const;
-    [[nodiscard]] static file_facts read_bytes(std::string_view bytes, root_form form, std::string_view directory);
+    [[nodiscard]] static file_facts read_bytes(std::string_view bytes, const root_options& options,
+                                               std::string_view source_path = {});
     [[nodiscard]] map_lease show(const file_facts& file);
     void draft_tiles(const version& last, map_picture& next);
     void draft_directory(const version& last, map_picture& next);

@@ -3619,7 +3619,7 @@ comparison or an intentional fixture refresh.
 
 `read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
 the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
-no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
+no tree of the file, and no exception leaves it. A file above 128 MiB is refused by its size before it is
 read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
@@ -3635,7 +3635,10 @@ read, as in C#. Then it refuses in C#'s order:
    patches are no part of that rest. A manifest's foliage is written out and read on its own before it.
 8. Values of the wrong type or range, in the order of the file.
 
-It does not make C#'s check of the whole document. A root that only that check refuses is read.
+The native reader omits C#'s whole-document validation. It can therefore accept a root
+that only that validation refuses, or report a later refusal when several inputs are invalid.
+A native value refusal gives its structured reason and field path where available. The
+managed serializer can also report a line and byte position.
 
 The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
 A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
@@ -3744,7 +3747,7 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 256 MiB budget, which the parser has as well.
+a file once and checks the size on that handle against the 128 MiB budget, which the parser has as well.
 The rows of the four lists are counted before one is made, and more than 1,048,576 are refused. C# has both
 limits in `MapDocumentLimits`. Like .NET, the loader resolves
 the dot segments of the directory by text before it opens the file, and a refusal keeps the
@@ -3808,7 +3811,9 @@ current one to any thread, and a lease answers the same for as long as it is hel
   with the cells of every tile and page whose hash is the same, and show it at the end. A refusal or a lack of
   memory leaves the old one.
 - A number from `name_numbers` stands for each tile, page and patch in the store, whose keys are smaller than the
-  names of a map. No number is given twice while the map is open.
+  names of a map. No number is given twice while the map is open. Reloads remove obsolete blocks from
+  the current generation. The reader keeps their name-to-number entries until the document closes,
+  so a long-lived document that reloads many distinct names retains those entries.
 
 The snapshot ID is C#'s: `manifest:` and the SHA-256 of `map.json` as it was read, or `doc:` and the SHA-256 over
 the root digest and the digests of the patches in the order of their keys. `open-maps.tsv` holds both and the root
@@ -3836,7 +3841,8 @@ it, and reads the facts, digests and tiles of a lease. `MapReader` in
 only tests use it so far.
 
 - A document, a lease and the detail of a refusal have tokens as the block store has them. A lease reads on after its
-  document is closed. Reloads of one document take turns.
+  document is closed. Reloads of one document take turns. A failure to allocate the returned lease
+  can occur after a successfully read generation has been published.
 - A map that is refused is no failed call: the status is `KHAOZ_OK` and the refusal record is present. A lack of
   memory is a status, never a refusal. The caller sets no limit.
 - A refusal is a reason, which is the number of `MapDocumentRefusal`, and a detail that is read record by record.

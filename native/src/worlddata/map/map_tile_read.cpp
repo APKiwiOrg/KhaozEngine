@@ -31,7 +31,11 @@ void map_tile_reader::rows(const json_value& value, map_tile_rows<Row>& result, 
         refuse_value(reading_.path);
     // A row takes many times the bytes of an empty object, so the list is made once and never grows.
     std::size_t count = 0;
-    value.for_each_element([&](std::size_t, const json_value&) { ++count; });
+    value.for_each_element([&](std::size_t, const json_value& item) {
+        if (root_checked_ && item.kind() == json_kind::null)
+            refuse_value(reading_.path);
+        ++count;
+    });
     auto& list = result.emplace();
     list.reserve(count);
     value.for_each_element([&](std::size_t index, const json_value& item) {

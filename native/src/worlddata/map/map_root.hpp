@@ -164,5 +164,7 @@ inline constexpr std::size_t max_map_root_containers = 4'194'304;
 
 /// Reads map.json as C# does, or returns C#'s first refusal. No exception leaves it.
 [[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options = {}) noexcept;
+[[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options,
+                                            std::string_view source_path) noexcept;
 
 } // namespace khaoz::worlddata::map

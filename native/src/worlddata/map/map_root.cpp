@@ -149,7 +149,8 @@ struct root_reader {
         }
     }
 
-    static map_root_result read(std::string_view file, const root_options& options) {
+    static map_root_result read(std::string_view file, const root_options& options, std::string_view source_path,
+                                bool& document_names) {
         if (auto refused = check_map_root_size(file.size()))
             reject(*refused);
         const auto result = std::make_shared<map_root>();
@@ -169,7 +170,9 @@ struct root_reader {
         digest_source source;
         manifest_index index;
         if (manifest) {
-            index = read_manifest_index(root, document_fp);
+            document_names = false;
+            index = read_manifest_index(root, document_fp, source_path);
+            document_names = true;
         } else {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
         }
@@ -184,7 +187,9 @@ struct root_reader {
                 read_block(slot, json_value::document(slot.absent), slot.member, source);
         source.surfaces = read_surfaces(root_value(source, "surfaces"));
         if (manifest) {
-            check_manifest_index(index, source.surfaces, options.source_directory);
+            document_names = false;
+            check_manifest_index(index, source.surfaces, options.source_directory, source_path);
+            document_names = true;
             source.sculpt_cell_size = index.sculpt_cell_size;
             for (const auto& page : index.directory)
                 source.stored_surfaces.emplace_back(page.surface_id);
@@ -232,12 +237,28 @@ std::optional<json_value> map_root::member(std::string_view name) const {
 }
 
 map_root_result read_map_root(std::string_view file, const root_options& options) noexcept {
+    return read_map_root(file, options, {});
+}
+
+map_root_result read_map_root(std::string_view file, const root_options& options,
+                              std::string_view source_path) noexcept {
+    bool document_names = true;
     try {
-        return root_reader::read(file, options);
-    } catch (const refusal_error& failure) {
-        return failure.detail;
+        return root_reader::read(file, options, source_path, document_names);
+    } catch (refusal_error& failure) {
+        auto& detail = failure.detail;
+        if (document_names && !source_path.empty()) {
+            detail.source_name(source_path);
+            if (detail.budget().view() == "MaxRootBytes" || detail.budget().view() == "MaxRootContainers" ||
+                detail.budget().view() == "MaxConvertedRootBytes")
+                detail.path(source_path);
+        }
+        return std::move(detail);
     } catch (const json::read_error&) {
-        return refusal(reason::schema_malformed);
+        refusal detail(reason::schema_malformed);
+        if (document_names && !source_path.empty())
+            detail.source_name(source_path);
+        return detail;
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {

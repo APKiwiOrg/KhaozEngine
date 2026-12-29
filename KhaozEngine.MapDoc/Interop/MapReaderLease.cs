@@ -7,11 +7,17 @@ using static KhaozEngine.Native.Interop.khaoz_status_code;
 namespace KhaozEngine.MapDoc.Interop;
 
 /// <summary>One generation of a map that the native reader holds. It answers the same until it is disposed.</summary>
-internal sealed unsafe class MapReaderLease(khaoz_map_lease_info info) : IDisposable
+internal sealed unsafe class MapReaderLease : IDisposable
 {
-    readonly MapLeaseHandle _lease = new(info.lease);
+    readonly MapLeaseHandle _lease = new(0);
 
-    internal ulong Generation { get; } = info.generation;
+    internal ulong Generation { get; private set; }
+
+    internal void Receive(khaoz_map_lease_info info)
+    {
+        _lease.Receive(info.lease);
+        Generation = info.generation;
+    }
 
     internal khaoz_map_facts Facts() => _lease.Use(token =>
     {

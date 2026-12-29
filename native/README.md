@@ -2675,6 +2675,26 @@ for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are 
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.
 
+### Producers area
+
+A producer makes drawable data from one leased world data version, so that a chunk takes one native call instead of
+several per vertex. The sources are in [`src/render/producers`](src/render/producers) and belong to the `render`
+domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A producer
+reads the world through the C++ headers in `khaoz/worlddata` and compiles only when `worlddata` is selected too. A
+render library without it still exports every door, and each answers `KHAOZ_ERROR_UNSUPPORTED` and writes nothing.
+`render.Cpu.ProducersUnsupported` proves that in every build.
+
+A door takes a lease token and a sized, versioned descriptor. It takes its own share of the leased version, so the
+caller may release the lease once the call returns. All pointers, counts and strides are checked before use and no
+exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
+the buffers need. A door may run on any thread.
+
+`khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
+and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
+`TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
+A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
+mesh that was made from it.
+
 ## Audio and image domains
 
 ### Device-free audio mixer

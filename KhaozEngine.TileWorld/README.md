@@ -8,8 +8,9 @@ height lattice, ground and overlay materials, tile-anchored objects and named ma
 directory. GPU-free and render-free, so client, server, editor and authoring tool read one document through one
 path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Server`.
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
-You can create a world in memory without the library. Opening a world file or creating the first tile layer
-requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+You can create a layer-free world in memory without the library. Opening a world file or creating the first tile
+layer requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+Creating a collision region, baking collision for loaded regions and opening those worlds in the editor require the native worlddata library.
 A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
@@ -130,16 +131,19 @@ what a failed rebake and a source that writes into its own mesh do.
 
 ### Collision map comparison reads
 
-A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
-make one, nothing in production does. It starts with the first internal comparison read of that map. Until then the map holds no mirror, and its methods
-make no native call. Every public method keeps reading and writing the managed map. The read borrows
-one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
+A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
+and writes use the same flags as live native move and path queries. Native queries hold the region table for one call.
+One writer can update the flags while a query reads them, so a query may observe several edits. A region block
+stays alive for as long as its managed holder or native map retains it.
+
+The first internal comparison read still starts a mirror with its own native document and lineage. A comparison read
+borrows one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
 for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
 key order of the live map when it was published. A region added to both later can take a different
 place, because the live map reuses the slots of removed keys and the copy has none.
 
 The first publication holds the whole map, including every edit made before the mirror started. After
-that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
+that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region when they change it. A call
 that changes nothing marks nothing. The next read sends each marked region once, as its current flags
 or as a removal, and the key order that the live dictionary enumerates at that moment. When every
 region and the key order are back to their published state, the native generation stays the same. A
@@ -405,8 +409,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
-- **A missing library shows at the first layer or file operation.** You can construct a layer-free document in memory.
-  Creating a layer, loading a world or saving a world requires the native worlddata library.
+- **The first layer requires the native worlddata library.** You can construct a layer-free document in memory.
 - **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
   and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
   the same call can be tried again.

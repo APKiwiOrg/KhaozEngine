@@ -76,6 +76,11 @@ internal sealed class TileMapMirror(TileCollisionMap map) : IDisposable
         ReserveChanges(batch.Changes.Length);
     }
 
+    internal void ReserveRecord()
+    {
+        if (!_disposed) _changed.EnsureCapacity(checked(_changed.Count + 1));
+    }
+
     internal void ReserveChanges(int count)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -150,15 +155,14 @@ internal sealed class TileMapMirror(TileCollisionMap map) : IDisposable
                 ref var row = ref rows[i];
                 row.key = Key(edited[i]);
                 row.action = (byte)KHAOZ_TILES_REMOVE;
-                if (map.Planes(edited[i]) is not { } planes) continue;
+                if (map.Block(edited[i]) is not { } block) continue;
+                using var held = new TileCollisionFlagsView(block);
+                var values = held.Values;
                 row.action = (byte)KHAOZ_TILES_UPSERT;
                 row.flags = bits + at;
-                row.flag_count = (uint)(planes.Length * TileRegion.TileCount);
-                foreach (ushort[] plane in planes)
-                {
-                    plane.CopyTo(flags, at);
-                    at += plane.Length;
-                }
+                row.flag_count = (uint)values.Length;
+                values.CopyTo(flags.AsSpan(at));
+                at += values.Length;
             }
             var from = previous?.Info ?? default;
             var patch = new khaoz_tiles_map_patch

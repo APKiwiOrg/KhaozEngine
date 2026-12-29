@@ -94,11 +94,10 @@ internal readonly unsafe ref struct TileMapRead
         {
             RegionCoord region = new(key.rx, key.rz);
             copy.EnsureRegion(region);
-            foreach (ushort[] plane in copy.Planes(region)!)
-            {
-                flags.AsSpan(at, plane.Length).CopyTo(plane);
-                at += plane.Length;
-            }
+            using var held = new TileCollisionFlagsView(copy.Block(region));
+            var values = held.Values;
+            flags.AsSpan(at, values.Length).CopyTo(values);
+            at += values.Length;
         }
         return copy;
     }

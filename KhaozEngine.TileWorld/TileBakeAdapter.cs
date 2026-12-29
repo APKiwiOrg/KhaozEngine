@@ -14,7 +14,7 @@ internal readonly record struct TileBakedRows(int PlaneCount, khaoz_tiles_collis
     khaoz_tiles_collision_operation[] Operations);
 
 /// <summary>A region with all of its new flags, or with null when it is removed.</summary>
-internal readonly record struct TileCollisionChange(RegionCoord Region, ushort[][]? Planes);
+internal readonly record struct TileCollisionChange(RegionCoord Region, TileNativeBlock? Flags);
 
 /// <summary>The checked changes from one revision of a map to a bake result, in order and with every array they store.</summary>
 internal sealed record TileCollisionBatch(TileCollisionChange[] Changes, int PeakCount, ulong Revision)
@@ -26,7 +26,7 @@ internal sealed record TileCollisionBatch(TileCollisionChange[] Changes, int Pea
         Require(baked.PlaneCount == map.PlaneCount && baked.Flags.Length == baked.Regions.Length * stride);
 
         // The native order starts from the published keys alone, so this dictionary must not have the free slots of the map.
-        var order = new Dictionary<RegionCoord, ushort[][]?>();
+        var order = new Dictionary<RegionCoord, TileNativeBlock?>();
         foreach (var region in map.Regions) order.Add(region, null);
         int peak = order.Count;
         var changes = new List<TileCollisionChange>(baked.Operations.Length);
@@ -48,23 +48,15 @@ internal sealed record TileCollisionBatch(TileCollisionChange[] Changes, int Pea
             long offset = slot++ * stride;
             Require(row.key.rx == region.Rx && row.key.rz == region.Rz && row.flag_offset == offset && row.flag_count == stride);
             var flags = baked.Flags.AsSpan((int)offset, (int)stride);
-            if (added is null && Holds(map.Planes(region)!, flags)) continue;
-            var planes = added ?? map.NewStorage();
-            for (int plane = 0; plane < planes.Length; plane++) PlaneOf(flags, plane).CopyTo(planes[plane]);
-            if (added is null) changes.Add(new(region, planes));
+            using var existing = new TileCollisionFlagsView(map.Block(region));
+            if (added is null && flags.SequenceEqual(existing.Values)) continue;
+            var block = added ?? map.NewStorage();
+            using var target = new TileCollisionFlagsView(block);
+            flags.CopyTo(target.Values);
+            if (added is null) changes.Add(new(region, block));
         }
         return new([.. changes], peak, revision);
     }
-
-    private static bool Holds(ushort[][] planes, ReadOnlySpan<ushort> flags)
-    {
-        for (int plane = 0; plane < planes.Length; plane++)
-            if (!PlaneOf(flags, plane).SequenceEqual(planes[plane])) return false;
-        return true;
-    }
-
-    private static ReadOnlySpan<ushort> PlaneOf(ReadOnlySpan<ushort> flags, int plane) =>
-        flags.Slice(plane * TileRegion.TileCount, TileRegion.TileCount);
 
     private static void Require(bool valid)
     {

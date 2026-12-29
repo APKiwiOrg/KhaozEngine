@@ -15134,9 +15134,11 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-You can create a world in memory without the native library. Opening or saving a world folder requires its
-worlddata domain, including for worlds without tile layers. Each open captures the
-manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+You can create a layer-free world in memory without the native library. Opening or saving a world folder
+requires its worlddata domain, including for worlds without tile layers. Allocating a collision region
+also requires that domain, including when baking collision or opening a world with loaded regions in
+`TileEditingDocument`. Each open captures the manifest once and runs any registered migrations on
+that capture. `TileWorldFiles.Open(dir)` exposes the
 original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
 `ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
 A null hash stays null as written in the manifest, and reading a file with that hash refuses with
@@ -15506,7 +15508,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
+| The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.

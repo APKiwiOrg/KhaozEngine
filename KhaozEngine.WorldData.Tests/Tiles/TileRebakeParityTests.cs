@@ -267,7 +267,9 @@ public sealed class TileRebakeParityTests
         foreach (var region in map.Regions)
         {
             twin.EnsureRegion(region);
-            foreach (var (from, to) in map.Planes(region)!.Zip(twin.Planes(region)!)) from.CopyTo(to, 0);
+            using var from = new TileCollisionFlagsView(map.Block(region));
+            using var to = new TileCollisionFlagsView(twin.Block(region));
+            from.Values.CopyTo(to.Values);
         }
         return twin;
     }
@@ -279,7 +281,9 @@ public sealed class TileRebakeParityTests
         {
             RegionCoord region = new(key.Rx, key.Rz);
             map.EnsureRegion(region);
-            foreach (var (from, to) in planes.Zip(map.Planes(region)!)) Array.ConvertAll(from, bits => (ushort)bits).CopyTo(to, 0);
+            using var to = new TileCollisionFlagsView(map.Block(region));
+            for (int plane = 0; plane < planes.Length; plane++)
+                Array.ConvertAll(planes[plane], bits => (ushort)bits).AsSpan().CopyTo(to.Plane(plane));
         }
         return map;
     }

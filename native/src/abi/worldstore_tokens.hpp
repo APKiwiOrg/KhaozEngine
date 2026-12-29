@@ -12,6 +12,7 @@
 namespace khaoz::worlddata {
 
 enum class token_kind : uint64_t {
+    tile_live_map = 0x5700005000000000ULL,
     tile_save_plan = 0x5700006000000000ULL,
     tile_save_lock = 0x5700007000000000ULL,
     document = 0x5700008000000000ULL,

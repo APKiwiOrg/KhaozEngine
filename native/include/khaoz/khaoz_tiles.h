@@ -1548,6 +1548,103 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_t
                                                               khaoz_tiles_admission_result* result,
                                                               khaoz_tiles_refusal* refusal);
 
+/* A region of a live map. A KHAOZ_TILES_BLOCK_SHORTS holds plane_count times 4096 flags by plane, then Z, then X. */
+/* Block zero takes the region out. */
+typedef struct khaoz_tiles_map_region_block {
+    khaoz_tiles_region_coord key;
+    khaoz_worldstore_token block;
+} khaoz_tiles_map_region_block;
+
+/* Whether a body can stand on the tile, or take one step from it. The tile is the lowest x and z of the body. */
+enum khaoz_tiles_move_kind { KHAOZ_TILES_MOVE_STAND = 0, KHAOZ_TILES_MOVE_STEP = 1 };
+typedef struct khaoz_tiles_move_question {
+    khaoz_tiles_tile_coord tile;
+    int32_t size;
+    uint8_t kind;
+    uint8_t direction;
+    uint8_t reserved[2];
+} khaoz_tiles_move_question;
+
+/* One search of a batch. Its goals are goal_count tiles of the batch's goal list, from first_goal on. A single one */
+/* has one goal. The planes on the start and the goals are ignored. */
+typedef struct khaoz_tiles_path_question {
+    khaoz_tiles_tile_coord start;
+    int32_t plane;
+    uint32_t first_goal;
+    uint32_t goal_count;
+    int32_t agent_size;
+    int32_t radius;
+    uint8_t mode;
+    uint8_t reserved[7];
+} khaoz_tiles_path_question;
+
+/* The answer to one search. An argument that the search refuses leaves an outcome and no steps, and the other */
+/* searches of the batch still run. The steps lie in the step buffer of the batch from first_step on, in walk order */
+/* and without the start. */
+typedef struct khaoz_tiles_path_answer {
+    khaoz_tiles_product_outcome outcome;
+    int64_t expanded_cells;
+    uint32_t first_step;
+    uint32_t step_count;
+    int32_t goal_index;
+    uint32_t searches;
+    uint8_t reached;
+    uint8_t reserved[7];
+} khaoz_tiles_path_answer;
+
+/* Scratch that the caller lends to one call at a time. The first clean_cells distances are -1 on entry and exit. */
+/* A caller with uninitialized distances passes zero. */
+typedef struct khaoz_tiles_path_scratch {
+    int32_t* distances;
+    uint8_t* parents;
+    int32_t* queue;
+    int32_t* goal_cells;
+    uint32_t cell_capacity;
+    uint32_t goal_capacity;
+    uint32_t clean_cells;
+    uint32_t reserved;
+} khaoz_tiles_path_scratch;
+
+typedef struct khaoz_tiles_path_batch {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_path_question* questions;
+    const khaoz_tiles_tile_coord* goals;
+    khaoz_tiles_path_answer* answers;
+    khaoz_tiles_tile_coord* steps;
+    khaoz_tiles_path_scratch scratch;
+    uint32_t question_count;
+    uint32_t goal_count;
+    uint32_t step_capacity;
+    uint32_t reserved;
+} khaoz_tiles_path_batch;
+
+/* What the batch needs: cells in each window array, goal cells, and steps (zero if scratch was short). */
+typedef struct khaoz_tiles_path_needs {
+    uint32_t cells;
+    uint32_t goals;
+    uint32_t steps;
+} khaoz_tiles_path_needs;
+
+/* A live map of its own. The view stays valid until the map is released, and the caller keeps it no longer. The flag */
+/* memory of a region belongs to its block, so whoever holds a share of the block can still read it after a removal */
+/* and after the release of the map. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_create(int32_t plane_count, khaoz_worldstore_token* map,
+                                                         const void** view);
+/* Waits for active searches. The caller prevents any new call from using the view during release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_release(khaoz_worldstore_token map);
+/* Applies all rows in order or none. Waits for active searches. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_set_regions(khaoz_worldstore_token map,
+                                                              const khaoz_tiles_map_region_block* regions,
+                                                              uint32_t count);
+/* Writes 1 or 0 for each question. A bad size, kind or direction refuses the call before the first answer. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_can_move(const void* view, const khaoz_tiles_move_question* questions,
+                                                           uint32_t count, uint8_t* answers);
+/* Runs the searches in order on one hold of the map. Short scratch or a short step buffer reports all needs, and */
+/* then no answer counts. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_paths(const void* view, khaoz_tiles_path_batch* batch,
+                                                         khaoz_tiles_path_needs* needs);
+
 /* A collision flag map is a document of its own family. Lineage and base are zero for its first patch. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_patch_collision_map(khaoz_worldstore_token document,
                                                                   const khaoz_tiles_map_patch* patch,

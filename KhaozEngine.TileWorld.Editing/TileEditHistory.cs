@@ -92,6 +92,7 @@ public sealed class TileEditHistory
             if (joinsMove) entry = JoinMove(top!, entry);
             else if (game is not null) entry = new(game, Join(top!.Areas, entry.Areas), top.Before, entry.After);
 
+            follower?.Accept();
             step.Keep();
             if (joinsMove || game is not null) _undo[^1] = entry;
             else _undo.Add(entry);
@@ -99,7 +100,6 @@ public sealed class TileEditHistory
             Position = entry.After;
             _document = doc;
             _mergeBarrier = false;
-            follower?.Accept();
         }
         finally
         {
@@ -186,6 +186,7 @@ public sealed class TileEditHistory
             IReadOnlyList<TileDirtyRect> areas = follower?.PreparedAreas ?? named;
             to.EnsureCapacity(checked(to.Count + 1));
 
+            follower?.Accept();
             step.Keep();
             if (!undo) entry.Record = record;
             if (!undo || follower is not null) entry.Areas = areas;
@@ -193,7 +194,6 @@ public sealed class TileEditHistory
             to.Add(entry);
             Position = undo ? entry.Before : entry.After;
             _document = doc;
-            follower?.Accept();
             return record.Command;
         }
         finally

@@ -2,12 +2,15 @@
 #include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
+#include "worlddata/tiles/file_limits.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/region_write.hpp"
 #include "worlddata/tiles/save_read_back.hpp"
 #include "worlddata/tiles/world_file.hpp"
 
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <ostream>
 
@@ -386,6 +389,59 @@ TEST_CASE("Create requires an absent world and replace requires every region" *
     target.files.capture(captured);
     CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == previous);
     CHECK(std::ranges::distance(std::filesystem::directory_iterator(target.files.folder.path / "regions")) == 1);
+}
+
+TEST_CASE("A matching region must pass the JSON admission limit before it can be kept" *
+          doctest::test_suite("tiles_save_plan")) {
+    bool over_budget = true;
+    bool matching_file = true;
+    SUBCASE("The over-budget canonical file is present") {}
+    SUBCASE("The over-budget region has no file to reuse") { matching_file = false; }
+    SUBCASE("An admitted canonical file stays in place") { over_budget = false; }
+
+    auto authored = save_document(true);
+    auto& object = authored.residents.front().objects.emplace_back(test::stored_object("oak", {1, 1, 0}));
+    if (over_budget)
+        object.tags.emplace(file_limits::json_tokens, std::string{});
+    test::product_document document;
+    const auto world = document.publish(authored);
+    refusal_detail error;
+    const auto bytes = write_region_file(*world.snapshot, {0, 0}, error);
+    REQUIRE(bytes.size() <= file_limits::region_bytes);
+
+    destination target;
+    const auto manifest_before = matching_file ? destination_manifest(bytes) : std::string(minimal_manifest);
+    target.files.write_manifest(manifest_before);
+    if (matching_file)
+        target.write_region(bytes);
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output output;
+    const auto status = prepare(lock.token, request(world), output);
+    if (over_budget) {
+        CHECK(status == KHAOZ_OK);
+        CHECK_FALSE(output.value.plan);
+        test::check_file_bound(output.refusal, "jsonTokens", file_limits::json_tokens);
+        test::file_token_owner captured;
+        target.files.capture(captured);
+        CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == manifest_before);
+        const auto regions = target.files.folder.path / "regions";
+        CHECK(std::filesystem::exists(regions) == matching_file);
+        if (matching_file) {
+            CHECK(std::ranges::distance(std::filesystem::directory_iterator(regions)) == 1);
+            std::ifstream payload(regions / "r_0_0.json", std::ios::binary);
+            const std::string observed(std::istreambuf_iterator<char>{payload}, {});
+            CHECK(observed == bytes);
+        }
+    } else {
+        REQUIRE(status == KHAOZ_OK);
+        REQUIRE(output.value.plan);
+        khaoz_tiles_save_reply reply{};
+        REQUIRE(khaoz_tiles_commit_save(output.value.plan, &reply) == KHAOZ_OK);
+        output.refusal = reply.refusal;
+        CHECK(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_SAVED));
+        CHECK(reply.promoted == 0);
+    }
 }
 
 TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs" *

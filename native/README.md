@@ -2794,7 +2794,9 @@ counts promoted, removed and leftover scratch files.
 
 `khaoz_tiles_plan_version_save` reserves the lock for one operation. The plan compares the
 destination's manifest against the caller's known revisions, verifies retained region bytes and
-encodes and reads back the replacement in memory. A carried region needs a matching entry and
+encodes and reads back the replacement in memory. A resident region kept by canonical equality
+passes the write path's limits and readback unless the tracked home revision already proves it
+under the same layout. A carried region needs a matching entry and
 payload in the destination, and must decode under the new layout. The caller can read the old and
 new manifest snapshots and the region receipt before committing. Releasing the plan ends the
 reservation. A commit spends the plan and ends its reservation. The caller releases its token

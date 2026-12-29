@@ -919,6 +919,27 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
   round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
   are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
+- Two catalog upgrade runs at the same time no longer block each other. Every pending upgrade is published once and
+  both runs succeed. The work of a run whose process died is finished by the next one without a person. A run that
+  had fallen behind could take the draft away from one that was already publishing a later version, and both ended with
+  `KECU0009` or `KECU0007`. The catalog schema stays at version 4.
+  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
+  expected one, without a gap, has exactly one applied ledger row with an id this build ships. The run reports each of
+  them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
+  `KECU0007`, and the message names the first one no shipped upgrade published. This relies on a shipped definition
+  never changing its content, so a correction is a new id.
+- **Breaking.** `IContentAuthoringStore.FreezeDraftAsync` refuses a base version that is not the active one with
+  `base-version-moved` and leaves the marker alone. It used to replace any marker. `ContentPublisher.PrepareAsync` on
+  its own therefore needs the store's active version as its baseline.
+- **Breaking.** `IContentAuthoringStore.CommitPublishAsync` refuses when the open draft is no longer the one its publish
+  froze, with `ContentAuthoringRefusal.FrozenDraftChanged` or `FrozenDraftLost` and the new reason
+  `frozen-draft-changed`. It used to publish the older value and drop the newer edit. Only a store or wrapper without
+  the text companion publishes on this route. [#1311](https://github.com/APKiwiOrg/KhaozEngine/issues/1311)
+- An ordinary publish that fails while a bundle import runs no longer opens the import's draft for edits. A failed
+  publish onto an empty catalog now leaves a freeze it found standing, so after a first publish that died, hand edits
+  stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The refusal names both.
+  [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even

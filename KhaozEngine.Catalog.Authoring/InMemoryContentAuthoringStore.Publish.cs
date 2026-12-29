@@ -197,10 +197,7 @@ public sealed partial class InMemoryContentAuthoringStore
         // 6b. The applied ledger row, when this publish carries an upgrade. A duplicate id refuses HERE.
         ContentUpgradeRecord? upgrade = StageAppliedUpgrade(staged, request, plan.VersionNumber);
 
-        // 7. The draft, scoped to the rows and text this plan FROZE.
-        ContentDraft? draft = DraftAfterCommit(plan, text.PublishedText);
-
-        // 7b. The pack's version pointer, the last thing the build does and still inside the gate.
+        // 7. The pack's version pointer, the last thing the build does and still inside the gate.
         if (pointers is not null)
         {
             pointers.PutVersionPointerAsync(
@@ -231,7 +228,9 @@ public sealed partial class InMemoryContentAuthoringStore
         }
 
         _audit.Commit(staged);
-        _draft = draft;
+
+        // The commit confirmed that the draft is the one this plan froze, so nothing unpublished goes with it.
+        _draft = null;
 
         // 8. The active pointer, LAST.
         _activeVersion = plan.VersionNumber;

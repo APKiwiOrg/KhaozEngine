@@ -77,19 +77,27 @@ public static partial class ContentUpgradeRunner
         ContentUpgradeRun? run = null;
         try
         {
-            // Step 2. The runner never seeds. A host that imports its bundle calls RecordBaselineAsync next.
-            int active = await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false);
-            if (active <= 0)
+            // It ends: every further pass needs a version or a ledger row that another runner added.
+            while (true)
             {
-                return Stop(
-                    ContentUpgradeOutcome.NoCatalog,
-                    ContentUpgradeCodes.NoCatalog,
-                    FormattableString.Invariant(
-                        $"this catalog holds no published version, so there is nothing to upgrade. Import the shipped bundle and record the baseline for the {set.Count} shipped upgrade(s)."));
-            }
+                // Step 2. The runner never seeds. A host that imports its bundle calls RecordBaselineAsync next.
+                int active = await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false);
+                if (active <= 0)
+                {
+                    return Stop(
+                        ContentUpgradeOutcome.NoCatalog,
+                        ContentUpgradeCodes.NoCatalog,
+                        FormattableString.Invariant(
+                            $"this catalog holds no published version, so there is nothing to upgrade. Import the shipped bundle and record the baseline for the {set.Count} shipped upgrade(s)."));
+                }
 
-            run = new ContentUpgradeRun(store, ledger, registry, options, active, cancellationToken);
-            return await GatesAsync(store, ledger, set, options, run, cancellationToken).ConfigureAwait(false);
+                run = new ContentUpgradeRun(store, ledger, registry, set, options, active, cancellationToken);
+                if (await GatesAsync(store, ledger, set, options, run, cancellationToken).ConfigureAwait(false)
+                    is ContentUpgradeReport report)
+                {
+                    return report;
+                }
+            }
         }
         catch (Exception failure) when (ContentUpgradeFault.IsHandled(failure))
         {
@@ -105,7 +113,7 @@ public static partial class ContentUpgradeRunner
     /// <summary>
     /// Gates 3 to 7 and then the preview or the apply, with the run already standing on its active version.
     /// It is apart from <see cref="RunAsync"/> so that one handler covers every store call rather than one
-    /// per gate.
+    /// per gate. It answers null when the catalog moved between the gates, so they have to be asked again.
     /// </summary>
     /// <param name="store">The authoring store.</param>
     /// <param name="ledger">Its upgrade ledger half.</param>
@@ -113,7 +121,7 @@ public static partial class ContentUpgradeRunner
     /// <param name="options">The run's options.</param>
     /// <param name="run">The run, holding the active version and the report being built.</param>
     /// <param name="cancellationToken">Cancels the reads and the publishes.</param>
-    static async Task<ContentUpgradeReport> GatesAsync(
+    static async Task<ContentUpgradeReport?> GatesAsync(
         IContentAuthoringStore store,
         IContentUpgradeLedger ledger,
         ContentUpgradeSet set,
@@ -175,7 +183,10 @@ public static partial class ContentUpgradeRunner
         ContentUpgradeOutcome? draftStop = await run.ResolveOpenDraftAsync(pending).ConfigureAwait(false);
         if (draftStop is ContentUpgradeOutcome stopped)
         {
-            return run.Report(stopped);
+            // Another runner's next draft looks foreign to a run that read the ledger one version earlier.
+            return await MovedSinceAsync(store, ledger, active, recorded.Count, cancellationToken).ConfigureAwait(false)
+                ? null
+                : run.Report(stopped);
         }
 
         // Step 6. A pin elsewhere means the baseline is not the version in force. A pin ON the active version
@@ -193,14 +204,23 @@ public static partial class ContentUpgradeRunner
 
         run.PinnedOnActive = pinned is not null;
 
-        // Step 7. The hosted arm names the version it previewed, and a catalog that moved under it is refused.
+        // Step 7. The hosted arm names the version it previewed. Only the upgrades that preview listed may
+        // have moved the catalog since.
         if (options.ExpectedVersion is int expected && expected != active)
         {
-            return run.Stop(
-                ContentUpgradeOutcome.BaselineMoved,
-                ContentUpgradeCodes.BaselineMoved,
-                FormattableString.Invariant(
-                    $"expected catalog version {expected}, but version {active} is active, so the baseline moved since it was previewed. Preview again and rerun with the new version. Nothing was changed."));
+            if (ContentUpgradeVersionTrail.FirstUnexplained(expected, active, set, recorded) is int unexplained)
+            {
+                return run.Stop(
+                    ContentUpgradeOutcome.BaselineMoved,
+                    ContentUpgradeCodes.BaselineMoved,
+                    FormattableString.Invariant(
+                        $"{ContentUpgradeVersionTrail.Refusal(expected, active, unexplained)}, so the baseline moved since it was previewed. Preview again and rerun with the new version. Nothing was changed."));
+            }
+
+            foreach (ContentUpgradeDiagnostic note in ContentUpgradeVersionTrail.Notes(expected, active, set, recorded))
+            {
+                run.Note(note);
+            }
         }
 
         // Steps 8 to 10, with a recovered draft's definition moved to the front: only it can publish the
@@ -210,6 +230,15 @@ public static partial class ContentUpgradeRunner
             ? await run.PreviewAsync(ordered).ConfigureAwait(false)
             : await run.ApplyAsync(ordered).ConfigureAwait(false);
     }
+
+    static async Task<bool> MovedSinceAsync(
+        IContentAuthoringStore store,
+        IContentUpgradeLedger ledger,
+        int active,
+        int recorded,
+        CancellationToken cancellationToken)
+        => await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false) != active
+            || (await ledger.ListUpgradesAsync(cancellationToken).ConfigureAwait(false)).Count != recorded;
 
     /// <summary>
     /// Records every shipped definition as <see cref="ContentUpgradeDisposition.Baseline"/>, which is what a

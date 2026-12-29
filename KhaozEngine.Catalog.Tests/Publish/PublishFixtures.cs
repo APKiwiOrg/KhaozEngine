@@ -196,15 +196,7 @@ internal static class PublishFixtures
     public static Task ApplyAsync(InMemoryContentAuthoringStore store, params ContentEdit[] edits)
         => store.ApplyEditsAsync(edits, Actor, "oid:tests", "publish tests");
 
-    /// <summary>
-    /// Applies edits, prepares steps 1 to 8, and DISCARDS the draft afterwards, which stands in for the
-    /// commit. Chaining publishes needs it, because nothing the pipeline does is durable.
-    /// <para>
-    /// The freeze step 1 took is RELEASED first, because that is the other half of what the commit does and
-    /// a discard against a frozen draft is refused. It is <c>ContentPublishCommit</c> that owns the release
-    /// on a real publish, and this fixture drives the pipeline without it.
-    /// </para>
-    /// </summary>
+    /// <summary>Applies edits, prepares steps 1 to 8 and commits a valid plan's rows without a pack, so a chained publish finds the store at its base.</summary>
     public static async Task<ContentPublishPlan> PublishAsync(
         InMemoryContentAuthoringStore store,
         ContentPublisher publisher,
@@ -212,9 +204,14 @@ internal static class PublishFixtures
         params ContentEdit[] edits)
     {
         await ApplyAsync(store, edits).ConfigureAwait(false);
-        ContentPublishPlan plan = await publisher
-            .PrepareAsync(Request(baseline.VersionNumber), baseline)
-            .ConfigureAwait(false);
+        ContentPublishRequest request = Request(baseline.VersionNumber);
+        ContentPublishPlan plan = await publisher.PrepareAsync(request, baseline).ConfigureAwait(false);
+        if (plan.IsValid)
+        {
+            await store.CommitPublishAsync(plan, request, null).ConfigureAwait(false);
+            return plan;
+        }
+
         await store.ClearDraftFreezeAsync().ConfigureAwait(false);
         await store.DiscardDraftAsync(Actor, "oid:tests").ConfigureAwait(false);
         return plan;

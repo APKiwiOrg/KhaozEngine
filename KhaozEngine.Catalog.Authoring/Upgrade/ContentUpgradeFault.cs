@@ -36,8 +36,8 @@ static class ContentUpgradeFault
 
     /// <summary>
     /// Whether a fault is CONTENTION with another runner rather than a defect in the plan or the catalog.
-    /// The four refusal reasons are exactly what a second publisher produces: it took the draft, it took the
-    /// draft away, it moved the base version, or it recorded the upgrade first. A provider fault counts only
+    /// The refusals are exactly what a second publisher produces: it took the draft, it took the draft away or
+    /// changed it, it moved the base version, or it recorded the upgrade first. A provider fault counts only
     /// when the provider itself calls it transient.
     /// </summary>
     /// <param name="failure">The exception.</param>
@@ -46,7 +46,11 @@ static class ContentUpgradeFault
         ContentAuthoringException refused => refused.Reason is ContentAuthoringException.PublishInProgressReason
             or ContentAuthoringException.NoOpenDraftReason
             or ContentAuthoringException.BaseVersionMovedReason
-            or ContentAuthoringException.UpgradeAlreadyRecordedReason,
+            or ContentAuthoringException.UpgradeAlreadyRecordedReason
+            || refused.Refusal is ContentAuthoringRefusal.FrozenDraftLost
+                or ContentAuthoringRefusal.FrozenDraftChanged
+                or ContentAuthoringRefusal.TextPlanFreezeMismatch
+                or ContentAuthoringRefusal.TextPlanDraftMismatch,
         DbException provider => provider.IsTransient,
         _ => false,
     };

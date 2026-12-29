@@ -286,6 +286,7 @@ A consumer reads the reason and identifiers, never message wording.
 | `BaseVersionMoved` | A row or text publish expecting another baseline version | `ExpectedBaseVersion`, `ActualBaseVersion` |
 | `NoPendingDraft` | A row publish with no open draft carrying pending edits | None |
 | `FrozenDraftLost` | A publish whose store no longer holds its draft frozen for this base | `ExpectedBaseVersion` |
+| `FrozenDraftChanged` | A row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
 | `CandidateRejected` | A candidate rejected by validation | The complete owned read-only `Findings` snapshot |
 | `CandidateEditOperationUnsupported` | A candidate edit outside the four supported operations | `Type`, `Id`, `TypeKey`, `ActualOperation`, `EditOrdinal` |
 | `CandidateForkFlagInvalid` | A candidate fork flag absent from its schema or not Bool | `Type`, `Id`, `TypeKey`, `FieldName`, `EditOrdinal` |
@@ -477,7 +478,22 @@ Two things recover a marker nothing cleared, which is what a killed process leav
 version the store has moved past is STALE, and
 `ReadPublishBaselineAsync` clears it, which is the read every publish starts with. A marker naming the
 version the store still stands at belongs to a publish that died before its commit. A later publish
-overwrites that marker at step 1 and clears it on exit.
+of that version takes the marker over at step 1 and clears it on exit.
+
+A freeze names the version it is for, and `FreezeDraftAsync` refuses any other than the active one with
+`base-version-moved`, leaving the marker that stands there alone. A publisher that fell behind therefore cannot
+take the draft away from one that already publishes a later version.
+
+**The marker carries no owner, on purpose.** Two publishers of the same version share it, so one that fails can
+make the other's commit refuse. Nothing is lost by that: the commit writes nothing, the draft keeps every edit
+and the publish can be repeated. Naming the owner in the draft row would need a new schema version, which every
+older server refuses to open, so a host could not go back to its previous build. A refused publish can be
+repeated, a catalog that older servers refuse cannot be undone.
+
+The empty catalog is the one exception to clearing on exit. A bundle import freezes its draft for base 0, so an
+ordinary publish at base 0 that finds a marker standing leaves it there when it fails. After a first publish that
+died, a second one that fails keeps hand edits out as well. The next publish that succeeds takes the draft over,
+or a host calls `ClearDraftFreezeAsync`, and the refusal names both.
 
 The same-version marker carries no publisher identity, so an edit or discard cannot tell a dead publisher
 from a live one and never clears it. After confirming no publisher is live, a host can call
@@ -487,7 +503,8 @@ draft is intentionally ready to publish, since it may commit that draft. Its ste
 its exit clears it.
 
 Driving `ContentPublisher.PrepareAsync` on its own therefore leaves a frozen draft behind, deliberately: half
-a publish is the state the marker describes. Call `ClearDraftFreezeAsync` when standing in for the commit.
+a publish is the state the marker describes. Call `ClearDraftFreezeAsync` when standing in for the commit. The
+baseline it is handed has to be the store's active version, because the freeze refuses any other.
 
 ### Ids come from the edit, not from the caller
 
@@ -615,10 +632,12 @@ write the pack's version pointer through the `IPackVersionPointerStore` it was h
 handed null. A reader that sees the new active version sees every row, rule, chunk and audit entry of it,
 because they committed together.
 
-The draft delete is scoped to `ContentPublishPlan.FrozenEdits`, the change set step 1 read. The freeze is
-what makes that the whole draft, so scoping it can only matter when the marker failed to hold, and that is
-the point: an edit the publish never carried survives into the next draft rather than being deleted
-unpublished.
+Before it writes anything, the commit confirms that the open draft is still the one step 1 froze: the marker
+stands for the plan's base version and the edits equal `ContentPublishPlan.FrozenEdits`. A draft that is gone
+refuses with `FrozenDraftLost`, any other difference with `FrozenDraftChanged`, both with reason
+`frozen-draft-changed` and `ExpectedBaseVersion`. Nothing is written and the draft keeps its edits. The text
+commit compares the complete draft the same way and keeps its own refusals. So the draft the commit deletes holds
+nothing that was not published.
 
 Publish cleanup uses the optional `IContentDraftFreezeStore` companion on the in-memory, SQLite and SQL
 Server stores. Its `ClearDraftFreezeAsync(expectedBaseVersion)` compares and releases the freeze marker
@@ -887,7 +906,7 @@ and a family block is aligned to its own size.
 
 **A gate is not a transaction, so every write that has to be atomic BUILDS and then APPLIES.** A provider
 gets atomicity from one database transaction and this store has to construct it. `CommitPublishAsync` builds
-the version row, the new row set, the chunk rows, the staged audit entries and the draft that survives into
+the version row, the new row set, the chunk rows and the staged audit entries into
 locals, and then applies them in a tail of list writes and field assignments that cannot throw, so a failure
 part way leaves the store exactly where it was rather than carrying a version row with the pointer unmoved.
 The pin, the discard, the family create and the rollback render their audit entry before the change and
@@ -1075,14 +1094,20 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    which the two draft proofs below set out. Any other open draft is operator work: `OperatorDraftOpen`,
    draft untouched. The
    publish pre-flight asks the same question, so a draft that appears after this step is answered the same
-   way, and only another runner's is waited out. What may be DISCARDED is a separate and weaker question,
+   way, and only another runner's is waited out. Before it refuses here, the run reads the active version and
+   the ledger once more and starts the checks over when either moved, because the draft of a runner that is one
+   version ahead looks foreign to a run that read the catalog one version earlier. What may be DISCARDED is a separate and weaker question,
    answered below under the two draft proofs.
 6. A pin on another version is `PinnedElsewhere`. A pin on the active version does not block the publish, the
    pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to.
-7. A supplied `ExpectedVersion` that is not the active version is `BaselineMoved`. It is checked again at
-   EVERY later re-read of the active version, so a run that stood off and came back to a version a rival left
-   stops rather than publishing onto a baseline nobody previewed. Only a version this run published itself is
-   not a move.
+7. A supplied `ExpectedVersion` protects against a baseline that nobody reviewed. An active version other than
+   that one is accepted only when upgrades of this build account for every version since: each version after the
+   expected one, without a gap, has exactly one `Applied` ledger row, with an id this build ships. The preview
+   that named the expected version listed exactly those upgrades. Each one is named in the report under
+   `KECU0011`. Anything else is `BaselineMoved` (`KECU0007`), and the message names the first version that has no
+   such row. An `Adopted` or `Baseline` row published nothing, so it accounts for no version. The rule is the
+   same at the start of a run and at EVERY later re-read of the active version, so it does not depend on timing
+   whether the second of two runners succeeds.
 8. Each pending definition runs in ascending order, after any definition whose draft step 5 recovered, and
    publishes as its OWN version, so history shows each
    upgrade separately and an interruption between two of them resumes at the second. The planner is handed a
@@ -1109,6 +1134,11 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
 Every refusal carries a stable `KECU` code beside a message naming the catalog, the upgrade id and the next
 action, and `ContentUpgradeReport.WriteTo` renders every line through `ContentBoot.LinePrefix`.
 `ContentUpgradeReport.ExitCode` is 0 on a success and `ContentBootResult.ContentFailureExitCode` otherwise.
+
+**A shipped definition never changes its content. A correction is a new id.** The ledger knows an upgrade only by
+its id: an id it holds never runs again, a runner that lost a race adopts the other's version by id, and
+`ExpectedVersion` accepts a version by the id that published it. A build that shipped other content under a known
+id would be believed in all three places.
 
 ### The two draft proofs
 
@@ -1144,12 +1174,10 @@ Three windows sit between a run's reads and its writes. One is closed and two ar
    the marker is the whole of it: the runner freezes only a draft it has just read as exactly its own plan,
    and it releases the marker on every attempt that froze and did not publish, including a cancelled token
    and a fault of a type this package does not report on, because a run that stops for an operator must not
-   hand back a draft they can neither edit nor discard. What it releases is not always what it set.
-   `FreezeDraftAsync` OVERWRITES and carries no identity, so a publisher that froze the same draft in the gap
-   between the runner's read and the runner's own freeze has already lost its marker to the runner's. A rival
-   RUNNER loses nothing by that, because its own re-proof under its own freeze refuses a contaminated draft
-   exactly as this one did. The admin console's publish takes whatever is drafted with no plan proof at all,
-   and that is the third residue below.
+   hand back a draft they can neither edit nor discard. Publishers of the same version share one marker, so
+   what the runner releases can be a rival's. The rival's commit then finds another draft than the one it froze
+   and refuses with nothing written. A rival runner counts that as contention and tries again, a console publish
+   reports it and can be repeated.
 2. **Discard. NARROWED, not closed.** `DiscardDraftAsync` is refused while a freeze stands, so the marker
    that closes the publish window is the one thing that cannot guard this one, and the proof stays check then
    act. It is as narrow as the seam allows: the run re-reads the draft and re-proves `IsKnownWork` over
@@ -1161,17 +1189,12 @@ Three windows sit between a run's reads and its writes. One is closed and two ar
    judged, so only a draft the run cannot prove is classified as a rival's to wait out or an operator's to
    report.
 
-Three residues remain. The first two are one store round trip wide.
+Two residues remain, each one store round trip wide.
 
 - An operator edit landing between the known-work proof and the discard it authorised is lost.
 - An operator edit on the SAME target under the SAME operation as one of the run's planned edits, written
   into the window where the run had seen no draft, is replaced by the run's own apply. A change set holds one
   pending intent per row, so the second write of a target takes the first one's place.
-- A CONSOLE publish that froze the same draft in the gap between the runner's read and the runner's own
-  freeze loses its marker. The runner reads the draft as exactly its own plan, an operator edit lands, the
-  console's publish freezes the draft, the runner freezes over that marker, re-reads, fails its re-proof on
-  the changed draft and releases what stands. A further operator edit on a target inside the console
-  publish's own frozen edit set is then accepted, and that publish's commit deletes it unpublished.
 
 They are accepted rather than closed because of where the runner runs. A hosted upgrade runs in a maintenance
 window with editing AND console publishing stopped, and a local automatic boot has no operator at the
@@ -1187,7 +1210,10 @@ Contention with a second runner is waited out rather than reported. Two replicas
 ordinary deployment and a boot that lost a race is a real outage, so a run stands off while another publish
 holds the one draft and replans when it is free. The ledger's primary key is what makes standing off safe: an
 upgrade that did land cannot be published a second time, and carried ids make two runners' plans for one
-definition identical so the commit's version confirmation lets exactly one win.
+definition identical so the commit's version confirmation lets exactly one win. A frozen draft that is gone or
+changed when the commit looks at it is contention too, because only another publisher can have done that. So with
+two runners of one build every pending upgrade is published once and both runs succeed, unless a run meets a
+fault of its own. A runner whose process died is finished by the next one without a wait.
 
 The patience is spent on a catalog that is NOT MOVING rather than on a clock. Every wait reads the ledger,
 the active version and the open draft, and a rival that moved any of them buys the attempt count back, so a
@@ -1233,9 +1259,8 @@ the ordinary publish commit or the import's failure reset. Rival row or text app
 refuse with `PublishInProgress` and `publish-in-progress`, carrying `MemberName` and `FrozenForBaseVersion`
 0. Retry that intent after the import ends. Version 1 contains only the bundle's work. A pre-commit failure
 resets the staged import while its draft remains frozen. Once a version commits, a later sweep or audit failure
-preserves it and any new draft, so callers read the active version before retrying a failed import. The freeze
-marker names only a base version, so an ordinary publish at base 0 that starts during the import and fails before
-commit still releases it early, a known gap tracked in [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813).
+preserves it and any new draft, so callers read the active version before retrying a failed import. An ordinary
+publish at base 0 that starts during the import and fails leaves the import's marker standing.
 
 A lossless export is NOT a backup, and the difference is the version LINE. An import republishes at version
 1, so the new database's history starts there. A durable page carries the version number it was stamped

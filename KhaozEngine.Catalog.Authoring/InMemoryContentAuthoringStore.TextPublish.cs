@@ -112,7 +112,7 @@ public sealed partial class InMemoryContentAuthoringStore
             languages[i] = plan.Languages[i];
         }
 
-        return new StagedText(revisions, languages, plan.FrozenText, plan.TextCloses, plan.TextInserts);
+        return new StagedText(revisions, languages, plan.TextCloses, plan.TextInserts);
     }
 
     /// <summary>
@@ -124,6 +124,7 @@ public sealed partial class InMemoryContentAuthoringStore
     {
         RequireRowOnlyRepresentable(_draft, member);
         RequireNoTextFork(plan.FrozenEdits, member);
+        ContentDraftFreezeRefusals.RequireFrozenPlan(plan, _draft);
 
         ContentTextLanguage[] languages = [.. TextSnapshotAt(_activeVersion).Languages];
         bool agrees = plan.Languages.Count == languages.Length;
@@ -142,7 +143,7 @@ public sealed partial class InMemoryContentAuthoringStore
             { MemberName = member, VersionNumber = _activeVersion, ActualCount = plan.Languages.Count, ExpectedCount = languages.Length };
         }
 
-        return new StagedText(null, languages, null, [], []);
+        return new StagedText(null, languages, [], []);
     }
 
     /// <summary>
@@ -251,13 +252,11 @@ public sealed partial class InMemoryContentAuthoringStore
     /// </summary>
     /// <param name="Revisions">The complete revision list after the commit, or null to leave text untouched.</param>
     /// <param name="Languages">The complete language record of the new version.</param>
-    /// <param name="PublishedText">The frozen text state the commit consumes from the draft, or null on a row-only commit.</param>
     /// <param name="Closes">The revisions closed, for the audit.</param>
     /// <param name="Inserts">The revisions inserted, for the audit.</param>
     sealed record StagedText(
         List<ContentTextRevision>? Revisions,
         ContentTextLanguage[] Languages,
-        ContentDraftTextState? PublishedText,
         IReadOnlyList<ContentTextRevision> Closes,
         IReadOnlyList<ContentTextRevision> Inserts);
 }

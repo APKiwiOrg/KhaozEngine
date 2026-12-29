@@ -81,7 +81,7 @@ public sealed class ContentPublisher
 
         // STEP 1. Freeze the draft. The store writes a durable marker naming this publish's base version and
         // refuses every draft write until it is cleared, so the change set read here is the one the commit
-        // will delete. The commit half clears the marker on every exit path.
+        // will delete.
         ContentDraft draft = await ContentPublishDraftFreeze
             .FreezeAsync(_store, request, baseline, cancellationToken).ConfigureAwait(false);
         ContentPublishRowPhase rows = await PrepareRowsAsync(request, baseline, draft, cancellationToken)

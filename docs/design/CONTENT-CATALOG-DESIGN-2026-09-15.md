@@ -1751,8 +1751,9 @@ the marker under its gate. Draft edits or discards while frozen are refused with
 
 The marker is not a row lock held across the pipeline. SQLite leases its connection per call, and SQL
 Server's `Serializable` commit transaction covers step 10, not plan construction or step 9's pack writes.
-The publish orchestration calls `ClearDraftFreezeAsync` on every exit path. A later baseline read also
-clears a marker whose base version is no longer active.
+The publish orchestration clears the marker of its own base version on every exit path before the commit, except a
+marker it only found on an empty catalog, which can be a running import's. A later baseline read also
+clears a marker whose base version is no longer active. A freeze for a version that is not active is refused.
 
 The candidate version is `baseline.VersionNumber + 1`, or 1 from an empty baseline at 0. It is chosen
 BEFORE candidate construction, the temporal rows at step 5 and both manifest hashes at step 8. Those rows

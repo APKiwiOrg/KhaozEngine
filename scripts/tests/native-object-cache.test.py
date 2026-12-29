@@ -223,21 +223,18 @@ class TakeOverTests(Fixture):
         for rid in rids:
             self.run_script("verify-takeover", "--rid", rid, str(destination / rid))
 
-    def test_a_stage_of_another_commit_or_with_reused_objects_is_built_again(self):
-        other = self.git("commit-tree", "HEAD^{tree}", "-m", "Docs")
-        for case, commit, changes in (("another commit", other, {}), ("reused objects", None, {"osx-arm64": 2})):
-            with self.subTest(case):
-                self.runs = []
-                stage = self.stage(case)
-                inventory = read_inventory(stage)
-                for rid, count in changes.items():
-                    inventory[rid]["reused_objects"] = count
-                for entry in inventory.values():
-                    entry["source"]["commit"] = commit or self.commit
-                write_inventory(stage, inventory)
-                self.publish(stage, run_id=42, commit=commit)
-                rids, _, _ = self.take_over()
-                self.assertEqual([] if commit else ["win-x64"], rids)
+    def test_a_stage_with_reused_objects_is_built_again(self):
+        stage = self.stage("reused")
+        inventory = read_inventory(stage)
+        inventory["osx-arm64"]["reused_objects"] = 2
+        write_inventory(stage, inventory)
+        self.publish(stage, run_id=42)
+        self.assertEqual(["win-x64"], self.take_over()[0])
+
+    def test_a_stage_of_an_earlier_commit_with_the_same_native_inputs_is_built_again(self):
+        self.publish(self.stage("landing"), run_id=42)
+        self.git("commit", "-qm", "Docs", "--allow-empty")
+        self.assertEqual([], self.take_over()[0])
 
     def test_no_stage_builds_both(self):
         self.assertEqual([], self.take_over()[0])

@@ -241,7 +241,7 @@ std::optional<block_key> first_without_interiors(const product_view& view) {
         return std::nullopt;
     constexpr std::array inputs{tile_key(geometry_kind), tile_key(catalog_kind)};
     const auto stamp = product_generation(inputs, *view.snapshot);
-    const auto candidates = view.snapshot->remembers(version_fact::handover_shapes) ? interior_candidate : 0;
+    const auto candidates = view.snapshot->remembers(version_fact::checked_rows) ? interior_candidate : 0;
     const auto* found =
         view.snapshot->first_unproved(tile_key(region_kind), 1, stamp, candidates, [&](const version_entry& entry) {
             const auto* body = dynamic_cast<const region_block*>(entry.value);

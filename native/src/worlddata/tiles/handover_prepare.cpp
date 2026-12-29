@@ -206,12 +206,10 @@ void stage_regions(document& owner, const version& base, std::vector<region_chan
     }
 }
 
-void carry_facts(const version& base, const version& next) {
-    if (base.generation() == 0 || base.remembers(version_fact::consistent))
-        next.remember(version_fact::complete | version_fact::consistent);
-    if (base.generation() == 0 || base.remembers(version_fact::handover_shapes))
-        next.remember(version_fact::readable | version_fact::handover_shapes);
+constexpr auto checked_facts =
+    version_fact::complete | version_fact::consistent | version_fact::readable | version_fact::checked_rows;
 
+void carry_facts(const version& base, const version& next) {
     const auto* previous = tile_part<manifest>(base, geometry_kind);
     const auto* geometry = tile_part<manifest>(next, geometry_kind);
     if (!previous || !geometry)
@@ -242,6 +240,8 @@ khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_t
                            refusal_detail& refusal) {
     const auto base = owner.lease_newest();
     const auto generation = base->generation();
+    // A reader may have found the rows of another writer consistent, but the next change can still break them.
+    const bool checked = !owner.has_drafts() && (generation == 0 || base->remembers(version_fact::checked_rows));
     const auto* state = admission_of(*base);
     if ((state && state->family != family::tiles) || (!state && generation != 0))
         return refuse(refusal, KHAOZ_TILES_WRONG_FAMILY);
@@ -277,6 +277,8 @@ khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_t
         throw;
     }
     const auto next = owner.lease_newest();
+    if (checked)
+        next->remember(checked_facts);
     carry_facts(*base, *next);
     info = publication_of(*next, lineage);
     return KHAOZ_OK;

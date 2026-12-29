@@ -33,6 +33,7 @@ class document {
 
     void remove(block_key key, change_cause cause);
     void set_draft_candidates(block_key key, uint32_t candidates) { drafts_.at(key).candidates = candidates; }
+    [[nodiscard]] bool has_drafts() const noexcept { return !drafts_.empty(); }
     /// Drops the drafts and nothing else. A prepared version stays.
     void discard_drafts() noexcept { drafts_.clear(); }
 

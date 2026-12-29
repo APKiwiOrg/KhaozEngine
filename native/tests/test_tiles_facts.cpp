@@ -10,6 +10,8 @@
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
+#include "worlddata/tiles/cover_settings.hpp"
+#include "worlddata/tiles/handover.hpp"
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/region_source.hpp"
 
@@ -143,6 +145,28 @@ std::string utf8_of(char32_t scalar) {
     if (scalar < 0x10000)
         return {lead(0xe0U, 12), next(6), next(0)};
     return {lead(0xf0U, 18), next(12), next(6), next(0)};
+}
+
+/// Hands the rows over without the checks of the fixture, because the new version contradicts itself.
+std::optional<block_key> mismatch_after(document& writer, std::span<const khaoz_tiles_region_blocks> rows,
+                                        std::uint32_t loaded) {
+    const auto base = writer.lease_newest();
+    const auto lineage = admission_of(*base)->lineage;
+    khaoz_tiles_handover input{};
+    input.byte_size = static_cast<std::uint32_t>(sizeof(input));
+    input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    input.lineage = lineage;
+    input.base = base->generation();
+    input.regions = rows.data();
+    input.region_count = static_cast<std::uint32_t>(rows.size());
+    input.loaded_count = loaded;
+    khaoz_tiles_publication_info info{};
+    khaoz_worldstore_lease_info prepared{};
+    refusal_detail refusal{};
+    REQUIRE(prepare_world(writer, lineage, input, info, prepared, refusal) == KHAOZ_OK);
+    test::RetainedLease held;
+    held.token = prepared.lease;
+    return first_mismatch(*writer.lease_newest());
 }
 
 } // namespace
@@ -437,6 +461,10 @@ TEST_SUITE("tiles_facts") {
             const auto changed = document.publish(input);
             CHECK(is_compact(scope, *changed.snapshot) == false);
             CHECK(is_cover_compact(scope, *changed.snapshot) == false);
+            input.header.tile_size = 1.0F;
+            const auto restored = document.publish(input);
+            CHECK(is_compact(scope, *restored.snapshot) == true);
+            CHECK(is_cover_compact(scope, *restored.snapshot) == true);
         }
         SUBCASE("A roof looks at the same object rows differently") {
             input.catalog->archetypes.front().is_roof = true;
@@ -454,6 +482,90 @@ TEST_SUITE("tiles_facts") {
         CHECK(is_cover_compact(scope, *original.snapshot) == true);
         CHECK(is_readable(*original.snapshot));
         CHECK_FALSE(interiors(*original.snapshot));
+    }
+
+    TEST_CASE("FoliageFactsFollowTheLayersAndThePlaneCount") {
+        auto input = test::cover::planted_world({home}, {test::cover::grass_on(1)});
+        test::product_document document;
+        const khaoz::fp::FpScope scope;
+        const auto refused = [&](const version& snapshot) {
+            return refused_setting(scope, product_view_of(snapshot, product_need::catalog), home);
+        };
+        const auto original = document.publish(input);
+        REQUIRE(is_cover_compact(scope, *original.snapshot) == true);
+        REQUIRE_FALSE(refused(*original.snapshot));
+
+        SUBCASE("A wide clearance and back") {
+            auto& clearance = test::cover::layer_of(input).door_clearance;
+            const float narrow = std::exchange(clearance, 100.0F);
+            const auto wide = document.publish(input);
+            CHECK(is_cover_compact(scope, *wide.snapshot) == false);
+            clearance = narrow;
+            const auto restored = document.publish(input);
+            CHECK(is_cover_compact(scope, *restored.snapshot) == true);
+        }
+        SUBCASE("A layer that no batch accepts") {
+            test::cover::layer_of(input).spacing = 0.0F;
+            const auto changed = document.publish(input);
+            CHECK(refused(*changed.snapshot) == tile_key(foliage_kind));
+        }
+        SUBCASE("A world that loses the plane of the layer") {
+            input.header.plane_count = 1;
+            input.residents.front().planes.pop_back();
+            const auto changed = document.publish(input);
+            CHECK(refused(*changed.snapshot) == tile_key(foliage_kind));
+        }
+    }
+
+    TEST_CASE("AHandOverTakesNoProofFromAnotherWriter") {
+        constexpr auto edit = change_cause::edit;
+        SUBCASE("A second source row stays when its region goes") {
+            document writer;
+            writer.draft<admission_block>(tile_key(admission_kind), edit).value.lineage = 42;
+            writer.draft<tile_block<manifest>>(tile_key(geometry_kind), edit).value.plane_count = 1;
+            writer.draft<tile_block<resident_order>>(tile_key(order_kind), edit);
+            auto second = tile_key(source_kind);
+            writer.draft<tile_block<source_hash>>(second, edit);
+            second.index = 1;
+            writer.draft<tile_block<source_hash>>(second, edit);
+            const auto base = writer.publish();
+            SUBCASE("after a reader found the rows consistent") { REQUIRE_FALSE(first_mismatch(*base)); }
+            SUBCASE("before any reader") {}
+            khaoz_tiles_region_blocks gone{};
+            gone.state = KHAOZ_TILES_REGION_GONE;
+            CHECK(mismatch_after(writer, std::span(&gone, 1), 0) == second);
+        }
+        SUBCASE("A draft that waits becomes a part of the next version") {
+            const lone_world world(post_world(10));
+            REQUIRE_FALSE(first_mismatch(world.snapshot()));
+            const auto writer = writer_of(world.document);
+            writer->remove(tile_key(order_kind), edit);
+            CHECK(mismatch_after(*writer, {}, 2) == tile_key(order_kind));
+        }
+    }
+
+    TEST_CASE("AFileWorldKeepsItsProofsWhileRegionsAndCatalogsArrive") {
+        constexpr std::uint32_t proofs =
+            version_fact::complete | version_fact::consistent | version_fact::readable | version_fact::checked_rows;
+        filed_world world({home, east});
+        const auto check = [&] {
+            CHECK(world.owner.lease_current()->remembers(proofs));
+            // The same blocks without any memory have to prove the same.
+            const auto forgetful = world.owner.prepare();
+            REQUIRE_FALSE(forgetful->remembers(version_fact::readable));
+            CHECK(is_readable(*forgetful));
+            CHECK_FALSE(first_mismatch(*forgetful));
+            world.owner.abandon();
+        };
+        check();
+        world.install(east);
+        check();
+        REQUIRE(begin_catalog(world.catalog(), 0) == KHAOZ_OK);
+        REQUIRE(finish_catalog(world.catalog()) == KHAOZ_OK);
+        check();
+        world.install(home);
+        check();
+        CHECK_FALSE(first_without_interiors(product_view_of(*world.owner.lease_current(), product_need::catalog)));
     }
 
     TEST_CASE("OneArchetypeOutsideTheBoundMakesTheWorldWide") {

@@ -57,7 +57,6 @@ public sealed class ContentUpgradeFaultTests
     /// A TRANSIENT fault is still contention and is still waited out, which is the case the blanket retry
     /// was right about and the only one it was right about.
     /// </summary>
-    /// <param name="onDiscard">Whether the run's own discard after the publish meets a transient fault as well.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

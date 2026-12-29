@@ -493,10 +493,10 @@ repeated, a catalog that older servers refuse cannot be undone.
 The empty catalog is the one exception to clearing on exit. A bundle import freezes its draft for base 0, so an
 ordinary publish at base 0 that fails releases only a marker its own freeze set. It leaves one that it found, and
 one it knows nothing about because the freeze was cancelled or its answer was lost. A store without the text
-companion reads the marker one call before it freezes, so there an import that starts between the two calls is
-still opened. After a first publish that
-died, a second one that fails keeps hand edits out as well. The next publish that succeeds takes the draft over,
-or a host calls `ClearDraftFreezeAsync`, and the refusal names both.
+companion reads the marker one call before it freezes, so there a change between the two calls misleads it. An
+import that starts in between is still opened, and a marker released in between is set again and stays after the
+publish failed. After a first publish that died, a second one that fails keeps hand edits out as well. The next
+publish that succeeds takes the draft over, or a host calls `ClearDraftFreezeAsync`, and the refusal names both.
 
 The same-version marker carries no publisher identity, so an edit or discard cannot tell a dead publisher
 from a live one and never clears it. After confirming no publisher is live, a host can call
@@ -1228,11 +1228,16 @@ ordinary deployment and a boot that lost a race is a real outage, so a run stand
 holds the one draft and replans when it is free. The ledger's primary key is what makes standing off safe: an
 upgrade that did land cannot be published a second time, and carried ids make two runners' plans for one
 definition identical so the commit's version confirmation lets exactly one win. A frozen draft that is gone or
-changed when the commit looks at it is contention too, because only another publisher can have done that, and so is
-a deadlock in the run's own discard. Every attempt after the first asks the ledger before it plans, so an upgrade
-that landed during a wait is adopted instead of planned against its own result. So with
-two runners of one build every pending upgrade is published once and both runs succeed, unless a run meets a
-fault of its own or a pin (step 6). A runner whose process died is finished by the next one without a wait.
+changed when the commit looks at it is contention too, because only another publisher can have done that. Every
+attempt after the first asks the ledger before it plans, so an upgrade that landed during a wait is adopted instead
+of planned against its own result. So with two runners of one build every pending upgrade is published once and both
+runs succeed, unless a run meets a fault of its own or a pin (step 6). A runner whose process died is finished by the
+next one without a wait.
+
+A deadlock in the run's own discard says nothing about a rival. The run proves the draft again and repeats the
+discard, out of the patience described below, before it settles anything else. So it never reports success over a draft
+it left behind, and a publish that failed for a lasting reason is still reported as that. When the discard never gets
+through, the run ends with `KECU0009` and the draft stays.
 
 The patience is spent on a catalog that is NOT MOVING rather than on a clock. Every wait reads the ledger,
 the active version and the open draft, and a rival that moved any of them buys the attempt count back, so a

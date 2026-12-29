@@ -16,7 +16,7 @@ sealed class ContentDraftFreezeRelease(IContentAuthoringStore store, int baseVer
     /// <summary>This attempt's freeze has answered, and says whether a marker already stood.</summary>
     internal void Froze(bool foundMarker) => _owed = baseVersion != 0 || !foundMarker;
 
-    /// <summary>Releases an unfinished attempt, including a freeze that committed before its acknowledgement failed.</summary>
+    /// <summary>Releases an unfinished attempt, away from base 0 also when the answer of its freeze was lost.</summary>
     internal Task ReleaseAsync()
         => _owed ? ClearAsync(store, baseVersion, CancellationToken.None) : Task.CompletedTask;
 

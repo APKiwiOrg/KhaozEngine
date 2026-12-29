@@ -103,7 +103,7 @@ sealed partial class ContentUpgradeRun
         // The caller's view is the one that is proved. Reading again would not make the discard atomic, and
         // it would cost a round trip on every pre-flight that finds anything at all.
         ContentDraft? standing = draft;
-        ContentUpgradeDraftDisposal disposal = await DisposeProvenDraftAsync(draft, note, plan)
+        ContentUpgradeDraftDisposal disposal = await DisposeProvenDraftAsync(draft, note, plan, standOff)
             .ConfigureAwait(false);
         if (disposal == ContentUpgradeDraftDisposal.Discarded)
         {
@@ -161,13 +161,35 @@ sealed partial class ContentUpgradeRun
     /// again, never lost. The row-only discard, which refuses a draft holding text, is never used for one.
     /// </para>
     /// </summary>
-    /// <param name="draft">The standing draft.</param>
-    /// <param name="note">The note this definition's draft carries.</param>
-    /// <param name="planned">This definition's bound plan.</param>
     async Task<ContentUpgradeDraftDisposal> DisposeProvenDraftAsync(
         ContentDraft draft,
         string note,
-        ContentUpgradePlan planned)
+        ContentUpgradePlan planned,
+        ContentUpgradeStandOff standOff)
+    {
+        ContentDraft? standing = draft;
+        while (standing is not null)
+        {
+            if (await TryDisposeAsync(standing, note, planned, standOff).ConfigureAwait(false)
+                is ContentUpgradeDraftDisposal disposal)
+            {
+                return disposal;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(standOff.Delay), Options.Time, CancellationToken).ConfigureAwait(false);
+            Operation = "re-read the draft it is about to discard";
+            standing = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
+        }
+
+        return ContentUpgradeDraftDisposal.Discarded;
+    }
+
+    /// <summary>One proof and discard, answering null when the database ended the discard and patience for another is left.</summary>
+    async Task<ContentUpgradeDraftDisposal?> TryDisposeAsync(
+        ContentDraft draft,
+        string note,
+        ContentUpgradePlan planned,
+        ContentUpgradeStandOff standOff)
     {
         if (!string.Equals(draft.OpenedBy, Options.Actor, StringComparison.Ordinal))
         {
@@ -235,10 +257,23 @@ sealed partial class ContentUpgradeRun
                     .ConfigureAwait(false);
             }
         }
+        catch (ContentAuthoringException refused)
+            when (refused.Reason == ContentAuthoringException.PublishInProgressReason)
+        {
+            return ContentUpgradeDraftDisposal.RivalHoldsIt;
+        }
         catch (Exception contended) when (ContentUpgradeFault.IsContention(contended))
         {
-            // Another publisher froze this draft, or the database ended this discard in favour of one that does.
-            return ContentUpgradeDraftDisposal.RivalHoldsIt;
+            // A deadlock does not say that a rival holds this draft. Moving on would leave it open behind the run.
+            string discard = Operation;
+            bool again = standOff.Observe(await ProgressAsync().ConfigureAwait(false));
+            Operation = discard;
+            if (!again)
+            {
+                throw;
+            }
+
+            return null;
         }
 
         if (atomic == false)
@@ -347,9 +382,6 @@ sealed partial class ContentUpgradeRun
     /// nothing here can tell: this run's own commit landing before an interruption looks exactly like a
     /// rival's, and two runners of one deploy write the same actor.
     /// </summary>
-    /// <param name="definition">The definition being applied.</param>
-    /// <param name="plan">Its plan, which supplies the change lines the step reports, or null when none was computed.</param>
-    /// <param name="landed">The row the ledger holds.</param>
     async Task<bool> AdoptRecordedAsync(
         ContentUpgradeDefinition definition,
         ContentUpgradePlan? plan,

@@ -164,7 +164,7 @@ public abstract partial class ContentAuthoringStoreConformance
         await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));
     }
 
-    /// <summary>A database that ends the runner's own discard as well as its commit is waited out once more.</summary>
+    /// <summary>A database that ends the runner's own discard as well as its commit is waited out both times.</summary>
     [Fact]
     public virtual async Task ADeadlockInTheRunnersOwnDiscardIsWaitedOut()
     {
@@ -177,6 +177,73 @@ public abstract partial class ContentAuthoringStoreConformance
 
         Assert.True(report.Success, Lines(report));
         await AssertRaceSetPublishedOnceAsync(store);
+    }
+
+    /// <summary>A deadlock in the discard says nothing about the publish, so a fault that lasts still ends the run at once.</summary>
+    [Fact]
+    public virtual async Task ADeadlockInTheRunnersOwnDiscardDoesNotHideALastingFault()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Commit, () => throw new IOException("the disk is full."), RaceFirstId);
+        race.First.Once(UpgradeRunnerStep.Discard, () => throw Deadlock());
+
+        ContentUpgradeReport report = await race.FirstReportAsync();
+
+        Assert.Equal(ContentUpgradeOutcome.Failed, report.Outcome);
+        Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.PublishFailed);
+        Assert.Null(await store.GetOpenDraftAsync());
+        Assert.Empty(await Ledger(store).ListUpgradesAsync());
+    }
+
+    /// <summary>Edits written after the rival had published everything are taken back, also when the first discard deadlocks.</summary>
+    [Fact]
+    public virtual async Task ADraftWrittenTooLateIsTakenBackThroughADeadlock()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.First.Once(UpgradeRunnerStep.Discard, () => throw Deadlock());
+
+        ContentUpgradeReport report = await WriteTooLateAsync(race);
+
+        Assert.True(report.Success, Lines(report));
+        await AssertRaceSetPublishedOnceAsync(store);
+    }
+
+    /// <summary>A run that cannot take its late edits back reports that, and does not try for ever.</summary>
+    [Fact]
+    public virtual async Task ADiscardThatNeverGetsThroughEndsTheRunAsFailed()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        void Refuse() => race.First.Once(UpgradeRunnerStep.Discard, () =>
+        {
+            Refuse();
+            throw Deadlock();
+        });
+        Refuse();
+
+        ContentUpgradeReport report = await WriteTooLateAsync(race);
+
+        Assert.Equal(ContentUpgradeOutcome.Failed, report.Outcome);
+        Assert.Contains(report.Diagnostics, line => line.Code == ContentUpgradeCodes.PublishFailed);
+        Assert.Equal(TimeSpan.FromSeconds(30.5), race.FirstWaits.Waits.Aggregate(TimeSpan.Zero, (sum, wait) => sum + wait));
+    }
+
+    /// <summary>Lets the second runner publish everything between the first one's last ledger read and its write.</summary>
+    static async Task<ContentUpgradeReport> WriteTooLateAsync(RunnerRace race)
+    {
+        RunnerHold beforeWrite = race.Hold();
+        race.First.Once(UpgradeRunnerStep.LedgerRead, () =>
+        {
+            race.First.Once(UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
+            return Task.CompletedTask;
+        });
+        await race.StartFirstUntilAsync(beforeWrite);
+        ContentUpgradeReport rival = await race.SecondReportAsync();
+        Assert.True(rival.Success, Lines(rival));
+        beforeWrite.Lift();
+        return await race.FirstReportAsync();
     }
 
     /// <summary>A run that begins after its rival's first version still counts from the version it was given.</summary>

@@ -980,6 +980,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.
+- A catalog upgrade run repeats the discard of its own draft when the database ends it in a deadlock. Before, the run
+  ended there and left the draft open.
 - **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
   expected one, without a gap, has exactly one applied ledger row with an id this build ships. The run reports each of
   them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
@@ -995,7 +997,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - An ordinary publish that fails or is cancelled while a bundle import runs no longer opens the import's draft for
   edits. A failed publish onto an empty catalog now releases only a freeze it knows it set itself, so after a first
   publish that died, hand edits stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The
-  refusal names both.
+  refusal names both. A store without the text companion can still misjudge a freeze that changes in the same moment.
   [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
 - A publish no longer deletes pack files that another publish wrote and has not committed yet. `catalog-sweep` had the
   same gap in a shorter window. The new `ContentPackSweep.RunForStoreAsync` lists the files, then reads the draft and

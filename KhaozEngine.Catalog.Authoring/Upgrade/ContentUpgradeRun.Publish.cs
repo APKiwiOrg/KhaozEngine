@@ -270,7 +270,7 @@ sealed partial class ContentUpgradeRun
 
         Operation = "discard its own draft";
         bool rivalIsLive = over is not null
-            && await DiscardOwnDraftAsync(over, note, plan).ConfigureAwait(false);
+            && await DiscardOwnDraftAsync(over, note, plan, standOff).ConfigureAwait(false);
 
         Operation = "read the upgrade ledger";
         ContentUpgradeRecord? landed = await FindRecordAsync(definition.Id).ConfigureAwait(false);

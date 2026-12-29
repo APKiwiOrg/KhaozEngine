@@ -34,9 +34,9 @@ namespace KhaozEngine.Catalog.Sqlite;
 /// <para>
 /// <b>What DOES span steps 1 to 10 is the draft freeze</b>, and it is a durable marker precisely because no
 /// lock can: <c>catalog_draft.frozen_for_base_version</c>, written by step 1, read by every draft write, and
-/// released by a publish that fails. It answers the second half of spec 6.2, which the version
-/// confirmation above does not: the confirmation catches a base that MOVED, and the marker is what stops the
-/// draft itself from changing under a plan that already read it. See
+/// released by a publish that fails, at base 0 only when that publish set it. It answers the second half of
+/// spec 6.2, which the version confirmation above does not: the confirmation catches a base that MOVED, and the
+/// marker is what stops the draft itself from changing under a plan that already read it. See
 /// <c>SqliteContentAuthoringStore.Freeze.cs</c>.
 /// </para>
 /// </summary>

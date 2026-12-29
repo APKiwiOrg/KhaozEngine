@@ -326,13 +326,6 @@ internal sealed class FakeDbException(string message, bool transient) : DbExcept
 /// A store whose export or whose publish raises a provider fault, which is how a permissions failure, a
 /// dropped connection and a deadlock all reach the runner.
 /// </summary>
-/// <param name="inner">The store behind the double.</param>
-/// <param name="onExport">Whether the bundle export faults.</param>
-/// <param name="onPublish">Whether the publish faults.</param>
-/// <param name="transient">Whether the fault reports itself as transient.</param>
-/// <param name="faults">How many calls fault before the double lets them through, or 0 for all of them.</param>
-/// <param name="fault">What to throw instead of a provider fault, or null.</param>
-/// <param name="onDiscard">Whether the draft discard faults.</param>
 internal sealed class DatabaseFaultStore(
     InMemoryContentAuthoringStore inner,
     bool onExport,

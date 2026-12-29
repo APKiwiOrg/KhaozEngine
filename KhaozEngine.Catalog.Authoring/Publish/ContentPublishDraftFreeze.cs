@@ -53,6 +53,7 @@ internal static class ContentPublishDraftFreeze
         ContentDraft? open = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
         RequirePendingEdits(open);
         await store.FreezeDraftAsync(baseline.VersionNumber, cancellationToken).ConfigureAwait(false);
+        // This route reads the marker one call before it freezes, so one set or released in between is misjudged.
         release?.Froze(open is { IsFrozen: true });
 
         // The store freezes separately from the initial draft read. The candidate uses the changes held

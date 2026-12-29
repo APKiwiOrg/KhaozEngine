@@ -146,14 +146,12 @@ sealed partial class ContentUpgradeRun
     /// draft <see cref="ReadDraftAsync"/> can account for edit by edit is cleared too.
     /// </para>
     /// </summary>
-    /// <param name="draft">The standing draft, as the caller's own read just saw it.</param>
-    /// <param name="note">The note this definition's draft carries.</param>
-    /// <param name="planned">This definition's bound plan.</param>
     async Task<bool> DiscardOwnDraftAsync(
         ContentDraft draft,
         string note,
-        ContentUpgradePlan planned)
-        => await DisposeProvenDraftAsync(draft, note, planned).ConfigureAwait(false)
+        ContentUpgradePlan planned,
+        ContentUpgradeStandOff standOff)
+        => await DisposeProvenDraftAsync(draft, note, planned, standOff).ConfigureAwait(false)
             == ContentUpgradeDraftDisposal.RivalHoldsIt;
 
     /// <summary>

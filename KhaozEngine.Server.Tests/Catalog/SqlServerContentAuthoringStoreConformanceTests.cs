@@ -478,6 +478,21 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task ADeadlockInTheRunnersOwnDiscardDoesNotHideALastingFault()
+        => base.ADeadlockInTheRunnersOwnDiscardDoesNotHideALastingFault();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftWrittenTooLateIsTakenBackThroughADeadlock()
+        => base.ADraftWrittenTooLateIsTakenBackThroughADeadlock();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADiscardThatNeverGetsThroughEndsTheRunAsFailed()
+        => base.ADiscardThatNeverGetsThroughEndsTheRunAsFailed();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft()
         => base.ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft();
 

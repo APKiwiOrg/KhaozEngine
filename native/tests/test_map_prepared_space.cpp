@@ -313,7 +313,7 @@ TEST_SUITE("map_spaces") {
         CHECK(plan.physical_faces + plan.span_faces + plan.chart_faces < face_limit);
     }
 
-    TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {
+    TEST_CASE("an opening on an unselected patch takes one short row for a while") {
         const map_space_tests::prepared_fixture fixture(3);
         const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
         const auto& records = std::get<map::membership_record_index>(index);
@@ -330,10 +330,10 @@ TEST_SUITE("map_spaces") {
         inventory.patches.resize(view.reads.size());
         const auto cells = map::membership_cells::build(scope, view, inventory, demands, {});
         const auto& prepared = std::get<map::membership_cells>(cells);
-        constexpr auto mask_bytes = sizeof(map::cell_mask) + sizeof(std::size_t) + sizeof(const map::topology_record*);
-        map::membership_prepare_limits limits{0, mask_bytes};
+        map::membership_prepare_limits limits{0, map::membership_byte_sizes::opening_plane};
         const auto openings = map::prepare_openings(scope, view, selected, inventory, demands, prepared, limits);
         CHECK(std::get<std::vector<map::membership_opening>>(openings).empty());
+        CHECK(limits.bytes == map::membership_byte_sizes::opening_plane);
     }
 
     TEST_CASE("the part limit does not hide the first missing prism owner") {

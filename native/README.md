@@ -3660,7 +3660,8 @@ digests equal C#'s for a file that C# saved, because the reader cannot know the 
 game's class would add or reorder.
 
 Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
-A wrong value has no position, since C# counts it in a copy of its own.
+A wrong value has no position, since C# counts it in a copy of its own. The stored foliage reader
+and the prefab, building intent and standalone transform converters supply their own refusal names.
 
 The syntax pass keeps where each larger container ends in [json_spans](src/worlddata/map/json_spans.hpp), and
 later passes step over it. Without that every pass would read a value once for each container around it, so a

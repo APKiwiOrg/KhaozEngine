@@ -98,19 +98,25 @@ void read_manifest_foliage(const json_value& root, digest_source& source) {
     });
 }
 
-void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source) {
+void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source,
+                bool& document_names) {
+    // MapPrefabJson wraps these converter refusals before the document reader can add its name.
+    document_names =
+        slot.member != "prefabs" && slot.member != "buildingIntent" && slot.member != "nativeResourceTransforms";
     source.blocks.emplace(slot.member, slot.read(value, member_path("$", name)));
+    document_names = true;
 }
 
 // Every value in the order of the file, which is the order in which C#'s serializer meets them.
-void read_values(const json_value& root, bool manifest, value_reading& reading, digest_source& source) {
+void read_values(const json_value& root, bool manifest, value_reading& reading, digest_source& source,
+                 bool& document_names) {
     const auto members = members_of(type_named("MapDocument"));
     root.for_each_member([&](const raw_text& raw, const json_value& value) {
         const auto name = readable_text(raw);
         if (same_member_name(name, "surfacePatches") || (manifest && manifest_only(name)))
             return;
         if (const auto* const slot = slot_named(name)) {
-            read_block(*slot, value, name, source);
+            read_block(*slot, value, name, source, document_names);
             return;
         }
         for (const auto& member : members) {
@@ -172,19 +178,18 @@ struct root_reader {
         if (manifest) {
             document_names = false;
             index = read_manifest_index(root, document_fp, source_path);
+            read_manifest_foliage(root, source);
             document_names = true;
         } else {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
         }
-        if (manifest)
-            read_manifest_foliage(root, source);
         require_readable_rest(root, manifest);
-        read_values(root, manifest, reading, source);
+        read_values(root, manifest, reading, source, document_names);
 
         source.found = table_members(type_named("MapDocument"), root);
         for (const auto& slot : root_block_slots())
             if (!slot.absent.empty() && !source.blocks.contains(slot.member) && !member_named(root, slot.member))
-                read_block(slot, json_value::document(slot.absent), slot.member, source);
+                read_block(slot, json_value::document(slot.absent), slot.member, source, document_names);
         source.surfaces = read_surfaces(root_value(source, "surfaces"));
         if (manifest) {
             document_names = false;

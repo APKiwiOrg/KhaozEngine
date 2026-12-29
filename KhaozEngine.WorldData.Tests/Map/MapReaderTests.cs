@@ -156,6 +156,28 @@ public sealed class MapReaderTests
         }
     }
 
+    [NativeTheory]
+    [InlineData("foliage", "shore")]
+    [InlineData("prefabs", "rooms")]
+    public void SectionRefusalsKeepTheSourceContextTheirReaderProvides(string member, string map)
+    {
+        string folder = Directory.CreateTempSubdirectory("map-section-refusal-").FullName;
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(MapPageTrace.Fixture($"maps/{map}/tiled/map.json")))!.AsObject();
+            if (member == "foliage") root["foliage"]!["unexpected"] = true;
+            else root["prefabs"]!["instances"]![0]!["transform"]!["position"]!["x"] = new JsonArray((JsonNode?)null);
+            File.WriteAllText(Path.Combine(folder, "map.json"), root.ToJsonString());
+
+            var managed = Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(folder));
+            var native = Assert.Throws<MapDocumentException>(() => MapReader.OpenFolder(folder));
+            Assert.Null(managed.SourceName);
+            Assert.Null(managed.Path);
+            Assert.Equal(MapRefusalRow.Of(managed), MapRefusalRow.Of(native));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     // Three placements with one id, in a file that has the hash of its content, so only the check of its rows refuses it.
     static void NameATileWithTwoFaults(string folder)
     {
